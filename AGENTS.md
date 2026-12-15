@@ -366,6 +366,35 @@ scenario run with `Run`, `Start` and `Stop`. `TEST_ENV` in the Makefile keeps co
   `ScrapeRock`. Client: the `DebugScrape` action (`F10`, held in the pilot view, `WorldView.UpdateDebugScrape`).
   Capture: `--open rock-scrape` (below). Remove the message, the bridge call, the action, `WorldView.RockScrape.cs`,
   `ServerHost.ScriptedRockScrape.cs` and the `debug` figures together when the mining laser exists.
+- **The sky:** the far galaxy and the stars are the generated galaxy seen from the camera, baked on workers.
+  - Far galaxy: `GalaxySkyBake` (`World/GalaxySky.cs`) gathers light along each direction through
+    `GalaxyDensityTable`, which is `GalaxyShape.Density` and `LayerFalloff` tabulated. Never write a second density
+    for it. Dust is the same matter in a thinner, wandering layer, its patches keyed by the seed.
+  - It is a cube map (`SkyCubes`: two of RGBA16F, face size from the look, not sized by the swapchain). A cube
+    needs one filtered fetch and has no pole; half floats because the light is dim and would band in eight bits.
+  - Hand-over is `SkyDome`: one table job and six face jobs through `JobSystem` write the copy memory; the frame
+    uploads ONE face a drawn frame into the cube not shown, then cross-fades (`frame.skyBlend.x`). Only the first
+    bake of a galaxy shows at once. A bake starts only when more drawn frames than frames in flight have passed
+    since the last face was copied: a submitted frame may still read that memory.
+  - A new bake is asked for `cube.rebakeSectors` from the last one. That is all a jump's transit does: bakes and
+    fades chain, the sky lags by about a bake and a fade.
+  - Stars: `SkyStarBake`. One a sector, at `Place` inside its sector (never at the middle: rows of dots), class from
+    `Galaxy.StarClassOf` (the first draw of the star stream, what `Summarize` reads). An instance is a POSITION and
+    its own brightness; `stars.vert` works out direction, brightness, size, the fade at the search horizon and the
+    hiding of the camera's own sector's star (that one is the sun) from `frame.skyCamera`. `SkyStarBake.Shown` is
+    the same figure on the CPU: change both or stars pop when a set is swapped.
+  - A set holds every star that shows from within `stars.marginSectors` of its origin sector's middle, so taking
+    a new set changes nothing on screen. Over `stars.max` the faintest are left out and that no longer holds: keep
+    the densest space under it (`SkyTests` builds the core's set).
+  - Figures: `content/visuals/sky.json` (`SkyLook`, validated). The four sky vectors close `FrameConstants` and
+    the `Frame` block of `frame.glsl`. The background's pipeline layout has set 1 for the two cubes.
+  - The sun's light and disc are unchanged: `WorldView` takes them from the sector's star class and `SunDirection`.
+  - Tests: `SkyTests` (the bake is a pure function, a star is the star of its sector, the look, the hand-over
+    through a real `JobSystem`, no memory). `make bench` prints the bakes and their cost on its `Sky` line.
+  - Capture: each capture prints the sky's state. Arm `--sector -34,0,-38`, between arms `30,0,100`, rim
+    `290,0,100`, above `0,14,0`; all with `--look 0 --look-to 270 --capture-count 4`. The spiral from above:
+    `--sector 0,150,0 --laser-camera 60,180,-70`. A jump: `--open jump --capture-after 6 --capture-count 40
+    --capture-every 0.55`.
 - **Social messages:** validate new kinds after admission and the receive/rate budgets; publish through `SessionSnapshot.Social` and send intent through `PlayerInputBridge`.
 - **Wire format:** bump `ProtocolInfo.Version` in `Protocol/Messages.cs`, and update `MaxWireSize` constants.
 - **The handshake or the password:** the scheme is written down in `Passwords` and `docs/hosting.md`; change

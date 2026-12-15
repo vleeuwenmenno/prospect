@@ -1,0 +1,55 @@
+{
+  "cube": {
+    "faceSize": 384,
+    "rebakeSectors": 0.5,
+    "fadeSeconds": 1.5
+  },
+  "galaxy": {
+    "brightness": 1.0,
+    "emission": 0.01,
+    "contrast": 0.6,
+    "armColor": [0.52, 0.66, 1.0],
+    "coreColor": [1.0, 0.86, 0.62],
+    "coreRadius": 0.3,
+    "slabThicknesses": 2.6,
+    "firstStepSectors": 0.4,
+    "stepGrowth": 1.08,
+    "maxSteps": 96,
+    "tableSize": 1024,
+    "dust": {
+      "opacity": 0.045,
+      "thickness": 0.22,
+      "patchSectors": 14,
+      "patchiness": 0.85,
+      "warpSectors": 1.6,
+      "warpScaleSectors": 40
+    }
+  },
+  "stars": {
+    "max": 8000,
+    "searchSectors": 40,
+    "marginSectors": 1.5,
+    "falloff": 1.5,
+    "cutoff": 0.14,
+    "brightness": 2.2,
+    "maxBrightness": 7,
+    "nearestSectors": 0.6,
+    "sizePixels": 1.5,
+    "sizeGainPixels": 0.9,
+    "maxSizePixels": 4.2,
+    "voidShare": 0.03,
+    "fullMatter": 0.5,
+    "luminositySpread": 0.65,
+    "luminosityMax": 300,
+    "ownSectorFade": 0.12,
+    "scatter": 0.4,
+    "horizonShare": 0.7,
+    "classes": {
+      "Red dwarf": 0.55,
+      "Orange star": 0.8,
+      "Yellow star": 1.0,
+      "White star": 1.35,
+      "Blue giant": 2.6
+    }
+  }
+}

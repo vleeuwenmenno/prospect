@@ -1,8 +1,9 @@
 #version 450
 #include "frame.glsl"
 
-// Per star: direction on the sky and apparent size in pixels; colour and brightness.
-layout(location = 0) in vec4 directionSize;
+// Per star: its place in metres from the middle of the sector the set was made around, and its own brightness; the
+// colour of its class. Each is the star of one sector, somewhere inside that sector (SkyStarBake).
+layout(location = 0) in vec4 positionBrightness;
 layout(location = 1) in vec4 colorIn;
 
 layout(location = 0) out vec2 corner;
@@ -13,10 +14,35 @@ const vec2 corners[6] = vec2[](vec2(-1, -1), vec2(1, -1), vec2(1, 1), vec2(-1, -
 
 void main()
 {
-    vec3 dir = directionSize.xyz;
+    // Where the star is from here, so stars shift as the ship flies and stream past in a jump, and how bright: its
+    // own brightness over the distance in sector edges to a power, less a cutoff. A star fades in as it is neared
+    // and none appears at once; SkyStarBake.Shown is the same figure, which decides what the set holds.
+    vec3 away = positionBrightness.xyz - frame.skyCamera.xyz;
+    float sector = frame.skyCamera.w;
+    float range = length(away);
+    float sectors = max(range / sector, frame.skyStars.w);
+    float shown = positionBrightness.w * pow(sectors, -frame.skyStars.x) - frame.skyStars.y;
+    // Stars are only looked for so far out; the brightest fade out before that distance, so none pops in.
+    shown *= 1.0 - smoothstep(frame.skyBlend.z, frame.skyBlend.w, sectors);
+    // The star of the sector the camera is in is the sun, which the background draws: its point is hidden while the
+    // camera is inside that sector's walls and fades in over a short way outside them.
+    // The set's origin is the middle of a sector, so a star's sector is its place rounded to whole sector edges.
+    vec3 cell = abs(round(positionBrightness.xyz / sector) - frame.skyCamera.xyz / sector);
+    shown *= smoothstep(0.5, 0.5 + frame.skyStarSize.w, max(cell.x, max(cell.y, cell.z)));
+    if (!(shown > 0.0) || range <= 0.0)
+    {
+        gl_Position = vec4(0.0, 0.0, 0.0, -1.0);
+        corner = vec2(0.0);
+        color = vec3(0.0);
+        stretch = 1.0;
+        return;
+    }
+
+    shown = min(shown, frame.skyStars.z);
+    vec3 dir = away / range;
     corner = corners[gl_VertexIndex];
-    color = colorIn.rgb;
-    float size = directionSize.w;
+    color = colorIn.rgb * shown;
+    float size = min(frame.skyStarSize.x + frame.skyStarSize.y * sqrt(shown), frame.skyStarSize.z);
 
     // A hyperspace jump draws each star as a line from where it is toward the point straight behind the hull, as if
     // it were streaming past. The line runs along the great circle through the hull's nose, so it is laid out around

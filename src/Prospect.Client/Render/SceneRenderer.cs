@@ -104,6 +104,32 @@ internal struct FrameConstants
     /// where, in x half-extents from the camera, the finest noise octave fades out. The renderer sets it every frame.
     /// </summary>
     public float4 GasQuality;
+
+    /// <summary>
+    /// The camera in metres from the middle of the sector the sky's stars were made around; w the edge of a sector in
+    /// metres. See <see cref="World.SkyDome"/>.
+    /// </summary>
+    public float4 SkyCamera;
+
+    /// <summary>
+    /// Stars (<see cref="SkyStarLook"/>): the power of the distance in sector edges a star's brightness is divided
+    /// by, the brightness taken off it (a star at or under it is not drawn), the brightest a star is drawn, and the
+    /// distance in sector edges under which a star gets no brighter.
+    /// </summary>
+    public float4 SkyStars;
+
+    /// <summary>
+    /// Stars: the faintest one's size in pixels, pixels gained for each unit of the square root of brightness, the
+    /// largest size, and the sector edges over which the star of the sector the camera has just left fades in.
+    /// </summary>
+    public float4 SkyStarSize;
+
+    /// <summary>
+    /// The far galaxy: x how much of the second cube map shows over the first, 0 to 1; y whether a bake is shown at
+    /// all (1) or the far galaxy is left dark (0). Stars: z the distance in sector edges from which a star fades
+    /// out, w the distance at which it is gone.
+    /// </summary>
+    public float4 SkyBlend;
 }
 
 /// <summary>The second cloud of each overlapping pair, <see cref="Capacity"/> at most; matches <c>frame.glsl</c>.</summary>
@@ -270,10 +296,19 @@ internal struct MeshInstance
     public float4 RockMarks;
 }
 
+/// <summary>
+/// One star of the sky: the star of a sector, somewhere inside that sector (<see cref="World.SkyStarBake"/>). The shader
+/// finds its direction, brightness and size from where the camera is (<c>stars.vert</c>).
+/// </summary>
 internal struct StarInstance
 {
-    /// <summary>Unit direction on the sky and size in pixels.</summary>
-    public float4 DirectionSize;
+    /// <summary>
+    /// The star's place in metres from the middle of the sector its set was made around, and its own brightness,
+    /// before distance.
+    /// </summary>
+    public float4 PositionBrightness;
+
+    /// <summary>The colour of the star's class.</summary>
     public float4 Color;
 }
 
@@ -296,7 +331,6 @@ internal sealed unsafe class SceneRenderer : IDisposable
     /// of those in view are too far to draw, so this is several dense sectors on screen at once.
     /// </summary>
     public const int MaxInstances = 32768;
-    private const int StarCount = 7000;
     private const int DustCount = 1400;
     public const int MaxFtlMarks = 64;
     private const VkFormat ColorFormat = VkFormat.R16G16B16A16SFloat;
@@ -307,6 +341,16 @@ internal sealed unsafe class SceneRenderer : IDisposable
     private readonly DescriptorSetLayoutEx _frameLayout;
     private readonly DescriptorSetLayoutEx _sceneLayout;
     private readonly VkPipelineLayout _scenePipelineLayout;
+    // The sky: the far galaxy's two cube maps as set 1 of the background alone, and the stars of each frame slot.
+    private readonly DescriptorSetLayoutEx _skyLayout;
+    private readonly VkPipelineLayout _backgroundPipelineLayout;
+    private readonly VkDescriptorSet _skySet;
+    private readonly SkyCubes? _skyCubes;
+    private readonly int _starCapacity = SkyLook.Current.Stars.Max;
+    private readonly GpuBuffer[] _starBuffers = new GpuBuffer[FrameRenderer.FramesInFlight];
+    private readonly int[] _starVersions = new int[FrameRenderer.FramesInFlight];
+    private StarInstance[]? _stars;
+    private SkyFrame _sky = new() { UploadFace = -1 };
     private readonly VkPipelineLayout _tonemapPipelineLayout;
     private readonly VkPipeline _backgroundPipeline;
     private readonly VkPipeline _starPipeline;
@@ -425,7 +469,6 @@ internal sealed unsafe class SceneRenderer : IDisposable
     private readonly VkDescriptorSet[] _frameSets = new VkDescriptorSet[FrameRenderer.FramesInFlight];
     private readonly GpuBuffer[] _frameBuffers = new GpuBuffer[FrameRenderer.FramesInFlight];
     private readonly GpuBuffer[] _instanceBuffers = new GpuBuffer[FrameRenderer.FramesInFlight];
-    private readonly GpuBuffer _starBuffer;
     private readonly GpuBuffer _vertexBuffer;
     private readonly GpuBuffer _indexBuffer;
     private readonly MeshRange[] _meshes;
@@ -480,11 +523,12 @@ internal sealed unsafe class SceneRenderer : IDisposable
         {
             _vertexBuffer = GpuBuffer.CreateStatic<MeshVertex>(gpu, VkBufferUsageFlags.VertexBufferBit, System.Runtime.InteropServices.CollectionsMarshal.AsSpan(vertices));
             _indexBuffer = GpuBuffer.CreateStatic<uint>(gpu, VkBufferUsageFlags.IndexBufferBit, System.Runtime.InteropServices.CollectionsMarshal.AsSpan(indices));
-            _starBuffer = GpuBuffer.CreateStatic<StarInstance>(gpu, VkBufferUsageFlags.VertexBufferBit, GenerateStars());
 
             for (var i = 0; i < FrameRenderer.FramesInFlight; i++)
             {
                 _frameBuffers[i] = GpuBuffer.CreateMapped(gpu, VkBufferUsageFlags.UniformBufferBit, sizeof(FrameConstants));
+                _starBuffers[i] = GpuBuffer.CreateMapped(gpu, VkBufferUsageFlags.VertexBufferBit, sizeof(StarInstance) * _starCapacity);
+                _starVersions[i] = -1;
                 _instanceBuffers[i] = GpuBuffer.CreateMapped(gpu, VkBufferUsageFlags.VertexBufferBit, sizeof(MeshInstance) * MaxInstances);
                 _ftlBuffers[i] = GpuBuffer.CreateMapped(gpu, VkBufferUsageFlags.VertexBufferBit, sizeof(FtlMark) * MaxFtlMarks);
                 _exhaustBuffers[i] = GpuBuffer.CreateMapped(gpu, VkBufferUsageFlags.StorageBufferBit, sizeof(float4) * ExhaustVectors);
@@ -514,10 +558,10 @@ internal sealed unsafe class SceneRenderer : IDisposable
         [
             new VkDescriptorPoolSize { Type = VkDescriptorType.StorageBuffer, DescriptorCount = 2 * FrameRenderer.FramesInFlight },
             new VkDescriptorPoolSize { Type = VkDescriptorType.UniformBuffer, DescriptorCount = 2 * FrameRenderer.FramesInFlight },
-            new VkDescriptorPoolSize { Type = VkDescriptorType.CombinedImageSampler, DescriptorCount = 9 + 3 + 3 + FrameRenderer.FramesInFlight },
+            new VkDescriptorPoolSize { Type = VkDescriptorType.CombinedImageSampler, DescriptorCount = 9 + 3 + 3 + SkyCubes.Count + FrameRenderer.FramesInFlight },
         ];
         _descriptorPool = device.CreateDescriptorPool(
-            new DescriptorPoolEx.CreateInfo { MaxSets = 2 * FrameRenderer.FramesInFlight + 3, PoolSizes = poolSizes },
+            new DescriptorPoolEx.CreateInfo { MaxSets = 2 * FrameRenderer.FramesInFlight + 4, PoolSizes = poolSizes },
             null
         );
 
@@ -611,6 +655,16 @@ internal sealed unsafe class SceneRenderer : IDisposable
         _sceneLayout = device.CreateDescriptorSetLayout(new DescriptorSetLayoutEx.CreateInfo { Bindings = sceneBindings }, null);
 
         _scenePipelineLayout = device.CreatePipelineLayout([_frameLayout.Handle], [], null);
+
+        // Set 1 of the background: the far galaxy's two cube maps. Its layout shares set 0 and has no push constants
+        // either, so the frame's set bound for one stays bound for the other.
+        Span<VkDescriptorSetLayoutBinding> skyBindings =
+        [
+            new VkDescriptorSetLayoutBinding { Binding = 0, DescriptorType = VkDescriptorType.CombinedImageSampler, DescriptorCount = 1, StageFlags = VkShaderStageFlags.FragmentBit },
+            new VkDescriptorSetLayoutBinding { Binding = 1, DescriptorType = VkDescriptorType.CombinedImageSampler, DescriptorCount = 1, StageFlags = VkShaderStageFlags.FragmentBit },
+        ];
+        _skyLayout = device.CreateDescriptorSetLayout(new DescriptorSetLayoutEx.CreateInfo { Bindings = skyBindings }, null);
+        _backgroundPipelineLayout = device.CreatePipelineLayout([_frameLayout.Handle, _skyLayout.Handle], [], null);
         _tractorPipelineLayout = device.CreatePipelineLayout(
             [_frameLayout.Handle],
             [new VkPushConstantRange { StageFlags = VkShaderStageFlags.VertexBit | VkShaderStageFlags.FragmentBit, Offset = (ByteSize32)0, Size = (ByteSize32)sizeof(TractorLookConstants) }],
@@ -703,6 +757,7 @@ internal sealed unsafe class SceneRenderer : IDisposable
         }
 
         _sceneSet = device.AllocateDescriptorSet(_descriptorPool, _sceneLayout);
+        _skySet = device.AllocateDescriptorSet(_descriptorPool, _skyLayout);
         for (var i = 0; i < FrameRenderer.FramesInFlight; i++)
         {
             _pulseSets[i] = device.AllocateDescriptorSet(_descriptorPool, _pulseLayout);
@@ -769,7 +824,7 @@ internal sealed unsafe class SceneRenderer : IDisposable
         var starInput = new VertexInput(1, 2).AddBindingWithAttributes<StarInstance>(0, 0, VkVertexInputRate.Instance);
         var meshInput = VertexInput.For<MeshVertex, MeshInstance>();
 
-        _backgroundPipeline = ScenePipeline(Module(shaders, "fullscreen.vert"), Module(shaders, "background.frag"), noInput, Presets.Rasterization.Fill.CullNone, &depthOff, Presets.BlendState.BlendNone);
+        _backgroundPipeline = Pipeline(Module(shaders, "fullscreen.vert"), Module(shaders, "background.frag"), noInput, Presets.Rasterization.Fill.CullNone, &depthOff, Presets.BlendState.BlendNone, _backgroundPipelineLayout, VkRenderPass.NullHandle);
         _starPipeline = ScenePipeline(Module(shaders, "stars.vert"), Module(shaders, "stars.frag"), starInput, Presets.Rasterization.Fill.CullNone, &depthOff, &additive);
         _dustPipeline = ScenePipeline(Module(shaders, "dust.vert"), Module(shaders, "dust.frag"), noInput, Presets.Rasterization.Fill.CullNone, &depthRead, &additive);
         _meshPipeline = ScenePipeline(Module(shaders, "mesh.vert"), Module(shaders, "mesh.frag"), meshInput, &cullBack, &depthWrite, Presets.BlendState.BlendNone);
@@ -841,6 +896,18 @@ internal sealed unsafe class SceneRenderer : IDisposable
         // The immutable gas lattice is created last so every later failure can retire the completed renderer.
         try
         {
+            // The far galaxy's cube maps: black until the first bake, and not sized by the window.
+            _skyCubes = SkyCubes.Create(gpu, SkyLook.Current.Cube.FaceSize);
+            for (var i = 0; i < SkyCubes.Count; i++)
+            {
+                var cubeInfo = new VkDescriptorImageInfo { Sampler = _skyCubes.Sampler, ImageView = _skyCubes.View(i), ImageLayout = VkImageLayout.ShaderReadOnlyOptimal };
+                device.UpdateDescriptorSets([new VkWriteDescriptorSet
+                {
+                    DstSet = _skySet, DstBinding = i, DescriptorCount = 1,
+                    DescriptorType = VkDescriptorType.CombinedImageSampler, ImageInfo = &cubeInfo,
+                }], []);
+            }
+
             _gasNoise = GasNoiseTexture.Create(gpu);
             var noiseInfo = new VkDescriptorImageInfo { Sampler = _gasNoise.Sampler, ImageView = _gasNoise.View, ImageLayout = VkImageLayout.ShaderReadOnlyOptimal };
             for (var i = 0; i < FrameRenderer.FramesInFlight; i++)
@@ -1006,6 +1073,26 @@ internal sealed unsafe class SceneRenderer : IDisposable
     /// <summary>For muted capture diagnostics: whether the last frame drew the scan pulse.</summary>
     public bool LastPulse => _pulseOn;
 
+    /// <summary>
+    /// Where a bake of the far galaxy is written, by workers: six faces of <see cref="SkyLook"/>'s size, four half
+    /// floats a texel. See <see cref="SkyCubes.Staging"/>.
+    /// </summary>
+    public nint SkyStaging => _skyCubes!.Staging;
+
+    /// <summary>
+    /// The sky the next <see cref="Render"/> draws: the stars (copied to the frame slot's memory only when their
+    /// version is new to it), and at most one face of a bake to copy up before anything is drawn. The frame's
+    /// constants carry the rest (<see cref="FrameConstants.SkyBlend"/> and the star fields).
+    /// </summary>
+    public void QueueSky(in SkyFrame sky, StarInstance[] stars)
+    {
+        _sky = sky;
+        _stars = stars;
+    }
+
+    /// <summary>The stars the last recorded frame drew, for capture diagnostics.</summary>
+    public int LastStars { get; private set; }
+
     /// <summary>The instance memory for this frame. Fill it, then describe it to <see cref="Render"/> as batches.</summary>
     public Span<MeshInstance> Instances(int frameIndex) => new((void*)_instanceBuffers[frameIndex].Mapped, MaxInstances);
 
@@ -1051,6 +1138,20 @@ internal sealed unsafe class SceneRenderer : IDisposable
             frame.Gas.Budget.W = _shieldCount;
         }
         *(FrameConstants*)_frameBuffers[frameIndex].Mapped = frame;
+
+        // The sky's part of this frame: one face of a new bake goes up before anything is drawn, and a frame slot
+        // that has not seen the current stars takes them over.
+        var sky = _sky;
+        _sky = new SkyFrame { UploadFace = -1, StarVersion = sky.StarVersion };
+        if (sky.UploadFace >= 0)
+            _skyCubes!.Upload(commands, sky.UploadCube, sky.UploadFace);
+        var starCount = _stars is null ? 0 : Math.Clamp(sky.StarCount, 0, Math.Min(_starCapacity, _stars.Length));
+        if (starCount > 0 && _starVersions[frameIndex] != sky.StarVersion)
+        {
+            _stars.AsSpan(0, starCount).CopyTo(new Span<StarInstance>((void*)_starBuffers[frameIndex].Mapped, _starCapacity));
+            _starVersions[frameIndex] = sky.StarVersion;
+        }
+        LastStars = starCount;
 
         // The scene's colour and depth are shared by both frame slots: last frame's tone mapper read them, and its
         // reads must be done before they are written again, whatever is in them now.
@@ -1122,14 +1223,19 @@ internal sealed unsafe class SceneRenderer : IDisposable
         var set = _frameSets[frameIndex];
         commands.BindDescriptorSets(VkPipelineBindPoint.Graphics, _scenePipelineLayout, 0, new ReadOnlySpan<VkDescriptorSet>(in set), []);
 
+        var skySet = _skySet;
+        commands.BindDescriptorSets(VkPipelineBindPoint.Graphics, _backgroundPipelineLayout, 1, new ReadOnlySpan<VkDescriptorSet>(in skySet), []);
         commands.BindPipeline(VkPipelineBindPoint.Graphics, _backgroundPipeline);
         commands.Draw(3, 1, 0, 0);
 
         var zero = new ByteSize64(0);
-        var stars = _starBuffer.Buffer;
-        commands.BindPipeline(VkPipelineBindPoint.Graphics, _starPipeline);
-        commands.BindVertexBuffers(0, new ReadOnlySpan<VkBuffer>(in stars), new ReadOnlySpan<ByteSize64>(in zero));
-        commands.Draw(6, StarCount, 0, 0);
+        if (starCount > 0)
+        {
+            var stars = _starBuffers[frameIndex].Buffer;
+            commands.BindPipeline(VkPipelineBindPoint.Graphics, _starPipeline);
+            commands.BindVertexBuffers(0, new ReadOnlySpan<VkBuffer>(in stars), new ReadOnlySpan<ByteSize64>(in zero));
+            commands.Draw(6, starCount, 0, 0);
+        }
 
         // Far clouds are part of the sky: over the stars, under everything solid, and in the sky the lenses keep.
         if (skyGas > 0)
@@ -1865,6 +1971,9 @@ internal sealed unsafe class SceneRenderer : IDisposable
         device.DestroyPipeline(_tractorPipeline, null);
         device.DestroyPipelineLayout(_tractorPipelineLayout, null);
         device.DestroyPipelineLayout(_scenePipelineLayout, null);
+        device.DestroyPipelineLayout(_backgroundPipelineLayout, null);
+        _skyLayout.Dispose();
+        _skyCubes?.Dispose();
         device.DestroyPipelineLayout(_tonemapPipelineLayout, null);
         _descriptorPool.Dispose();
         _gasNoise?.Dispose();
@@ -1884,6 +1993,7 @@ internal sealed unsafe class SceneRenderer : IDisposable
         for (var i = 0; i < FrameRenderer.FramesInFlight; i++)
         {
             _frameBuffers[i].Destroy(_gpu);
+            _starBuffers[i].Destroy(_gpu);
             _instanceBuffers[i].Destroy(_gpu);
             _ftlBuffers[i].Destroy(_gpu);
             _exhaustBuffers[i].Destroy(_gpu);
@@ -1901,8 +2011,7 @@ internal sealed unsafe class SceneRenderer : IDisposable
             _pulseWaveBuffers[i].Destroy(_gpu);
         }
 
-        var (stars, vertices, indices) = (_starBuffer, _vertexBuffer, _indexBuffer);
-        stars.Destroy(_gpu);
+        var (vertices, indices) = (_vertexBuffer, _indexBuffer);
         vertices.Destroy(_gpu);
         indices.Destroy(_gpu);
     }
@@ -2262,37 +2371,5 @@ internal sealed unsafe class SceneRenderer : IDisposable
             },
         };
         commands.PipelineBarrier(fromStage, toStage, VkDependencyFlags.None, [], [], new ReadOnlySpan<VkImageMemoryBarrier>(in barrier));
-    }
-
-    /// <summary>The fixed star field: the same sky everywhere in the galaxy, since the stars are far beyond it.</summary>
-    private static StarInstance[] GenerateStars()
-    {
-        var random = new Random(0x5741525A);
-        var stars = new StarInstance[StarCount];
-        for (var i = 0; i < stars.Length; i++)
-        {
-            // Uniform on the sphere, then pulled toward the galactic plane so the band reads as dense.
-            var z = (float)random.NextDouble() * 2f - 1f;
-            var angle = (float)random.NextDouble() * MathF.Tau;
-            var r = MathF.Sqrt(1f - z * z);
-            var direction = new float3(r * MathF.Cos(angle), z * (random.NextDouble() < 0.55 ? 0.35f : 1f), r * MathF.Sin(angle));
-            var length = MathF.Sqrt(direction.X * direction.X + direction.Y * direction.Y + direction.Z * direction.Z);
-
-            // Most stars are faint; a few are bright. Colour runs from red through white to blue.
-            var magnitude = MathF.Pow((float)random.NextDouble(), 7f);
-            var brightness = 0.25f + 6f * magnitude;
-            var temperature = (float)random.NextDouble();
-            var color = temperature < 0.5f
-                ? new float3(1f, 0.72f + 0.5f * temperature, 0.55f + 0.8f * temperature)
-                : new float3(1.45f - 0.9f * temperature, 1.2f - 0.4f * temperature, 1f);
-
-            stars[i] = new StarInstance
-            {
-                DirectionSize = new float4(direction.X / length, direction.Y / length, direction.Z / length, 1.6f + 2.4f * magnitude),
-                Color = new float4(color.X * brightness, color.Y * brightness, color.Z * brightness, 1f),
-            };
-        }
-
-        return stars;
     }
 }
