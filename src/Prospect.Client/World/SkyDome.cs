@@ -128,6 +128,9 @@ internal sealed class SkyDome
 
     public int StarSets => _version;
 
+    /// <summary>Whether a worker is making a bake of the far galaxy or a set of stars right now.</summary>
+    public bool AtWork => _stage == CubeStage.Baking || _starState == Working;
+
     /// <summary>Whether a bake of the far galaxy or a set of stars is being made, uploaded or faded in.</summary>
     public bool Busy => _stage != CubeStage.Rest || _starState != Idle;
 

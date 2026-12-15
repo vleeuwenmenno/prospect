@@ -1264,7 +1264,9 @@ internal sealed partial class WorldView
         UpdateThrough(dt);
         UpdateStream();
         // The sky follows the camera whether or not this frame is drawn, and in a jump's transit too.
-        _sky?.Update(galaxy, CameraPosition, dt);
+        if (SkyDrift > 0f)
+            _skyDrifted += new Double3(0.8, 0, 0.6) * (SkyDrift * galaxy.SectorSize * dt);
+        _sky?.Update(galaxy, CameraPosition + _skyDrifted, dt);
         UpdateContainerHover(snapshot, pointerOverUi);
         UpdateOreMarkers(snapshot, pointerOverUi);
     }
@@ -1559,7 +1561,7 @@ internal sealed partial class WorldView
         FillOwnJump(ref constants, camera);
         if (_sky is { } sky)
         {
-            var skyFrame = sky.Frame(galaxy, camera);
+            var skyFrame = sky.Frame(galaxy, camera + _skyDrifted);
             var starLook = _skyLook.Stars;
             constants.SkyCamera = new float4(skyFrame.CameraFromStars.X, skyFrame.CameraFromStars.Y, skyFrame.CameraFromStars.Z, (float)sectorSize);
             constants.SkyStars = new float4(starLook.Falloff, starLook.Cutoff, starLook.MaxBrightness, starLook.NearestSectors);
@@ -3892,6 +3894,17 @@ internal sealed partial class WorldView
 
     public bool CaptureCargoSpace { get; set; }
     public float? CaptureJettisonSeconds { get; set; }
+
+    /// <summary>
+    /// Scripted runs only (<c>--sky-drift</c>): sector edges a second the camera the sky is made for moves through
+    /// the galaxy, along a fixed line in its plane. Only the sky sees it: a run can then measure bakes, uploads,
+    /// fades and star sets following one another without flying a hull that far.
+    /// </summary>
+    public float SkyDrift { get; set; }
+    private Double3 _skyDrifted;
+
+    /// <summary>Whether a worker is making a bake of the far galaxy or a set of stars right now.</summary>
+    public bool SkyWorking => _sky is { AtWork: true };
 
     /// <summary>Capture only (<c>--coast</c>): turn the dampeners off once, so the hull the server sets moving coasts.</summary>
     public bool CaptureCoast { get; set; }

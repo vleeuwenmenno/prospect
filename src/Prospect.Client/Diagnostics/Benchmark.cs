@@ -26,6 +26,8 @@ internal sealed class Benchmark(float seconds, int resizes, int moduleScansWante
     private int _resizesAsked, _rebuildsAsked;
     private int _swapchainRebuildsAtStart, _swapchainRebuilds;
     private int _targetRebuildsAtStart, _targetRebuilds;
+    private int _skyFrames;
+    private float _skyWorstMs, _quietWorstMs;
 
     public bool Finished => _elapsedMs >= seconds * 1000.0 || _frames == _frameMs.Length;
 
@@ -54,7 +56,7 @@ internal sealed class Benchmark(float seconds, int resizes, int moduleScansWante
     /// Adds the frame that just ended. <paramref name="swapchainRebuilds"/> and <paramref name="targetRebuilds"/>
     /// are the renderer's running counts; the report says how many fell inside the measurement.
     /// </summary>
-    public void Record(FrameStats stats, int swapchainRebuilds, int targetRebuilds)
+    public void Record(FrameStats stats, int swapchainRebuilds, int targetRebuilds, bool skyWorking = false)
     {
         if (Finished)
             return;
@@ -76,6 +78,13 @@ internal sealed class Benchmark(float seconds, int resizes, int moduleScansWante
         _threadBytes += stats.ThreadAllocatedBytes;
         if (stats.ThreadAllocatedBytes > 0)
             _allocatingFrames++;
+        if (skyWorking)
+        {
+            _skyFrames++;
+            _skyWorstMs = MathF.Max(_skyWorstMs, stats.LastFrameMs);
+        }
+        else
+            _quietWorstMs = MathF.Max(_quietWorstMs, stats.LastFrameMs);
     }
 
     /// <summary>Prints the result and returns whether both targets were met.</summary>
@@ -105,6 +114,8 @@ internal sealed class Benchmark(float seconds, int resizes, int moduleScansWante
         Console.WriteLine($"  Average              {fps:F0} fps ({average:F3} ms){(fpsNotJudged ? "   (not judged)" : $"   target >= {TargetFps:F0}   {(fpsOk ? "PASS" : "FAIL")}")}");
         Console.WriteLine($"  99th percentile      {p99:F3} ms ({1000.0 / p99:F0} fps)");
         Console.WriteLine($"  Worst frame          {worst:F3} ms");
+        if (_skyFrames > 0)
+            Console.WriteLine($"  Worst, sky at work   {_skyWorstMs:F3} ms in {_skyFrames} frames with a worker on the sky; {_quietWorstMs:F3} ms in the others");
         Console.WriteLine($"  Allocated, render    {_threadBytes} bytes in {_allocatingFrames} frames");
         Console.WriteLine($"  Allocated, process   {processBytes} bytes (all threads)   target 0   {(allocOk ? "PASS" : "FAIL")}");
         Console.WriteLine($"  Gen-0 collections    {GC.CollectionCount(0) - _gen0AtStart}");

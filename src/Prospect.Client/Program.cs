@@ -71,6 +71,8 @@ internal static class Program
           --capture-hit-age <s>   With --capture/--bench: wait for a real shield hit to reach this age (0 to 1 s)
           --ram <m/s>            Unsaved private scripted run: settle by a giant at 3 s, strike it at 6 s (0 to 100 m/s)
           --coast <m/s>          Unsaved private scripted run: dampeners off, own hull set coasting along its nose at 2 s (0 to 400 m/s)
+          --sky-drift <sectors/s> With --capture or --bench: the sky alone is given a camera that moves through the galaxy at this
+                                  many sector edges a second (0.01 to 8), so bakes, uploads, fades and star sets follow one another
           --cold-cloud           Unsaved private scripted run: own hull set at rest in the middle of the nearest cold gas cloud at 2.5 s
                                   (within 4 sectors of the start: use --sector 43,0,38 with the default seed)
           --map-cell <pixels>     With --capture or --bench and a map view: open the map at this many pixels per sector (1.4 to 190)
@@ -470,6 +472,10 @@ internal static class Program
                 case "--cold-cloud":
                     options.ColdCloud = true;
                     break;
+                case "--sky-drift" when hasValue && float.TryParse(args[i + 1], System.Globalization.CultureInfo.InvariantCulture, out var skyDrift) && skyDrift is >= 0.01f and <= 8f:
+                    options.SkyDrift = skyDrift;
+                    i++;
+                    break;
                 case "--coast" when hasValue && float.TryParse(args[i + 1], out var coastSpeed) && coastSpeed is >= 0f and <= 400f:
                     options.CoastSpeed = coastSpeed;
                     i++;
@@ -715,6 +721,9 @@ internal static class Program
 
         if (options.OpenView is "action-groups" or "action-groups-popup" && options.CapturePath is null && options.BenchSeconds <= 0)
             return Fail("--open action-groups and action-groups-popup work only with --capture or --bench.");
+
+        if (options.SkyDrift is not null && options.CapturePath is null && options.BenchSeconds <= 0)
+            return Fail("--sky-drift works only with --capture or --bench.");
 
         if (options.HoldThrust is not null && options.CapturePath is null && options.BenchSeconds <= 0)
             return Fail("--hold-thrust works only with --capture or --bench: it replaces the pilot's forward key.");

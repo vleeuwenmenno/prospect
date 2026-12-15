@@ -134,6 +134,12 @@ internal sealed class AppOptions
     /// <summary>Scripted runs only (<c>--coast</c>): the speed the own hull is set coasting at, dampeners off.</summary>
     public float? CoastSpeed { get; set; }
 
+    /// <summary>
+    /// Scripted runs only (<c>--sky-drift</c>): sector edges a second the camera the sky is baked for moves through
+    /// the galaxy, so a run measures bakes, uploads, fades and star sets one after another. Nothing else moves.
+    /// </summary>
+    public float? SkyDrift { get; set; }
+
     /// <summary>Scripted runs only (<c>--cold-cloud</c>): the own hull is set in the middle of the nearest cold gas cloud.</summary>
     public bool ColdCloud { get; set; }
 
@@ -1910,6 +1916,7 @@ internal sealed class App : IDisposable
             && Volatile.Read(ref _screenshotJob.Saved) > 0;
         World.ScriptedForward = Devices.Muted && Session is not null ? _options.HoldThrust : null;
         World.CaptureCoast = Devices.Muted && Session is not null && _options.CoastSpeed is not null;
+        World.SkyDrift = Devices.Muted ? _options.SkyDrift ?? 0f : 0f;
         // The laser fixtures look along the nose unless told otherwise: the hull is turned onto the rock, and the aim
         // is the view's centre.
         if ((_options.LookDegrees ?? (_options.OpenView is "laser" or "laser-command" or "ore" ? 0f : null)) is { } look && Session is not null)
@@ -2092,7 +2099,7 @@ internal sealed class App : IDisposable
         if (_sinceSplash < warmup)
             return;
 
-        _benchmark.Record(Stats, _swapchain.Rebuilds, _scene.TargetRebuilds);
+        _benchmark.Record(Stats, _swapchain.Rebuilds, _scene.TargetRebuilds, World.SkyWorking);
         if (!_benchmark.Finished)
         {
             if (_benchmark.ResizeDue())
