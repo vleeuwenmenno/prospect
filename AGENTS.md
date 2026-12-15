@@ -39,7 +39,7 @@ Use the Makefile, not raw `dotnet` commands.
 | --- | --- |
 | `make setup` | First run on a machine: system packages for the OS (Vulkan; MoltenVK on macOS), the .NET SDK into `~/.dotnet`, restore. `make doctor` checks the toolchain and GPU. |
 | `make check` | Formatting, warnings-as-errors build and all tests. Must pass before work is called done. Takes about two minutes. |
-| `make bench` | Release benchmarks: an empty scene, resizing (`--bench-resize`), then editor cargo, Fuel menu, fuel-on-apply and mirror ghosts (four measured seconds each, after four seconds for scripted edits and workers to settle). Then, on the build as it is (the shipped ship carries tractor beams, racks and a drone bay), 25 s of cargo: jettison, drift, tractor pull and stow (`--open cargo --jettison 5`); it also fails unless the container was seen loose and is back in the hold. Then 25 s of drones: launch, hold station, recall and dock (`--open drones --drone-recall 12`); it also fails unless a drone was seen out and the bay is full again. Then 30 s of a drone scan (`--open drone-scan`); it also fails unless the result arrived. Then 14 s of a rock being scraped thirty passes (`--open rock-scrape`): edits, bricks and patch rebuilds on every thread; it also fails unless all 480 edits came back from the server and the patch was rebuilt and is drawn. Last, again on the shipped build (its two lasers in group 1 face forward), 16 s of a laser cutting a 199 m rock (`--open laser`); it also fails unless a beam was seen, eight scrapes came back and a chunk broke off. Then 20 s of ore collection (`--open ore`): the same cut with the tractor beams leading chunks into the hopper; it also fails unless a beam held a chunk and a bin holds ore. Fails under 144 fps or on any managed allocation in the frame loop. Run it after touching anything that executes every frame or every tick. |
+| `make bench` | Release benchmarks: an empty scene, resizing (`--bench-resize`), then editor cargo, Fuel menu, fuel-on-apply and mirror ghosts (four measured seconds each, after four seconds for scripted edits and workers to settle). Then, on the build as it is (the shipped ship carries tractor beams, racks and a drone bay), 25 s of cargo: jettison, drift, tractor pull and stow (`--open cargo --jettison 5`); it also fails unless the container was seen loose and is back in the hold. Then 25 s of drones: launch, hold station, recall and dock (`--open drones --drone-recall 12`); it also fails unless a drone was seen out and the bay is full again. Then 30 s of a drone scan (`--open drone-scan`); it also fails unless the result arrived. Then 14 s of a rock being scraped thirty passes (`--open rock-scrape`): edits, bricks and patch rebuilds on every thread; it also fails unless all 480 edits came back from the server and the patch was rebuilt and is drawn. Last, again on the shipped build (its two lasers in group 1 face forward), 16 s of a laser cutting a 199 m rock (`--open laser`); it also fails unless a beam was seen, eight scrapes came back and a chunk broke off. Then 20 s of ore collection (`--open ore`): the same cut with the tractor beams leading chunks into the hopper; it also fails unless a beam held a chunk and a bin holds ore. Last, the sky: 24 s of rebakes on one worker and 16 s on the machine's own (`--bench-sky drift`), then 28 s through a jump (`--bench-sky jump`); see "The sky" for what they fail on. Fails under 144 fps or on any managed allocation in the frame loop. Run it after touching anything that executes every frame or every tick. |
 | `make bench-scans` | Release benchmark with each module scan type repeating (gas, asteroid, locator), on a copy of the build whose scans and cooldowns are short (`tools/prepare_scan_bench.py`; the shipped ship carries every scanner). Fails on any managed allocation on any thread, or under five completed scans. Run it after touching module scans, their server worker or the module interface. |
 | `make bench-gas` | Release benchmark inside gas clouds (ordinary from inside, pilot and command view, huge, lightning; cold and a pair reported only). Fails under 144 fps or on any managed allocation. Run it after touching the gas shaders or how gas is drawn. |
 | `make run ARGS="..."` | The client. `make server` is the dedicated server. |
@@ -366,6 +366,83 @@ scenario run with `Run`, `Start` and `Stop`. `TEST_ENV` in the Makefile keeps co
   `ScrapeRock`. Client: the `DebugScrape` action (`F10`, held in the pilot view, `WorldView.UpdateDebugScrape`).
   Capture: `--open rock-scrape` (below). Remove the message, the bridge call, the action, `WorldView.RockScrape.cs`,
   `ServerHost.ScriptedRockScrape.cs` and the `debug` figures together when the mining laser exists.
+- **The sky:** the far galaxy and the stars are the generated galaxy seen from the camera, baked on workers.
+  - Far galaxy: `GalaxySkyBake` (`World/GalaxySky.cs`) gathers light along each direction through
+    `GalaxyDensityTable`, which is `GalaxyShape.Density` and `LayerFalloff` tabulated. Never write a second density
+    for it. Dust is the same matter in a thinner, wandering layer, its patches keyed by the seed.
+  - Exposure: the table job also works out `GalaxySkyBake.Reference` (the mean light of the brightest
+    `exposure.brightestShare` of a fixed Fibonacci spread of `exposure.samples` directions, never under `least`) and
+    every face job maps light against it: black at `black` times it, `brightness` at `white` times it, by doublings
+    (log) between, to the power `curve`. So the band reads from inside and the spiral from far above with one look.
+    Never map against a fixed figure again: the arms seen from above gather what the band's wings do from inside.
+  - It is a cube map (`SkyCubes`: two of RGBA16F, face size from the look, not sized by the swapchain). A cube
+    needs one filtered fetch and has no pole; half floats because the light is dim and would band in eight bits.
+  - Hand-over is `SkyDome`. A bake goes up ONE face a drawn frame into the cube not shown, then cross-fades
+    (`frame.skyBlend.x`). Only the first bake of a galaxy shows at once. A bake starts only when every slice of the
+    last one is gone and more drawn frames than frames in flight have passed since the last face was copied: a
+    submitted frame may still read that memory.
+  - A new bake is asked for `cube.rebakeSectors` from where the sky is wanted: the camera, or a jump's end.
+  - A bake is made in slices, never as whole jobs: a face job held a worker for a quarter second, and on a machine
+    with one worker everything else waited a second behind six of them.
+    - A slice (`SkyDome.RunSlice`) takes rows of the table, runs of the exposure's samples or rows of a face off
+      shared counters until its time is up, then asks for its own next turn, so the worker is free in between.
+    - At most `SkyDome.SlicesAtOnce` run at once: `cube.workerShare` of the workers, never all of them where there
+      are two or more, never more than six. A set of stars under way has one of those seats.
+    - A slice lasts `cube.sliceMaxMilliseconds` where a worker is always left free, and `cube.sliceFrameShare` of
+      the frame where the sky has the only worker.
+    - Each slice keeps to a face of its own while it has rows. The table is filled once a galaxy
+      (`GalaxyDensityTable.Holds`).
+    - The bytes are the same however many slices share a bake (`SkyTests`).
+  - Yielding costs worker time: about 2.3 s a bake against 1.6 s unbroken on the laptop it was measured on, which
+    clocks its cores down between slices. That is the price of never holding a worker; do not "fix" it by
+    lengthening slices without measuring the wait of other work (`make bench`, the `Sky, yielding` line).
+  - Abandoning: a bake or a set of stars nobody wants any more sets `_cancel` (slices return at their next row) or
+    is dropped when its slice ends; nothing of it is uploaded or shown, and `Abandoned` counts it. Another galaxy
+    (a new session) abandons a bake being made, going up, fading or kept back, and its sky is dark until its own
+    first bake. A bake for a place the camera has left is still shown if it is nearer than what shows.
+  - A jump (`SkyView`, from `WorldView.SkyViewNow`): from the moment the own drive charges, the sky is wanted for
+    the jump's END, never for the way. That one bake and one set of stars are made during the charge, kept back
+    (`CubeStage.Held`, `StarStage.Held`) and shown at once, with no fade, the moment nothing of the sky can be
+    seen (`SkyView.Hidden`: the hyperspace tunnel covers the view; a wormhole or rift's exit is still a point and
+    far off). Where the sky stays in view all the way, it fades in once the camera is nearer the end than the start.
+    A jump called off drops it. Never bake for a place in transit again: nine bakes a jump, none of them seen.
+  - First use: `SkyDome.Compile` prepares every method of the sky's types when the dome is made, and the workers'
+    loops are `AggressiveOptimization`. Otherwise the runtime compiles them again in the middle of a bake and
+    takes managed memory on a worker. A new method a slice calls needs neither only if it is in those types.
+  - Stars: `SkyStarBake`. One a sector, at `Place` inside its sector (never at the middle: rows of dots), class from
+    `Galaxy.StarClassOf` (the first draw of the star stream, what `Summarize` reads). An instance is a POSITION and
+    its own brightness; `stars.vert` works out direction, brightness, size, the fade at the search horizon and the
+    hiding of the camera's own sector's star (that one is the sun) from `frame.skyCamera`. What is drawn is
+    `light` times the shown brightness to `lightPower` (`frame.skyStarLight`); `stars.frag` draws a core of sigma
+    `corePixels` and a halo of share `halo` that fills the sprite, gone in a jump's line. `SkyStarBake.Shown` is
+    the same figure on the CPU: change both or stars pop when a set is swapped.
+  - A set holds every star that shows from within `stars.marginSectors` of its origin sector's middle, so taking
+    a new set changes nothing on screen. Over `stars.max` the faintest are left out and that no longer holds: keep
+    the densest space under it (`SkyTests` builds the core's set).
+  - The search is `SkyStarBake.Advance`, a slice at a time. It leaves a sector out by two tables (a bound by
+    squared distance, a power by matter share) before it draws anything for it, and every star that passes goes
+    through the old expressions unchanged: the set is the same to the bit, and
+    `SkyTests.TheQuickSearchMakesTheVerySetTheLongOneDoes` keeps a copy of the search without tables to prove it.
+    A bound must stay an over-estimate (`BoundOver`): tighten one only with that test.
+  - Figures: `content/visuals/sky.json` (`SkyLook`, validated). The five sky vectors close `FrameConstants` and
+    the `Frame` block of `frame.glsl`. The background's pipeline layout has set 1 for the two cubes.
+  - The sun's light and disc are unchanged: `WorldView` takes them from the sector's star class and `SunDirection`.
+  - Tests: `SkyTests` (the bake is a pure function, a star is the star of its sector, the look, the hand-over
+    through a real `JobSystem`, slices, another galaxy at every stage, the jump's sky, no memory).
+  - Benchmark: `--bench-sky drift|jump` (three runs of `make bench`). `--sky-drift <sectors per second>` moves
+    the sky's camera so bakes and star sets chain; `--workers <n>` sets the job system's workers (the first run
+    uses one). `drift` fails on any managed memory on any thread, on a frame slower with the sky at work than
+    without (and than two 60 Hz frames), on a slice over twice its limit, on other work waiting for a worker
+    longer than that, and under two bakes and a star set. `jump` fails unless the sky shown on arrival was baked
+    for the place arrived at, and on any memory the sky's own work took; it does not judge the process, as a jump
+    names the sectors it crosses (`Galaxy.NameOf` in `WorldView.Update`, a string each).
+  - Capture: each capture prints the sky's state. Arm `--sector -34,0,-38`, between arms `30,0,100`, rim
+    `290,0,100`, above `0,14,0`; all with `--look 0 --look-to 270 --capture-count 4`. Stars without rocks:
+    `--sector -5,0,0`. The whole spiral from above: `--sector -150,500,100 --laser-camera 400,180,-89` (the
+    shipped hull spawns level, so that looks straight down). A jump: `--open jump --capture-after 6 --capture-count 44
+    --capture-every 0.55` (two bakes in all; the cube and the stars change at the first tunnel frame, and the far
+    side's sky is there in the first arrival frame). To compare two builds, run them at the same time: the
+    compositor then gives both windows one size.
 - **Social messages:** validate new kinds after admission and the receive/rate budgets; publish through `SessionSnapshot.Social` and send intent through `PlayerInputBridge`.
 - **Wire format:** bump `ProtocolInfo.Version` in `Protocol/Messages.cs`, and update `MaxWireSize` constants.
 - **The handshake or the password:** the scheme is written down in `Passwords` and `docs/hosting.md`; change

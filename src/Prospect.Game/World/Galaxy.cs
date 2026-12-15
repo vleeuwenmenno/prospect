@@ -217,7 +217,13 @@ public sealed class GalaxyShape
     }
 
     /// <summary>How the disc thins with distance from its plane, from 1 on the plane toward 0.</summary>
-    public float LayerFalloff(int sectorY)
+    public float LayerFalloff(int sectorY) => LayerFalloff((float)sectorY);
+
+    /// <summary>
+    /// The same thinning at a height between layers, in sectors: what the sky reads along a line of sight. At a whole
+    /// layer it is <see cref="LayerFalloff(int)"/> to the bit.
+    /// </summary>
+    public float LayerFalloff(float sectorY)
     {
         var d = (sectorY - Center.Y) / Thickness;
         return DetMath.Exp(-d * d);
@@ -673,14 +679,7 @@ public sealed class Galaxy
     public SectorSummary Summarize(SectorCoord coord)
     {
         var random = new SectorRandom(Seed, coord, StarStream);
-        var pick = random.NextSingle() * _totalStarWeight;
-        var starClass = 0;
-        for (; starClass < StarClasses.Length - 1; starClass++)
-        {
-            pick -= StarClasses[starClass].Weight;
-            if (pick < 0)
-                break;
-        }
+        var starClass = StarClassOf(random.NextSingle());
 
         var sun = Vector3.Normalize(new Vector3(random.NextSigned(), random.NextSigned() * 0.6f + 0.25f, random.NextSigned()) + new Vector3(0, 0, 0.001f));
 
@@ -698,6 +697,27 @@ public sealed class Galaxy
         foreach (var module in _modules)
             module.Summarize(sector, ref summary);
         return summary;
+    }
+
+    /// <summary>
+    /// The class of a sector's star alone, an index into <see cref="StarClasses"/>: the one
+    /// <see cref="Summarize"/> gives, without working out anything else about the sector. For whoever asks it of
+    /// thousands of sectors, as the sky does. Takes no memory.
+    /// </summary>
+    public int StarClassOf(SectorCoord coord) => StarClassOf(new SectorRandom(Seed, coord, StarStream).NextSingle());
+
+    private int StarClassOf(float draw)
+    {
+        var pick = draw * _totalStarWeight;
+        var starClass = 0;
+        for (; starClass < StarClasses.Length - 1; starClass++)
+        {
+            pick -= StarClasses[starClass].Weight;
+            if (pick < 0)
+                break;
+        }
+
+        return starClass;
     }
 
     /// <summary>

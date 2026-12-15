@@ -53,4 +53,17 @@ layout(set = 0, binding = 0) uniform Frame
     vec4 gasQuality;        // The player's gas quality: x: pixels along a side one half-resolution texel covers (2 or 4);
                             // y: multiplies the full level's step count; z, w: x half-extents from the camera where the
                             // finest noise octave starts and ends fading out (equal: it never does).
+    vec4 skyCamera;         // xyz: the camera in metres from the middle of the sector the sky's stars were made
+                            // around (SkyDome); w: the edge of a sector in metres.
+    vec4 skyStars;          // Stars: x the power of the distance in sector edges a star's brightness is divided by,
+                            // y the brightness taken off it (at or under it a star is not drawn), z the brightest a
+                            // star is drawn, w the distance in sector edges under which a star gets no brighter.
+    vec4 skyStarSize;       // Stars: x the faintest one's size in pixels, y pixels gained per unit of the light it is
+                            // drawn with (skyStarLight), z the largest size, w the sector edges over which the star of the sector
+                            // the camera has just left fades in.
+    vec4 skyBlend;          // The far galaxy: x how much of the second cube map shows over the first, 0..1; y 1 when a
+                            // bake is shown, 0 while the far galaxy is left dark. Stars: z the distance in sector
+                            // edges from which a star fades out, w the distance at which it is gone.
+    vec4 skyStarLight;      // Stars: what is drawn is x times the shown brightness to the power y; z the width of a
+                            // star's sharp core in pixels (its Gaussian's sigma); w how bright its halo is beside it.
 } frame;

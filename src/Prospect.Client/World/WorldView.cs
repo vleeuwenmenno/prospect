@@ -115,6 +115,8 @@ internal sealed partial class WorldView
     private readonly ActionMap _actions;
     private readonly ClientSettings _settings;
     private readonly JobSystem _jobs;
+    private readonly SkyLook _skyLook = SkyLook.Current;
+    private readonly SkyDome? _sky;
     private readonly DamageMeshes _damage;
 
     // Scraped rocks: their patches, and those drawn this frame with the instance each is drawn by.
@@ -425,6 +427,8 @@ internal sealed partial class WorldView
         _shields = new ShieldVisuals(ShieldLook.Load(), jobs);
         // Every cloud the seed generates is known. Fog of war would hand a narrower source in here.
         _gasField = new GasCloudField(jobs, new GeneratedGasClouds(), _gasTiers.ViewRangeSectors);
+        // The sky is baked into memory the renderer uploads from; a view without a renderer (a headless test) has none.
+        _sky = scene is null ? null : new SkyDome(_skyLook, jobs, scene.SkyStaging, FrameRenderer.FramesInFlight);
         _scanPulse = new ScanPulse(_pulseLook);
         _scanWaves = new ScanWaves(_pulseLook);
         _asteroidMeshBase = AsteroidMesh(0, 0);
@@ -645,6 +649,40 @@ internal sealed partial class WorldView
     private const float GasMinShare = 1f / 512f;
     /// <summary>How many gas draws the last frame queued at the full, the middle and the far level.</summary>
     public (int Full, int Middle, int Far) GasDraws { get; private set; }
+
+    /// <summary>The sky the last drawn frame showed: whether a bake of the far galaxy was up, how far a new one had faded in, and the stars in the set.</summary>
+    public (bool Baked, float Blend, int Stars) SkyShown { get; private set; }
+
+    /// <summary>
+    /// The sky's bakes so far, for capture and benchmark reports: how long the last bake of the far galaxy took from
+    /// being asked for to its last face, the worker time it took in all, and what the last set of stars cost a worker.
+    /// </summary>
+    public (int Bakes, float BakeMilliseconds, float BakeWorkMilliseconds, int StarSets, float StarMilliseconds) SkyWork =>
+        _sky is { } sky ? (sky.Bakes, sky.LastBakeMilliseconds, sky.LastBakeWorkMilliseconds, sky.StarSets, sky.LastStarMilliseconds) : default;
+
+    /// <summary>
+    /// What the sky's bakes cost at their worst, for benchmark reports: the longest a bake took from being asked for
+    /// and the most worker time one took, the longest any slice kept its worker (milliseconds), how many bakes and
+    /// star sets were dropped unshown, and the managed memory the sky's own work took on any thread.
+    /// </summary>
+    public (float LongestBake, float MostWork, float LongestSlice, int Abandoned, long Allocated) SkyCost =>
+        _sky is { } sky ? (sky.LongestBakeMilliseconds, sky.MostBakeWorkMilliseconds, sky.LongestSliceMilliseconds, sky.Abandoned, sky.AllocatedBytes) : default;
+
+    /// <summary>How far, in sector edges, the far galaxy that shows was baked from where the camera is; nothing shown is infinitely far.</summary>
+    public float SkyBakedAway => _sky is { } sky && _galaxy is { } galaxy && SkyShown.Baked ? (float)((sky.BakedAt - (CameraPosition + _skyDrifted)).Length / galaxy.SectorSize) : float.PositiveInfinity;
+
+    /// <summary>Whether a bake is kept back for a place the camera is not at yet (a jump's end).</summary>
+    public bool SkyHolding => _sky is { Holding: true };
+
+    /// <summary>Whether a worker has, or is about to be handed, a slice of the sky's work.</summary>
+    public bool SkyWorking => _sky is { Working: true };
+
+    /// <summary>The look's limits a benchmark judges the sky by: the longest a slice may be asked to run, in milliseconds, and the rebake distance in sector edges.</summary>
+    public (float SliceMilliseconds, float RebakeSectors) SkyLimits => (_skyLook.Cube.SliceMaxMilliseconds, _skyLook.Cube.RebakeSectors);
+
+    /// <summary>Starts <see cref="SkyCost"/> afresh, for a measurement that begins now.</summary>
+    public void SkyBeginMeasure() => _sky?.BeginMeasure();
+
     /// <summary>How many overlapping pairs the last frame drew together, and how many lightning clouds were lit.</summary>
     public (int Pairs, int Flashes, int Bolts) GasKinds { get; private set; }
     private readonly LightningBolts _bolts = new();
@@ -1248,6 +1286,10 @@ internal sealed partial class WorldView
         // Which side of the opening the camera is on, from where the camera is this frame.
         UpdateThrough(dt);
         UpdateStream();
+        // The sky is kept current whether or not this frame is drawn.
+        if (SkyDrift > 0f)
+            _skyDrifted += new Double3(0.8, 0, 0.6) * (SkyDrift * galaxy.SectorSize * dt);
+        _sky?.Update(galaxy, SkyViewNow(), dt);
         UpdateContainerHover(snapshot, pointerOverUi);
         UpdateOreMarkers(snapshot, pointerOverUi);
     }
@@ -1540,6 +1582,19 @@ internal sealed partial class WorldView
         };
 
         FillOwnJump(ref constants, camera);
+        if (_sky is { } sky)
+        {
+            var skyFrame = sky.Frame(galaxy, camera + _skyDrifted);
+            var starLook = _skyLook.Stars;
+            constants.SkyCamera = new float4(skyFrame.CameraFromStars.X, skyFrame.CameraFromStars.Y, skyFrame.CameraFromStars.Z, (float)sectorSize);
+            constants.SkyStars = new float4(starLook.Falloff, starLook.Cutoff, starLook.MaxBrightness, starLook.NearestSectors);
+            constants.SkyStarSize = new float4(starLook.SizePixels, starLook.SizeGainPixels, starLook.MaxSizePixels, starLook.OwnSectorFade);
+            constants.SkyBlend = new float4(skyFrame.Blend, skyFrame.Baked ? 1f : 0f, starLook.HorizonStart, starLook.Horizon);
+            constants.SkyStarLight = new float4(starLook.Light, starLook.LightPower, starLook.CorePixels, starLook.Halo);
+            SkyShown = (skyFrame.Baked, skyFrame.Blend, skyFrame.StarCount);
+            _scene.QueueSky(skyFrame, sky.Stars);
+        }
+
         _scene.BeginGas(_gasTiers.MaxDraws);
         _scene.SetGasQuality(_gasTiers.Quality.For(GasQualityOverride ?? _settings.GasQuality));
         GasDraws = default;
@@ -3862,6 +3917,55 @@ internal sealed partial class WorldView
 
     public bool CaptureCargoSpace { get; set; }
     public float? CaptureJettisonSeconds { get; set; }
+
+    /// <summary>
+    /// Scripted runs only (<c>--sky-drift</c>): sector edges a second the camera the sky is made for moves through
+    /// the galaxy, along a fixed line in its plane. Only the sky sees it: a run can then measure bakes, uploads,
+    /// fades and star sets following one another without flying a hull that far.
+    /// </summary>
+    public float SkyDrift { get; set; }
+    private Double3 _skyDrifted;
+
+    /// <summary>Whether a bake of the far galaxy or a set of stars is being made, uploaded, faded in or copied this frame.</summary>
+    public bool SkyActive => _sky is { Active: true };
+
+    /// <summary>
+    /// Where the sky is seen from this frame and where it will be seen from next. During the pilot's own jump, from
+    /// the moment the drive charges, the sky is wanted for the place the jump ends: it is made while the drive works
+    /// and the hull is under way, and shown the moment nothing of the old one can be seen, so no bake is made for
+    /// the way between and the far side's sky is there when the tunnel thins or the far opening grows.
+    /// </summary>
+    private SkyView SkyViewNow()
+    {
+        var view = new SkyView { Camera = CameraPosition + _skyDrifted };
+        var own = Own;
+        if (own.Jump is JumpPhase.Charge or JumpPhase.Tunnel)
+        {
+            view.Ahead = true;
+            view.Destination = own.Order.Target + _skyDrifted;
+        }
+
+        // Only a transit hides the sky for good: a charge can still be called off, and the old sky is then seen again.
+        if (_ownInside && own.Jump == JumpPhase.Tunnel && _jumpStage == 2f)
+        {
+            view.Hidden = _jumpKind == FtlKind.Hyperspace
+                ? _jumpCover >= SkyHiddenCover
+                // In a throat the world shows only through the far opening, which is a point until it starts to grow.
+                : _jumpKind != FtlKind.None && _jumpExitPlaced && _jumpExitOpen <= SkyHiddenOpen
+                    && _jumpExitRadius * SkyHiddenDistances < (float)(_jumpExit - CameraPosition).Length;
+        }
+
+        return view;
+    }
+
+    /// <summary>The share of the view the hyperspace tunnel covers from which a change of sky behind it cannot be seen.</summary>
+    private const float SkyHiddenCover = 0.98f;
+
+    /// <summary>How far a throat's far opening may have opened, of its full size, while the sky behind it still counts as unseen.</summary>
+    private const float SkyHiddenOpen = 0.0501f;
+
+    /// <summary>The far opening is unseen while it is more than this many of its radii away: under a pixel across.</summary>
+    private const float SkyHiddenDistances = 4000f;
 
     /// <summary>Capture only (<c>--coast</c>): turn the dampeners off once, so the hull the server sets moving coasts.</summary>
     public bool CaptureCoast { get; set; }

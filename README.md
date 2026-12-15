@@ -403,6 +403,19 @@ Milestone 1 (skeleton) is complete. On top of it, the first slice of the world i
   a cloud is centred anywhere in a sector and lies across its walls without a seam, and every sector is still
   generated alone. The same seed gives the same world to the last bit on every machine. See
   [world generation](docs/world-generation.md).
+- **The sky.** The sky is the generated galaxy seen from where you are, not a painting. The band of light is the
+  galaxy's own disc and arms gathered along every line of sight, with a dust lane along it: wide and bright inside
+  an arm, thin and dim between arms, warm toward the core, a glowing floor from above the disc, and at the rim on
+  one side only. It is shown as an eye adapted to it would see it: the band reads from inside with dark sky beside it,
+  and from far above the disc the spiral arms read with dark between them. The points are the stars of the sectors
+  around you, each inside its own sector in its class's colour, so a star lies in the sector the map shows that way;
+  they are drawn by magnitude, so faint ones are still points and the brightest few are larger with a glow; they
+  shift as you fly and stream past in a jump. It
+  is baked on worker threads into a small cube map, in slices of a few milliseconds so nothing else waits for it,
+  and baked again every half sector flown, cross-fading; a jump bakes once, for where it ends, and that sky is there
+  when the tunnel opens. A frame only reads it. Not there: a taller glow round the core than the disc has, stars as places, planets, and a
+  sector's own star as a point (inside its sector it is the sun, as before). Figures in
+  `content/visuals/sky.json`.
 - **Sector character.** Every sector has a richness, from barren to very rich, and a set of resources that can
   occur there. Rich and poor space come in regions. Some sectors have every resource, some none, most a few; the
   sector panel shows both; the map card never shows resources or shares, as no mineral scan exists yet. The sector panel is closed by default: `F2` shows it.
@@ -1060,7 +1073,7 @@ make server ARGS="--set hullStrength=2"    # the same, in a world with its own s
 make run ARGS="--join 127.0.0.1"           # join it, after a Discord sign-in
 make run ARGS="--host unlisted"            # a local game others can join by address (sign-in first)
 make check                                 # formatting, warnings-as-errors build, tests
-make bench                                 # release benchmark, also while resizing; fails under 144 fps or on any per-frame allocation
+make bench                                 # release benchmark, also while resizing, and while the sky is rebaked; fails under 144 fps or on any per-frame allocation
 make bench-scans                           # the same with the gas scanner, asteroid scanner and locator each repeating; fails on any allocation
 make bench-gas                             # the same inside gas clouds; fails under 144 fps or on any allocation
 make listing                               # the listing server on http://127.0.0.1:8080

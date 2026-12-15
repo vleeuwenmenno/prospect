@@ -1,0 +1,68 @@
+{
+  "cube": {
+    "faceSize": 384,
+    "rebakeSectors": 0.5,
+    "fadeSeconds": 1.5,
+    "sliceFrameShare": 0.5,
+    "sliceMaxMilliseconds": 6,
+    "workerShare": 0.5
+  },
+  "galaxy": {
+    "brightness": 0.85,
+    "exposure": {
+      "samples": 2048,
+      "brightestShare": 0.01,
+      "least": 2,
+      "black": 0.07,
+      "white": 2.5,
+      "curve": 3
+    },
+    "armColor": [0.52, 0.66, 1.0],
+    "coreColor": [1.0, 0.86, 0.62],
+    "coreRadius": 0.3,
+    "slabThicknesses": 2.6,
+    "firstStepSectors": 0.4,
+    "stepGrowth": 1.08,
+    "maxSteps": 96,
+    "tableSize": 1024,
+    "dust": {
+      "opacity": 0.045,
+      "thickness": 0.22,
+      "patchSectors": 14,
+      "patchiness": 0.85,
+      "warpSectors": 1.6,
+      "warpScaleSectors": 40
+    }
+  },
+  "stars": {
+    "max": 8000,
+    "searchSectors": 40,
+    "marginSectors": 1.5,
+    "falloff": 1.5,
+    "cutoff": 0.14,
+    "brightness": 2.2,
+    "maxBrightness": 20,
+    "nearestSectors": 0.6,
+    "light": 1.8,
+    "lightPower": 0.6,
+    "corePixels": 0.7,
+    "halo": 0.3,
+    "sizePixels": 2.5,
+    "sizeGainPixels": 2,
+    "maxSizePixels": 14,
+    "voidShare": 0.03,
+    "fullMatter": 0.5,
+    "luminositySpread": 0.65,
+    "luminosityMax": 300,
+    "ownSectorFade": 0.12,
+    "scatter": 0.4,
+    "horizonShare": 0.7,
+    "classes": {
+      "Red dwarf": 0.55,
+      "Orange star": 0.8,
+      "Yellow star": 1.0,
+      "White star": 1.35,
+      "Blue giant": 2.6
+    }
+  }
+}
