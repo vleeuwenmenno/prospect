@@ -32,7 +32,12 @@ What exists. Figures are client data in `content/visuals/sky.json`.
   across; the brighter ones a larger sprite with a halo. In a jump the halo goes, the core makes the line.
 - **Moving.** A new bake after half a sector of travel, cross-faded over 1.5 s. Stars are positions: they shift as
   you fly, stream past in a jump and fade in as they are neared.
+- **Jumping.** One bake and one set of stars for where the jump ends, made while the drive charges. They are
+  swapped in while the tunnel hides the sky, so the far side's sky is there the moment it opens. Through a wormhole
+  or a rift they are swapped in while the exit is still a point. Nothing is baked for the way.
 - **Cost.** A frame reads one cube map and draws the stars. Nothing is worked out per pixel.
+- **Workers.** A bake is made in slices of a few milliseconds on at most half the workers, never all of them,
+  so nothing else waits behind it. One no longer wanted is dropped.
 - **The sector's own star** is still the sun: light and disc as before, from the sector's star class.
 
 Not built, and not decided:

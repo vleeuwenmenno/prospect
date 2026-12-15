@@ -411,8 +411,9 @@ Milestone 1 (skeleton) is complete. On top of it, the first slice of the world i
   around you, each inside its own sector in its class's colour, so a star lies in the sector the map shows that way;
   they are drawn by magnitude, so faint ones are still points and the brightest few are larger with a glow; they
   shift as you fly and stream past in a jump. It
-  is baked on worker threads into a small cube map and baked again after a jump and on the way, cross-fading; a
-  frame only reads it. Not there: a taller glow round the core than the disc has, stars as places, planets, and a
+  is baked on worker threads into a small cube map, in slices of a few milliseconds so nothing else waits for it,
+  and baked again every half sector flown, cross-fading; a jump bakes once, for where it ends, and that sky is there
+  when the tunnel opens. A frame only reads it. Not there: a taller glow round the core than the disc has, stars as places, planets, and a
   sector's own star as a point (inside its sector it is the sun, as before). Figures in
   `content/visuals/sky.json`.
 - **Sector character.** Every sector has a richness, from barren to very rich, and a set of resources that can
@@ -1072,7 +1073,7 @@ make server ARGS="--set hullStrength=2"    # the same, in a world with its own s
 make run ARGS="--join 127.0.0.1"           # join it, after a Discord sign-in
 make run ARGS="--host unlisted"            # a local game others can join by address (sign-in first)
 make check                                 # formatting, warnings-as-errors build, tests
-make bench                                 # release benchmark, also while resizing; fails under 144 fps or on any per-frame allocation
+make bench                                 # release benchmark, also while resizing, and while the sky is rebaked; fails under 144 fps or on any per-frame allocation
 make bench-scans                           # the same with the gas scanner, asteroid scanner and locator each repeating; fails on any allocation
 make bench-gas                             # the same inside gas clouds; fails under 144 fps or on any allocation
 make listing                               # the listing server on http://127.0.0.1:8080
