@@ -2,7 +2,10 @@
   "cube": {
     "faceSize": 384,
     "rebakeSectors": 0.5,
-    "fadeSeconds": 1.5
+    "fadeSeconds": 1.5,
+    "sliceFrameShare": 0.5,
+    "sliceMaxMilliseconds": 6,
+    "workerShare": 0.5
   },
   "galaxy": {
     "brightness": 0.85,

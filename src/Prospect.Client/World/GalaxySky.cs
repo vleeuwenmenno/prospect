@@ -92,20 +92,44 @@ internal sealed class GalaxyDensityTable
         && _seed == seed && _patchSectors == look.Dust.PatchSectors && _patchiness == look.Dust.Patchiness
         && _warpSectors == look.Dust.WarpSectors && _warpScale == look.Dust.WarpScaleSectors;
 
+    /// <summary>Rows of cells <see cref="BuildRows"/> fills between <see cref="Begin"/> and <see cref="Finish"/>.</summary>
+    public int Rows => _size;
+
     /// <summary>Fills the tables for a shape and a seed's dust, unless they hold them already. Takes no memory.</summary>
     public void Build(GalaxyShape shape, ulong seed, SkyGalaxyLook look)
     {
         if (Holds(shape, seed, look))
             return;
+        Begin(shape, seed, look);
+        BuildRows(shape, seed, look, 0, _size);
+        Finish(shape, seed, look);
+    }
+
+    /// <summary>
+    /// Starts the tables for a shape and a seed's dust: from here they hold nothing until <see cref="Finish"/>.
+    /// Every row is then filled with <see cref="BuildRows"/>, in any order and by any thread, a row by one of them.
+    /// </summary>
+    public void Begin(GalaxyShape shape, ulong seed, SkyGalaxyLook look)
+    {
         _built = false;
         // GalaxyShape.Density is nothing beyond a radius and a quarter; one more cell keeps the table's rim at zero.
         _reach = shape.Radius * 1.25f;
-        var span = _reach * 2f * (1f + 2f / _size);
-        _cellsPerSector = (_size - 1) / span;
+        _cellsPerSector = (_size - 1) / Span;
+    }
+
+    private float Span => _reach * 2f * (1f + 2f / _size);
+
+    /// <summary>Fills rows <paramref name="from"/> up to <paramref name="to"/> of the plane's cells. Takes no memory.</summary>
+    // Compiled in full at once, like every loop of the sky a worker runs: a method the runtime first compiles
+    // quickly is compiled again in the middle of its loop, on the worker running it, and that takes managed memory.
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
+    public void BuildRows(GalaxyShape shape, ulong seed, SkyGalaxyLook look, int from, int to)
+    {
+        var span = Span;
         var dust = look.Dust;
         var patchScale = 1f / dust.PatchSectors;
         var warpScale = 1f / dust.WarpScaleSectors;
-        for (var j = 0; j < _size; j++)
+        for (var j = from; j < to; j++)
             for (var i = 0; i < _size; i++)
             {
                 var x = i / _cellsPerSector - span * 0.5f;
@@ -116,7 +140,13 @@ internal sealed class GalaxyDensityTable
                 _cells[at + 1] = density > 0f ? density * (1f - dust.Patchiness + 2f * dust.Patchiness * GalaxySkyBake.Patches(seed, x * patchScale, z * patchScale)) : 0f;
                 _cells[at + 2] = dust.WarpSectors * (GalaxySkyBake.Patches(seed ^ 0x3C6EF372FE94F82BUL, x * warpScale, z * warpScale) * 2f - 1f);
             }
+    }
 
+    /// <summary>Ends what <see cref="Begin"/> started, once every row is filled: the tables hold the shape from here.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
+    public void Finish(GalaxyShape shape, ulong seed, SkyGalaxyLook look)
+    {
+        var dust = look.Dust;
         SlabHeight = shape.Thickness * look.SlabThicknesses;
         _falloffPerSector = FalloffSteps / SlabHeight;
         for (var i = 0; i <= FalloffSteps; i++)
@@ -237,15 +267,25 @@ internal static class GalaxySkyBake
     /// shown as brightly as the band is from inside. The directions never move, so the figure changes smoothly as the
     /// camera does. <paramref name="scratch"/> needs <see cref="SkyExposureLook.Samples"/> entries; takes no memory.
     /// </summary>
-    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public static float Reference(GalaxyDensityTable table, GalaxyShape shape, SkyGalaxyLook look, Double3 camera, Span<float> scratch)
     {
-        var exposure = look.Exposure;
+        ReferenceSamples(table, shape, look, camera, scratch, 0, look.Exposure.Samples);
+        return ReferenceOf(look, scratch);
+    }
+
+    /// <summary>
+    /// The light of directions <paramref name="from"/> up to <paramref name="to"/> of <see cref="Reference"/>'s
+    /// spread, each into its own entry of <paramref name="scratch"/>: the spread is gathered in runs, in any order
+    /// and by any thread, so that no worker is kept for all of it. Takes no memory.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
+    public static void ReferenceSamples(GalaxyDensityTable table, GalaxyShape shape, SkyGalaxyLook look, Double3 camera, Span<float> scratch, int from, int to)
+    {
         var eye = new Vector3((float)(camera.X - shape.Center.X), (float)(camera.Y - shape.Center.Y), (float)(camera.Z - shape.Center.Z));
-        var count = exposure.Samples;
+        var count = look.Exposure.Samples;
         // A Fibonacci sphere: each direction the same share of the sky as the next.
         var turn = MathF.PI * (3f - MathF.Sqrt(5f));
-        for (var i = 0; i < count; i++)
+        for (var i = from; i < to; i++)
         {
             var y = 1f - (2f * i + 1f) / count;
             var r = MathF.Sqrt(MathF.Max(0f, 1f - y * y));
@@ -253,7 +293,17 @@ internal static class GalaxySkyBake
             var (arm, core) = Gather(table, shape, look, eye, new Vector3(r * cos, y, r * sin));
             scratch[i] = arm + core;
         }
+    }
 
+    /// <summary>
+    /// What <see cref="Reference"/> gives, from the light of every direction of its spread
+    /// (<see cref="ReferenceSamples"/>); it sorts <paramref name="scratch"/>. Takes no memory.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
+    public static float ReferenceOf(SkyGalaxyLook look, Span<float> scratch)
+    {
+        var exposure = look.Exposure;
+        var count = exposure.Samples;
         var lit = scratch[..count];
         lit.Sort();
         var brightest = Math.Max(1, (int)(count * exposure.BrightestShare));
@@ -268,10 +318,25 @@ internal static class GalaxySkyBake
     /// <paramref name="camera"/> is the eye in sectors, in the galaxy's own coordinates (a position in metres divided
     /// by the sector size); <paramref name="reference"/> is what <see cref="Reference"/> gives for it.
     /// </summary>
-    // Compiled in full the first time: the first bake runs while the game starts, and code the runtime has not yet
-    // seen run often is several times slower, on six workers at once.
-    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public static void Face(GalaxyDensityTable table, GalaxyShape shape, SkyGalaxyLook look, Double3 camera, float reference, int face, int size, Span<Half> texels)
+    {
+        for (var row = 0; row < size; row++)
+            Strip(table, shape, look, camera, reference, face, size, row, 0, size, texels);
+    }
+
+    /// <summary>The brightest a texel's channel is written: the largest finite half float.</summary>
+    private const float Brightest = 65504f;
+
+    /// <summary>
+    /// Bakes the texels of columns <paramref name="from"/> up to <paramref name="to"/> of one row of a face into
+    /// <paramref name="texels"/>, the whole face's memory. A texel is a pure function of where it is, so the strips
+    /// of a bake are made in any order and by any thread, a strip by one of them: a bake is cut into strips so that
+    /// the worker making it can be given back between them (<see cref="SkyDome"/>).
+    /// </summary>
+    // Compiled in full the first time: the first bake runs while the game starts, and code the runtime has not yet
+    // seen run often is several times slower.
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
+    public static void Strip(GalaxyDensityTable table, GalaxyShape shape, SkyGalaxyLook look, Double3 camera, float reference, int face, int size, int row, int from, int to, Span<Half> texels)
     {
         var eye = new Vector3((float)(camera.X - shape.Center.X), (float)(camera.Y - shape.Center.Y), (float)(camera.Z - shape.Center.Z));
         var arm = new Vector3(look.ArmColor[0], look.ArmColor[1], look.ArmColor[2]);
@@ -279,33 +344,34 @@ internal static class GalaxySkyBake
         var exposure = look.Exposure;
         var black = exposure.Black * reference;
         var perLog = 1f / MathF.Log(exposure.White / exposure.Black);
-        for (var row = 0; row < size; row++)
+        var t = (row + 0.5f) / size * 2f - 1f;
+        for (var column = from; column < to; column++)
         {
-            var t = (row + 0.5f) / size * 2f - 1f;
-            for (var column = 0; column < size; column++)
+            var s = (column + 0.5f) / size * 2f - 1f;
+            var direction = Vector3.Normalize(SkyCube.Direction(face, s, t));
+            var (armLight, coreLight) = Gather(table, shape, look, eye, direction);
+            var color = Vector3.Zero;
+            var gathered = armLight + coreLight;
+            if (gathered > black)
             {
-                var s = (column + 0.5f) / size * 2f - 1f;
-                var direction = Vector3.Normalize(SkyCube.Direction(face, s, t));
-                var (armLight, coreLight) = Gather(table, shape, look, eye, direction);
-                var color = Vector3.Zero;
-                var gathered = armLight + coreLight;
-                if (gathered > black)
-                {
-                    // Along the plane a line of sight gathers hundreds of sectors of matter, straight through the
-                    // disc about ten, and away from the band next to nothing. Shown by doublings of light over a
-                    // black floor set by how bright this sky is, the band reads from inside with dark sky beside it,
-                    // and the spiral reads from above with dark between its arms. The colour is kept.
-                    var share = MathF.Min(1f, MathF.Log(gathered / black) * perLog);
-                    var scale = look.Brightness * MathF.Pow(share, exposure.Curve) / gathered;
-                    color = (arm * armLight + core * coreLight) * scale;
-                }
-
-                var at = (row * size + column) * Channels;
-                texels[at] = (Half)color.X;
-                texels[at + 1] = (Half)color.Y;
-                texels[at + 2] = (Half)color.Z;
-                texels[at + 3] = (Half)1f;
+                // Along the plane a line of sight gathers hundreds of sectors of matter, straight through the
+                // disc about ten, and away from the band next to nothing. Shown by doublings of light over a
+                // black floor set by how bright this sky is, the band reads from inside with dark sky beside it,
+                // and the spiral reads from above with dark between its arms. The colour is kept.
+                var share = MathF.Min(1f, MathF.Log(gathered / black) * perLog);
+                var scale = look.Brightness * MathF.Pow(share, exposure.Curve) / gathered;
+                // Never more than a half float holds, and never a figure that is not one: either would be a white
+                // or a black hole in the sky for as long as the bake shows.
+                color = Vector3.Clamp((arm * armLight + core * coreLight) * scale, Vector3.Zero, new Vector3(Brightest));
+                if (float.IsNaN(color.X + color.Y + color.Z))
+                    color = Vector3.Zero;
             }
+
+            var at = (row * size + column) * Channels;
+            texels[at] = (Half)color.X;
+            texels[at + 1] = (Half)color.Y;
+            texels[at + 2] = (Half)color.Z;
+            texels[at + 3] = (Half)1f;
         }
     }
 
@@ -460,14 +526,13 @@ internal static class SkyStarBake
     public const int Ranks = 256;
 
     /// <summary>How much brighter than an ordinary star of its class a sector's star is, 1 to the look's most.</summary>
-    public static float Luminosity(Galaxy galaxy, SkyStarLook look, SectorCoord sector)
-    {
-        if (look.LuminositySpread <= 0f)
-            return 1f;
-        // A draw in (0, 1]: the rarer the draw, the brighter the star.
-        var draw = 1f - new SectorRandom(galaxy.Seed, sector, LuminosityStream).NextSingle();
-        return MathF.Min(look.LuminosityMax, MathF.Pow(draw, -look.LuminositySpread));
-    }
+    public static float Luminosity(Galaxy galaxy, SkyStarLook look, SectorCoord sector) =>
+        look.LuminositySpread <= 0f ? 1f : Luminosity(look, Draw(galaxy, sector));
+
+    /// <summary>A sector's draw for its star's luminosity, in (0, 1]: the rarer the draw, the brighter the star.</summary>
+    private static float Draw(Galaxy galaxy, SectorCoord sector) => 1f - new SectorRandom(galaxy.Seed, sector, LuminosityStream).NextSingle();
+
+    private static float Luminosity(SkyStarLook look, float draw) => MathF.Min(look.LuminosityMax, MathF.Pow(draw, -look.LuminositySpread));
 
     /// <summary>A star's own brightness, before distance: what <see cref="StarInstance.PositionBrightness"/> carries in w.</summary>
     public static float Brightness(Galaxy galaxy, SkyStarLook look, ReadOnlySpan<float> classBrightness, SectorCoord sector, float matter) =>
@@ -495,88 +560,201 @@ internal static class SkyStarBake
     /// </summary>
     public static int Build(Galaxy galaxy, SkyStarLook look, ReadOnlySpan<float> classBrightness, SectorCoord origin, Span<StarInstance> stars, Span<float> columns, Span<int> ranks)
     {
+        var progress = default(StarProgress);
+        while (!Advance(galaxy, look, classBrightness, origin, stars, columns, ranks, ref progress, long.MaxValue))
+        {
+        }
+
+        return progress.Count;
+    }
+
+    /// <summary>Steps of the table that bounds a matter share's power from above; see <see cref="Prepare"/>.</summary>
+    private const int ShareSteps = 1024;
+
+    /// <summary>
+    /// Entries of the scratch <see cref="Build"/> and <see cref="Advance"/> need for a look: the galaxy's matter by
+    /// column, then two tables by squared distance in sectors, then the bound on a matter share's power.
+    /// </summary>
+    public static int ColumnCount(SkyStarLook look) => Side(look) * Side(look) + 2 * (look.SearchSectors * look.SearchSectors + 1) + ShareSteps + 2;
+
+    private static int Side(SkyStarLook look) => look.SearchSectors * 2 + 1;
+
+    /// <summary>
+    /// What <see cref="Advance"/> has done of one set, kept by the caller between its turns; a default one starts a
+    /// set.
+    /// </summary>
+    public struct StarProgress
+    {
+        /// <summary>Stars written so far; once <see cref="Advance"/> returns true, how many the set holds.</summary>
+        public int Count;
+
+        internal int Seen, Floor, Layer, Pass;
+        internal float Brightest;
+        internal bool Prepared, Done;
+    }
+
+    /// <summary>
+    /// Makes more of a set of stars, a layer of sectors at a time, until it is whole (true) or the clock
+    /// (<see cref="System.Diagnostics.Stopwatch.GetTimestamp"/>) has reached <paramref name="until"/>: the set is
+    /// made in turns so that the worker making it can be given back between them. Every turn takes the same
+    /// arguments and the progress of the one before. Takes no memory.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
+    public static bool Advance(
+        Galaxy galaxy, SkyStarLook look, ReadOnlySpan<float> classBrightness, SectorCoord origin, Span<StarInstance> stars, Span<float> columns, Span<int> ranks,
+        ref StarProgress progress, long until)
+    {
+        if (progress.Done)
+            return true;
         var reach = look.SearchSectors;
-        var side = reach * 2 + 1;
+        if (!progress.Prepared)
+        {
+            progress.Brightest = Prepare(galaxy, look, classBrightness, origin, columns);
+            ranks.Clear();
+            progress.Layer = -reach;
+            progress.Prepared = true;
+        }
+
+        while (true)
+        {
+            if (progress.Layer > reach)
+            {
+                if (progress.Pass == 1 || progress.Seen <= stars.Length)
+                    return progress.Done = true;
+
+                // More than fit: find the rank from which they do, and take only those.
+                var kept = 0;
+                var floor = Ranks;
+                while (floor > 1 && kept + ranks[floor - 1] <= stars.Length)
+                    kept += ranks[--floor];
+                // Not even the brightest rank that has stars fits whole: the first of it that fit are taken, rather
+                // than none. The loop stopped at that rank, having passed only empty ones.
+                if (kept == 0)
+                    floor--;
+                progress.Floor = floor;
+                progress.Pass = 1;
+                progress.Count = 0;
+                progress.Layer = -reach;
+            }
+
+            Layer(galaxy, look, classBrightness, origin, stars, columns, progress.Pass == 0 ? ranks : default, ref progress);
+            progress.Layer++;
+            if (System.Diagnostics.Stopwatch.GetTimestamp() >= until && progress.Layer <= reach)
+                return false;
+        }
+    }
+
+    /// <summary>
+    /// Fills the scratch for a set and returns the brightest a star of any class can be before luminosity. Beside
+    /// the matter by column it holds, by squared distance in sectors, how a star there is dimmed at the nearest the
+    /// camera can come, and a bound on the luminosity draw: no star whose draw is above it shows, so most sectors
+    /// are left at one comparison and never pay for a power or for their star's class.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
+    private static float Prepare(Galaxy galaxy, SkyStarLook look, ReadOnlySpan<float> classBrightness, SectorCoord origin, Span<float> scratch)
+    {
+        var reach = look.SearchSectors;
+        var side = Side(look);
         var shape = galaxy.Shape;
         for (var dz = -reach; dz <= reach; dz++)
             for (var dx = -reach; dx <= reach; dx++)
-                columns[(dz + reach) * side + dx + reach] = shape.Density(origin.X + dx, origin.Z + dz);
+                scratch[(dz + reach) * side + dx + reach] = shape.Density(origin.X + dx, origin.Z + dz);
 
         var brightest = 0f;
         foreach (var value in classBrightness)
             brightest = MathF.Max(brightest, value);
         brightest *= look.Brightness;
 
-        ranks.Clear();
-        var count = 0;
-        var seen = Pass(galaxy, look, classBrightness, origin, stars, columns, ranks, brightest, 0, ref count);
-        if (seen <= stars.Length)
-            return count;
-
-        // More than fit: find the rank from which they do, and take only those.
-        var kept = 0;
-        var floor = Ranks;
-        while (floor > 1 && kept + ranks[floor - 1] <= stars.Length)
-            kept += ranks[--floor];
-        count = 0;
-        Pass(galaxy, look, classBrightness, origin, stars, columns, default, brightest, floor, ref count);
-        return count;
-    }
-
-    /// <summary>Entries of the column scratch <see cref="Build"/> needs for a look.</summary>
-    public static int ColumnCount(SkyStarLook look) => (look.SearchSectors * 2 + 1) * (look.SearchSectors * 2 + 1);
-
-    private static int Pass(
-        Galaxy galaxy, SkyStarLook look, ReadOnlySpan<float> classBrightness, SectorCoord origin, Span<StarInstance> stars, ReadOnlySpan<float> columns,
-        Span<int> ranks, float brightest, int floor, ref int count)
-    {
-        var reach = look.SearchSectors;
-        var side = reach * 2 + 1;
-        var shape = galaxy.Shape;
-        var sectorSize = (float)galaxy.SectorSize;
-        var seen = 0;
-        for (var dy = -reach; dy <= reach; dy++)
+        var most = reach * reach;
+        var dimming = scratch.Slice(side * side, most + 1);
+        var bound = scratch.Slice(side * side + most + 1, most + 1);
+        var shares = scratch.Slice(side * side + 2 * (most + 1), ShareSteps + 2);
+        // A star shows only if its luminosity is over the cutoff divided by its class's brightness, its matter share
+        // and its dimming; the luminosity is the draw to a negative power, so that is a draw under the product of
+        // the three to the power's inverse. The bound is that with the brightest class and a little over, and the
+        // share's part rounded up to the table's next step: it only ever lets through a star the exact figures then
+        // turn down, never the other way, so the set is what the exact figures alone would make.
+        var inverse = look.LuminositySpread > 0f ? 1.0 / look.LuminositySpread : 0.0;
+        for (var away2 = 0; away2 <= most; away2++)
         {
-            var layer = shape.LayerFalloff(origin.Y + dy);
-            for (var dz = -reach; dz <= reach; dz++)
-                for (var dx = -reach; dx <= reach; dx++)
-                {
-                    var away2 = dx * dx + dy * dy + dz * dz;
-                    if (away2 > reach * reach)
-                        continue;
-                    // The nearest the camera can be while this set is in use, wherever in its sector the star is.
-                    var nearest = MathF.Max(MathF.Sqrt(away2) - look.MarginSectors - look.Scatter * 1.7321f, look.NearestSectors);
-                    var dimming = MathF.Pow(nearest, -look.Falloff);
-                    var share = MatterShare(look, columns[(dz + reach) * side + dx + reach] * layer);
-                    // Not even the brightest star there could be would show: no need to ask what star it is.
-                    if (brightest * look.LuminosityMax * share * dimming <= look.Cutoff)
-                        continue;
-                    var sector = origin.Offset(dx, dy, dz);
-                    var luminous = look.Brightness * Luminosity(galaxy, look, sector) * share;
-                    if (luminous * (brightest / look.Brightness) * dimming <= look.Cutoff)
-                        continue;
-                    var starClass = galaxy.StarClassOf(sector);
-                    var own = luminous * classBrightness[starClass];
-                    var shown = own * dimming - look.Cutoff;
-                    if (!(shown > 0f))
-                        continue;
-                    var rank = Rank(shown / look.Cutoff);
-                    seen++;
-                    if (!ranks.IsEmpty)
-                        ranks[rank]++;
-                    if (rank < floor || count >= stars.Length)
-                        continue;
-                    var color = galaxy.StarClasses[starClass].Color;
-                    var place = Place(galaxy, look, sector);
-                    stars[count++] = new StarInstance
-                    {
-                        PositionBrightness = new float4((dx + place.X) * sectorSize, (dy + place.Y) * sectorSize, (dz + place.Z) * sectorSize, own),
-                        Color = new float4(color.X, color.Y, color.Z, 0f),
-                    };
-                }
+            // The nearest the camera can be while this set is in use, wherever in its sector the star is.
+            var nearest = MathF.Max(MathF.Sqrt(away2) - look.MarginSectors - look.Scatter * 1.7321f, look.NearestSectors);
+            dimming[away2] = MathF.Pow(nearest, -look.Falloff);
+            bound[away2] = (float)(Math.Pow((double)brightest * dimming[away2] / look.Cutoff, inverse) * 1.001);
         }
 
-        return seen;
+        for (var i = 0; i < shares.Length; i++)
+            shares[i] = (float)Math.Pow((double)i / ShareSteps, inverse);
+        return brightest;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
+    private static void Layer(
+        Galaxy galaxy, SkyStarLook look, ReadOnlySpan<float> classBrightness, SectorCoord origin, Span<StarInstance> stars, ReadOnlySpan<float> scratch,
+        Span<int> ranks, ref StarProgress progress)
+    {
+        var reach = look.SearchSectors;
+        var side = Side(look);
+        var most = reach * reach;
+        var dimmings = scratch.Slice(side * side, most + 1);
+        var bounds = scratch.Slice(side * side + most + 1, most + 1);
+        var shares = scratch.Slice(side * side + 2 * (most + 1), ShareSteps + 2);
+        var shape = galaxy.Shape;
+        var sectorSize = (float)galaxy.SectorSize;
+        var brightest = progress.Brightest;
+        var floor = progress.Pass == 1 ? progress.Floor : 0;
+        var drawn = look.LuminositySpread > 0f;
+        var count = progress.Count;
+        var seen = 0;
+        var dy = progress.Layer;
+        var layer = shape.LayerFalloff(origin.Y + dy);
+        for (var dz = -reach; dz <= reach; dz++)
+            for (var dx = -reach; dx <= reach; dx++)
+            {
+                var away2 = dx * dx + dy * dy + dz * dz;
+                if (away2 > most)
+                    continue;
+                var dimming = dimmings[away2];
+                var share = MatterShare(look, scratch[(dz + reach) * side + dx + reach] * layer);
+                // Not even the brightest star there could be would show: no need to ask what star it is.
+                if (brightest * look.LuminosityMax * share * dimming <= look.Cutoff)
+                    continue;
+                var sector = origin.Offset(dx, dy, dz);
+                var luminosity = 1f;
+                if (drawn)
+                {
+                    var draw = Draw(galaxy, sector);
+                    if (draw > bounds[away2] * shares[(int)(share * ShareSteps) + 1])
+                        continue;
+                    luminosity = Luminosity(look, draw);
+                }
+
+                var luminous = look.Brightness * luminosity * share;
+                if (luminous * (brightest / look.Brightness) * dimming <= look.Cutoff)
+                    continue;
+                var starClass = galaxy.StarClassOf(sector);
+                var own = luminous * classBrightness[starClass];
+                var shown = own * dimming - look.Cutoff;
+                if (!(shown > 0f))
+                    continue;
+                var rank = Rank(shown / look.Cutoff);
+                seen++;
+                if (!ranks.IsEmpty)
+                    ranks[rank]++;
+                if (rank < floor || count >= stars.Length)
+                    continue;
+                var color = galaxy.StarClasses[starClass].Color;
+                var place = Place(galaxy, look, sector);
+                stars[count++] = new StarInstance
+                {
+                    PositionBrightness = new float4((dx + place.X) * sectorSize, (dy + place.Y) * sectorSize, (dz + place.Z) * sectorSize, own),
+                    Color = new float4(color.X, color.Y, color.Z, 0f),
+                };
+            }
+
+        progress.Count = count;
+        if (progress.Pass == 0)
+            progress.Seen += seen;
     }
 
     /// <summary>A histogram cell for how far over the cutoff a star shows: sixteen cells to a doubling.</summary>

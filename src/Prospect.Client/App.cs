@@ -140,6 +140,18 @@ internal sealed class AppOptions
     /// </summary>
     public float? SkyDrift { get; set; }
 
+    /// <summary>
+    /// With <c>--bench</c> (<c>--bench-sky drift|jump</c>): the run is judged by what the sky does in it; see
+    /// <see cref="Benchmark.Report"/>.
+    /// </summary>
+    public SkyBench SkyBench { get; set; }
+
+    /// <summary>
+    /// Scripted runs only (<c>--workers</c>): how many workers the job system has, in place of the machine's own
+    /// count, so a run can measure the game as a processor with few threads has it.
+    /// </summary>
+    public int? Workers { get; set; }
+
     /// <summary>Scripted runs only (<c>--cold-cloud</c>): the own hull is set in the middle of the nearest cold gas cloud.</summary>
     public bool ColdCloud { get; set; }
 
@@ -505,6 +517,9 @@ internal sealed class App : IDisposable
 
     /// <summary>Whether a run with <c>--jettison</c> has seen the released container loose in space; its report needs it.</summary>
     private bool _benchmarkSawFreeContainer;
+    private int _skyBakesAtStart, _skyStarSetsAtStart;
+    private bool _skySawTransit, _skyArrived;
+    private float _skyArrivalAway = float.PositiveInfinity;
 
     // The run time at which a scripted diagnostic run reached its own end (all captures saved, or the benchmark
     // finished), or null before that. Closing the session afterwards takes more frames, which are not measured.
@@ -516,7 +531,7 @@ internal sealed class App : IDisposable
         if (options.RtsScript is { } script) { _rts = new RtsCapture(script); options.CaptureCount = _rts.Count; }
         if (options.VisualBenchmark is not null) _populated = new PopulatedMeasurement();
         Settings = ClientSettings.Load();
-        Jobs = new JobSystem(Math.Clamp(Environment.ProcessorCount - 3, 1, 16), "Job");
+        Jobs = new JobSystem(options.Workers ?? Math.Clamp(Environment.ProcessorCount - 3, 1, 16), "Job");
 
         _catalogueMeshes = new CatalogueMeshes(Jobs);
         Content = GameContent.Load();
@@ -667,7 +682,7 @@ internal sealed class App : IDisposable
         if (options.BrowserSample != BrowserSample.None)
             _screens.UseBrowserSample(options.BrowserSample);
         if (options.BenchSeconds > 0)
-            _benchmark = new Benchmark(options.BenchSeconds, options.BenchResizes, options.ModuleRepeat ? Benchmark.ModuleScansRequired : 0, options.BenchNoFpsTarget);
+            _benchmark = new Benchmark(options.BenchSeconds, options.BenchResizes, options.ModuleRepeat ? Benchmark.ModuleScansRequired : 0, options.BenchNoFpsTarget, options.SkyBench);
     }
 
     public ClientSettings Settings { get; }
@@ -1097,6 +1112,8 @@ internal sealed class App : IDisposable
                     _windowedSize = _window.Size;
             }
 
+            // A sky run asks how long a job waits for a worker; it is sent just before the hand-out it will be part of.
+            _benchmark?.Probe(Jobs, World.SkyWorking);
             Jobs.Pump();
             HandleGlobalActions();
 
@@ -2099,7 +2116,23 @@ internal sealed class App : IDisposable
         if (_sinceSplash < warmup)
             return;
 
+        var skyMeasured = _benchmark.Measuring;
         _benchmark.Record(Stats, _swapchain.Rebuilds, _scene.TargetRebuilds, World.SkyWorking);
+        if (!skyMeasured)
+        {
+            // The sky's worst figures and its memory count start with the measurement, not with the game's loading.
+            World.SkyBeginMeasure();
+            (_skyBakesAtStart, _skyStarSetsAtStart) = (World.SkyWork.Bakes, World.SkyWork.StarSets);
+        }
+
+        // A jump's sky is judged in the first frame the transit is over: the far side's sky must be the one shown.
+        _skySawTransit |= World.Own.Jump == JumpPhase.Tunnel;
+        if (_skySawTransit && !_skyArrived && World.Own.Jump != JumpPhase.Tunnel)
+        {
+            _skyArrived = true;
+            _skyArrivalAway = World.SkyBakedAway;
+        }
+
         if (!_benchmark.Finished)
         {
             if (_benchmark.ResizeDue())
@@ -2111,7 +2144,18 @@ internal sealed class App : IDisposable
 
         if (_populated is null)
         {
-            ExitCode = _benchmark.Report(_gpu, _swapchain, _moduleScansDone) ? 0 : 1;
+            var skyResult = new SkyBenchResult
+            {
+                Bakes = World.SkyWork.Bakes - _skyBakesAtStart,
+                StarSets = World.SkyWork.StarSets - _skyStarSetsAtStart,
+                LongestSliceMs = World.SkyCost.LongestSlice,
+                SliceLimitMs = World.SkyLimits.SliceMilliseconds,
+                Bytes = World.SkyCost.Allocated,
+                Arrived = _skyArrived,
+                ArrivalAway = _skyArrivalAway,
+                RebakeSectors = World.SkyLimits.RebakeSectors,
+            };
+            ExitCode = _benchmark.Report(_gpu, _swapchain, _moduleScansDone, skyResult) ? 0 : 1;
             var editorReady = _options.OpenView switch
             {
                 // Jettison, drift, tractor pull and stow all happen inside the measurement: the container was seen loose
@@ -2147,7 +2191,8 @@ internal sealed class App : IDisposable
                 Console.WriteLine($"  Ore collection       chunk in a beam {_benchmarkSawChunkPull}, bins hold {ShipSheet.OreHeld(World.Own.Ore.Span):F0} kg");
             if (_options.OpenView == "rock-scrape")
                 Console.WriteLine($"  Rock scrape          {World.RockEditsKnown} edits, patch built {World.RockPatchWork.Built} times (last {World.RockPatchWork.Milliseconds:F1} ms, {World.RockPatchWork.Vertices} vertices)");
-            Console.WriteLine($"  Sky                  {World.SkyWork.Bakes} bakes (last {World.SkyWork.BakeMilliseconds:F0} ms, {World.SkyWork.BakeWorkMilliseconds:F0} ms of work on workers), {World.SkyWork.StarSets} star sets (last {World.SkyWork.StarMilliseconds:F1} ms), {World.SkyShown.Stars} stars drawn");
+            Console.WriteLine($"  Sky                  {World.SkyWork.Bakes} bakes (last {World.SkyWork.BakeMilliseconds:F0} ms, {World.SkyWork.BakeWorkMilliseconds:F0} ms of work on workers; longest {World.SkyCost.LongestBake:F0} ms, most work {World.SkyCost.MostWork:F0} ms), {World.SkyWork.StarSets} star sets (last {World.SkyWork.StarMilliseconds:F1} ms), {World.SkyShown.Stars} stars drawn");
+            Console.WriteLine($"  Sky, yielding        longest slice {World.SkyCost.LongestSlice:F2} ms on a worker, {World.SkyCost.Abandoned} dropped unshown, sky baked {World.SkyBakedAway:F2} sectors from the camera, {World.SkyCost.Allocated} bytes taken by the sky's own work, {Jobs.WorkerCount} workers");
             Console.WriteLine($"  World drawing        skipped in {WorldFramesSkipped} frames since the start (the map hid it)");
             Console.WriteLine();
         }

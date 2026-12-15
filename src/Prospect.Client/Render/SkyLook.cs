@@ -49,6 +49,8 @@ internal sealed class SkyLook
             throw new InvalidDataException($"{path}: cube.faceSize is 32 to 1024");
         if (!(cube.RebakeSectors is >= 0.05f and <= 16) || !(cube.FadeSeconds is >= 0 and <= 30))
             throw new InvalidDataException($"{path}: cube.rebakeSectors is 0.05 to 16, cube.fadeSeconds 0 to 30");
+        if (!(cube.SliceFrameShare is >= 0.05f and <= 1) || !(cube.SliceMaxMilliseconds is >= SkyCubeLook.SliceLeastMilliseconds and <= 50) || !(cube.WorkerShare is > 0 and <= 1))
+            throw new InvalidDataException($"{path}: cube.sliceFrameShare is 0.05 to 1, cube.sliceMaxMilliseconds {SkyCubeLook.SliceLeastMilliseconds} to 50, cube.workerShare above 0 to 1");
 
         var galaxy = look.Galaxy;
         if (!(galaxy.Brightness is >= 0 and <= 1000))
@@ -115,6 +117,21 @@ internal sealed class SkyCubeLook
 
     /// <summary>Seconds a new bake takes to fade in over the last one.</summary>
     public float FadeSeconds { get; init; } = 1.5f;
+
+    /// <summary>The least a slice of a bake runs for, in milliseconds, however short the frames.</summary>
+    public const float SliceLeastMilliseconds = 0.25f;
+
+    /// <summary>
+    /// A bake is made in slices; a slice keeps its worker for this share of the frame's time, so the worker is free
+    /// again when the next frame hands out work.
+    /// </summary>
+    public float SliceFrameShare { get; init; } = 0.5f;
+
+    /// <summary>The longest a slice keeps its worker, in milliseconds, however long the frames.</summary>
+    public float SliceMaxMilliseconds { get; init; } = 6f;
+
+    /// <summary>The share of the workers that may have a slice of a bake at once; never all of them.</summary>
+    public float WorkerShare { get; init; } = 0.5f;
 }
 
 /// <summary>How a line of sight gathers the galaxy's light: the shape's matter glows and its dust dims.</summary>
