@@ -1218,7 +1218,7 @@ internal sealed partial class WorldView
                 _up = Vector3.Normalize(Vector3.Cross(Vector3.Cross(_forward, Vector3.UnitY), _forward));
                 _right = Vector3.Normalize(Vector3.Cross(_forward, _up));
             }
-            else if (gasView == "pair")
+            else if (gasView is "pair" or "pair-through")
             {
                 // The anchored cloud and the cloud of the other kind it overlaps, seen side on: the camera looks at the
                 // middle of the two centres across the line between them.
@@ -1233,6 +1233,15 @@ internal sealed partial class WorldView
                 var size = MathF.Max(cloud.HalfSize.X, partner.Cloud.HalfSize.X) + (float)(to - from).Length * 0.5f;
                 CameraPosition = middle + across * (size * (GasDistance ?? 1.6f));
                 _forward = -across;
+                if (gasView == "pair-through")
+                {
+                    // Along the line instead: from beyond the normal cloud, through it, at the cold one behind it.
+                    var coldFirst = cloud.Kind == GasCloudKind.Cold;
+                    var normal = coldFirst ? to : from;
+                    var normalHalf = coldFirst ? partner.Cloud.HalfSize.X : cloud.HalfSize.X;
+                    _forward = coldFirst ? -line : line;
+                    CameraPosition = normal - _forward * (normalHalf * (GasDistance ?? 1.5f));
+                }
                 _up = Vector3.Normalize(Vector3.Cross(Vector3.Cross(_forward, Vector3.UnitY), _forward));
                 _right = Vector3.Normalize(Vector3.Cross(_forward, _up));
             }

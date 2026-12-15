@@ -48,13 +48,15 @@ bool gasNearBolt(GasData gas, vec3 ray, float pixelAngle) {
     return false;
 }
 // A glint kept by the march of texel `texel` (gasGlintKept), as the second target holds it: where it is on the screen in
-// pixels from the texel's centre (xy), its view depth (z) and its brightness (w). Half floats keep a few pixels' offset
-// to a hundredth of a pixel, which a camera-relative point in metres would not.
+// pixels from the texel's centre (xy), its view depth in kilometres (z) and its brightness (w). Half floats keep a few
+// pixels' offset to a hundredth of a pixel, which a camera-relative point in metres would not. They end at 65,504, so
+// the depth is in kilometres: in metres a glint past 65.5 km, which a huge cloud reaches, was infinitely far.
+const float GasGlintDepthUnit=1000.0;
 vec4 gasHalfKeepGlint(sampler2D depths, ivec2 texel, vec4 kept) {
     float forward=dot(kept.xyz,frame.cameraForward.xyz);
     vec2 at=vec2(dot(kept.xyz,frame.cameraRight.xyz)/(frame.lens.x*frame.lens.y),-dot(kept.xyz,frame.cameraUp.xyz)/frame.lens.x)/forward;
     vec2 pixel=(at*0.5+0.5)*vec2(textureSize(depths,0));
-    return vec4(pixel-(vec2(texel)+0.5)*float(gasHalfScale()),forward,kept.w);
+    return vec4(pixel-(vec2(texel)+0.5)*float(gasHalfScale()),forward/GasGlintDepthUnit,kept.w);
 }
 // The ice glints around full-resolution pixel `pixel` that the half-resolution march kept, in front of view depth
 // `depth`, drawn for this pixel's own ray as the full march would. A glint near a block's edge may be kept by the
@@ -70,6 +72,7 @@ vec3 gasHalfGlints(sampler2D glints, sampler2D depths, ivec2 pixel, float depth,
         ivec2 texel=base+ivec2(k%3,k/3)-1;
         if(any(lessThan(texel,ivec2(0))) || any(greaterThanEqual(texel,size))) continue;
         vec4 kept=texelFetch(glints,texel,0);
+        kept.z*=GasGlintDepthUnit;
         if(kept.w<=0.0 || kept.z>depth) continue;
         vec3 at=vec3((vec2(texel)+0.5)*float(scale)+kept.xy,kept.z);
         bool same=false;
