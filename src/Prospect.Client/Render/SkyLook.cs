@@ -22,6 +22,9 @@ internal sealed class SkyLook
     /// <summary>Which sectors' stars are drawn as points, and how bright and large.</summary>
     public SkyStarLook Stars { get; init; } = new();
 
+    /// <summary>The unresolved stars the sky shader scatters over the far galaxy's light.</summary>
+    public SkyGrainLook Grain { get; init; } = new();
+
     private static readonly JsonSerializerOptions Options = new() { PropertyNameCaseInsensitive = true };
 
     private static SkyLook? _current;
@@ -55,24 +58,58 @@ internal sealed class SkyLook
         var galaxy = look.Galaxy;
         if (!(galaxy.Brightness is >= 0 and <= 1000))
             throw new InvalidDataException($"{path}: galaxy.brightness is 0 to 1000");
-        if (!Color(galaxy.ArmColor) || !Color(galaxy.CoreColor))
-            throw new InvalidDataException($"{path}: galaxy.armColor and galaxy.coreColor are three values of 0 to 4");
+        if (!Color(galaxy.DiscColor) || !Color(galaxy.WarmColor) || !Color(galaxy.ThinColor) || !Color(galaxy.YoungColor) || !Color(galaxy.GlowColor) || !Color(galaxy.CoreColor))
+            throw new InvalidDataException($"{path}: galaxy.discColor, warmColor, thinColor, youngColor, glowColor and coreColor are three values of 0 to 4");
         if (!(galaxy.CoreRadius is >= 0.01f and <= 1.25f) || !(galaxy.SlabThicknesses is >= 1 and <= 6))
             throw new InvalidDataException($"{path}: galaxy.coreRadius is 0.01 to 1.25, galaxy.slabThicknesses 1 to 6");
         if (!(galaxy.FirstStepSectors is >= 0.05f and <= 16) || !(galaxy.StepGrowth is >= 1 and <= 1.5f) || galaxy.MaxSteps is < 8 or > 512)
             throw new InvalidDataException($"{path}: galaxy.firstStepSectors is 0.05 to 16, galaxy.stepGrowth 1 to 1.5, galaxy.maxSteps 8 to 512");
         if (galaxy.TableSize is < 64 or > 2048)
             throw new InvalidDataException($"{path}: galaxy.tableSize is 64 to 2048");
+        if (galaxy.CoarseFactor is < 2 or > 16 || galaxy.TableSize / galaxy.CoarseFactor < 16)
+            throw new InvalidDataException($"{path}: galaxy.coarseFactor is 2 to 16, and leaves the coarse table 16 cells a side at least");
+        if (!(galaxy.CoarseStride is >= 0 and <= 100))
+            throw new InvalidDataException($"{path}: galaxy.coarseStride is 0 to 100");
+        if (!(galaxy.NearFromSectors is >= 0 and <= 50) || !(galaxy.NearToSectors > galaxy.NearFromSectors && galaxy.NearToSectors <= 100))
+            throw new InvalidDataException($"{path}: galaxy.nearFromSectors is 0 to 50, galaxy.nearToSectors above it to 100");
+        var structure = galaxy.Structure;
+        if (!(structure.WarpSectors is >= 0 and <= 50) || !(structure.WarpScaleSectors is >= 1 and <= 400) || !(structure.ArmWarpSectors is >= 0 and <= 50))
+            throw new InvalidDataException($"{path}: galaxy.structure: warpSectors is 0 to 50, warpScaleSectors 1 to 400, armWarpSectors 0 to 50");
+        if (!(structure.CloudSectors is >= 1 and <= 400) || !(structure.CloudContrast is >= 0 and <= 4) || !(structure.ThickCloudContrast is >= 0 and <= 4))
+            throw new InvalidDataException($"{path}: galaxy.structure: cloudSectors is 1 to 400, cloudContrast and thickCloudContrast 0 to 4");
+        if (!(structure.ThinShare is >= 0 and <= 1))
+            throw new InvalidDataException($"{path}: galaxy.structure: thinShare is 0 to 1");
+        if (!(structure.Young is >= 0 and <= 10) || !(structure.YoungBase is >= 0 and <= 1) || !(structure.CrestPower is >= 1 and <= 64))
+            throw new InvalidDataException($"{path}: galaxy.structure: young is 0 to 10, youngBase 0 to 1, crestPower 1 to 64");
+        if (!(structure.KnotSectors is >= 1 and <= 100) || !(structure.KnotThreshold is >= 0 and < 1) || !(structure.KnotGain is >= 0 and <= 100))
+            throw new InvalidDataException($"{path}: galaxy.structure: knotSectors is 1 to 100, knotThreshold 0 to under 1, knotGain 0 to 100");
+        if (!(structure.Glow is >= 0 and <= 10) || !(structure.GlowThreshold > structure.KnotThreshold && structure.GlowThreshold < 1))
+            throw new InvalidDataException($"{path}: galaxy.structure: glow is 0 to 10, glowThreshold above knotThreshold to under 1");
+        if (!(structure.InterArmWarmth is >= 0 and <= 1) || !(structure.WarmSectors is >= 1 and <= 400) || !(structure.WarmPatchiness is >= 0 and <= 1))
+            throw new InvalidDataException($"{path}: galaxy.structure: interArmWarmth is 0 to 1, warmSectors 1 to 400, warmPatchiness 0 to 1");
+        var bulge = galaxy.Bulge;
+        if (!(bulge.Radius is >= 0.01f and <= 0.5f) || !(bulge.Flattening is >= 0.1f and <= 1) || !(bulge.Brightness is >= 0 and <= 10) || !(bulge.Reach is >= 1 and <= 4))
+            throw new InvalidDataException($"{path}: galaxy.bulge: radius is 0.01 to 0.5, flattening 0.1 to 1, brightness 0 to 10, reach 1 to 4");
         var exposure = galaxy.Exposure;
         if (exposure.Samples is < 64 or > SkyExposureLook.MaxSamples || !(exposure.BrightestShare is > 0 and <= 0.5f) || !(exposure.Least is > 0 and <= 1000))
             throw new InvalidDataException($"{path}: galaxy.exposure: samples is 64 to {SkyExposureLook.MaxSamples}, brightestShare above 0 to 0.5, least above 0 to 1000");
         if (!(exposure.Black is > 0 and <= 1) || !(exposure.White > exposure.Black * 2f && exposure.White <= 100) || !(exposure.Curve is >= 0.5f and <= 6))
             throw new InvalidDataException($"{path}: galaxy.exposure: black is above 0 to 1, white more than twice black to 100, curve 0.5 to 6");
+        if (!(exposure.Headroom is >= 0 and <= 4))
+            throw new InvalidDataException($"{path}: galaxy.exposure: headroom is 0 to 4");
         var dust = galaxy.Dust;
         if (!(dust.Opacity is >= 0 and <= 10) || !(dust.Thickness is >= 0.02f and <= 2) || !(dust.PatchSectors is >= 0.5f and <= 200) || !(dust.Patchiness is >= 0 and <= 1))
             throw new InvalidDataException($"{path}: galaxy.dust: opacity is 0 to 10, thickness 0.02 to 2, patchSectors 0.5 to 200, patchiness 0 to 1");
         if (!(dust.WarpSectors is >= 0 and <= 20) || !(dust.WarpScaleSectors is >= 1 and <= 400))
             throw new InvalidDataException($"{path}: galaxy.dust: warpSectors is 0 to 20, warpScaleSectors 1 to 400");
+        if (!(dust.Lane is >= 0 and <= 50) || !(dust.LaneShift is >= -3.2f and <= 3.2f) || !(dust.LanePower is >= 1 and <= 64))
+            throw new InvalidDataException($"{path}: galaxy.dust: lane is 0 to 50, laneShift -3.2 to 3.2, lanePower 1 to 64");
+        if (!(dust.FilamentSectors is >= 1 and <= 100) || !(dust.Filaments is >= 0 and <= 1) || !(dust.FilamentPower is >= 0.5f and <= 8))
+            throw new InvalidDataException($"{path}: galaxy.dust: filamentSectors is 1 to 100, filaments 0 to 1, filamentPower 0.5 to 8");
+        if (!(dust.Diffuse is >= 0 and <= 10) || !(dust.Clouds is >= 0 and <= 100) || !(dust.CloudSectors is >= 1 and <= 200) || !(dust.CloudThreshold is >= 0 and < 1))
+            throw new InvalidDataException($"{path}: galaxy.dust: diffuse is 0 to 10, clouds 0 to 100, cloudSectors 1 to 200, cloudThreshold 0 to under 1");
+        if (!(dust.NearSectors >= galaxy.NearToSectors && dust.NearSectors <= 200))
+            throw new InvalidDataException($"{path}: galaxy.dust: nearSectors is the galaxy's nearToSectors to 200");
 
         var stars = look.Stars;
         if (stars.Max is < 1 or > StarCapacity || stars.SearchSectors is < 1 or > 64)
@@ -100,6 +137,12 @@ internal sealed class SkyLook
         foreach (var (name, brightness) in stars.Classes)
             if (string.IsNullOrWhiteSpace(name) || !(brightness is >= 0 and <= 1000))
                 throw new InvalidDataException($"{path}: stars.classes gives a star class's name a brightness of 0 to 1000");
+
+        var grain = look.Grain;
+        if (!(grain.CellDegrees is >= 0.02f and <= 2) || !(grain.Share is >= 0 and <= 1) || !(grain.SigmaPixels is >= 0.3f and <= 4))
+            throw new InvalidDataException($"{path}: grain.cellDegrees is 0.02 to 2, grain.share 0 to 1, grain.sigmaPixels 0.3 to 4");
+        if (!(grain.Spread is >= 0 and <= 0.9f))
+            throw new InvalidDataException($"{path}: grain.spread is 0 to 0.9");
         return look;
     }
 
@@ -140,14 +183,55 @@ internal sealed class SkyGalaxyLook
     /// <summary>The brightest the far galaxy is drawn: what light at <see cref="SkyExposureLook.White"/> and above is shown as.</summary>
     public float Brightness { get; init; } = 0.85f;
 
-    /// <summary>The colour of the disc and its arms.</summary>
-    public float[] ArmColor { get; init; } = [0.52f, 0.66f, 1f];
+    /// <summary>The colour of the disc's old stars, where they are not warm.</summary>
+    public float[] DiscColor { get; init; } = [0.52f, 0.66f, 1f];
 
-    /// <summary>The colour at the core.</summary>
+    /// <summary>The colour of old stars where they are warm: toward the core, and between the arms.</summary>
+    public float[] WarmColor { get; init; } = [1f, 0.8f, 0.58f];
+
+    /// <summary>The colour of the stars of the thin layer, in the plane among the dust.</summary>
+    public float[] ThinColor { get; init; } = [0.75f, 0.8f, 1f];
+
+    /// <summary>The colour of the young stars along the arms' crests.</summary>
+    public float[] YoungColor { get; init; } = [0.5f, 0.66f, 1f];
+
+    /// <summary>The colour of the glowing gas round the brightest knots of young stars.</summary>
+    public float[] GlowColor { get; init; } = [1f, 0.4f, 0.6f];
+
+    /// <summary>The colour of the bulge round the core.</summary>
     public float[] CoreColor { get; init; } = [1f, 0.86f, 0.62f];
 
-    /// <summary>Where the core's colour has given way to the arms', in disc radii from the centre.</summary>
+    /// <summary>Where the warmth of the core has given way to the disc's own, in disc radii from the centre.</summary>
     public float CoreRadius { get; init; } = 0.3f;
+
+    /// <summary>How the disc's light breaks up: star clouds, knots of young stars, warm and cool regions.</summary>
+    public SkyStructureLook Structure { get; init; } = new();
+
+    /// <summary>The bulge: a flattened ball of old stars round the core, thicker than the disc.</summary>
+    public SkyBulgeLook Bulge { get; init; } = new();
+
+    /// <summary>
+    /// How many cells of the table a cell of its coarse copy spans. A long step of a line of sight reads the coarse
+    /// copy, which holds the table averaged: a step reading the fine cells at its middle alone would land on another
+    /// knot each time the camera moved, and the far band would flicker from bake to bake.
+    /// </summary>
+    public int CoarseFactor { get; init; } = 4;
+
+    /// <summary>
+    /// Steps this long and longer, in sector edges, read the coarse table. Which step of a line of sight is that
+    /// long does not change as the camera moves within the disc, so the switch never moves from bake to bake.
+    /// </summary>
+    public float CoarseStride { get; init; } = 3;
+
+    /// <summary>
+    /// Within this many sector edges of the eye the disc and its dust give nothing to the far galaxy: that near, the
+    /// galaxy is the stars drawn as points. A table's cell is a sector across, and so near it would be a blurred
+    /// column across half the sky.
+    /// </summary>
+    public float NearFromSectors { get; init; } = 2;
+
+    /// <summary>From here on the disc and its dust give all they have; between, they come in by distance.</summary>
+    public float NearToSectors { get; init; } = 8;
 
     /// <summary>How many disc thicknesses above and below the plane a line of sight is followed.</summary>
     public float SlabThicknesses { get; init; } = 3;
@@ -160,7 +244,7 @@ internal sealed class SkyGalaxyLook
     /// <summary>The most steps along one line of sight.</summary>
     public int MaxSteps { get; init; } = 96;
 
-    /// <summary>Cells along a side of the table the galaxy's plane density is kept in while baking.</summary>
+    /// <summary>Cells along a side of the table the galaxy's plane light and dust are kept in while baking.</summary>
     public int TableSize { get; init; } = 768;
 
     /// <summary>How the gathered light is shown: how bright the sky is taken to be, and the curve.</summary>
@@ -202,6 +286,12 @@ internal sealed class SkyExposureLook
     /// the band a bright ridge and soft wings.
     /// </summary>
     public float Curve { get; init; } = 3f;
+
+    /// <summary>
+    /// How far over the galaxy's brightness light above white may still rise, as a share of it, rolling off as it
+    /// goes: the core keeps its shape as a bulge instead of flattening into one white plateau.
+    /// </summary>
+    public float Headroom { get; init; } = 0.5f;
 }
 
 /// <summary>Dust in the disc: a thinner layer than the stars that dims what lies behind it.</summary>
@@ -210,7 +300,7 @@ internal sealed class SkyDustLook
     /// <summary>How much a sector edge of path dims the light behind it where the galaxy's matter is 1.</summary>
     public float Opacity { get; init; } = 0.03f;
 
-    /// <summary>The dust layer's thickness as a share of the disc's.</summary>
+    /// <summary>The thickness of the thin layer, the dust's and the thin and young stars', as a share of the disc's.</summary>
     public float Thickness { get; init; } = 0.3f;
 
     /// <summary>The size of a dust patch, in sector edges.</summary>
@@ -227,6 +317,158 @@ internal sealed class SkyDustLook
 
     /// <summary>The length, in sector edges, over which the layer wanders.</summary>
     public float WarpScaleSectors { get; init; } = 40;
+
+    /// <summary>The dust spread evenly through the layer, where the matter is 1.</summary>
+    public float Diffuse { get; init; } = 0.3f;
+
+    /// <summary>
+    /// The dust in the lane along an arm's inner edge, where the matter is 1. The dark clouds' noise breaks it into
+    /// lengths: from a quarter of this to nearly twice it.
+    /// </summary>
+    public float Lane { get; init; } = 6;
+
+    /// <summary>The dust in the dark clouds at their thickest, where the matter is 1.</summary>
+    public float Clouds { get; init; } = 6;
+
+    /// <summary>The size of the dark clouds, in sector edges.</summary>
+    public float CloudSectors { get; init; } = 10;
+
+    /// <summary>The clouds' noise, 0 to 1, under which there is no dark cloud: higher, fewer and smaller clouds.</summary>
+    public float CloudThreshold { get; init; } = 0.5f;
+
+    /// <summary>
+    /// How far inside an arm's crest its dust lane lies, in radians of <c>GalaxyShape.ArmPhase</c>: positive is
+    /// toward the core.
+    /// </summary>
+    public float LaneShift { get; init; } = 0.6f;
+
+    /// <summary>How narrow the lane is: the power the arm's profile is raised to.</summary>
+    public float LanePower { get; init; } = 8;
+
+    /// <summary>The breadth of the dust's filaments, in sector edges.</summary>
+    public float FilamentSectors { get; init; } = 5;
+
+    /// <summary>How much of the dust is drawn into filaments: 0 none, 1 all of it.</summary>
+    public float Filaments { get; init; } = 0.8f;
+
+    /// <summary>How sharp the filaments are: the power their ridges are raised to.</summary>
+    public float FilamentPower { get; init; } = 2;
+
+    /// <summary>
+    /// The distance, in sector edges, by which the dust has come in in full, from the galaxy's
+    /// <see cref="SkyGalaxyLook.NearFromSectors"/>; never nearer than its <see cref="SkyGalaxyLook.NearToSectors"/>. A
+    /// line of sight a few degrees off the plane leaves the thin layer within a few sectors, so the dust that near is
+    /// what darkens the sky above and below the band: let in at full, each table cell of it stood as a dark column
+    /// across the whole band.
+    /// </summary>
+    public float NearSectors { get; init; } = 24;
+}
+
+/// <summary>
+/// How the disc's light breaks up. Every field is noise keyed by the galaxy's seed and evaluated in the galaxy's own
+/// plane, in sector edges from its centre, so it is the same from wherever it is seen and for every player.
+/// </summary>
+internal sealed class SkyStructureLook
+{
+    /// <summary>How far every field is pushed about, in sector edges, so that no field shows the lattice it is made on.</summary>
+    public float WarpSectors { get; init; } = 6;
+
+    /// <summary>The length over which that push changes, in sector edges.</summary>
+    public float WarpScaleSectors { get; init; } = 30;
+
+    /// <summary>How far the arms' crests, where the young stars and the dust lanes are, wander off the arms' line.</summary>
+    public float ArmWarpSectors { get; init; } = 4;
+
+    /// <summary>The size of the largest star clouds, in sector edges; each smaller octave is half of it.</summary>
+    public float CloudSectors { get; init; } = 24;
+
+    /// <summary>
+    /// The share of the stars' light (all but the young stars') that lies in the thin layer with the dust; the rest
+    /// is the thick disc, which reaches as far from the plane as the shape's own layers do.
+    /// </summary>
+    public float ThinShare { get; init; } = 0.5f;
+
+    /// <summary>How much the star clouds of the thin layer stand out from the gaps between them: 0 an even layer.</summary>
+    public float CloudContrast { get; init; } = 1f;
+
+    /// <summary>How much the same clouds show in the thick disc: 0 an even disc.</summary>
+    public float ThickCloudContrast { get; init; } = 0.3f;
+
+    /// <summary>The young stars' light along an arm's crest, against the old stars' light where the matter is 1.</summary>
+    public float Young { get; init; } = 0.6f;
+
+    /// <summary>The share of the young stars' light spread along a crest; the rest gathers in knots.</summary>
+    public float YoungBase { get; init; } = 0.25f;
+
+    /// <summary>How narrow an arm's crest is: the power its profile is raised to.</summary>
+    public float CrestPower { get; init; } = 6;
+
+    /// <summary>The size of the knots of young stars, in sector edges.</summary>
+    public float KnotSectors { get; init; } = 6;
+
+    /// <summary>The knot noise under which there is no knot, 0 to 1.</summary>
+    public float KnotThreshold { get; init; } = 0.5f;
+
+    /// <summary>How bright a knot is at the knot noise's top.</summary>
+    public float KnotGain { get; init; } = 4;
+
+    /// <summary>The glowing gas's light round the brightest knots, against the young stars'.</summary>
+    public float Glow { get; init; } = 0.6f;
+
+    /// <summary>The knot noise under which no gas glows: above <see cref="KnotThreshold"/>, so only the brightest knots glow.</summary>
+    public float GlowThreshold { get; init; } = 0.66f;
+
+    /// <summary>The share of the old stars' light that is warm midway between two arms.</summary>
+    public float InterArmWarmth { get; init; } = 0.5f;
+
+    /// <summary>The size of the warmer and cooler regions of the disc, in sector edges.</summary>
+    public float WarmSectors { get; init; } = 60;
+
+    /// <summary>How much those regions differ: 0 not at all.</summary>
+    public float WarmPatchiness { get; init; } = 0.6f;
+}
+
+/// <summary>The bulge: old stars in a flattened ball round the core, so the core stands above and below the band.</summary>
+internal sealed class SkyBulgeLook
+{
+    /// <summary>The ball's radius, where its light has fallen to a share of 1/e of its middle's, in disc radii.</summary>
+    public float Radius { get; init; } = 0.1f;
+
+    /// <summary>Its height against its breadth.</summary>
+    public float Flattening { get; init; } = 0.6f;
+
+    /// <summary>Its light at the middle, against the disc's where the matter is 1.</summary>
+    public float Brightness { get; init; } = 0.5f;
+
+    /// <summary>How many radii out the ball is followed; beyond it its light is taken as none.</summary>
+    public float Reach { get; init; } = 2.2f;
+}
+
+/// <summary>
+/// The unresolved stars of the far galaxy: the sky shader scatters a share of the baked light into points, one a
+/// cell of a fixed lattice on the sky, so the band reads as countless stars rather than a smooth glow. The lattice
+/// is fixed to the galaxy's axes and never moves with the camera.
+/// </summary>
+internal sealed class SkyGrainLook
+{
+    /// <summary>The side of a cell of the lattice, in degrees of sky.</summary>
+    public float CellDegrees { get; init; } = 0.2f;
+
+    /// <summary>The share of the baked light gathered into points; the rest stays a smooth glow.</summary>
+    public float Share { get; init; } = 0.6f;
+
+    /// <summary>The sigma of a point, in pixels.</summary>
+    public float SigmaPixels { get; init; } = 0.6f;
+
+    /// <summary>
+    /// How unequal the points are: 0 all alike, nearer 1 a few far brighter than the rest. A point's brightness
+    /// against the mean is (1 - spread) times a draw of 1/4096 to 1 to the power -spread, so the brightest is
+    /// 4096 to the spread times (1 - spread): 59 at 0.6.
+    /// </summary>
+    public float Spread { get; init; } = 0.6f;
+
+    /// <summary>Cells of the lattice along a cube face's side, as the sky shader reads it.</summary>
+    public float CellsPerFace => 90f / CellDegrees;
 }
 
 /// <summary>

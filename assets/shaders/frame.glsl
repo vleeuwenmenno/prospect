@@ -66,4 +66,6 @@ layout(set = 0, binding = 0) uniform Frame
                             // edges from which a star fades out, w the distance at which it is gone.
     vec4 skyStarLight;      // Stars: what is drawn is x times the shown brightness to the power y; z the width of a
                             // star's sharp core in pixels (its Gaussian's sigma); w how bright its halo is beside it.
+    vec4 skyGrain;          // The far galaxy's unresolved stars: x cells of their lattice along a cube face's side, y the
+                            // share of the baked light gathered into them, z a point's sigma in pixels, w how unequal.
 } frame;

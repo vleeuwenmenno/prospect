@@ -15,23 +15,69 @@
       "least": 2,
       "black": 0.07,
       "white": 2.5,
-      "curve": 3
+      "curve": 3,
+      "headroom": 0.5
     },
-    "armColor": [0.52, 0.66, 1.0],
-    "coreColor": [1.0, 0.86, 0.62],
+    "discColor": [0.6, 0.7, 1.0],
+    "warmColor": [1.0, 0.8, 0.56],
+    "thinColor": [0.78, 0.82, 1.0],
+    "youngColor": [0.45, 0.62, 1.0],
+    "glowColor": [1.0, 0.36, 0.55],
+    "coreColor": [1.0, 0.74, 0.46],
     "coreRadius": 0.3,
     "slabThicknesses": 2.6,
     "firstStepSectors": 0.4,
     "stepGrowth": 1.08,
     "maxSteps": 96,
     "tableSize": 1024,
+    "coarseFactor": 4,
+    "coarseStride": 3,
+    "nearFromSectors": 2,
+    "nearToSectors": 24,
+    "structure": {
+      "warpSectors": 6,
+      "warpScaleSectors": 30,
+      "armWarpSectors": 4,
+      "cloudSectors": 40,
+      "thinShare": 0.5,
+      "cloudContrast": 1.0,
+      "thickCloudContrast": 0.3,
+      "young": 1.0,
+      "youngBase": 0.25,
+      "crestPower": 6,
+      "knotSectors": 7,
+      "knotThreshold": 0.45,
+      "knotGain": 4,
+      "glow": 0.6,
+      "glowThreshold": 0.66,
+      "interArmWarmth": 0.5,
+      "warmSectors": 60,
+      "warmPatchiness": 0.6
+    },
+    "bulge": {
+      "radius": 0.07,
+      "flattening": 0.6,
+      "brightness": 0.5,
+      "reach": 2.2
+    },
     "dust": {
-      "opacity": 0.045,
-      "thickness": 0.22,
+      "opacity": 0.07,
+      "thickness": 0.15,
       "patchSectors": 14,
       "patchiness": 0.85,
-      "warpSectors": 1.6,
-      "warpScaleSectors": 40
+      "warpSectors": 1.2,
+      "warpScaleSectors": 20,
+      "diffuse": 0.3,
+      "lane": 4,
+      "clouds": 8,
+      "cloudSectors": 10,
+      "cloudThreshold": 0.5,
+      "laneShift": 0.6,
+      "lanePower": 8,
+      "filamentSectors": 5,
+      "filaments": 0.8,
+      "filamentPower": 2,
+      "nearSectors": 32
     }
   },
   "stars": {
@@ -64,5 +110,11 @@
       "White star": 1.35,
       "Blue giant": 2.6
     }
+  },
+  "grain": {
+    "cellDegrees": 0.1,
+    "share": 0.35,
+    "sigmaPixels": 0.6,
+    "spread": 0.45
   }
 }

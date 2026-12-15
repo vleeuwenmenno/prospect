@@ -133,12 +133,12 @@ internal sealed class SkyDome
     private Double3 _jobEye;
     private float _reference;
     private int _slices;
-    private int _tableNext, _tableDone;
+    private int _tableNext, _tableDone, _coarseNext, _coarseDone;
     private int _sampleNext, _samplesDone;
     // A face's rows are handed out from its own count, so a slice can keep to one face; see RunSlice.
     private readonly int[] _rowNext = new int[SkyCube.Faces];
     private int _unitsDone;
-    private volatile bool _tableReady, _referenceReady, _cancel;
+    private volatile bool _fineReady, _tableReady, _referenceReady, _cancel;
     // The set of stars under way has no worker because the bake's slices have every place; the frame sets it.
     private volatile bool _starWaits;
     private long _sliceTicks;
@@ -171,7 +171,7 @@ internal sealed class SkyDome
         _jobs = jobs;
         _staging = staging;
         _framesInFlight = framesInFlight;
-        _table = new GalaxyDensityTable(look.Galaxy.TableSize);
+        _table = new GalaxyDensityTable(look.Galaxy.TableSize, look.Galaxy.CoarseFactor);
         _samples = new float[look.Galaxy.Exposure.Samples];
         var size = look.Cube.FaceSize;
         _faceHalves = size * size * GalaxySkyBake.Channels;
@@ -197,13 +197,14 @@ internal sealed class SkyDome
             return;
         _compiled = true;
         const BindingFlags all = BindingFlags.DeclaredOnly | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static;
-        foreach (var type in (ReadOnlySpan<Type>)[typeof(GalaxyDensityTable), typeof(GalaxySkyBake), typeof(SkyStarBake), typeof(SkyDome), typeof(SliceJob), typeof(StarJob)])
-        {
-            RuntimeHelpers.RunClassConstructor(type.TypeHandle);
-            foreach (var method in type.GetMethods(all))
-                if (!method.IsAbstract && !method.ContainsGenericParameters)
-                    RuntimeHelpers.PrepareMethod(method.MethodHandle);
-        }
+        foreach (var outer in (ReadOnlySpan<Type>)[typeof(GalaxyDensityTable), typeof(GalaxySkyStructure), typeof(SkyCell), typeof(SkyLight), typeof(GalaxySkyBake), typeof(SkyStarBake), typeof(SkyDome)])
+            foreach (var type in (ReadOnlySpan<Type>)[outer, .. outer.GetNestedTypes(all)])
+            {
+                RuntimeHelpers.RunClassConstructor(type.TypeHandle);
+                foreach (var method in type.GetMethods(all))
+                    if (!method.IsAbstract && !method.ContainsGenericParameters)
+                        RuntimeHelpers.PrepareMethod(method.MethodHandle);
+            }
     }
 
     /// <summary>
@@ -362,7 +363,7 @@ internal sealed class SkyDome
         _jobAt = wanted;
         _jobEye = new Double3(wanted.X / galaxy.SectorSize, wanted.Y / galaxy.SectorSize, wanted.Z / galaxy.SectorSize);
         _cancel = false;
-        _tableNext = _tableDone = _sampleNext = _samplesDone = _unitsDone = 0;
+        _tableNext = _tableDone = _coarseNext = _coarseDone = _sampleNext = _samplesDone = _unitsDone = 0;
         Array.Clear(_rowNext);
         // Each slice starts on a face of its own.
         for (var i = 0; i < _sliceJobs.Length; i++)
@@ -370,6 +371,7 @@ internal sealed class SkyDome
         _referenceReady = false;
         // The table is filled once for a galaxy; a bake of the galaxy it holds starts with its exposure at once.
         _tableReady = _table.Holds(galaxy.Shape, galaxy.Seed, _look.Galaxy);
+        _fineReady = _tableReady;
         if (!_tableReady)
             _table.Begin(galaxy.Shape, galaxy.Seed, _look.Galaxy);
         _bakeWork = 0;
@@ -430,7 +432,7 @@ internal sealed class SkyDome
 
     /// <summary>Whether the bake under way has work no slice has taken yet, in the part of it that is being made.</summary>
     private bool WorkLeft() =>
-        !_tableReady ? Volatile.Read(ref _tableNext) < _table.Rows
+        !_tableReady ? !_fineReady ? Volatile.Read(ref _tableNext) < _table.Rows : Volatile.Read(ref _coarseNext) < _table.CoarseRows
         : !_referenceReady ? Volatile.Read(ref _sampleNext) < _samples.Length
         : RowsLeft();
 
@@ -610,7 +612,7 @@ internal sealed class SkyDome
         var until = started + Volatile.Read(ref _sliceTicks);
         var galaxy = _jobGalaxy!;
         var look = _look.Galaxy;
-        if (!_cancel && !_tableReady)
+        if (!_cancel && !_fineReady)
         {
             var rows = _table.Rows;
             do
@@ -619,14 +621,30 @@ internal sealed class SkyDome
                 if (row >= rows)
                     break;
                 _table.BuildRows(galaxy.Shape, galaxy.Seed, look, row, row + 1);
-                // Exactly one slice counts the last row, whichever row that is, and it alone closes the table.
+                // Exactly one slice counts the last row, whichever row that is, and it alone lets the coarse table
+                // be made from the fine one.
                 if (Interlocked.Increment(ref _tableDone) == rows)
+                    _fineReady = true;
+            }
+            while (!_cancel && Stopwatch.GetTimestamp() < until);
+        }
+
+        if (!_cancel && _fineReady && !_tableReady)
+        {
+            var rows = _table.CoarseRows;
+            while (!_cancel && Stopwatch.GetTimestamp() < until)
+            {
+                var row = Interlocked.Increment(ref _coarseNext) - 1;
+                if (row >= rows)
+                    break;
+                _table.BuildCoarseRows(row, row + 1);
+                // Likewise exactly one slice closes the table.
+                if (Interlocked.Increment(ref _coarseDone) == rows)
                 {
                     _table.Finish(galaxy.Shape, galaxy.Seed, look);
                     _tableReady = true;
                 }
             }
-            while (!_cancel && Stopwatch.GetTimestamp() < until);
         }
 
         if (_tableReady && !_referenceReady)

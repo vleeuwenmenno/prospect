@@ -17,12 +17,29 @@ Agreed 2026-12-15. More to see and find between the asteroid fields and the gas 
 - Chart the sector to see its diameter on the map card. Scan the rock for its ores.
 - See [world generation](../world-generation.md#rogue-giants) for placement and tuning.
 
+## Decided: the sky's structure
+
+- The core is a warm bulge that rises above the disc. It is light only: no rock matches it.
+- Structure (knots, lanes, clouds, warmth, glow) comes from the arms and the seed, never from where the camera is.
+
 ## Built: the sky
 
 What exists. Figures are client data in `content/visuals/sky.json`.
 
 - **Far galaxy.** Light gathered along each direction through `GalaxyShape.Density` and `LayerFalloff`, the shape
-  the map and the rock use. A dust lane dims it. Baked into a cube map on workers.
+  the map and the rock use. Baked into a cube map on workers.
+- **Structure.** The same matter, broken up by the galaxy's own arms and its seed:
+  - Young blue stars along each arm's crest, most in knots; a faint pink glow round the brightest knots.
+  - Dust lanes on each arm's inner edge, dark clouds and filaments, in a thin layer that wanders off the plane.
+  - Star clouds and gaps in the thin layer; older, warmer stars between the arms and toward the core.
+  - A warm bulge round the core that rises above the disc.
+  - Noise keyed by the seed in the galaxy's plane: the same for every player, fixed as you fly (half a sector
+    changes under 2 % of the light).
+- **Pink is not where the gas clouds are.** Clouds are 4 % of sectors everywhere, whatever the matter. The glow
+  follows the young knots instead.
+- **Near the eye** the glow and the dust fade out: the stars drawn as points are the galaxy there.
+- **Grain.** The background pass sprinkles unresolved stars over the band, a fixed pattern on the sky. Its mean is
+  the baked light, so the band keeps its brightness. Gone where a point would be smaller than a pixel.
 - **Stars.** The star of every sector near enough to show, each at a place inside its own sector, in its class's
   colour. At most 8,000; in the densest space about 6,900 are held.
 - **Exposure.** A bake is shown against how bright its own sky is: the mean of its brightest 1 % of directions.
@@ -35,14 +52,15 @@ What exists. Figures are client data in `content/visuals/sky.json`.
 - **Jumping.** One bake and one set of stars for where the jump ends, made while the drive charges. They are
   swapped in while the tunnel hides the sky, so the far side's sky is there the moment it opens. Through a wormhole
   or a rift they are swapped in while the exit is still a point. Nothing is baked for the way.
-- **Cost.** A frame reads one cube map and draws the stars. Nothing is worked out per pixel.
+- **Cost.** A frame reads one cube map, adds the grain (four hashed points, no texture) and draws the stars.
+  A bake costs 3–10 % more worker time than the smooth sky inside the disc, about 28 % more from above. Its tables
+  are built once a galaxy: about half a second more on one core, the first bake only.
 - **Workers.** A bake is made in slices of a few milliseconds on at most half the workers, never all of them,
   so nothing else waits behind it. One no longer wanted is dropped.
 - **The sector's own star** is still the sun: light and disc as before, from the sector's star class.
 
 Not built, and not decided:
 
-- A core that glows taller than the disc. The generated disc is thin, so the band is thin toward the core.
 - A star as a place. A sector's star is a point until you enter its sector, then the sun at no distance.
 
 ## Decided: things
@@ -80,8 +98,7 @@ Not decided. Ask; do not guess and build.
 
 Not decided. Ask; do not guess and build.
 
-1. The core: as thin as the generated disc (built), or a taller glow that no rock matches.
-2. Where a sector's star is. The sky puts it at a place of its own inside the sector; the sun's direction in that
+1. Where a sector's star is. The sky puts it at a place of its own inside the sector; the sun's direction in that
    sector is a separate draw. Leaving a sector, its star appears as a point somewhere else than the sun was.
-3. How bright one star is beside another of its class. The sky draws it from the seed on the client; nothing else
+2. How bright one star is beside another of its class. The sky draws it from the seed on the client; nothing else
    in the game knows it.

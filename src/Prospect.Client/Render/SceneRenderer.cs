@@ -137,6 +137,12 @@ internal struct FrameConstants
     /// beside the core's.
     /// </summary>
     public float4 SkyStarLight;
+
+    /// <summary>
+    /// The far galaxy's unresolved stars (<c>SkyGrainLook</c>): x cells of their lattice along a cube face's side, y
+    /// the share of the baked light gathered into them, z a point's sigma in pixels, w how unequal they are.
+    /// </summary>
+    public float4 SkyGrain;
 }
 
 /// <summary>The second cloud of each overlapping pair, <see cref="Capacity"/> at most; matches <c>frame.glsl</c>.</summary>

@@ -1,5 +1,7 @@
 using System.Numerics;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using System.Runtime.Intrinsics;
 using Brutal.Numerics;
 using Prospect.Client.Render;
 using Prospect.Game.World;
@@ -48,35 +50,35 @@ internal static class SkyCube
 }
 
 /// <summary>
-/// The galaxy's matter in its plane, tabulated from <see cref="GalaxyShape.Density"/>, and how it thins away from
-/// the plane, from <see cref="GalaxyShape.LayerFalloff(float)"/>: the shape the map shows and rock is placed by,
-/// kept in tables because the sky reads it tens of millions of times for one bake. Beside the matter it keeps the
-/// dust: the same matter in patches (<see cref="GalaxySkyBake.Patches"/>), so a line of sight reads both from one
-/// place. Built on a worker; its arrays are made once.
+/// The galaxy's light and dust in its plane (<see cref="GalaxySkyStructure"/>, from the shape's own matter
+/// <see cref="GalaxyShape.Density"/> and arms), and how the disc thins away from the plane
+/// (<see cref="GalaxyShape.LayerFalloff(float)"/>): kept in tables because the sky reads them tens of millions of
+/// times for one bake. Two of them: the fine table, and a coarse copy of it, averaged, for the long steps far along a
+/// line of sight. Built on workers; its arrays are made once.
 /// </summary>
 internal sealed class GalaxyDensityTable
 {
     private const int FalloffSteps = 512;
+    // A cell takes eight floats, one of them unused, so its corner of a lookup is one load of 256 bits.
+    private const int Values = 8;
 
-    private readonly int _size;
-    // Three values a cell: the matter, the dust, and how far from the plane the dust's layer lies there.
-    private const int Values = 3;
-    private readonly float[] _cells;
+    private readonly Grid _fine;
+    private readonly Grid _coarse;
     private readonly float[] _falloff = new float[FalloffSteps + 2];
     // The falloff added up from the plane to each entry's height, in sectors.
     private readonly float[] _thick = new float[FalloffSteps + 2];
     private float _reach;
-    private float _cellsPerSector;
     private float _falloffPerSector;
-    private float _radius, _centerX, _centerY, _centerZ, _thickness, _winding, _slab, _patchSectors, _patchiness, _warpSectors, _warpScale;
+    private float _radius, _centerX, _centerY, _centerZ, _thickness, _winding;
     private int _arms;
+    private SkyGalaxyLook? _look;
     private ulong _seed;
     private bool _built;
 
-    public GalaxyDensityTable(int size)
+    public GalaxyDensityTable(int size, int coarseFactor = 4)
     {
-        _size = size;
-        _cells = new float[size * size * Values];
+        _fine = new Grid(size);
+        _coarse = new Grid(Math.Max(2, size / coarseFactor));
     }
 
     /// <summary>The height above or below the plane, in sectors, beyond which <see cref="Falloff"/> is taken as nothing.</summary>
@@ -85,68 +87,87 @@ internal sealed class GalaxyDensityTable
     /// <summary>The distance from the galaxy's axis, in sectors, beyond which there is no matter.</summary>
     public float Reach => _reach;
 
-    /// <summary>Whether the table holds this shape and this dust, followed that many thicknesses from the plane.</summary>
+    /// <summary>Whether the table holds this shape, this seed and this look.</summary>
     public bool Holds(GalaxyShape shape, ulong seed, SkyGalaxyLook look) =>
         _built && _radius == shape.Radius && _centerX == shape.Center.X && _centerY == shape.Center.Y && _centerZ == shape.Center.Z
-        && _thickness == shape.Thickness && _winding == shape.Winding && _arms == shape.Arms && _slab == look.SlabThicknesses
-        && _seed == seed && _patchSectors == look.Dust.PatchSectors && _patchiness == look.Dust.Patchiness
-        && _warpSectors == look.Dust.WarpSectors && _warpScale == look.Dust.WarpScaleSectors;
+        && _thickness == shape.Thickness && _winding == shape.Winding && _arms == shape.Arms && _seed == seed && ReferenceEquals(_look, look);
 
-    /// <summary>Rows of cells <see cref="BuildRows"/> fills between <see cref="Begin"/> and <see cref="Finish"/>.</summary>
-    public int Rows => _size;
+    /// <summary>Rows of the fine table <see cref="BuildRows"/> fills between <see cref="Begin"/> and <see cref="Finish"/>.</summary>
+    public int Rows => _fine.Size;
 
-    /// <summary>Fills the tables for a shape and a seed's dust, unless they hold them already. Takes no memory.</summary>
+    /// <summary>Rows of the coarse table <see cref="BuildCoarseRows"/> fills once every row of the fine one is.</summary>
+    public int CoarseRows => _coarse.Size;
+
+    /// <summary>Fills the tables for a shape, a seed and a look, unless they hold them already. Takes no memory.</summary>
     public void Build(GalaxyShape shape, ulong seed, SkyGalaxyLook look)
     {
         if (Holds(shape, seed, look))
             return;
         Begin(shape, seed, look);
-        BuildRows(shape, seed, look, 0, _size);
+        BuildRows(shape, seed, look, 0, Rows);
+        BuildCoarseRows(0, CoarseRows);
         Finish(shape, seed, look);
     }
 
     /// <summary>
-    /// Starts the tables for a shape and a seed's dust: from here they hold nothing until <see cref="Finish"/>.
-    /// Every row is then filled with <see cref="BuildRows"/>, in any order and by any thread, a row by one of them.
+    /// Starts the tables for a shape, a seed and a look: from here they hold nothing until <see cref="Finish"/>.
+    /// Every row of the fine table is then filled with <see cref="BuildRows"/>, then every row of the coarse one with
+    /// <see cref="BuildCoarseRows"/>; the rows of each in any order and by any thread, a row by one of them.
     /// </summary>
     public void Begin(GalaxyShape shape, ulong seed, SkyGalaxyLook look)
     {
         _built = false;
         // GalaxyShape.Density is nothing beyond a radius and a quarter; one more cell keeps the table's rim at zero.
         _reach = shape.Radius * 1.25f;
-        _cellsPerSector = (_size - 1) / Span;
+        var span = _reach * 2f * (1f + 2f / _fine.Size);
+        _fine.Span(span);
+        _coarse.Span(span);
     }
 
-    private float Span => _reach * 2f * (1f + 2f / _size);
-
-    /// <summary>Fills rows <paramref name="from"/> up to <paramref name="to"/> of the plane's cells. Takes no memory.</summary>
+    /// <summary>Fills rows <paramref name="from"/> up to <paramref name="to"/> of the fine table. Takes no memory.</summary>
     // Compiled in full at once, like every loop of the sky a worker runs: a method the runtime first compiles
     // quickly is compiled again in the middle of its loop, on the worker running it, and that takes managed memory.
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public void BuildRows(GalaxyShape shape, ulong seed, SkyGalaxyLook look, int from, int to)
     {
-        var span = Span;
-        var dust = look.Dust;
-        var patchScale = 1f / dust.PatchSectors;
-        var warpScale = 1f / dust.WarpScaleSectors;
+        var grid = _fine;
         for (var j = from; j < to; j++)
-            for (var i = 0; i < _size; i++)
+            for (var i = 0; i < grid.Size; i++)
             {
-                var x = i / _cellsPerSector - span * 0.5f;
-                var z = j / _cellsPerSector - span * 0.5f;
+                var x = grid.Node(i);
+                var z = grid.Node(j);
                 var density = shape.Density(shape.Center.X + x, shape.Center.Z + z);
-                var at = (j * _size + i) * Values;
-                _cells[at] = density;
-                _cells[at + 1] = density > 0f ? density * (1f - dust.Patchiness + 2f * dust.Patchiness * GalaxySkyBake.Patches(seed, x * patchScale, z * patchScale)) : 0f;
-                _cells[at + 2] = dust.WarpSectors * (GalaxySkyBake.Patches(seed ^ 0x3C6EF372FE94F82BUL, x * warpScale, z * warpScale) * 2f - 1f);
+                grid.Set(i, j, GalaxySkyStructure.At(shape, seed, look, x, z, density));
             }
     }
 
-    /// <summary>Ends what <see cref="Begin"/> started, once every row is filled: the tables hold the shape from here.</summary>
+    /// <summary>
+    /// Fills rows <paramref name="from"/> up to <paramref name="to"/> of the coarse table, each cell the fine table
+    /// averaged over the coarse cell's breadth. Every row of the fine table must be filled. Takes no memory.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
+    public void BuildCoarseRows(int from, int to)
+    {
+        var grid = _coarse;
+        var quarter = grid.Cell * 0.25f;
+        for (var j = from; j < to; j++)
+            for (var i = 0; i < grid.Size; i++)
+            {
+                var x = grid.Node(i);
+                var z = grid.Node(j);
+                var sum = default(SkyCell);
+                for (var b = -1.5f; b < 2f; b += 1f)
+                    for (var a = -1.5f; a < 2f; a += 1f)
+                        if (_fine.Sample(x + a * quarter, z + b * quarter, out var cell))
+                            Add(ref sum, cell, 1f / 16f);
+                grid.Set(i, j, sum);
+            }
+    }
+
+    /// <summary>Ends what <see cref="Begin"/> started, once every row of both tables is filled: they hold the shape from here.</summary>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public void Finish(GalaxyShape shape, ulong seed, SkyGalaxyLook look)
     {
-        var dust = look.Dust;
         SlabHeight = shape.Thickness * look.SlabThicknesses;
         _falloffPerSector = FalloffSteps / SlabHeight;
         for (var i = 0; i <= FalloffSteps; i++)
@@ -159,50 +180,42 @@ internal sealed class GalaxyDensityTable
             _thick[i] = _thick[i - 1] + (_falloff[i - 1] + _falloff[i]) * 0.5f / _falloffPerSector;
 
         (_radius, _centerX, _centerY, _centerZ) = (shape.Radius, shape.Center.X, shape.Center.Y, shape.Center.Z);
-        (_thickness, _winding, _arms, _slab) = (shape.Thickness, shape.Winding, shape.Arms, look.SlabThicknesses);
-        (_seed, _patchSectors, _patchiness) = (seed, dust.PatchSectors, dust.Patchiness);
-        (_warpSectors, _warpScale) = (dust.WarpSectors, dust.WarpScaleSectors);
+        (_thickness, _winding, _arms) = (shape.Thickness, shape.Winding, shape.Arms);
+        (_seed, _look) = (seed, look);
         _built = true;
     }
 
     /// <summary>
-    /// The plane's matter, its dust, and the height in sectors of the middle of the dust's layer, at a point given in
-    /// sectors from the galaxy's centre, between the table's entries. False, with all zero, outside the table.
+    /// The plane's cell at a point given in sectors from the galaxy's centre, between the table's entries, from the
+    /// fine table or, if <paramref name="coarse"/>, the coarse one. False, with all zero, outside the table.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public bool Sample(float x, float z, out float density, out float dust, out float lift)
-    {
-        var half = (_size - 1) * 0.5f;
-        var u = x * _cellsPerSector + half;
-        var v = z * _cellsPerSector + half;
-        if (!(u >= 0f && v >= 0f && u < _size - 1 && v < _size - 1))
-        {
-            density = dust = lift = 0f;
-            return false;
-        }
+    public bool Sample(float x, float z, bool coarse, out SkyCell cell) => (coarse ? _coarse : _fine).Sample(x, z, out cell);
 
-        var (i, j) = ((int)u, (int)v);
-        var (fu, fv) = (u - i, v - j);
-        var at = (j * _size + i) * Values;
-        var up = at + _size * Values;
-        var cells = _cells;
-        var low = cells[at] + (cells[at + Values] - cells[at]) * fu;
-        var high = cells[up] + (cells[up + Values] - cells[up]) * fu;
-        density = low + (high - low) * fv;
-        low = cells[at + 1] + (cells[at + Values + 1] - cells[at + 1]) * fu;
-        high = cells[up + 1] + (cells[up + Values + 1] - cells[up + 1]) * fu;
-        dust = low + (high - low) * fv;
-        low = cells[at + 2] + (cells[at + Values + 2] - cells[at + 2]) * fu;
-        high = cells[up + 2] + (cells[up + Values + 2] - cells[up + 2]) * fu;
-        lift = low + (high - low) * fv;
-        return true;
+    /// <summary>The fine table's cell at a point given in sectors from the galaxy's centre.</summary>
+    public SkyCell Cell(float x, float z)
+    {
+        _fine.Sample(x, z, out var cell);
+        return cell;
     }
 
-    /// <summary>The plane's matter at a point given in sectors from the galaxy's centre.</summary>
-    public float Density(float x, float z)
+    /// <summary>The coarse table's cell at a point given in sectors from the galaxy's centre.</summary>
+    public SkyCell CoarseCell(float x, float z)
     {
-        Sample(x, z, out var density, out _, out _);
-        return density;
+        _coarse.Sample(x, z, out var cell);
+        return cell;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void Add(ref SkyCell sum, in SkyCell cell, float weight)
+    {
+        sum.Disc += cell.Disc * weight;
+        sum.Warm += cell.Warm * weight;
+        sum.Young += cell.Young * weight;
+        sum.Glow += cell.Glow * weight;
+        sum.Dust += cell.Dust * weight;
+        sum.Lift += cell.Lift * weight;
+        sum.Thin += cell.Thin * weight;
     }
 
     /// <summary>
@@ -245,6 +258,93 @@ internal sealed class GalaxyDensityTable
         var i = (int)f;
         return _falloff[i] + (_falloff[i + 1] - _falloff[i]) * (f - i);
     }
+
+    /// <summary>One square table of cells over the galaxy's plane, its nodes evenly spaced across a span.</summary>
+    private sealed class Grid(int size)
+    {
+        private readonly float[] _cells = new float[size * size * Values];
+        private float _perSector;
+        private float _half;
+
+        public int Size { get; } = size;
+
+        /// <summary>The distance between two nodes, in sectors.</summary>
+        public float Cell => 1f / _perSector;
+
+        public void Span(float span)
+        {
+            _perSector = (Size - 1) / span;
+            _half = (Size - 1) * 0.5f;
+        }
+
+        /// <summary>Where node <paramref name="i"/> lies along either axis, in sectors from the galaxy's centre.</summary>
+        public float Node(int i) => (i - _half) / _perSector;
+
+        public void Set(int i, int j, in SkyCell cell)
+        {
+            var at = (j * Size + i) * Values;
+            var cells = _cells;
+            cells[at] = cell.Disc;
+            cells[at + 1] = cell.Warm;
+            cells[at + 2] = cell.Young;
+            cells[at + 3] = cell.Glow;
+            cells[at + 4] = cell.Dust;
+            cells[at + 5] = cell.Lift;
+            cells[at + 6] = cell.Thin;
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public bool Sample(float x, float z, out SkyCell cell)
+        {
+            var u = x * _perSector + _half;
+            var v = z * _perSector + _half;
+            if (!(u >= 0f && v >= 0f && u < Size - 1 && v < Size - 1))
+            {
+                cell = default;
+                return false;
+            }
+
+            var (i, j) = ((int)u, (int)v);
+            var (fu, fv) = (u - i, v - j);
+            var at = (nuint)((j * Size + i) * Values);
+            var up = at + (nuint)(Size * Values);
+            ref var cells = ref MemoryMarshal.GetArrayDataReference(_cells);
+            // The four corners a lookup is made of, all six values of each at once.
+            var a = Vector256.LoadUnsafe(ref cells, at);
+            var b = Vector256.LoadUnsafe(ref cells, at + Values);
+            var c = Vector256.LoadUnsafe(ref cells, up);
+            var d = Vector256.LoadUnsafe(ref cells, up + Values);
+            var across = Vector256.Create(fu);
+            var low = a + (b - a) * across;
+            var high = c + (d - c) * across;
+            var mixed = low + (high - low) * Vector256.Create(fv);
+            cell.Disc = mixed.GetElement(0);
+            cell.Warm = mixed.GetElement(1);
+            cell.Young = mixed.GetElement(2);
+            cell.Glow = mixed.GetElement(3);
+            cell.Dust = mixed.GetElement(4);
+            cell.Lift = mixed.GetElement(5);
+            cell.Thin = mixed.GetElement(6);
+            return true;
+        }
+    }
+}
+
+/// <summary>The light one line of sight gathers, by the kind of what gave it: each kind has its own colour.</summary>
+internal struct SkyLight
+{
+    /// <summary>The thick disc's stars, the cool part and the warm part; the thin layer's; young stars; glowing gas; the bulge.</summary>
+    public float Disc, Warm, Thin, Young, Glow, Core;
+
+    /// <summary>All of it, whatever its colour: what the sky's brightness is measured in.</summary>
+    public readonly float Total => Disc + Warm + Thin + Young + Glow + Core;
+
+    /// <summary>All of it in colour.</summary>
+    public readonly Vector3 Color(SkyGalaxyLook look) =>
+        Of(look.DiscColor) * Disc + Of(look.WarmColor) * Warm + Of(look.ThinColor) * Thin + Of(look.YoungColor) * Young + Of(look.GlowColor) * Glow
+        + Of(look.CoreColor) * Core;
+
+    private static Vector3 Of(float[] color) => new(color[0], color[1], color[2]);
 }
 
 /// <summary>
@@ -290,8 +390,7 @@ internal static class GalaxySkyBake
             var y = 1f - (2f * i + 1f) / count;
             var r = MathF.Sqrt(MathF.Max(0f, 1f - y * y));
             var (sin, cos) = MathF.SinCos(turn * i);
-            var (arm, core) = Gather(table, shape, look, eye, new Vector3(r * cos, y, r * sin));
-            scratch[i] = arm + core;
+            scratch[i] = Gather(table, shape, look, eye, new Vector3(r * cos, y, r * sin)).Total;
         }
     }
 
@@ -338,35 +437,12 @@ internal static class GalaxySkyBake
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public static void Strip(GalaxyDensityTable table, GalaxyShape shape, SkyGalaxyLook look, Double3 camera, float reference, int face, int size, int row, int from, int to, Span<Half> texels)
     {
-        var eye = new Vector3((float)(camera.X - shape.Center.X), (float)(camera.Y - shape.Center.Y), (float)(camera.Z - shape.Center.Z));
-        var arm = new Vector3(look.ArmColor[0], look.ArmColor[1], look.ArmColor[2]);
-        var core = new Vector3(look.CoreColor[0], look.CoreColor[1], look.CoreColor[2]);
-        var exposure = look.Exposure;
-        var black = exposure.Black * reference;
-        var perLog = 1f / MathF.Log(exposure.White / exposure.Black);
+        var eye = Eye(shape, camera);
         var t = (row + 0.5f) / size * 2f - 1f;
         for (var column = from; column < to; column++)
         {
             var s = (column + 0.5f) / size * 2f - 1f;
-            var direction = Vector3.Normalize(SkyCube.Direction(face, s, t));
-            var (armLight, coreLight) = Gather(table, shape, look, eye, direction);
-            var color = Vector3.Zero;
-            var gathered = armLight + coreLight;
-            if (gathered > black)
-            {
-                // Along the plane a line of sight gathers hundreds of sectors of matter, straight through the
-                // disc about ten, and away from the band next to nothing. Shown by doublings of light over a
-                // black floor set by how bright this sky is, the band reads from inside with dark sky beside it,
-                // and the spiral reads from above with dark between its arms. The colour is kept.
-                var share = MathF.Min(1f, MathF.Log(gathered / black) * perLog);
-                var scale = look.Brightness * MathF.Pow(share, exposure.Curve) / gathered;
-                // Never more than a half float holds, and never a figure that is not one: either would be a white
-                // or a black hole in the sky for as long as the bake shows.
-                color = Vector3.Clamp((arm * armLight + core * coreLight) * scale, Vector3.Zero, new Vector3(Brightest));
-                if (float.IsNaN(color.X + color.Y + color.Z))
-                    color = Vector3.Zero;
-            }
-
+            var color = Shade(table, shape, look, eye, reference, Vector3.Normalize(SkyCube.Direction(face, s, t)));
             var at = (row * size + column) * Channels;
             texels[at] = (Half)color.X;
             texels[at + 1] = (Half)color.Y;
@@ -375,13 +451,50 @@ internal static class GalaxySkyBake
         }
     }
 
+    /// <summary>The eye in sectors from the galaxy's centre, from a camera in sectors in the galaxy's coordinates.</summary>
+    public static Vector3 Eye(GalaxyShape shape, Double3 camera) =>
+        new((float)(camera.X - shape.Center.X), (float)(camera.Y - shape.Center.Y), (float)(camera.Z - shape.Center.Z));
+
     /// <summary>
-    /// The light one line of sight gathers, as the disc's part and the core's part, before colour. The line is cut
-    /// to where the galaxy has matter (a slab about its plane inside a cylinder about its axis) and walked in steps
-    /// that grow with distance: fine where the eye is, coarse far off where a step is small on the sky.
+    /// The colour the sky is drawn with in one direction, seen from <paramref name="eye"/> (sectors from the galaxy's
+    /// centre) against a sky of brightness <paramref name="reference"/>: what a texel of a bake holds.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
-    public static (float Arm, float Core) Gather(GalaxyDensityTable table, GalaxyShape shape, SkyGalaxyLook look, Vector3 eye, Vector3 direction)
+    public static Vector3 Shade(GalaxyDensityTable table, GalaxyShape shape, SkyGalaxyLook look, Vector3 eye, float reference, Vector3 direction)
+    {
+        var exposure = look.Exposure;
+        var black = exposure.Black * reference;
+        var light = Gather(table, shape, look, eye, direction);
+        var gathered = light.Total;
+        if (!(gathered > black))
+            return Vector3.Zero;
+
+        // Along the plane a line of sight gathers hundreds of sectors of matter, straight through the disc about
+        // ten, and away from the band next to nothing. Shown by doublings of light over a black floor set by how
+        // bright this sky is, the band reads from inside with dark sky beside it, and the spiral reads from above
+        // with dark between its arms. The colour is kept. Light above white rolls on into the headroom rather than
+        // stopping there, so the core is a bulge with a brightest middle, not a white plateau.
+        var share = MathF.Log(gathered / black) / MathF.Log(exposure.White / exposure.Black);
+        var shown = MathF.Pow(share, exposure.Curve);
+        if (shown > 1f && exposure.Headroom > 0f)
+            shown = 1f + exposure.Headroom * (1f - MathF.Exp(-(shown - 1f) / exposure.Headroom));
+        else
+            shown = MathF.Min(shown, 1f);
+        var scale = look.Brightness * shown / gathered;
+        // Never more than a half float holds, and never a figure that is not one: either would be a white or a
+        // black hole in the sky for as long as the bake shows.
+        var color = Vector3.Clamp(light.Color(look) * scale, Vector3.Zero, new Vector3(Brightest));
+        return float.IsNaN(color.X + color.Y + color.Z) ? Vector3.Zero : color;
+    }
+
+    /// <summary>
+    /// The light one line of sight gathers, by kind, before colour. The line is cut to where the galaxy has light
+    /// (a slab about its plane inside a cylinder about its axis, and the bulge round its core) and walked in steps
+    /// that grow with distance: fine where the eye is, coarse far off where a step is small on the sky. A long step
+    /// reads the coarse table, so where its middle falls does not pick out one knot or another.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
+    public static SkyLight Gather(GalaxyDensityTable table, GalaxyShape shape, SkyGalaxyLook look, Vector3 eye, Vector3 direction)
     {
         var from = 0f;
         var to = float.MaxValue;
@@ -394,7 +507,7 @@ internal static class GalaxySkyBake
             to = MathF.Min(to, MathF.Max(a, b));
         }
         else if (MathF.Abs(eye.Y) >= height)
-            return default;
+            to = -1f;
 
         var flat = direction.X * direction.X + direction.Z * direction.Z;
         var out2 = eye.X * eye.X + eye.Z * eye.Z - table.Reach * table.Reach;
@@ -403,27 +516,61 @@ internal static class GalaxySkyBake
             var along = eye.X * direction.X + eye.Z * direction.Z;
             var inside = along * along - flat * out2;
             if (inside <= 0f)
-                return default;
-            var root = MathF.Sqrt(inside);
-            from = MathF.Max(from, (-along - root) / flat);
-            to = MathF.Min(to, (-along + root) / flat);
+                to = -1f;
+            else
+            {
+                var root = MathF.Sqrt(inside);
+                from = MathF.Max(from, (-along - root) / flat);
+                to = MathF.Min(to, (-along + root) / flat);
+            }
         }
         else if (out2 >= 0f)
-            return default;
+            to = -1f;
+
+        // The bulge: a ball flattened along the axis, which reaches above and below the slab.
+        var bulge = look.Bulge;
+        var bulgeRadius = bulge.Radius * shape.Radius;
+        var squash = 1f / bulge.Flattening;
+        var perRadius2 = 1f / (bulgeRadius * bulgeRadius);
+        var bulgeReach2 = bulge.Reach * bulge.Reach;
+        var hasBulge = false;
+        if (bulge.Brightness > 0f)
+        {
+            // In the ball's own units, where it is round: |eye + t direction|^2 = reach^2.
+            var (ey, dy) = (eye.Y * squash, direction.Y * squash);
+            var qa = (direction.X * direction.X + dy * dy + direction.Z * direction.Z) * perRadius2;
+            var qb = (eye.X * direction.X + ey * dy + eye.Z * direction.Z) * perRadius2;
+            var qc = (eye.X * eye.X + ey * ey + eye.Z * eye.Z) * perRadius2 - bulgeReach2;
+            var inside = qb * qb - qa * qc;
+            if (inside > 0f)
+            {
+                var root = MathF.Sqrt(inside);
+                var (enter, leave) = (MathF.Max(0f, (-qb - root) / qa), (-qb + root) / qa);
+                if (leave > enter)
+                {
+                    hasBulge = true;
+                    if (to > from)
+                        (from, to) = (MathF.Min(from, enter), MathF.Max(to, leave));
+                    else
+                        (from, to) = (enter, leave);
+                }
+            }
+        }
 
         if (!(to > from))
             return default;
 
         var dust = look.Dust;
         var dustHeight = 1f / dust.Thickness;
-        var coreRadius = look.CoreRadius * shape.Radius;
-        var coreRadius2 = coreRadius * coreRadius;
+        var coarseStride = look.CoarseStride;
+        var nearFrom = look.NearFromSectors;
+        var perNear = 1f / (look.NearToSectors - look.NearFromSectors);
+        var perDustNear = 1f / (dust.NearSectors - look.NearFromSectors);
         var length = to - from;
         var step = look.FirstStepSectors;
         var done = 0f;
         var clear = 1f;
-        var arm = 0f;
-        var core = 0f;
+        var light = default(SkyLight);
         for (var i = 0; i < look.MaxSteps && done < length; i++)
         {
             // The last step allowed takes whatever is left, so the far end of a long line is never cut off.
@@ -432,64 +579,48 @@ internal static class GalaxySkyBake
             var low = eye.Y + direction.Y * (from + done);
             done += stride;
             step *= look.StepGrowth;
-            if (!table.Sample(at.X, at.Z, out var density, out var dusty, out var lift) || density <= 0f)
-                continue;
             var high = low + direction.Y * stride;
             var seen = clear;
-            var depth = dust.Opacity * dusty * table.Between((low - lift) * dustHeight, (high - lift) * dustHeight) * stride;
-            if (depth > 1e-4f)
+            // Near the eye the galaxy is the stars drawn as points and the sectors flown through, not a glow: what lies
+            // there comes in over a stretch of distance, the dust with it.
+            var away = from + done - stride * 0.5f - nearFrom;
+            var far = Math.Clamp(away * perNear, 0f, 1f);
+            if (far > 0f && table.Sample(at.X, at.Z, stride >= coarseStride, out var cell))
             {
-                // What this step glows with is behind half of its own dust.
-                var half = MathF.Exp(-0.5f * depth);
-                seen = clear * half;
-                clear = seen * half;
+                // The dust and the young stars lie in a thin layer whose middle wanders off the plane; the old stars
+                // in the whole disc.
+                var thin = table.Between((low - cell.Lift) * dustHeight, (high - cell.Lift) * dustHeight) * stride * far;
+                var depth = dust.Opacity * cell.Dust * thin * Math.Clamp(away * perDustNear, 0f, 1f);
+                if (depth > 1e-4f)
+                {
+                    // What this step glows with is behind half of its own dust.
+                    var half = MathF.Exp(-0.5f * depth);
+                    seen = clear * half;
+                    clear = seen * half;
+                }
+
+                var thick = table.Between(low, high) * stride * far * seen;
+                light.Disc += cell.Disc * thick;
+                light.Warm += cell.Warm * thick;
+                thin *= seen;
+                light.Thin += cell.Thin * thin;
+                light.Young += cell.Young * thin;
+                light.Glow += cell.Glow * thin;
             }
 
-            var light = density * table.Between(low, high) * stride * seen;
-            var axis2 = at.X * at.X + at.Z * at.Z;
-            var warm = axis2 < coreRadius2 ? 1f - MathF.Sqrt(axis2) / coreRadius : 0f;
-            core += light * warm;
-            arm += light * (1f - warm);
+            if (hasBulge)
+            {
+                var y = at.Y * squash;
+                var r2 = (at.X * at.X + y * y + at.Z * at.Z) * perRadius2;
+                if (r2 < bulgeReach2)
+                    light.Core += bulge.Brightness * MathF.Exp(-r2) * stride * seen;
+            }
+
             if (clear < 0.002f)
                 break;
         }
 
-        return (arm, core);
-    }
-
-    /// <summary>
-    /// The dust's patches at a point of the galaxy's plane, 0 to 1 and one half on average: three octaves of value
-    /// noise on a lattice keyed by the seed, so the same patch dims the same stretch of sky wherever it is seen from.
-    /// The broadest octave is the strongest: a line of sight through the disc runs through many small patches,
-    /// which even out, and only broad ones leave one stretch of the band darker than the next. The dust is a thin
-    /// layer, so its patches do not change with height.
-    /// </summary>
-    public static float Patches(ulong seed, float x, float z) =>
-        Value(seed + 0xBB67AE8584CAA73BUL, x * 0.23f + 7.9f, z * 0.23f + 3.3f) * 0.45f
-        + Value(seed, x, z) * 0.35f
-        + Value(seed + 0x6A09E667F3BCC909UL, x * 2.3f + 17.3f, z * 2.3f + 41.7f) * 0.2f;
-
-    private static float Value(ulong key, float px, float pz)
-    {
-        var (fx, fz) = (MathF.Floor(px), MathF.Floor(pz));
-        var (x, z) = ((int)fx, (int)fz);
-        var (u, w) = (Ease(px - fx), Ease(pz - fz));
-        return Lerp(Lerp(Lattice(key, x, z), Lattice(key, x + 1, z), u), Lerp(Lattice(key, x, z + 1), Lattice(key, x + 1, z + 1), u), w);
-
-        static float Ease(float f) => f * f * (3f - 2f * f);
-        static float Lerp(float a, float b, float f) => a + (b - a) * f;
-    }
-
-    private static float Lattice(ulong key, int x, int z) =>
-        Unit(Mix(key + (ulong)x * 0xA0761D6478BD642FUL + (ulong)z * 0x8EBC6AF09C88C6E3UL));
-
-    private static float Unit(ulong bits) => (bits >> 40) * (1f / (1 << 24));
-
-    private static ulong Mix(ulong z)
-    {
-        z = (z ^ z >> 30) * 0xBF58476D1CE4E5B9UL;
-        z = (z ^ z >> 27) * 0x94D049BB133111EBUL;
-        return z ^ z >> 31;
+        return light;
     }
 }
 

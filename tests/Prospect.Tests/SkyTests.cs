@@ -96,7 +96,7 @@ public sealed class SkyTests
             ("\"faceSize\": 384", "\"faceSize\": 8"),
             ("\"rebakeSectors\": 0.5", "\"rebakeSectors\": 0"),
             ("\"fadeSeconds\": 1.5", "\"fadeSeconds\": -1"),
-            ("\"armColor\": [0.52, 0.66, 1.0]", "\"armColor\": [0.52, 0.66]"),
+            ("\"discColor\": [0.6, 0.7, 1.0]", "\"discColor\": [0.6, 0.7]"),
             ("\"stepGrowth\": 1.08", "\"stepGrowth\": 0.9"),
             ("\"maxSteps\": 96", "\"maxSteps\": 2"),
             ("\"tableSize\": 1024", "\"tableSize\": 16"),
@@ -106,7 +106,20 @@ public sealed class SkyTests
             ("\"black\": 0.07", "\"black\": 0"),
             ("\"white\": 2.5", "\"white\": 0.1"),
             ("\"curve\": 3", "\"curve\": 9"),
-            ("\"warpScaleSectors\": 40", "\"warpScaleSectors\": 0"),
+            ("\"warpScaleSectors\": 20", "\"warpScaleSectors\": 0"),
+            ("\"warpScaleSectors\": 30", "\"warpScaleSectors\": 0"),
+            ("\"coarseFactor\": 4", "\"coarseFactor\": 1"),
+            ("\"coarseStride\": 3", "\"coarseStride\": -1"),
+            ("\"nearToSectors\": 24", "\"nearToSectors\": 1"),
+            ("\"nearSectors\": 32", "\"nearSectors\": 10"),
+            ("\"headroom\": 0.5", "\"headroom\": -1"),
+            ("\"knotThreshold\": 0.45", "\"knotThreshold\": 1"),
+            ("\"thinShare\": 0.5", "\"thinShare\": 2"),
+            ("\"flattening\": 0.6", "\"flattening\": 0"),
+            ("\"glowColor\": [1.0, 0.36, 0.55]", "\"glowColor\": [-1, 0.36, 0.55]"),
+            ("\"lanePower\": 8", "\"lanePower\": 0"),
+            ("\"cellDegrees\": 0.1", "\"cellDegrees\": 0"),
+            ("\"share\": 0.35", "\"share\": 2"),
             ("\"max\": 8000", "\"max\": 100000"),
             ("\"searchSectors\": 40", "\"searchSectors\": 3"),
             ("\"marginSectors\": 1.5", "\"marginSectors\": 0.5"),
@@ -161,7 +174,14 @@ public sealed class SkyTests
         {
             var x = shape.Center.X + (random.NextSingle() * 2f - 1f) * shape.Radius * 1.3f;
             var z = shape.Center.Z + (random.NextSingle() * 2f - 1f) * shape.Radius * 1.3f;
-            Assert.Equal(shape.Density(x, z), table.Density(x - shape.Center.X, z - shape.Center.Z), 0.03f);
+            // The table holds the structure worked out from the shape's own matter, between its nodes.
+            var exact = GalaxySkyStructure.At(shape, galaxy.Seed, Look.Galaxy, x - shape.Center.X, z - shape.Center.Z, shape.Density(x, z));
+            var held = table.Cell(x - shape.Center.X, z - shape.Center.Z);
+            Assert.Equal(exact.Old, held.Old, 0.06f + exact.Old * 0.15f);
+            if (MathF.Max(MathF.Abs(x - shape.Center.X), MathF.Abs(z - shape.Center.Z)) < table.Reach)
+                Assert.Equal(exact.Lift, held.Lift, 0.05f);
+            if (shape.Density(x, z) == 0f)
+                Assert.Equal(0f, exact.Old + exact.Young + exact.Glow + exact.Dust);
         }
 
         for (var height = 0f; height < table.SlabHeight * 0.95f; height += 0.37f)
@@ -174,6 +194,122 @@ public sealed class SkyTests
             sum += table.Falloff(MathF.Abs(-4f + (i + 0.5f) * 0.05f));
         Assert.Equal(sum / 200f, table.Between(-4f, 6f), 0.002f);
         Assert.Equal(table.Between(-4f, 6f), table.Between(6f, -4f), 1e-6f);
+    }
+
+    [Fact]
+    public void TheStructureIsTheSeedsAndLiesInTheGalaxysPlane()
+    {
+        var galaxy = Galaxy();
+        var other = Galaxy(42);
+        var shape = galaxy.Shape;
+        var random = new Random(5);
+        var differs = 0;
+        for (var i = 0; i < 2000; i++)
+        {
+            var x = (random.NextSingle() * 2f - 1f) * shape.Radius;
+            var z = (random.NextSingle() * 2f - 1f) * shape.Radius;
+            var density = shape.Density(shape.Center.X + x, shape.Center.Z + z);
+            // A pure function of the seed and the point: the same cell, to the bit, however often it is asked.
+            var first = GalaxySkyStructure.At(shape, galaxy.Seed, Look.Galaxy, x, z, density);
+            var again = GalaxySkyStructure.At(shape, galaxy.Seed, Look.Galaxy, x, z, density);
+            Assert.Equal(first, again);
+            foreach (var value in new[] { first.Disc, first.Warm, first.Young, first.Glow, first.Dust, first.Thin })
+                Assert.True(float.IsFinite(value) && value >= 0f);
+            var seeded = GalaxySkyStructure.At(other.Shape, other.Seed, Look.Galaxy, x, z, density);
+            if (density > 0.05f && MathF.Abs(seeded.Dust - first.Dust) > first.Dust * 0.05f)
+                differs++;
+        }
+
+        // Another seed breaks the same matter up another way.
+        Assert.True(differs > 500, $"{differs} of 2000 cells differ");
+    }
+
+    [Fact]
+    public void YoungStarsLieOnTheArmsCrestsAndTheDustLanesOnTheirInnerEdges()
+    {
+        var galaxy = Galaxy();
+        var shape = galaxy.Shape;
+        var shift = Look.Galaxy.Dust.LaneShift;
+        var (crestYoung, gapYoung, inner, outer) = (0.0, 0.0, 0.0, 0.0);
+        var (crests, gaps, inners, outers) = (0, 0, 0, 0);
+        for (var ring = 0.25f; ring < 0.8f; ring += 0.05f)
+            for (var step = 0; step < 2000; step++)
+            {
+                var angle = step * MathF.Tau / 2000f;
+                var (x, z) = (MathF.Cos(angle) * ring * shape.Radius, MathF.Sin(angle) * ring * shape.Radius);
+                var cell = GalaxySkyStructure.At(shape, galaxy.Seed, Look.Galaxy, x, z, shape.Density(shape.Center.X + x, shape.Center.Z + z));
+                var phase = shape.ArmPhase(shape.Center.X + x, shape.Center.Z + z);
+                if (MathF.Cos(phase) > 0.9f)
+                    (crestYoung, crests) = (crestYoung + cell.Young, crests + 1);
+                else if (MathF.Cos(phase) < -0.5f)
+                    (gapYoung, gaps) = (gapYoung + cell.Young, gaps + 1);
+                // The phase grows inward, so a lane a little ahead of the crest's phase lies inside the arm.
+                if (MathF.Cos(phase - shift) > 0.95f)
+                    (inner, inners) = (inner + cell.Dust, inners + 1);
+                else if (MathF.Cos(phase + shift) > 0.95f)
+                    (outer, outers) = (outer + cell.Dust, outers + 1);
+            }
+
+        Assert.True(crestYoung / crests > gapYoung / gaps * 10.0, $"young on the crests {crestYoung / crests}, between arms {gapYoung / gaps}");
+        Assert.True(inner / inners > outer / outers * 1.5, $"dust on the inner edge {inner / inners}, on the outer {outer / outers}");
+        Assert.True(shape.ArmPhase(shape.Center.X + shape.Radius * 0.3f, shape.Center.Z) > shape.ArmPhase(shape.Center.X + shape.Radius * 0.4f, shape.Center.Z));
+    }
+
+    [Fact]
+    public void TheCoreIsWarmerThanTheArms()
+    {
+        var galaxy = Galaxy();
+        var shape = galaxy.Shape;
+        var core = GalaxySkyStructure.At(shape, galaxy.Seed, Look.Galaxy, 1f, 1f, shape.Density(shape.Center.X + 1f, shape.Center.Z + 1f));
+        // The thick disc's stars there are all old and warm.
+        Assert.True(core.Warm > (core.Disc + core.Warm) * 0.9f, $"warm {core.Warm} of {core.Disc + core.Warm}");
+
+        // Seen from inside the disc, toward the core is redder than outward, and through the bulge more so.
+        var table = Table(galaxy, 512);
+        var eye = new Vector3(shape.Radius * 0.45f, 0f, 0f);
+        var inward = GalaxySkyBake.Gather(table, shape, Look.Galaxy, eye, Vector3.Normalize(new Vector3(-1f, 0.03f, 0f))).Color(Look.Galaxy);
+        var outward = GalaxySkyBake.Gather(table, shape, Look.Galaxy, eye, Vector3.Normalize(new Vector3(1f, 0.03f, 0f))).Color(Look.Galaxy);
+        Assert.True(inward.X / inward.Z > outward.X / outward.Z * 1.2f, $"toward the core {inward}, outward {outward}");
+    }
+
+    [Fact]
+    public void HalfASectorOfTravelMovesTheFarGalaxyNoMoreThanItsPlaceOnTheSky()
+    {
+        const int Size = 48;
+        var galaxy = Galaxy();
+        var table = Table(galaxy, 1024);
+        var samples = new float[Look.Galaxy.Exposure.Samples];
+        float[] Bake(GalaxyDensityTable table, Galaxy galaxy, Double3 camera)
+        {
+            var texels = new Half[SkyCube.Faces * Size * Size * GalaxySkyBake.Channels];
+            var reference = GalaxySkyBake.Reference(table, galaxy.Shape, Look.Galaxy, camera, samples);
+            for (var face = 0; face < SkyCube.Faces; face++)
+                GalaxySkyBake.Face(table, galaxy.Shape, Look.Galaxy, camera, reference, face, Size, texels.AsSpan(face * Size * Size * GalaxySkyBake.Channels, Size * Size * GalaxySkyBake.Channels));
+            var light = new float[texels.Length];
+            for (var i = 0; i < light.Length; i++)
+                light[i] = (float)texels[i];
+            return light;
+        }
+
+        static double Change(float[] a, float[] b)
+        {
+            var (moved, total) = (0.0, 0.0);
+            for (var i = 0; i < a.Length; i++)
+                if (i % GalaxySkyBake.Channels < 3)
+                    (moved, total) = (moved + MathF.Abs(a[i] - b[i]), total + a[i]);
+            return moved / total;
+        }
+
+        // The structure is the galaxy's, fixed in its plane: half a sector on, the sky has barely changed, whereas
+        // another seed seen from the very same place shows another sky.
+        var here = Bake(table, galaxy, new Double3(0.3, 0.1, -0.2));
+        var on = Bake(table, galaxy, new Double3(0.8, 0.1, -0.2));
+        var seeded = Galaxy(42);
+        var elsewhere = Bake(Table(seeded, 1024), seeded, new Double3(0.3, 0.1, -0.2));
+        var travel = Change(here, on);
+        var reseeded = Change(here, elsewhere);
+        Assert.True(travel < 0.05, $"half a sector changes {travel:P1} of the light");
+        Assert.True(reseeded > travel * 4.0, $"another seed changes {reseeded:P1}, half a sector {travel:P1}");
     }
 
     [Fact]
@@ -209,7 +345,7 @@ public sealed class SkyTests
 
         Assert.True(MemoryMarshal.AsBytes<Half>(first).SequenceEqual(MemoryMarshal.AsBytes<Half>(second)));
         Assert.False(MemoryMarshal.AsBytes<Half>(first).SequenceEqual(MemoryMarshal.AsBytes<Half>(moved)));
-        // Another seed has other dust.
+        // Another seed has other dust, star clouds and knots.
         Assert.False(MemoryMarshal.AsBytes<Half>(first).SequenceEqual(MemoryMarshal.AsBytes<Half>(other)));
         foreach (var value in first)
             Assert.True(float.IsFinite((float)value) && (float)value >= 0f);
@@ -228,12 +364,11 @@ public sealed class SkyTests
         var galaxy = Galaxy();
         var shape = galaxy.Shape;
         var table = Table(galaxy, 512);
-        var look = LookWith(("\"opacity\": 0.045", "\"opacity\": 0"));
+        var look = LookWith(("\"opacity\": 0.07", "\"opacity\": 0"));
 
         float Light(Vector3 eyeFromCentre, Vector3 direction)
         {
-            var (arm, core) = GalaxySkyBake.Gather(table, shape, look.Galaxy, eyeFromCentre, Vector3.Normalize(direction));
-            return arm + core;
+            return GalaxySkyBake.Gather(table, shape, look.Galaxy, eyeFromCentre, Vector3.Normalize(direction)).Total;
         }
 
         // Inside the disc, half way out: a band along the plane, brightest toward the core, next to nothing at the poles.
@@ -337,14 +472,14 @@ public sealed class SkyTests
         var galaxy = Galaxy();
         var shape = galaxy.Shape;
         var table = Table(galaxy, 512);
-        var clear = LookWith(("\"opacity\": 0.045", "\"opacity\": 0"));
+        var clear = LookWith(("\"opacity\": 0.07", "\"opacity\": 0"));
         var eye = new Vector3(shape.Radius * 0.45f, 0f, 0f);
         var along = Vector3.Normalize(new Vector3(-1f, 0.002f, 0.1f));
-        var (dustyArm, dustyCore) = GalaxySkyBake.Gather(table, shape, Look.Galaxy, eye, along);
-        var (clearArm, clearCore) = GalaxySkyBake.Gather(table, shape, clear.Galaxy, eye, along);
-        Assert.True(dustyArm + dustyCore < (clearArm + clearCore) * 0.9f);
-        var (dustyUp, _) = GalaxySkyBake.Gather(table, shape, Look.Galaxy, eye + new Vector3(0, shape.Thickness, 0), Vector3.UnitY);
-        var (clearUp, _) = GalaxySkyBake.Gather(table, shape, clear.Galaxy, eye + new Vector3(0, shape.Thickness, 0), Vector3.UnitY);
+        var dusty = GalaxySkyBake.Gather(table, shape, Look.Galaxy, eye, along).Total;
+        var cleared = GalaxySkyBake.Gather(table, shape, clear.Galaxy, eye, along).Total;
+        Assert.True(dusty < cleared * 0.9f);
+        var dustyUp = GalaxySkyBake.Gather(table, shape, Look.Galaxy, eye + new Vector3(0, shape.Thickness, 0), Vector3.UnitY).Total;
+        var clearUp = GalaxySkyBake.Gather(table, shape, clear.Galaxy, eye + new Vector3(0, shape.Thickness, 0), Vector3.UnitY).Total;
         Assert.Equal(clearUp, dustyUp, 1e-5f);
     }
 
@@ -1290,7 +1425,7 @@ public sealed class SkyTests
         // The brightest and the dimmest the look file allows, from inside the core where the most light is gathered.
         foreach (var look in new[]
         {
-            LookWith(("\"brightness\": 0.85", "\"brightness\": 1000"), ("\"armColor\": [0.52, 0.66, 1.0]", "\"armColor\": [4, 4, 4]"), ("\"curve\": 3", "\"curve\": 0.5")),
+            LookWith(("\"brightness\": 0.85", "\"brightness\": 1000"), ("\"discColor\": [0.6, 0.7, 1.0]", "\"discColor\": [4, 4, 4]"), ("\"curve\": 3", "\"curve\": 0.5")),
             LookWith(("\"brightness\": 0.85", "\"brightness\": 0")),
             Look,
         })
@@ -1345,6 +1480,8 @@ public sealed class SkyTests
             table.Begin(galaxy.Shape, galaxy.Seed, Look.Galaxy);
             for (var row = 0; row < table.Rows; row += 16)
                 table.BuildRows(galaxy.Shape, galaxy.Seed, Look.Galaxy, row, row + 16);
+            for (var row = 0; row < table.CoarseRows; row += 16)
+                table.BuildCoarseRows(row, Math.Min(table.CoarseRows, row + 16));
             table.Finish(galaxy.Shape, galaxy.Seed, Look.Galaxy);
         }
 
@@ -1376,9 +1513,9 @@ public sealed class SkyTests
     [Fact]
     public void TheShadersReadWhatTheFrameConstantsAndAStarCarry()
     {
-        // The sky's five vectors close the frame block, in this order, on both sides.
+        // The sky's six vectors close the frame block, in this order, on both sides.
         var frame = Shader("frame.glsl");
-        var order = new[] { "vec4 skyCamera;", "vec4 skyStars;", "vec4 skyStarSize;", "vec4 skyBlend;", "vec4 skyStarLight;" };
+        var order = new[] { "vec4 skyCamera;", "vec4 skyStars;", "vec4 skyStarSize;", "vec4 skyBlend;", "vec4 skyStarLight;", "vec4 skyGrain;" };
         var at = -1;
         foreach (var name in order)
         {
@@ -1389,11 +1526,12 @@ public sealed class SkyTests
 
         Assert.Equal(frame.LastIndexOf("vec4 ", StringComparison.Ordinal), at);
         var total = Marshal.SizeOf<FrameConstants>();
-        Assert.Equal(total - 80, Marshal.OffsetOf<FrameConstants>(nameof(FrameConstants.SkyCamera)).ToInt32());
-        Assert.Equal(total - 64, Marshal.OffsetOf<FrameConstants>(nameof(FrameConstants.SkyStars)).ToInt32());
-        Assert.Equal(total - 48, Marshal.OffsetOf<FrameConstants>(nameof(FrameConstants.SkyStarSize)).ToInt32());
-        Assert.Equal(total - 32, Marshal.OffsetOf<FrameConstants>(nameof(FrameConstants.SkyBlend)).ToInt32());
-        Assert.Equal(total - 16, Marshal.OffsetOf<FrameConstants>(nameof(FrameConstants.SkyStarLight)).ToInt32());
+        Assert.Equal(total - 96, Marshal.OffsetOf<FrameConstants>(nameof(FrameConstants.SkyCamera)).ToInt32());
+        Assert.Equal(total - 80, Marshal.OffsetOf<FrameConstants>(nameof(FrameConstants.SkyStars)).ToInt32());
+        Assert.Equal(total - 64, Marshal.OffsetOf<FrameConstants>(nameof(FrameConstants.SkyStarSize)).ToInt32());
+        Assert.Equal(total - 48, Marshal.OffsetOf<FrameConstants>(nameof(FrameConstants.SkyBlend)).ToInt32());
+        Assert.Equal(total - 32, Marshal.OffsetOf<FrameConstants>(nameof(FrameConstants.SkyStarLight)).ToInt32());
+        Assert.Equal(total - 16, Marshal.OffsetOf<FrameConstants>(nameof(FrameConstants.SkyGrain)).ToInt32());
 
         Assert.Equal(32, Marshal.SizeOf<StarInstance>());
         var stars = Shader("stars.vert");
