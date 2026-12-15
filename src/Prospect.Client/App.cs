@@ -105,6 +105,12 @@ internal sealed class AppOptions
     public string? GasView { get; set; }
     /// <summary>Muted run only: the gas quality to draw with, in place of the setting (which is neither read nor saved over).</summary>
     public GasQuality? GasQuality { get; set; }
+    /// <summary>
+    /// Capture only: the gas clock held still, even captures drawn at high quality (every pixel marches its own ray) and
+    /// odd ones at <see cref="GasQuality"/> (medium by default), so a reduced-rate march can be compared pixel for pixel
+    /// with the full one in one process.
+    /// </summary>
+    public bool GasCompare { get; set; }
     /// <summary>With the outside cloud camera: its distance in the cloud's largest half-extents, and where it moves to.</summary>
     public float? GasDistance { get; set; }
     public float? GasDistanceTo { get; set; }
@@ -1891,6 +1897,9 @@ internal sealed class App : IDisposable
 
         World.GasView = Devices.Muted ? _options.GasView : null;
         World.GasQualityOverride = Devices.Muted ? _options.GasQuality : null;
+        if (Devices.Muted && _options.GasCompare)
+            World.GasQualityOverride = _capturesTaken % 2 == 0 ? Prospect.Client.Render.GasQuality.High : _options.GasQuality ?? Prospect.Client.Render.GasQuality.Medium;
+        World.GasClockHeld = Devices.Muted && _options.GasCompare;
         World.GasFixture = Devices.Muted ? _options.GasFixture : 0;
         World.GasDistance = Devices.Muted ? _options.GasDistance : null;
         if (World.GasDistance is { } gasFrom && _options.GasDistanceTo is { } gasTo)

@@ -618,6 +618,8 @@ internal sealed partial class WorldView
 
     /// <summary>For a muted run: the gas quality to draw with instead of the setting, which a capture must not save over.</summary>
     public GasQuality? GasQualityOverride { get; set; }
+    /// <summary>For a muted run: hold the clock the gas is drawn with (drift, twinkle), as the overlay check does.</summary>
+    public bool GasClockHeld { get; set; }
     /// <summary>With the outside cloud camera: its distance from the cloud's centre, in the cloud's largest half-extents.</summary>
     public float? GasDistance { get; set; }
     /// <summary>Controlled shader inputs, applied only while devices are muted.</summary>
@@ -1257,7 +1259,7 @@ internal sealed partial class WorldView
     {
         // The overlay check compares two captures pixel for pixel: dust, gas drift and composition time stand still.
         var overlayCheck = _devices.Muted && GasFixture == GasShaderFixture.OverlayCheck;
-        if (overlayCheck) time = GasShaderFixture.OverlayCheckTime;
+        if (overlayCheck || (_devices.Muted && GasClockHeld)) time = GasShaderFixture.OverlayCheckTime;
         var galaxy = _galaxy!;
         // The same moment the camera was placed at. Asking the clock again here would put hulls a fraction of a
         // frame ahead of the camera, which at speed shows as the flown hull shivering against the view.
