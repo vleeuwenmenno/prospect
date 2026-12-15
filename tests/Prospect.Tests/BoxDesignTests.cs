@@ -171,7 +171,7 @@ public sealed class BoxDesignTests
         var cells = new List<(double X, double Y, double Z, double Mass)>();
         foreach (var b in design.Blocks)
             for (var dx = 0; dx < b.Size.X; dx++) for (var dy = 0; dy < b.Size.Y; dy++) for (var dz = 0; dz < b.Size.Z; dz++)
-                        cells.Add((b.At.X + dx, b.At.Y + dy, b.At.Z + dz, b.Type.Mass));
+                cells.Add((b.At.X + dx, b.At.Y + dy, b.At.Z + dz, b.Type.Mass));
         foreach (var c in cells) { mass += c.Mass; x += c.X * c.Mass; y += c.Y * c.Mass; z += c.Z * c.Mass; }
         var centre = new Double3(x / mass, y / mass, z / mass); var inertia = Double3.Zero;
         foreach (var c in cells) { var rx = c.X - centre.X; var ry = c.Y - centre.Y; var rz = c.Z - centre.Z; inertia += new Double3(c.Mass * (ry * ry + rz * rz + 1.0 / 6), c.Mass * (rx * rx + rz * rz + 1.0 / 6), c.Mass * (rx * rx + ry * ry + 1.0 / 6)); }
