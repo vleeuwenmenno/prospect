@@ -525,6 +525,9 @@ internal static class SkyStarBake
     /// <summary>Histogram cells <see cref="Build"/> ranks stars in when there are more than fit.</summary>
     public const int Ranks = 256;
 
+    /// <summary>How far over the exact figure the bound on a luminosity draw is taken: a hundred times a float's rounding.</summary>
+    private const double BoundOver = 1.0001;
+
     /// <summary>How much brighter than an ordinary star of its class a sector's star is, 1 to the look's most.</summary>
     public static float Luminosity(Galaxy galaxy, SkyStarLook look, SectorCoord sector) =>
         look.LuminositySpread <= 0f ? 1f : Luminosity(look, Draw(galaxy, sector));
@@ -673,14 +676,15 @@ internal static class SkyStarBake
         // and its dimming; the luminosity is the draw to a negative power, so that is a draw under the product of
         // the three to the power's inverse. The bound is that with the brightest class and a little over, and the
         // share's part rounded up to the table's next step: it only ever lets through a star the exact figures then
-        // turn down, never the other way, so the set is what the exact figures alone would make.
+        // turn down, never the other way, so the set is what the exact figures alone would make. The little over is
+        // taken before the power, so it covers the rounding of the exact figures whatever the spread is.
         var inverse = look.LuminositySpread > 0f ? 1.0 / look.LuminositySpread : 0.0;
         for (var away2 = 0; away2 <= most; away2++)
         {
             // The nearest the camera can be while this set is in use, wherever in its sector the star is.
             var nearest = MathF.Max(MathF.Sqrt(away2) - look.MarginSectors - look.Scatter * 1.7321f, look.NearestSectors);
             dimming[away2] = MathF.Pow(nearest, -look.Falloff);
-            bound[away2] = (float)(Math.Pow((double)brightest * dimming[away2] / look.Cutoff, inverse) * 1.001);
+            bound[away2] = (float)Math.Pow((double)brightest * dimming[away2] / look.Cutoff * BoundOver, inverse);
         }
 
         for (var i = 0; i < shares.Length; i++)
@@ -758,5 +762,5 @@ internal static class SkyStarBake
     }
 
     /// <summary>A histogram cell for how far over the cutoff a star shows: sixteen cells to a doubling.</summary>
-    private static int Rank(float over) => Math.Clamp((int)(MathF.Log2(1f + over) * 16f), 0, Ranks - 1);
+    internal static int Rank(float over) => Math.Clamp((int)(MathF.Log2(1f + over) * 16f), 0, Ranks - 1);
 }

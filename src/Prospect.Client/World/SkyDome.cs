@@ -239,6 +239,9 @@ internal sealed class SkyDome
 
     public int StarSets => _version;
 
+    /// <summary>Bakes of the far galaxy begun since this was made, finished or not.</summary>
+    public int Started { get; private set; }
+
     /// <summary>Bakes and star sets dropped before they were shown, because they were no longer wanted.</summary>
     public int Abandoned { get; private set; }
 
@@ -371,6 +374,7 @@ internal sealed class SkyDome
             _table.Begin(galaxy.Shape, galaxy.Seed, _look.Galaxy);
         _bakeWork = 0;
         _bakeStarted = Stopwatch.GetTimestamp();
+        Started++;
         _stage = CubeStage.Baking;
         Bake();
     }
