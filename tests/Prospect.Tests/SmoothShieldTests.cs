@@ -556,7 +556,7 @@ public sealed class SmoothShieldTests
         var merged = TestDesigns.Of(new DesignBox(at, new GridSize(x, y, z), Core));
         var cubes = new List<DesignBox>();
         for (var i = 0; i < x; i++) for (var j = 0; j < y; j++) for (var k = 0; k < z; k++)
-                    cubes.Add(new DesignBox(new GridSize(ax + i, ay + j, az + k), new GridSize(1, 1, 1), i + j + k == 0 ? Core : Plate));
+            cubes.Add(new DesignBox(new GridSize(ax + i, ay + j, az + k), new GridSize(1, 1, 1), i + j + k == 0 ? Core : Plate));
         var unit = TestDesigns.Of([.. cubes]);
         cubes.Reverse();
         (cubes[0], cubes[^1]) = (cubes[^1], cubes[0]);
