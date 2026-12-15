@@ -170,8 +170,8 @@ public sealed class ProtocolTests
             reader = new NetReader(writer.Written[1..]);
             Assert.True(EditorRequestMessage.TryRead(ref reader, read, out request));
             Assert.Equal((kind, 9u), (request.Kind, kind == EditorRequestKind.Begin ? request.Hull : request.Token));
-            reader = new NetReader([.. writer.Written[1..], 0]);
-            Assert.False(EditorRequestMessage.TryRead(ref reader, read, out _));
+            var trailing = new NetReader([.. writer.Written[1..], 0]);
+            Assert.False(EditorRequestMessage.TryRead(ref trailing, read, out _));
         }
         reader = new NetReader([6, 0, 0, 0, 0]);
         Assert.False(EditorRequestMessage.TryRead(ref reader, read, out _));
