@@ -17,6 +17,24 @@ Agreed 2026-12-15. More to see and find between the asteroid fields and the gas 
 - Chart the sector to see its diameter on the map card. Scan the rock for its ores.
 - See [world generation](../world-generation.md#rogue-giants) for placement and tuning.
 
+## Built: the sky
+
+What exists. Figures are client data in `content/visuals/sky.json`.
+
+- **Far galaxy.** Light gathered along each direction through `GalaxyShape.Density` and `LayerFalloff`, the shape
+  the map and the rock use. A dust lane dims it. Baked into a cube map on workers.
+- **Stars.** The star of every sector near enough to show, each at a place inside its own sector, in its class's
+  colour. At most 8,000; in the densest space about 6,900 are held.
+- **Moving.** A new bake after half a sector of travel, cross-faded over 1.5 s. Stars are positions: they shift as
+  you fly, stream past in a jump and fade in as they are neared.
+- **Cost.** A frame reads one cube map and draws the stars. Nothing is worked out per pixel.
+- **The sector's own star** is still the sun: light and disc as before, from the sector's star class.
+
+Not built, and not decided:
+
+- A core that glows taller than the disc. The generated disc is thin, so the band is thin toward the core.
+- A star as a place. A sector's star is a point until you enter its sector, then the sun at no distance.
+
 ## Decided: things
 
 - Every thing gives a reason to fly there: a resource, a hazard or a sensor effect. Anything else is backdrop.
@@ -47,3 +65,13 @@ Not decided. Ask; do not guess and build.
 3. The cap on rocks in gas (6,000 today) once clouds have eight times the volume.
 4. What dust lanes do to sensors, if anything.
 5. What a comet carries, and whether it moves.
+
+## Open: the sky
+
+Not decided. Ask; do not guess and build.
+
+1. The core: as thin as the generated disc (built), or a taller glow that no rock matches.
+2. Where a sector's star is. The sky puts it at a place of its own inside the sector; the sun's direction in that
+   sector is a separate draw. Leaving a sector, its star appears as a point somewhere else than the sun was.
+3. How bright one star is beside another of its class. The sky draws it from the seed on the client; nothing else
+   in the game knows it.

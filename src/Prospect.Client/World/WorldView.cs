@@ -115,6 +115,8 @@ internal sealed partial class WorldView
     private readonly ActionMap _actions;
     private readonly ClientSettings _settings;
     private readonly JobSystem _jobs;
+    private readonly SkyLook _skyLook = SkyLook.Current;
+    private readonly SkyDome? _sky;
     private readonly DamageMeshes _damage;
 
     // Scraped rocks: their patches, and those drawn this frame with the instance each is drawn by.
@@ -425,6 +427,8 @@ internal sealed partial class WorldView
         _shields = new ShieldVisuals(ShieldLook.Load(), jobs);
         // Every cloud the seed generates is known. Fog of war would hand a narrower source in here.
         _gasField = new GasCloudField(jobs, new GeneratedGasClouds(), _gasTiers.ViewRangeSectors);
+        // The sky is baked into memory the renderer uploads from; a view without a renderer (a headless test) has none.
+        _sky = scene is null ? null : new SkyDome(_skyLook, jobs, scene.SkyStaging, FrameRenderer.FramesInFlight);
         _scanPulse = new ScanPulse(_pulseLook);
         _scanWaves = new ScanWaves(_pulseLook);
         _asteroidMeshBase = AsteroidMesh(0, 0);
@@ -645,6 +649,17 @@ internal sealed partial class WorldView
     private const float GasMinShare = 1f / 512f;
     /// <summary>How many gas draws the last frame queued at the full, the middle and the far level.</summary>
     public (int Full, int Middle, int Far) GasDraws { get; private set; }
+
+    /// <summary>The sky the last drawn frame showed: whether a bake of the far galaxy was up, how far a new one had faded in, and the stars in the set.</summary>
+    public (bool Baked, float Blend, int Stars) SkyShown { get; private set; }
+
+    /// <summary>
+    /// The sky's bakes so far, for capture and benchmark reports: how long the last bake of the far galaxy took from
+    /// being asked for to its last face, the worker time it took in all, and what the last set of stars cost a worker.
+    /// </summary>
+    public (int Bakes, float BakeMilliseconds, float BakeWorkMilliseconds, int StarSets, float StarMilliseconds) SkyWork =>
+        _sky is { } sky ? (sky.Bakes, sky.LastBakeMilliseconds, sky.LastBakeWorkMilliseconds, sky.StarSets, sky.LastStarMilliseconds) : default;
+
     /// <summary>How many overlapping pairs the last frame drew together, and how many lightning clouds were lit.</summary>
     public (int Pairs, int Flashes, int Bolts) GasKinds { get; private set; }
     private readonly LightningBolts _bolts = new();
@@ -1248,6 +1263,8 @@ internal sealed partial class WorldView
         // Which side of the opening the camera is on, from where the camera is this frame.
         UpdateThrough(dt);
         UpdateStream();
+        // The sky follows the camera whether or not this frame is drawn, and in a jump's transit too.
+        _sky?.Update(galaxy, CameraPosition, dt);
         UpdateContainerHover(snapshot, pointerOverUi);
         UpdateOreMarkers(snapshot, pointerOverUi);
     }
@@ -1540,6 +1557,18 @@ internal sealed partial class WorldView
         };
 
         FillOwnJump(ref constants, camera);
+        if (_sky is { } sky)
+        {
+            var skyFrame = sky.Frame(galaxy, camera);
+            var starLook = _skyLook.Stars;
+            constants.SkyCamera = new float4(skyFrame.CameraFromStars.X, skyFrame.CameraFromStars.Y, skyFrame.CameraFromStars.Z, (float)sectorSize);
+            constants.SkyStars = new float4(starLook.Falloff, starLook.Cutoff, starLook.MaxBrightness, starLook.NearestSectors);
+            constants.SkyStarSize = new float4(starLook.SizePixels, starLook.SizeGainPixels, starLook.MaxSizePixels, starLook.OwnSectorFade);
+            constants.SkyBlend = new float4(skyFrame.Blend, skyFrame.Baked ? 1f : 0f, starLook.HorizonStart, starLook.Horizon);
+            SkyShown = (skyFrame.Baked, skyFrame.Blend, skyFrame.StarCount);
+            _scene.QueueSky(skyFrame, sky.Stars);
+        }
+
         _scene.BeginGas(_gasTiers.MaxDraws);
         _scene.SetGasQuality(_gasTiers.Quality.For(GasQualityOverride ?? _settings.GasQuality));
         GasDraws = default;

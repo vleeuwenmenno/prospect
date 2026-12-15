@@ -403,6 +403,15 @@ Milestone 1 (skeleton) is complete. On top of it, the first slice of the world i
   a cloud is centred anywhere in a sector and lies across its walls without a seam, and every sector is still
   generated alone. The same seed gives the same world to the last bit on every machine. See
   [world generation](docs/world-generation.md).
+- **The sky.** The sky is the generated galaxy seen from where you are, not a painting. The band of light is the
+  galaxy's own disc and arms gathered along every line of sight, with a dust lane along it: wide and bright inside
+  an arm, thin and dim between arms, warm toward the core, a glowing floor from above the disc, and at the rim on
+  one side only. The points are the stars of the sectors around you, each inside its own sector in its class's
+  colour, so a star lies in the sector the map shows that way; they shift as you fly and stream past in a jump. It
+  is baked on worker threads into a small cube map and baked again after a jump and on the way, cross-fading; a
+  frame only reads it. Not there: a taller glow round the core than the disc has, stars as places, planets, and a
+  sector's own star as a point (inside its sector it is the sun, as before). Figures in
+  `content/visuals/sky.json`.
 - **Sector character.** Every sector has a richness, from barren to very rich, and a set of resources that can
   occur there. Rich and poor space come in regions. Some sectors have every resource, some none, most a few; the
   sector panel shows both; the map card never shows resources or shares, as no mineral scan exists yet. The sector panel is closed by default: `F2` shows it.

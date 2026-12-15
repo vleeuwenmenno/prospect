@@ -2025,6 +2025,9 @@ internal sealed class App : IDisposable
                     Console.WriteLine($"capture {_capturesTaken:D2} at {_sinceSplash:F2}s: {World.Own.Jump} {WorldView.JumpProgress(World.Own, World.OwnFlight):F3}");
                 }
 
+                // The sky in the frame before this capture, and what its bakes cost the workers.
+                if (Session is not null)
+                    Console.WriteLine($"capture {_capturesTaken:D2} sky: baked {World.SkyShown.Baked}, fade {World.SkyShown.Blend:F2}, stars {World.SkyShown.Stars}; bakes {World.SkyWork.Bakes} (last {World.SkyWork.BakeMilliseconds:F0} ms, {World.SkyWork.BakeWorkMilliseconds:F0} ms of work), star sets {World.SkyWork.StarSets} (last {World.SkyWork.StarMilliseconds:F1} ms); camera sector {World.Galaxy?.SectorOf(World.CameraPosition)}");
                 // What the gas levels of detail drew in the frame before this capture; read by scripted checks.
                 var gasDraws = World.GasDraws;
                 if (gasDraws != default)
@@ -2137,6 +2140,7 @@ internal sealed class App : IDisposable
                 Console.WriteLine($"  Ore collection       chunk in a beam {_benchmarkSawChunkPull}, bins hold {ShipSheet.OreHeld(World.Own.Ore.Span):F0} kg");
             if (_options.OpenView == "rock-scrape")
                 Console.WriteLine($"  Rock scrape          {World.RockEditsKnown} edits, patch built {World.RockPatchWork.Built} times (last {World.RockPatchWork.Milliseconds:F1} ms, {World.RockPatchWork.Vertices} vertices)");
+            Console.WriteLine($"  Sky                  {World.SkyWork.Bakes} bakes (last {World.SkyWork.BakeMilliseconds:F0} ms, {World.SkyWork.BakeWorkMilliseconds:F0} ms of work on workers), {World.SkyWork.StarSets} star sets (last {World.SkyWork.StarMilliseconds:F1} ms), {World.SkyShown.Stars} stars drawn");
             Console.WriteLine($"  World drawing        skipped in {WorldFramesSkipped} frames since the start (the map hid it)");
             Console.WriteLine();
         }
