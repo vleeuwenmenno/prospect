@@ -6,13 +6,14 @@ namespace Prospect.Game.World;
 /// <summary>
 /// Fills space with asteroid fields. A field is a thing in world space: a sector anchors none, one or several,
 /// each of a kind from the content (a thin scatter, a cluster, a dense belt), centred anywhere in that sector
-/// and free to reach into the sectors around it. Every asteroid gets a size from a table weighted toward the
+/// and free to reach into the sectors around it. Field rocks get sizes from a table weighted toward the
 /// tiny, and those that carry ore get it from the character of the sector they land in.
 ///
 /// A sector's asteroids are the rocks of every field around it that land inside it. Each rock of a field is
 /// drawn from a stream of its own, so every sector that looks at a field sees the same rocks in the same places
 /// and exactly one sector takes each of them: a field runs through a sector wall without a seam, and a sector
 /// is generated alone, from the plans of its neighbours and never from their contents.
+/// Where no field reaches, a single rogue giant can take the otherwise empty list.
 ///
 /// Everything here is plain arithmetic in a fixed order, with no library function whose last bit differs between
 /// machines: which asteroid sits where decides which one a collision names, so the server and every client must
@@ -40,6 +41,14 @@ public sealed class AsteroidFieldsModule : SectorModule
     private const uint FineNoiseStream = 11;
     private const uint ContourStream = 16;
     private const uint KeyStream = 32;
+
+    // KeyStream through KeyStream + MaxFields - 1 belong to fields.
+    private const uint RogueChanceStream = 40;
+    private const uint RogueSizeStream = 41;
+    private const uint RoguePlaceStream = 42;
+    private const uint RogueLookStream = 43;
+    private const uint RogueOreStream = 44;
+    private const uint RogueMixStream = 45;
 
     // And one per decision for every rock of a field, under the field's key.
     private const ulong SizeDraws = 0x1B873593A54FF53A;
@@ -183,6 +192,9 @@ public sealed class AsteroidFieldsModule : SectorModule
     private readonly float _gasPerCubicKm;
     private readonly float _gasFill;
     private readonly int _gasMax;
+
+    private readonly float _rogueChance, _fieldClearance, _gasClearance;
+    private readonly Range _rogueRadius, _rogueOre;
 
     private AsteroidFieldsModule? _baseRules;
     private float _amount = 1, _size = 1, _fieldSize = 1, _frequency = 1, _spacingScale = 1, _oreShareScale = 1, _gradeScale = 1;
@@ -346,6 +358,21 @@ public sealed class AsteroidFieldsModule : SectorModule
             }
         }
 
+        if (json.TryGetProperty("rogueGiant"u8, out var rogue))
+        {
+            _rogueChance = rogue.GetProperty("chance"u8).GetSingle();
+            _rogueRadius = ReadRange(rogue.GetProperty("radius"u8));
+            _rogueOre = ReadRange(rogue.GetProperty("ore"u8));
+            _fieldClearance = rogue.GetProperty("fieldClearance"u8).GetSingle();
+            _gasClearance = rogue.GetProperty("gasClearance"u8).GetSingle();
+            if (!(_rogueChance >= 0 && _rogueChance <= 1 && _rogueRadius.Min > 0 && _rogueRadius.Min <= _rogueRadius.Max &&
+                float.IsFinite(_rogueRadius.Max) && _rogueOre.Min > 0 && _rogueOre.Min <= _rogueOre.Max && _rogueOre.Max <= _maxOre &&
+                _fieldClearance > 0 && float.IsFinite(_fieldClearance) && _gasClearance > 0 && float.IsFinite(_gasClearance)))
+                throw new InvalidDataException($"{path}: {id}: invalid rogueGiant chance, radius, ore or clearance");
+            if (_rogueChance > 0)
+                LargestRadius = Math.Max(LargestRadius, _rogueRadius.Max);
+        }
+
         // Optional: content without it has fields of even density.
         if (json.TryGetProperty("density"u8, out var density))
         {
@@ -438,6 +465,7 @@ public sealed class AsteroidFieldsModule : SectorModule
     {
         summary.AsteroidCount = 0;
         summary.FieldCount = 0;
+        summary.RogueGiantRadius = 0;
         if (_amount == 0 || MaxPerSector == 0)
             return;
 
@@ -476,6 +504,80 @@ public sealed class AsteroidFieldsModule : SectorModule
 
         summary.AsteroidCount = (int)Math.Min(total, MaxPerSector);
         summary.FieldCount = fields;
+        if (fields == 0 && _frequency > 0 && summary.Character.Resources != 0 && _oreShareScale > 0 && _rogueChance > 0 &&
+            Stream(sector, RogueChanceStream).NextSingle() < _rogueChance)
+        {
+            summary.RogueGiantRadius = RogueRadius(sector, summary.Character);
+            if (summary.RogueGiantRadius > 0)
+                summary.AsteroidCount = 1;
+        }
+    }
+
+    // No field reaches this sector, even from a neighbouring anchor. Keeping the surface the full field
+    // clearance inside every wall also excludes every neighbouring rock, including one displaced by crowding.
+    private float RogueRadius(in SectorContext sector, in SectorCharacter character)
+    {
+        // The rogue ranges are already in metres and mass shares at 1x. Only apply the player's multipliers.
+        var scale = _baseRules == null ? 1f : _size / _baseRules._size;
+        var radius = Math.Clamp(_rogueRadius.At(Stream(sector, RogueSizeStream).NextSingle()) * scale, _radiusLimits.Min, _radiusLimits.Max);
+        if (radius < _rogueRadius.Min || radius + _fieldClearance >= sector.HalfSize)
+            return 0;
+        if (RogueOre(sector, character, out _) <= 0)
+            return 0;
+        var p = RoguePosition(sector, radius);
+        var clear = radius + ArrivalClearance;
+        if (p.X * p.X + p.Y * p.Y + p.Z * p.Z < clear * clear)
+            return 0;
+        var galaxy = sector.Galaxy;
+        var reach = radius + _gasClearance;
+        if (galaxy.GasClouds is { } gas && (reach > GasCloudModule.MaxQueryRadiusSectors * galaxy.SectorSize ||
+            gas.Intersecting(galaxy, galaxy.CenterOf(sector.Coord) + p, reach, stackalloc GasCloudPlacement[1]) != 0))
+            return 0;
+        return radius;
+    }
+
+    private Vector3 RoguePosition(in SectorContext sector, float radius)
+    {
+        var place = Stream(sector, RoguePlaceStream);
+        return new Vector3(place.NextSigned(), place.NextSigned(), place.NextSigned()) * (sector.HalfSize - radius - _fieldClearance);
+    }
+
+    private float RogueOre(in SectorContext sector, in SectorCharacter character, out int resource)
+    {
+        var ore = Stream(sector, RogueOreStream);
+        resource = character.Pick(ore.NextSingle());
+        var scale = _baseRules == null ? 1f : _gradeScale / _baseRules._gradeScale;
+        return ClampGrade(resource, _rogueOre.At(ore.NextSingle()) * scale);
+    }
+
+    private void GenerateRogue(in SectorContext sector, SectorContent content)
+    {
+        var radius = content.Summary.RogueGiantRadius;
+        var position = RoguePosition(sector, radius);
+        var look = Stream(sector, RogueLookStream);
+        ref readonly var character = ref content.Summary.Character;
+        var grade = RogueOre(sector, character, out var resource);
+        MixIn(Stream(sector, RogueMixStream), sector.Galaxy.Resources[resource], character, ref grade, out var mix1, out var share1, out var mix2, out var share2);
+
+        content.Reserve(1, 0);
+        content.Rocks.Reset(1, sector.Galaxy.SectorSize);
+        content.Asteroids[0] = new Asteroid
+        {
+            LocalPosition = position,
+            Radius = radius,
+            Rotation = Rotation(ref look),
+            Shape = look.NextInt(Galaxy.RockShapes),
+            Resource = resource,
+            Grade = grade,
+            Mix1 = mix1,
+            Mix1Share = share1,
+            Mix2 = mix2,
+            Mix2Share = share2,
+        };
+        content.Rocks.Add(0, position, radius);
+        content.AsteroidCount = content.Summary.AsteroidCount = 1;
+        content.BoundsCenter = position;
+        content.BoundsRadius = radius;
     }
 
     public override void Generate(in SectorContext sector, SectorContent content)
@@ -486,6 +588,12 @@ public sealed class AsteroidFieldsModule : SectorModule
         content.Rocks.Reset(0, sector.Galaxy.SectorSize);
         if (_amount == 0 || MaxPerSector == 0)
             return;
+
+        if (content.Summary.RogueGiantRadius > 0)
+        {
+            GenerateRogue(sector, content);
+            return;
+        }
 
         ReserveFields(content);
 
@@ -662,6 +770,11 @@ public sealed class AsteroidFieldsModule : SectorModule
     private float OreIn(int resource, float richness, float quality)
     {
         var grade = Math.Min(1f, _grade.At(_gradeFromRichness * richness + (1f - _gradeFromRichness) * quality * quality) * _gradeScale);
+        return ClampGrade(resource, grade);
+    }
+
+    private float ClampGrade(int resource, float grade)
+    {
         grade = Math.Clamp(grade, _gradeLimits.Min, _gradeLimits.Max);
         if (_materialGrades.Length != 0)
             grade = Math.Clamp(grade, _materialGrades[resource].Min, _materialGrades[resource].Max);

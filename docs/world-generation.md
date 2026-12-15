@@ -2,7 +2,7 @@
 
 Asteroid fields and gas clouds are things in world space, not contents of a sector.
 A sector is still generated alone, from the seed, without generating its neighbours.
-Generation version 6, protocol 44. The code is `AsteroidFieldsModule` and `GasCloudModule` in `Prospect.Game/World`.
+Generation version 10, protocol 79. The code is `AsteroidFieldsModule` and `GasCloudModule` in `Prospect.Game/World`.
 
 ## Decided: what the player gets
 
@@ -48,6 +48,25 @@ What stays per sector:
 - Arrival clearance around the sector's centre.
 - Ore: a rock takes its ore from the character of the sector it lands in.
 - A rock is wholly inside its sector. Hull collision looks only at the sectors a hull touches.
+
+## Rogue giants
+
+A rogue giant is the only asteroid in its sector. It uses index 0 in the ordinary list.
+Existing field rocks keep their positions, indices and interiors.
+
+- `AsteroidFieldsModule` first checks that no field reaches the sector, including fields in gas and across walls.
+- `rogueGiant.chance` in `galaxy.json` is 9% where there is room and the sector carries ore.
+  The default seed gives 181 giants in 10,000 sectors on layer 0, x and z from −50 through 49.
+- The radius is 5–6 km. The surface stays 8 km inside every wall (`fieldClearance`), so rocks beyond it stay that far away.
+  Reject a draw within 6 km of a gas box (`gasClearance`) or inside arrival clearance.
+- `rogueGiant.ore` gives 65–70% ore by mass, split by the usual partner rules.
+  Chance, radius, position, appearance, ore and mix-ins use separate streams.
+- The charted sector card shows the diameter in place of the field count. An asteroid scan gives composition.
+
+The 6 km radius ceiling comes from `asteroidRadiusMax`. Size and grade multipliers apply to the rogue ranges.
+A radius below the configured rogue minimum, no ore, or zero amount, frequency or cap rules out a giant.
+A 20 km sector cannot fit the default clearance.
+The usual 2,048 edits and 1,024 bricks per rock limit how much can be mined, regardless of its size.
 
 ## Decided: a field's shape
 
@@ -104,7 +123,7 @@ float ExtinctionOf(in GasCloud cloud, float sectorSize);
 ## Decided: the map's counts
 
 - `Galaxy.Summarize` estimates. It weighs the pieces of each field by how much of their box is in the sector.
-- No rock is placed for it. It costs about 20 microseconds in a debug build; the map caches it.
+- No field rock is placed for it. A rogue giant counts exactly as one. It costs about 20 microseconds in a debug build; the map caches it.
 - A sector it calls empty is empty. One it gives rocks can come out with none.
 - It knows nothing of crowding: with size and spacing at 5× it can say twice what is there.
 - After generation `SectorContent.Summary` holds the actual counts. Readouts say "ABOUT" for an estimate.
@@ -135,7 +154,7 @@ Grade settings clamp a rock's whole ore, mix-ins included, and never lift it ove
 
 - A save names a pushed asteroid by its index, so it is held to `Galaxy.GenerationVersion`.
 - A world saved under another version is refused, untouched: `OpenOutcome.Incompatible`, "OTHER VERSION" in the list.
-- There is no migration. Worlds saved under versions 3 or 4 do not open in this build.
+- There is no migration. Worlds saved before generation 10 do not open in this build.
 - `galaxy.json` is in the content identity: retuning it refuses older saves the same way.
 
 ## Limits

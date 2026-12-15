@@ -413,6 +413,9 @@ Milestone 1 (skeleton) is complete. On top of it, the first slice of the world i
   asteroids too. The map's counts are estimates; crowded placements are omitted. The default size table runs
   from pebbles 12 m across to giants 12 km across, limited by field fit; most are tiny and a giant is rare. The
   middle of every sector, where ships arrive, is kept clear.
+- **Rogue giants.** About one sector in 60 near home holds a lone asteroid 10–12 km across, far from fields
+  and gas. Chart the sector to see its diameter on the map card. Scan the rock to see what makes up its
+  65–70% ore. Try sector `-21,0,10` with the default seed.
 - **Hulls from blocks.** A hull is a list of typed blocks (engine, fuel tanks, gyro, generator, battery, shield
   emitter, cargo, quarters, plating), each facing one of six ways, and of hot and cold gas thrusters mounted on
   their faces. Mass, moments of

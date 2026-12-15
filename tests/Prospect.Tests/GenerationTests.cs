@@ -147,11 +147,11 @@ public sealed class GalaxyTests
         var reaching = 0;
         Span<GasCloudPlacement> placements = stackalloc GasCloudPlacement[GasCloudModule.MaxPerSector];
 
-        // The last three are a small cloud, a huge one with rocks in it and the sector that one reaches into.
+        // The last four are a small cloud, a huge one with rocks, its neighbour and a rogue giant.
         SectorCoord[] coords =
         [
             default, new(1, 0, 0), new(-7, 1, 12), new(23, 0, -23), new(-40, 0, -29), new(-150, 0, 100), new(-120, 2, 60), new(310, -1, -45),
-            new(-3, 0, 5), new(2, 0, -16), new(3, 0, -16),
+            new(-3, 0, 5), new(2, 0, -16), new(3, 0, -16), new(6, 0, 8),
         ];
         foreach (var coord in coords)
         {
@@ -184,10 +184,11 @@ public sealed class GalaxyTests
 
         Assert.True(rocks > 2000, $"only {rocks} asteroids in the sample");
         Assert.True(clouds >= 2 && reaching > clouds, $"{clouds} clouds anchored and {reaching} reaching in the sample");
+        Assert.Equal(0, content.RogueGiantIndex);
         Assert.Equal(RecordedHash, hash);
     }
 
-    private const ulong RecordedHash = 2612535851903753716;
+    private const ulong RecordedHash = 11083434922799476188;
 
     /// <summary>A second module, for the tests only: it draws from its own stream and remembers what came out.</summary>
     private sealed class ProbeModule(string id, int draws) : SectorModule(id)
@@ -413,10 +414,10 @@ public sealed class GalaxyTests
                     Assert.Equal(0, content.AsteroidCount);
                 Assert.True(Math.Abs(content.AsteroidCount - summary.AsteroidCount) <= 250 + summary.AsteroidCount * 0.5f, $"sector {coord}: {summary.AsteroidCount} estimated, {content.AsteroidCount} generated");
                 Assert.Equal(content.AsteroidCount, content.Summary.AsteroidCount);
-                Assert.Equal(content.AsteroidCount > 0, content.Summary.FieldCount > 0);
+                Assert.Equal(content.AsteroidCount > 0, content.Summary.FieldCount > 0 || content.RogueGiantIndex >= 0);
                 Assert.Equal(summary.Character.Resources, content.Summary.Character.Resources);
                 Assert.Equal(summary.Character.Richness, content.Summary.Character.Richness);
-                Assert.Equal(summary.FieldCount > 0, summary.AsteroidCount > 0);
+                Assert.Equal(summary.FieldCount > 0 || summary.RogueGiantRadius > 0, summary.AsteroidCount > 0);
                 Assert.InRange(summary.FieldCount, 0, AsteroidFieldsModule.MaxFieldsInReach);
                 Assert.InRange(content.Summary.FieldCount, 0, summary.FieldCount);
 

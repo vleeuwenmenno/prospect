@@ -1206,7 +1206,7 @@ public sealed class AsteroidSettingTests
             Assert.InRange(sector.AsteroidCount, 0, 20480);
             Assert.Equal(sector.AsteroidCount, sector.Summary.AsteroidCount);
             Assert.InRange(sector.Summary.FieldCount, 0, galaxy.Summarize(coord).FieldCount);
-            Assert.Equal(sector.AsteroidCount == 0, sector.Summary.FieldCount == 0);
+            Assert.Equal(sector.AsteroidCount == 0, sector.Summary.FieldCount == 0 && sector.RogueGiantIndex < 0);
             Assert.True(sector.AsteroidCount == 0 || galaxy.Summarize(coord).AsteroidCount > 0);
             for (var i = 0; i < sector.AsteroidCount; i++)
             {

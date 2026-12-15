@@ -12,9 +12,9 @@ public sealed class MiningLaserWireTests
     private static readonly GameContent Content = GameContent.Load();
 
     [Fact]
-    public void TheProtocolIsAtVersion71AndTheNewMessagesHaveTheirOwnIds()
+    public void TheProtocolVersionAndMiningMessageIdsArePinned()
     {
-        Assert.Equal(78u, ProtocolInfo.Version);
+        Assert.Equal(79u, ProtocolInfo.Version);
         Assert.Equal(44, (byte)MessageId.LaserAim);
         Assert.Equal(45, (byte)MessageId.SetActionGroup);
         Assert.Equal(46, (byte)MessageId.LaserBeams);

@@ -11,14 +11,19 @@ Agreed 2026-12-15. More to see and find between the asteroid fields and the gas 
 - Far gas clouds stay as they are drawn today: they already are the real clouds.
 - It must be cheap: baked off the frame, rebaked after a jump, never worked out per frame.
 
+## Built: rogue giants
+
+- A lone asteroid 10–12 km across, with 65–70% ore by mass at default settings.
+- Chart the sector to see its diameter on the map card. Scan the rock for its ores.
+- See [world generation](../world-generation.md#rogue-giants) for placement and tuning.
+
 ## Decided: things
 
 - Every thing gives a reason to fly there: a resource, a hazard or a sensor effect. Anything else is backdrop.
-- First group, in this order:
-  1. Rogue giants: a lone, very large rock far from any field. A landmark and a rich target.
-  2. Dust lanes: thin haze between fields. Depth and a sense of speed.
-  3. Comets: an ice body with a tail pointing away from the star.
-  4. Ice belts: fields of ice outside cold clouds.
+- Next, in this order:
+  1. Dust lanes: thin haze between fields. Depth and a sense of speed.
+  2. Comets: an ice body with a tail pointing away from the star.
+  3. Ice belts: fields of ice outside cold clouds.
 - Stations and wrecks come after the [ship rework](ships-rework.md) has a parts list.
 
 ## Decided: gas clouds

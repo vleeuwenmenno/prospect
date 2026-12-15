@@ -91,7 +91,7 @@ internal sealed partial class ScreenHost
     {
         var parts = new CardParts { Compact = compact };
         var charted = Charted(sector);
-        // Coordinates, distance, sensors, then the chart's star, fields, gas and age, or one line saying there is
+        // Coordinates, distance, sensors, then the chart's star, fields or lone giant, gas and age, or one line saying there is
         // none; and the jump line. Compact, coordinates and distance share a line.
         parts.InfoLines = (compact ? 2 : 3) + (charted ? 3 + (MapSummary(galaxy, sector).GasCloudCount > 0 ? 1 : 0) : 1) + 1;
         var y = Kit.Px(Theme.Space4) + Kit.Px(CardCaption) + Kit.Px(CardName) + Kit.Px(CardLine) * parts.InfoLines + Kit.Px(Theme.Space2);
@@ -239,6 +239,7 @@ internal sealed partial class ScreenHost
             Kit.ClippedText(draw, _ui.Mono, Theme.FontCaption, at, Theme.TextDim, Kit.F($"STAR         {galaxy.StarClasses[summary.StarClass].Name}"), inner);
             at.Y += line;
             Kit.ClippedText(draw, _ui.Mono, Theme.FontCaption, at, Theme.TextDim,
+                summary.RogueGiantRadius > 0 ? Kit.F($"ROGUE GIANT  {summary.RogueGiantRadius * 0.002f:0.0} KM ACROSS") :
                 TryFieldCount(galaxy, sector, out var fields) ? Kit.F($"FIELDS       {fields} IN REACH") : "FIELDS       READING CHART"u8, inner);
             at.Y += line;
             if (summary.GasCloudCount > 0)

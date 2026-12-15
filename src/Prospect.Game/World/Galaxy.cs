@@ -126,6 +126,10 @@ public struct SectorSummary
     /// </summary>
     public int AsteroidCount;
     public int FieldCount;
+
+    /// <summary>The lone giant's radius in metres, or zero. Unlike field counts this is exact before generation.</summary>
+    public float RogueGiantRadius;
+
     /// <summary>Number of decorative gas volumes whose centre lies in the sector, zero or one.</summary>
     public int GasCloudCount;
 }
@@ -246,6 +250,9 @@ public sealed class SectorContent
     public Asteroid[] Asteroids = [];
     public int AsteroidCount;
 
+    /// <summary>The rogue giant's index in the ordinary asteroid list, or -1 without one.</summary>
+    public int RogueGiantIndex => Summary.RogueGiantRadius > 0 ? 0 : -1;
+
     /// <summary>Finds the asteroids near a point.</summary>
     public readonly RockIndex Rocks = new();
 
@@ -306,7 +313,7 @@ public sealed class Galaxy
     /// content identity, which a save is held to as well. It is not the network protocol's version, which
     /// changes for reasons a save does not care about.
     /// </summary>
-    public const int GenerationVersion = 9;
+    public const int GenerationVersion = 10;
 
     /// <summary>The most resources the content may define: a sector's resources travel as one bit each.</summary>
     public const int MaxResources = 16;
