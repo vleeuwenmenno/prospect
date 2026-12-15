@@ -51,16 +51,21 @@ internal sealed class SkyLook
             throw new InvalidDataException($"{path}: cube.rebakeSectors is 0.05 to 16, cube.fadeSeconds 0 to 30");
 
         var galaxy = look.Galaxy;
-        if (!(galaxy.Brightness is >= 0 and <= 1000) || !(galaxy.Emission is >= 0 and <= 10))
-            throw new InvalidDataException($"{path}: galaxy.brightness is 0 to 1000, galaxy.emission 0 to 10");
+        if (!(galaxy.Brightness is >= 0 and <= 1000))
+            throw new InvalidDataException($"{path}: galaxy.brightness is 0 to 1000");
         if (!Color(galaxy.ArmColor) || !Color(galaxy.CoreColor))
             throw new InvalidDataException($"{path}: galaxy.armColor and galaxy.coreColor are three values of 0 to 4");
         if (!(galaxy.CoreRadius is >= 0.01f and <= 1.25f) || !(galaxy.SlabThicknesses is >= 1 and <= 6))
             throw new InvalidDataException($"{path}: galaxy.coreRadius is 0.01 to 1.25, galaxy.slabThicknesses 1 to 6");
         if (!(galaxy.FirstStepSectors is >= 0.05f and <= 16) || !(galaxy.StepGrowth is >= 1 and <= 1.5f) || galaxy.MaxSteps is < 8 or > 512)
             throw new InvalidDataException($"{path}: galaxy.firstStepSectors is 0.05 to 16, galaxy.stepGrowth 1 to 1.5, galaxy.maxSteps 8 to 512");
-        if (galaxy.TableSize is < 64 or > 2048 || !(galaxy.Contrast is >= 0.2f and <= 1))
-            throw new InvalidDataException($"{path}: galaxy.tableSize is 64 to 2048, galaxy.contrast 0.2 to 1");
+        if (galaxy.TableSize is < 64 or > 2048)
+            throw new InvalidDataException($"{path}: galaxy.tableSize is 64 to 2048");
+        var exposure = galaxy.Exposure;
+        if (exposure.Samples is < 64 or > SkyExposureLook.MaxSamples || !(exposure.BrightestShare is > 0 and <= 0.5f) || !(exposure.Least is > 0 and <= 1000))
+            throw new InvalidDataException($"{path}: galaxy.exposure: samples is 64 to {SkyExposureLook.MaxSamples}, brightestShare above 0 to 0.5, least above 0 to 1000");
+        if (!(exposure.Black is > 0 and <= 1) || !(exposure.White > exposure.Black * 2f && exposure.White <= 100) || !(exposure.Curve is >= 0.5f and <= 6))
+            throw new InvalidDataException($"{path}: galaxy.exposure: black is above 0 to 1, white more than twice black to 100, curve 0.5 to 6");
         var dust = galaxy.Dust;
         if (!(dust.Opacity is >= 0 and <= 10) || !(dust.Thickness is >= 0.02f and <= 2) || !(dust.PatchSectors is >= 0.5f and <= 200) || !(dust.Patchiness is >= 0 and <= 1))
             throw new InvalidDataException($"{path}: galaxy.dust: opacity is 0 to 10, thickness 0.02 to 2, patchSectors 0.5 to 200, patchiness 0 to 1");
@@ -76,6 +81,8 @@ internal sealed class SkyLook
             throw new InvalidDataException($"{path}: stars.brightness is 0 to 1000, stars.maxBrightness above 0 to 1000, stars.nearestSectors 0.05 to 4");
         if (!(stars.SizePixels is >= 0.5f and <= 16) || !(stars.SizeGainPixels is >= 0 and <= 16) || !(stars.MaxSizePixels >= stars.SizePixels && stars.MaxSizePixels <= 32))
             throw new InvalidDataException($"{path}: stars.sizePixels is 0.5 to 16, stars.sizeGainPixels 0 to 16, stars.maxSizePixels sizePixels to 32");
+        if (!(stars.Light is > 0 and <= 100) || !(stars.LightPower is >= 0.2f and <= 1) || !(stars.CorePixels is >= 0.3f and <= 4) || !(stars.Halo is >= 0 and <= 1))
+            throw new InvalidDataException($"{path}: stars.light is above 0 to 100, stars.lightPower 0.2 to 1, stars.corePixels 0.3 to 4, stars.halo 0 to 1");
         if (!(stars.VoidShare is >= 0 and <= 1) || !(stars.FullMatter is > 0 and <= 2))
             throw new InvalidDataException($"{path}: stars.voidShare is 0 to 1, stars.fullMatter above 0 to 2");
         if (!(stars.LuminositySpread is >= 0 and <= 2) || !(stars.LuminosityMax is >= 1 and <= 100000))
@@ -113,11 +120,8 @@ internal sealed class SkyCubeLook
 /// <summary>How a line of sight gathers the galaxy's light: the shape's matter glows and its dust dims.</summary>
 internal sealed class SkyGalaxyLook
 {
-    /// <summary>Multiplies everything baked.</summary>
-    public float Brightness { get; init; } = 1;
-
-    /// <summary>Light a sector edge of path gathers where the galaxy's matter is 1.</summary>
-    public float Emission { get; init; } = 0.004f;
+    /// <summary>The brightest the far galaxy is drawn: what light at <see cref="SkyExposureLook.White"/> and above is shown as.</summary>
+    public float Brightness { get; init; } = 0.85f;
 
     /// <summary>The colour of the disc and its arms.</summary>
     public float[] ArmColor { get; init; } = [0.52f, 0.66f, 1f];
@@ -142,13 +146,45 @@ internal sealed class SkyGalaxyLook
     /// <summary>Cells along a side of the table the galaxy's plane density is kept in while baking.</summary>
     public int TableSize { get; init; } = 768;
 
-    /// <summary>
-    /// The power the gathered light is raised to before colour: 1 shows it as gathered, less brings the faint (the
-    /// disc seen from above) nearer the bright (the band seen from inside).
-    /// </summary>
-    public float Contrast { get; init; } = 0.6f;
+    /// <summary>How the gathered light is shown: how bright the sky is taken to be, and the curve.</summary>
+    public SkyExposureLook Exposure { get; init; } = new();
 
     public SkyDustLook Dust { get; init; } = new();
+}
+
+/// <summary>
+/// How the far galaxy's gathered light becomes what is drawn. Light is measured against how bright the sky is from
+/// where it is baked (<c>GalaxySkyBake.Reference</c>), as an eye adapts: inside the disc the band toward the core
+/// gathers about a hundred times what the disc does seen from above, and both must read.
+/// </summary>
+internal sealed class SkyExposureLook
+{
+    /// <summary>The most directions <see cref="Samples"/> may ask for.</summary>
+    public const int MaxSamples = 16384;
+
+    /// <summary>Directions, spread evenly over the sky, the brightness of a bake is measured in.</summary>
+    public int Samples { get; init; } = 2048;
+
+    /// <summary>The share of those directions, the brightest, whose mean is the sky's brightness.</summary>
+    public float BrightestShare { get; init; } = 0.01f;
+
+    /// <summary>The least the sky's brightness is taken as, in gathered light: so near-empty sky is not brought up.</summary>
+    public float Least { get; init; } = 2f;
+
+    /// <summary>Light at or under this share of the sky's brightness shows as black.</summary>
+    public float Black { get; init; } = 0.07f;
+
+    /// <summary>
+    /// Light at and above this share of the sky's brightness shows at the galaxy's brightness. In between it is
+    /// shown by how many doublings of light lie above black, as an eye sees.
+    /// </summary>
+    public float White { get; init; } = 2.5f;
+
+    /// <summary>
+    /// The power that share of doublings is raised to: 1 shows it as it is, more keeps the faint side dark and gives
+    /// the band a bright ridge and soft wings.
+    /// </summary>
+    public float Curve { get; init; } = 3f;
 }
 
 /// <summary>Dust in the disc: a thinner layer than the stars that dims what lies behind it.</summary>
@@ -208,11 +244,27 @@ internal sealed class SkyStarLook
     /// <summary>A star nearer than this many sector edges is as bright as one at it.</summary>
     public float NearestSectors { get; init; } = 0.6f;
 
-    /// <summary>The size of the faintest star, in pixels.</summary>
-    public float SizePixels { get; init; } = 1.5f;
+    /// <summary>
+    /// The light a star is drawn with is this times its shown brightness to <see cref="LightPower"/>. Eyes see stars
+    /// by magnitude: shown as their brightness, the many faint ones would be invisible and the few bright ones white
+    /// blots.
+    /// </summary>
+    public float Light { get; init; } = 1.4f;
 
-    /// <summary>Pixels a star gains for each unit of the square root of its brightness.</summary>
-    public float SizeGainPixels { get; init; } = 0.9f;
+    /// <summary>The power the shown brightness is raised to; under 1 lifts the faint stars toward the bright.</summary>
+    public float LightPower { get; init; } = 0.5f;
+
+    /// <summary>The sigma of a star's sharp core, in pixels: a point, whatever the star's size.</summary>
+    public float CorePixels { get; init; } = 0.7f;
+
+    /// <summary>How bright a star's soft halo is beside its core; the halo fills the star's size.</summary>
+    public float Halo { get; init; } = 0.06f;
+
+    /// <summary>The size of the faintest star, in pixels: half the side of the square it is drawn in.</summary>
+    public float SizePixels { get; init; } = 2.5f;
+
+    /// <summary>Pixels a star gains for each unit of the light it is drawn with.</summary>
+    public float SizeGainPixels { get; init; } = 2.5f;
 
     public float MaxSizePixels { get; init; } = 4.2f;
 

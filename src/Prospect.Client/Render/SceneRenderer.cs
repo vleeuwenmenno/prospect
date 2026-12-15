@@ -119,7 +119,7 @@ internal struct FrameConstants
     public float4 SkyStars;
 
     /// <summary>
-    /// Stars: the faintest one's size in pixels, pixels gained for each unit of the square root of brightness, the
+    /// Stars: the faintest one's size in pixels, pixels gained for each unit of the light it is drawn with, the
     /// largest size, and the sector edges over which the star of the sector the camera has just left fades in.
     /// </summary>
     public float4 SkyStarSize;
@@ -130,6 +130,13 @@ internal struct FrameConstants
     /// out, w the distance at which it is gone.
     /// </summary>
     public float4 SkyBlend;
+
+    /// <summary>
+    /// Stars: the light drawn is x times the shown brightness to the power y, so a faint star is still a point and the
+    /// brightest stand out without blowing out; z the sigma of a star's sharp core in pixels; w its halo's brightness
+    /// beside the core's.
+    /// </summary>
+    public float4 SkyStarLight;
 }
 
 /// <summary>The second cloud of each overlapping pair, <see cref="Capacity"/> at most; matches <c>frame.glsl</c>.</summary>

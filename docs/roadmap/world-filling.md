@@ -25,6 +25,11 @@ What exists. Figures are client data in `content/visuals/sky.json`.
   the map and the rock use. A dust lane dims it. Baked into a cube map on workers.
 - **Stars.** The star of every sector near enough to show, each at a place inside its own sector, in its class's
   colour. At most 8,000; in the densest space about 6,900 are held.
+- **Exposure.** A bake is shown against how bright its own sky is: the mean of its brightest 1 % of directions.
+  Light is drawn by doublings over a black floor, so the band has dark sky beside it from inside, and the spiral
+  reads from above with dark between its arms.
+- **Star light.** A star is drawn by magnitude: its shown brightness to a power under 1. A sharp core a pixel or so
+  across; the brighter ones a larger sprite with a halo. In a jump the halo goes, the core makes the line.
 - **Moving.** A new bake after half a sector of travel, cross-faded over 1.5 s. Stars are positions: they shift as
   you fly, stream past in a jump and fade in as they are neared.
 - **Cost.** A frame reads one cube map and draws the stars. Nothing is worked out per pixel.

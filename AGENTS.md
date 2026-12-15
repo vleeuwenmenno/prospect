@@ -370,6 +370,11 @@ scenario run with `Run`, `Start` and `Stop`. `TEST_ENV` in the Makefile keeps co
   - Far galaxy: `GalaxySkyBake` (`World/GalaxySky.cs`) gathers light along each direction through
     `GalaxyDensityTable`, which is `GalaxyShape.Density` and `LayerFalloff` tabulated. Never write a second density
     for it. Dust is the same matter in a thinner, wandering layer, its patches keyed by the seed.
+  - Exposure: the table job also works out `GalaxySkyBake.Reference` (the mean light of the brightest
+    `exposure.brightestShare` of a fixed Fibonacci spread of `exposure.samples` directions, never under `least`) and
+    every face job maps light against it: black at `black` times it, `brightness` at `white` times it, by doublings
+    (log) between, to the power `curve`. So the band reads from inside and the spiral from far above with one look.
+    Never map against a fixed figure again: the arms seen from above gather what the band's wings do from inside.
   - It is a cube map (`SkyCubes`: two of RGBA16F, face size from the look, not sized by the swapchain). A cube
     needs one filtered fetch and has no pole; half floats because the light is dim and would band in eight bits.
   - Hand-over is `SkyDome`: one table job and six face jobs through `JobSystem` write the copy memory; the frame
@@ -381,19 +386,22 @@ scenario run with `Run`, `Start` and `Stop`. `TEST_ENV` in the Makefile keeps co
   - Stars: `SkyStarBake`. One a sector, at `Place` inside its sector (never at the middle: rows of dots), class from
     `Galaxy.StarClassOf` (the first draw of the star stream, what `Summarize` reads). An instance is a POSITION and
     its own brightness; `stars.vert` works out direction, brightness, size, the fade at the search horizon and the
-    hiding of the camera's own sector's star (that one is the sun) from `frame.skyCamera`. `SkyStarBake.Shown` is
+    hiding of the camera's own sector's star (that one is the sun) from `frame.skyCamera`. What is drawn is
+    `light` times the shown brightness to `lightPower` (`frame.skyStarLight`); `stars.frag` draws a core of sigma
+    `corePixels` and a halo of share `halo` that fills the sprite, gone in a jump's line. `SkyStarBake.Shown` is
     the same figure on the CPU: change both or stars pop when a set is swapped.
   - A set holds every star that shows from within `stars.marginSectors` of its origin sector's middle, so taking
     a new set changes nothing on screen. Over `stars.max` the faintest are left out and that no longer holds: keep
     the densest space under it (`SkyTests` builds the core's set).
-  - Figures: `content/visuals/sky.json` (`SkyLook`, validated). The four sky vectors close `FrameConstants` and
+  - Figures: `content/visuals/sky.json` (`SkyLook`, validated). The five sky vectors close `FrameConstants` and
     the `Frame` block of `frame.glsl`. The background's pipeline layout has set 1 for the two cubes.
   - The sun's light and disc are unchanged: `WorldView` takes them from the sector's star class and `SunDirection`.
   - Tests: `SkyTests` (the bake is a pure function, a star is the star of its sector, the look, the hand-over
     through a real `JobSystem`, no memory). `make bench` prints the bakes and their cost on its `Sky` line.
   - Capture: each capture prints the sky's state. Arm `--sector -34,0,-38`, between arms `30,0,100`, rim
-    `290,0,100`, above `0,14,0`; all with `--look 0 --look-to 270 --capture-count 4`. The spiral from above:
-    `--sector 0,150,0 --laser-camera 60,180,-70`. A jump: `--open jump --capture-after 6 --capture-count 40
+    `290,0,100`, above `0,14,0`; all with `--look 0 --look-to 270 --capture-count 4`. Stars without rocks:
+    `--sector -5,0,0`. The whole spiral from above: `--sector -150,500,100 --laser-camera 400,180,-89` (the
+    shipped hull spawns level, so that looks straight down). A jump: `--open jump --capture-after 6 --capture-count 40
     --capture-every 0.55`.
 - **Social messages:** validate new kinds after admission and the receive/rate budgets; publish through `SessionSnapshot.Social` and send intent through `PlayerInputBridge`.
 - **Wire format:** bump `ProtocolInfo.Version` in `Protocol/Messages.cs`, and update `MaxWireSize` constants.

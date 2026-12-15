@@ -9,6 +9,8 @@ layout(location = 1) in vec4 colorIn;
 layout(location = 0) out vec2 corner;
 layout(location = 1) out vec3 color;
 layout(location = 2) flat out float stretch;
+// x the star's size in pixels (half its square's side), y the sigma of its core in sprite units, z its halo's share.
+layout(location = 3) flat out vec3 shape;
 
 const vec2 corners[6] = vec2[](vec2(-1, -1), vec2(1, -1), vec2(1, 1), vec2(-1, -1), vec2(1, 1), vec2(-1, 1));
 
@@ -35,14 +37,19 @@ void main()
         corner = vec2(0.0);
         color = vec3(0.0);
         stretch = 1.0;
+        shape = vec3(1.0, 1.0, 0.0);
         return;
     }
 
+    // Drawn by magnitude rather than by brightness: the faint many stay points that can be seen, the bright few stand
+    // out by a wider star and a halo rather than by burning out.
     shown = min(shown, frame.skyStars.z);
+    float light = frame.skyStarLight.x * pow(shown, frame.skyStarLight.y);
     vec3 dir = away / range;
     corner = corners[gl_VertexIndex];
-    color = colorIn.rgb * shown;
-    float size = min(frame.skyStarSize.x + frame.skyStarSize.y * sqrt(shown), frame.skyStarSize.z);
+    color = colorIn.rgb * light;
+    float size = min(frame.skyStarSize.x + frame.skyStarSize.y * light, frame.skyStarSize.z);
+    shape = vec3(size, frame.skyStarLight.z / size, frame.skyStarLight.w);
 
     // A hyperspace jump draws each star as a line from where it is toward the point straight behind the hull, as if
     // it were streaming past. The line runs along the great circle through the hull's nose, so it is laid out around
@@ -73,6 +80,7 @@ void main()
     {
         gl_Position = vec4(0.0, 0.0, 0.0, -1.0);
         stretch = 1.0;
+        shape = vec3(1.0, 1.0, 0.0);
         return;
     }
     if (head.w < front)

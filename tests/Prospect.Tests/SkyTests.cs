@@ -98,7 +98,12 @@ public sealed class SkyTests
             ("\"stepGrowth\": 1.08", "\"stepGrowth\": 0.9"),
             ("\"maxSteps\": 96", "\"maxSteps\": 2"),
             ("\"tableSize\": 1024", "\"tableSize\": 16"),
-            ("\"contrast\": 0.6", "\"contrast\": 0"),
+            ("\"samples\": 2048", "\"samples\": 8"),
+            ("\"brightestShare\": 0.01", "\"brightestShare\": 0"),
+            ("\"least\": 2", "\"least\": 0"),
+            ("\"black\": 0.07", "\"black\": 0"),
+            ("\"white\": 2.5", "\"white\": 0.1"),
+            ("\"curve\": 3", "\"curve\": 9"),
             ("\"warpScaleSectors\": 40", "\"warpScaleSectors\": 0"),
             ("\"max\": 8000", "\"max\": 100000"),
             ("\"searchSectors\": 40", "\"searchSectors\": 3"),
@@ -203,8 +208,9 @@ public sealed class SkyTests
 
         static void Bake(GalaxyDensityTable table, Galaxy galaxy, Double3 camera, Half[] texels)
         {
+            var reference = GalaxySkyBake.Reference(table, galaxy.Shape, Look.Galaxy, camera, new float[Look.Galaxy.Exposure.Samples]);
             for (var face = 0; face < SkyCube.Faces; face++)
-                GalaxySkyBake.Face(table, galaxy.Shape, Look.Galaxy, camera, face, Size, texels.AsSpan(face * Size * Size * GalaxySkyBake.Channels, Size * Size * GalaxySkyBake.Channels));
+                GalaxySkyBake.Face(table, galaxy.Shape, Look.Galaxy, camera, reference, face, Size, texels.AsSpan(face * Size * Size * GalaxySkyBake.Channels, Size * Size * GalaxySkyBake.Channels));
         }
     }
 
@@ -274,6 +280,47 @@ public sealed class SkyTests
         var beyond = new Vector3(shape.Radius * 2f, 0f, 0f);
         Assert.Equal(0f, Light(beyond, Vector3.UnitX));
         Assert.True(Light(beyond, -Vector3.UnitX) > 0f);
+    }
+
+    [Fact]
+    public void TheSkyIsShownAgainstItsOwnBrightness()
+    {
+        const int Size = 32;
+        var galaxy = Galaxy();
+        var table = Table(galaxy, 512);
+        var samples = new float[Look.Galaxy.Exposure.Samples];
+        var home = new Double3(0, 0, 0);
+        var above = new Double3(0, 150, 0);
+        var inside = GalaxySkyBake.Reference(table, galaxy.Shape, Look.Galaxy, home, samples);
+        var over = GalaxySkyBake.Reference(table, galaxy.Shape, Look.Galaxy, above, samples);
+        // From inside the band toward the core is far brighter than anything seen from above the disc.
+        Assert.True(inside > over * 2f, $"inside {inside}, above {over}");
+        // The directions are fixed, so half a sector of travel (a rebake) barely moves it.
+        var moved = GalaxySkyBake.Reference(table, galaxy.Shape, Look.Galaxy, new Double3(0.5, 0, 0), samples);
+        Assert.True(MathF.Abs(moved - inside) < inside * 0.1f, $"{inside} then {moved}");
+        // Far from the galaxy there is nearly nothing to adapt to, and the sky is not brought up past the least.
+        Assert.Equal(Look.Galaxy.Exposure.Least, GalaxySkyBake.Reference(table, galaxy.Shape, Look.Galaxy, new Double3(0, 3000, 0), samples));
+
+        var texels = new Half[Size * Size * GalaxySkyBake.Channels];
+        float Brightest(Double3 camera, float reference, int face)
+        {
+            GalaxySkyBake.Face(table, galaxy.Shape, Look.Galaxy, camera, reference, face, Size, texels);
+            var most = 0f;
+            for (var i = 0; i < texels.Length; i++)
+                if (i % GalaxySkyBake.Channels < 3)
+                    most = MathF.Max(most, (float)texels[i]);
+            return most;
+        }
+
+        // Inside the disc, straight up is dark: the band has dark sky beside it. Toward the band it is bright.
+        var up = Brightest(home, inside, 2);
+        Assert.True(up < Look.Galaxy.Brightness * 0.02f, $"up {up}");
+        var band = MathF.Max(MathF.Max(Brightest(home, inside, 0), Brightest(home, inside, 1)),
+            MathF.Max(Brightest(home, inside, 4), Brightest(home, inside, 5)));
+        Assert.True(band > Look.Galaxy.Brightness * 0.5f, $"band {band}");
+        // From above, looking down, the disc is lit as brightly as the band is from inside.
+        var down = Brightest(above, over, 3);
+        Assert.True(down > Look.Galaxy.Brightness * 0.3f, $"down {down}");
     }
 
     [Fact]
@@ -467,9 +514,10 @@ public sealed class SkyTests
             var table = new GalaxyDensityTable(look.Galaxy.TableSize);
             table.Build(galaxy.Shape, galaxy.Seed, look.Galaxy);
             var expected = new Half[faceHalves];
+            var reference = GalaxySkyBake.Reference(table, galaxy.Shape, look.Galaxy, new Double3(0.2, 0.1, -0.3), new float[look.Galaxy.Exposure.Samples]);
             for (var face = 0; face < SkyCube.Faces; face++)
             {
-                GalaxySkyBake.Face(table, galaxy.Shape, look.Galaxy, new Double3(0.2, 0.1, -0.3), face, look.Cube.FaceSize, expected);
+                GalaxySkyBake.Face(table, galaxy.Shape, look.Galaxy, new Double3(0.2, 0.1, -0.3), reference, face, look.Cube.FaceSize, expected);
                 Assert.True(MemoryMarshal.AsBytes<Half>(expected).SequenceEqual(new ReadOnlySpan<byte>((void*)(staging + face * faceHalves * 2), faceHalves * 2)), $"face {face}");
             }
 
@@ -645,7 +693,9 @@ public sealed class SkyTests
         var texels = new Half[24 * 24 * GalaxySkyBake.Channels];
         // Once each first: the runtime sets up what a first call needs.
         SkyStarBake.Build(galaxy, look, classes, default, stars, columns, ranks);
-        GalaxySkyBake.Face(table, galaxy.Shape, Look.Galaxy, default, 0, 24, texels);
+        var samples = new float[Look.Galaxy.Exposure.Samples];
+        var reference = GalaxySkyBake.Reference(table, galaxy.Shape, Look.Galaxy, default, samples);
+        GalaxySkyBake.Face(table, galaxy.Shape, Look.Galaxy, default, reference, 0, 24, texels);
         table.Build(galaxy.Shape, galaxy.Seed, Look.Galaxy);
 
         var probe = new AllocationProbe();
@@ -654,7 +704,9 @@ public sealed class SkyTests
             count = SkyStarBake.Build(galaxy, look, classes, new SectorCoord(5, 0, -3), stars, columns, ranks);
         Assert.True(count > 0);
         while (probe.Measuring())
-            GalaxySkyBake.Face(table, galaxy.Shape, Look.Galaxy, new Double3(4, 0.5, 2), 3, 24, texels);
+            GalaxySkyBake.Face(table, galaxy.Shape, Look.Galaxy, new Double3(4, 0.5, 2), reference, 3, 24, texels);
+        while (probe.Measuring())
+            reference = GalaxySkyBake.Reference(table, galaxy.Shape, Look.Galaxy, new Double3(4, 0.5, 2), samples);
         while (probe.Measuring())
             table.Build(galaxy.Shape, galaxy.Seed + 1, Look.Galaxy);
         Assert.Equal(0, probe.Bytes);
@@ -663,9 +715,9 @@ public sealed class SkyTests
     [Fact]
     public void TheShadersReadWhatTheFrameConstantsAndAStarCarry()
     {
-        // The sky's four vectors close the frame block, in this order, on both sides.
+        // The sky's five vectors close the frame block, in this order, on both sides.
         var frame = Shader("frame.glsl");
-        var order = new[] { "vec4 skyCamera;", "vec4 skyStars;", "vec4 skyStarSize;", "vec4 skyBlend;" };
+        var order = new[] { "vec4 skyCamera;", "vec4 skyStars;", "vec4 skyStarSize;", "vec4 skyBlend;", "vec4 skyStarLight;" };
         var at = -1;
         foreach (var name in order)
         {
@@ -676,10 +728,11 @@ public sealed class SkyTests
 
         Assert.Equal(frame.LastIndexOf("vec4 ", StringComparison.Ordinal), at);
         var total = Marshal.SizeOf<FrameConstants>();
-        Assert.Equal(total - 64, Marshal.OffsetOf<FrameConstants>(nameof(FrameConstants.SkyCamera)).ToInt32());
-        Assert.Equal(total - 48, Marshal.OffsetOf<FrameConstants>(nameof(FrameConstants.SkyStars)).ToInt32());
-        Assert.Equal(total - 32, Marshal.OffsetOf<FrameConstants>(nameof(FrameConstants.SkyStarSize)).ToInt32());
-        Assert.Equal(total - 16, Marshal.OffsetOf<FrameConstants>(nameof(FrameConstants.SkyBlend)).ToInt32());
+        Assert.Equal(total - 80, Marshal.OffsetOf<FrameConstants>(nameof(FrameConstants.SkyCamera)).ToInt32());
+        Assert.Equal(total - 64, Marshal.OffsetOf<FrameConstants>(nameof(FrameConstants.SkyStars)).ToInt32());
+        Assert.Equal(total - 48, Marshal.OffsetOf<FrameConstants>(nameof(FrameConstants.SkyStarSize)).ToInt32());
+        Assert.Equal(total - 32, Marshal.OffsetOf<FrameConstants>(nameof(FrameConstants.SkyBlend)).ToInt32());
+        Assert.Equal(total - 16, Marshal.OffsetOf<FrameConstants>(nameof(FrameConstants.SkyStarLight)).ToInt32());
 
         Assert.Equal(32, Marshal.SizeOf<StarInstance>());
         var stars = Shader("stars.vert");

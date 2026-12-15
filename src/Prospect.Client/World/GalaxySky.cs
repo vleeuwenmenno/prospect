@@ -231,18 +231,54 @@ internal static class GalaxySkyBake
     public const int Channels = 4;
 
     /// <summary>
+    /// How bright the sky is from <paramref name="camera"/>, as an eye adapts to it: the mean light of the brightest
+    /// share of a fixed, even spread of directions (<see cref="SkyExposureLook"/>), never under its least. Inside the
+    /// disc that is the band toward the core; above the disc it is the spiral's middle, far fainter, so the spiral is
+    /// shown as brightly as the band is from inside. The directions never move, so the figure changes smoothly as the
+    /// camera does. <paramref name="scratch"/> needs <see cref="SkyExposureLook.Samples"/> entries; takes no memory.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
+    public static float Reference(GalaxyDensityTable table, GalaxyShape shape, SkyGalaxyLook look, Double3 camera, Span<float> scratch)
+    {
+        var exposure = look.Exposure;
+        var eye = new Vector3((float)(camera.X - shape.Center.X), (float)(camera.Y - shape.Center.Y), (float)(camera.Z - shape.Center.Z));
+        var count = exposure.Samples;
+        // A Fibonacci sphere: each direction the same share of the sky as the next.
+        var turn = MathF.PI * (3f - MathF.Sqrt(5f));
+        for (var i = 0; i < count; i++)
+        {
+            var y = 1f - (2f * i + 1f) / count;
+            var r = MathF.Sqrt(MathF.Max(0f, 1f - y * y));
+            var (sin, cos) = MathF.SinCos(turn * i);
+            var (arm, core) = Gather(table, shape, look, eye, new Vector3(r * cos, y, r * sin));
+            scratch[i] = arm + core;
+        }
+
+        var lit = scratch[..count];
+        lit.Sort();
+        var brightest = Math.Max(1, (int)(count * exposure.BrightestShare));
+        var sum = 0f;
+        for (var i = count - brightest; i < count; i++)
+            sum += lit[i];
+        return MathF.Max(sum / brightest, exposure.Least);
+    }
+
+    /// <summary>
     /// Bakes one face of <paramref name="size"/> texels a side into <paramref name="texels"/>, row by row.
     /// <paramref name="camera"/> is the eye in sectors, in the galaxy's own coordinates (a position in metres divided
-    /// by the sector size).
+    /// by the sector size); <paramref name="reference"/> is what <see cref="Reference"/> gives for it.
     /// </summary>
     // Compiled in full the first time: the first bake runs while the game starts, and code the runtime has not yet
     // seen run often is several times slower, on six workers at once.
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
-    public static void Face(GalaxyDensityTable table, GalaxyShape shape, SkyGalaxyLook look, Double3 camera, int face, int size, Span<Half> texels)
+    public static void Face(GalaxyDensityTable table, GalaxyShape shape, SkyGalaxyLook look, Double3 camera, float reference, int face, int size, Span<Half> texels)
     {
         var eye = new Vector3((float)(camera.X - shape.Center.X), (float)(camera.Y - shape.Center.Y), (float)(camera.Z - shape.Center.Z));
-        var arm = new Vector3(look.ArmColor[0], look.ArmColor[1], look.ArmColor[2]) * (look.Emission * look.Brightness);
-        var core = new Vector3(look.CoreColor[0], look.CoreColor[1], look.CoreColor[2]) * (look.Emission * look.Brightness);
+        var arm = new Vector3(look.ArmColor[0], look.ArmColor[1], look.ArmColor[2]);
+        var core = new Vector3(look.CoreColor[0], look.CoreColor[1], look.CoreColor[2]);
+        var exposure = look.Exposure;
+        var black = exposure.Black * reference;
+        var perLog = 1f / MathF.Log(exposure.White / exposure.Black);
         for (var row = 0; row < size; row++)
         {
             var t = (row + 0.5f) / size * 2f - 1f;
@@ -251,18 +287,19 @@ internal static class GalaxySkyBake
                 var s = (column + 0.5f) / size * 2f - 1f;
                 var direction = Vector3.Normalize(SkyCube.Direction(face, s, t));
                 var (armLight, coreLight) = Gather(table, shape, look, eye, direction);
-                // Along the plane a line of sight gathers hundreds of sectors of matter, straight through the disc
-                // about ten: shown as gathered, the spiral seen from above would be lost beside the band seen from
-                // inside. The curve brings the two nearer, keeping the colour.
+                var color = Vector3.Zero;
                 var gathered = armLight + coreLight;
-                if (gathered > 0f && look.Contrast < 1f)
+                if (gathered > black)
                 {
-                    var scale = MathF.Pow(gathered, look.Contrast - 1f);
-                    armLight *= scale;
-                    coreLight *= scale;
+                    // Along the plane a line of sight gathers hundreds of sectors of matter, straight through the
+                    // disc about ten, and away from the band next to nothing. Shown by doublings of light over a
+                    // black floor set by how bright this sky is, the band reads from inside with dark sky beside it,
+                    // and the spiral reads from above with dark between its arms. The colour is kept.
+                    var share = MathF.Min(1f, MathF.Log(gathered / black) * perLog);
+                    var scale = look.Brightness * MathF.Pow(share, exposure.Curve) / gathered;
+                    color = (arm * armLight + core * coreLight) * scale;
                 }
 
-                var color = arm * armLight + core * coreLight;
                 var at = (row * size + column) * Channels;
                 texels[at] = (Half)color.X;
                 texels[at + 1] = (Half)color.Y;

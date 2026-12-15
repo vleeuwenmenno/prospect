@@ -265,12 +265,22 @@ internal sealed class SkyDome
             _classBrightness[i] = i < classes.Length ? _look.Stars.ClassBrightness(classes[i].Name) : 0f;
     }
 
+    /// <summary>Where the bake under way is seen from, in sectors.</summary>
+    private Double3 JobEye => new(_jobAt.X / _jobGalaxy!.SectorSize, _jobAt.Y / _jobGalaxy.SectorSize, _jobAt.Z / _jobGalaxy.SectorSize);
+
     private sealed class TableJob(SkyDome owner) : IJob
     {
+        private readonly float[] _samples = new float[owner._look.Galaxy.Exposure.Samples];
+
+        /// <summary>How bright the sky of the bake under way is (<see cref="GalaxySkyBake.Reference"/>), set before any face job runs.</summary>
+        public float Reference;
+
         public void Run()
         {
             var started = System.Diagnostics.Stopwatch.GetTimestamp();
-            owner._table.Build(owner._jobGalaxy!.Shape, owner._jobGalaxy.Seed, owner._look.Galaxy);
+            var galaxy = owner._jobGalaxy!;
+            owner._table.Build(galaxy.Shape, galaxy.Seed, owner._look.Galaxy);
+            Reference = GalaxySkyBake.Reference(owner._table, galaxy.Shape, owner._look.Galaxy, owner.JobEye, _samples);
             Interlocked.Add(ref owner._bakeWork, System.Diagnostics.Stopwatch.GetTimestamp() - started);
         }
     }
@@ -281,9 +291,7 @@ internal sealed class SkyDome
         {
             var started = System.Diagnostics.Stopwatch.GetTimestamp();
             var galaxy = owner._jobGalaxy!;
-            var at = owner._jobAt;
-            var eye = new Double3(at.X / galaxy.SectorSize, at.Y / galaxy.SectorSize, at.Z / galaxy.SectorSize);
-            GalaxySkyBake.Face(owner._table, galaxy.Shape, owner._look.Galaxy, eye, face, owner._look.Cube.FaceSize, new Span<Half>((void*)texels, halves));
+            GalaxySkyBake.Face(owner._table, galaxy.Shape, owner._look.Galaxy, owner.JobEye, owner._tableJob.Reference, face, owner._look.Cube.FaceSize, new Span<Half>((void*)texels, halves));
             Interlocked.Add(ref owner._bakeWork, System.Diagnostics.Stopwatch.GetTimestamp() - started);
             Interlocked.Increment(ref owner._facesDone);
         }
