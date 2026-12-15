@@ -9,11 +9,11 @@ Measured results are in the refinement report. Visual acceptance is the develope
 
 Clouds are things in world space; see [world generation](world-generation.md) for the rules and the query API.
 
-- `gas-clouds` is a `SectorModule` in shared `galaxy.json` with its own streams. A sector anchors at most one cloud: 4% presence, including outside the galaxy disc.
-- A cloud is centred anywhere in its anchor sector and may lie across its walls. Most have an x half-extent of 16 to 22.5 km (diameter 32 to 45 km); 12% are huge: the huge range is capped at one sector width, so every huge cloud is 40 km in x half-extent, a full 80 km sector across.
+- `gas-clouds` is a `SectorModule` in shared `galaxy.json` with its own streams. Each sector proposes at most one cloud with 6% probability, including outside the galaxy disc. Separation removes some candidates.
+- A cloud is centred anywhere in its anchor sector and may lie across its walls. At default settings ordinary x half-extents are 32–40 km. The 12% of candidates drawn as huge have a 40 km x half-extent.
 - The anchor's `SectorContent` holds the descriptor and count. The renderer does not read them from there: it reads the cloud list below, which names every cloud by its anchor.
 - Positions become camera-relative only after double-precision sector translation. Density coordinates stay local to the cloud.
-- Some clouds hold asteroids (`inGas` in the asteroid module): gas now changes asteroid lists near those clouds. Generation version 4 and protocol 36 cover it; the frozen fixture holds a copy of the gas rules.
+- Some clouds hold asteroids (`inGas` in the asteroid module): gas now changes asteroid lists near those clouds. Generation 11 and protocol 80 cover the larger clouds. The generation test uses frozen galaxy rules and current world defaults.
 
 ## Seen from far away
 
@@ -37,7 +37,7 @@ Levels, by distance in radii (distance to the centre over the largest half-exten
 | Far | to the view range | 10 steps, finest octave smoothed away, same light: at most 30 lookups | in the sky, before anything solid |
 
 - Hand-over: both levels are drawn, each with a weight; the weights add to one. The weight thins the cloud to the view only, never to its own light, so shading does not change during a hand-over.
-- View range: 5 sectors (200 km), fading over its last 30%. The old fade at 30–40% of a sector is gone.
+- View range: 5 sectors (400 km by default), fading over its last 30%. The old fade at 30–40% of a sector is gone.
 - Every draw is cut to the cloud's outline on screen (scissor), so a far cloud costs its own pixels, not the screen.
 - All figures are client data in `content/visuals/gas.json` (`GasTiers`), bounded on load. The full level's sample count stays in `galaxy.json`.
 - The full level reaches at least 2 radii (`nearEnd`): the other levels assume a camera outside the cloud's box.
@@ -63,7 +63,9 @@ Many clouds at once, where each is drawn:
 - Middle and far draws there read the scene's own depth, attached read-only meanwhile (`gas_scene.frag`): nothing is copied for them. A full cloud needs the pilot's hull mask, so it reads a scene copy, taken once a frame.
 
 Huge clouds (x half-extent 40 km at the default sector size) go through the same levels: levels, bounds and step lengths are relative to the cloud, positions are camera-relative.
-The view range is the same 5 sectors for every size, so a huge cloud is at the full or the middle level for as long as it shows.
+At 80 km, ordinary clouds start the middle level at 96–120 km and the far level at 288–360 km.
+The far level takes over completely at 12 radii. Clouds with radii of 33⅓ km or more reach the 400 km cutoff first.
+This includes every huge cloud.
 
 ## Large clouds close up
 
@@ -84,7 +86,7 @@ What a large cloud gains, near the camera only and at the full level only:
 How it is bounded:
 
 - Figures are client data: `closeUp` in `content/visuals/gas.json`. Nothing below `fromHalfSize` (7 km), all of it from `fullHalfSize` (10 km).
-- Ordinary clouds are no longer below 7 km: at the default settings they are 16 to 22.5 km, so all of them take the close-up treatment. The fixtures 1–13 set their own sizes and still run unchanged; an ordinary cloud under 7 km (a smaller `gasSizeMax` or `sectorSize`) still takes the same expressions as before.
+- With default diameter settings every cloud already took the full treatment before generation 11. Even at 20 km, the smallest sector, the half-extent is 10 km. Fixtures 1–13 set their own sizes.
 - The middle and far levels take none of it. They start at 3 radii, far past the reach.
 - `GasData` carries the figures in an eighth vector (`fine`). At most two more lookups per near sample.
 
@@ -258,7 +260,7 @@ What it costs and saves, Release, RTX 5070 Ti, mean of 5 s benchmarks, other GPU
 | Ordinary, pilot (composed, own shield) | 91 fps | 191 fps | 172 fps | 373 fps |
 | Ordinary, command view (`--open command-fog`) | 94 fps | 355 fps | 278 fps | 827 fps |
 | Huge `133,0,-77`, inside | 77 fps | 215 fps | 178 fps | 417 fps |
-| Lightning `-15,-1,3`, inside | 49 fps | 204 fps | 185 fps | 415 fps |
+| Lightning, inside | 49 fps | 204 fps | 185 fps | 415 fps |
 
 - `make bench-gas` runs these views, cold and pair included, and fails under 144 fps or on a managed allocation.
 
@@ -268,7 +270,7 @@ machine above), 3200x1800, Medium, median of five 6 s benchmarks run in turn (sp
 | View | full resolution before | half resolution | x ordinary inside |
 | --- | --- | --- | --- |
 | Ordinary `127,-1,-127`, inside | | 27.3 ms | 1.0 |
-| Cold `43,0,38`, inside | 114.3 ms | 28.1 ms | 1.03 |
+| Cold, inside | 114.3 ms | 28.1 ms | 1.03 |
 | Pair (`sectorSize=20`, `-21,2,35`), inside the cold one | 158.4 ms | 56.2 ms | 2.06 |
 | Pair, inside the overlap (`--gas-view pair --gas-distance 0.1`) | 197.1 ms | 70.0 ms | 2.56 |
 
@@ -290,7 +292,7 @@ up to 3 ms in the overlap):
 | View | before | after | x ordinary before | after |
 | --- | --- | --- | --- | --- |
 | Ordinary `127,-1,-127`, inside | 19.2 ms | 18.9 ms | 1.0 | 1.0 |
-| Cold `43,0,38`, inside | 19.3 ms | 19.3 ms | 1.0 | 1.02 |
+| Cold, inside | 19.3 ms | 19.3 ms | 1.0 | 1.02 |
 | Pair (`sectorSize=20`, `-21,2,35`), inside the cold one | 37.8 ms | 33.4 ms | 1.97 | 1.77 |
 | Pair, inside the overlap | 47.6 ms | 40.8 ms | 2.48 | 2.16 |
 | Pair at 80 km sectors (`-105,0,25`: cold 18.5 km, normal 16.6 km, strands on both), inside | 27.6 ms | 28.3 ms | 1.44 | 1.50 |
@@ -323,7 +325,7 @@ How it looks:
 
 Check with `--gas-compare` (captures only): the gas clock is held, even captures draw at High (every pixel marches, as
 before this march) and odd ones at `--gas-quality` (default Medium), in one process. For example
-`--start local --sector 43,0,38 --gas-view inside --gas-compare --capture f.png --capture-after 6 --capture-count 2 --capture-every 3`.
+`--start local --sector -57,-1,-74 --gas-view inside --gas-compare --capture f.png --capture-after 6 --capture-count 2 --capture-every 3`.
 `--gas-view pair-through` (with `--set sectorSize=20 --sector -21,2,35 --gas-distance 0.1`) looks through a pair's
 normal cloud at its cold one, for glints behind gas in front.
 
@@ -381,7 +383,7 @@ What it costs, Release, RTX 5070 Ti, 5096x1390, median of three 6 s benchmarks r
 | Ordinary, pilot (composed, own shield) | 356 | 215 | 97 | 66 |
 | Ordinary, command view (`--open command-fog`) | 454 | 366 | 249 | 183 |
 | Huge `133,0,-77`, inside | 341 | 209 | 80 | 56 |
-| Lightning `-15,-1,3`, inside | 349 | 210 | 79 | 54 |
+| Lightning, inside | 349 | 210 | 79 | 54 |
 
 - A first run after a build can read far lower (High 46 fps once); repeat before believing a number.
 - Low also sped up cold clouds and pairs (133 and 65 fps against 94 and 46) through the step count alone, before they
@@ -415,7 +417,7 @@ Far clouds alone make no copy either: they are drawn into the sky.
 
 Several clouds can be in view; see "Seen from far away" for the queue and the order.
 Deferred frame data holds the primary draw; when it is a cold/normal pair, its second cloud is in `gasPartners`, so composition integrates both. Every other draw is part of the scene the composition reads.
-Extinction per metre falls with size above the standard 4.8 km half-extent (`GasCloudModule.ExtinctionOf`), so a huge cloud is as deep to look through as an ordinary one.
+Extinction per metre falls with size above the standard half-extent (12% of a sector, 9.6 km by default) (`GasCloudModule.ExtinctionOf`), so a huge cloud is as deep to look through as an ordinary one.
 A huge cloud keeps the content's sample count over a longer path: its even steps are up to four times as long. Close to the camera they are bent shorter; see "Large clouds close up".
 
 Deferred tone mapping uses at most thirteen segment calls: six intervals, up to six shield attenuation calls, and own-shield lift.
@@ -450,15 +452,22 @@ The new immutable texture still requires those same validation checks.
 ## Reproducible muted inspection
 
 Default seed `0x50524F5350454354`, sector `-3,0,5` anchors an ordinary cloud.
-Half extents: `(16290,10588,13846)` m. Center approximately `(-10729.82,21337.17,-5153.47)` m relative to the sector: well off the arrival point.
+Half extents: `(32356,21032,27503)` m. Center approximately `(-10729.82,21337.17,-5153.47)` m relative to the sector: well off the arrival point.
 `--gas-view` is refused unless `--capture` or `--bench` is present, and WorldView checks muted devices again.
 It moves only the inspection camera; it never creates a fake cloud or moves ships/asteroids.
 
 Sectors with the default seed whose arrival point is inside a cloud, for the pilot views:
 
-- `127,-1,-127`: an ordinary cloud, half extents `(21103,13717,17937)` m, centred about 2.1 km from arrival, with rocks in it.
+- `127,-1,-127`: an ordinary cloud, half extents `(38280,24882,32538)` m, centred about 2.1 km from arrival, with rocks in it.
 - `133,0,-77`: a huge cloud, half extents `(40000,26000,34000)` m, centred about 3.9 km from arrival. Its box lies across the wall to sector `132,0,-77`.
 - `-66,1,37`: a huge cloud with rocks in it, half extents `(40000,26000,34000)` m, centred about 14.7 km from arrival.
+- `-64,1,-60` anchors lightning. Use `--gas-view inside` and `--gas-flash 0` to inspect a burst.
+- `-57,-1,-74` anchors cold gas with shards. Use `--gas-view ice` for a close look.
+
+For `--gas-view pair`, use `-105,0,25` at 80 km, or `--set sectorSize=20` with `-21,2,35` (deep) or `-7,2,4` (fringes).
+The timing tables record earlier generations. Use these coordinates for new captures.
+
+Camera modes:
 
 - `outside` / `absent`: same camera, 2.4 z half-extents from cloud center; absent disables gas submission.
 - `--gas-distance <radii>` with either: the camera's distance in largest half-extents, 0.1 to 200. `--gas-distance-to <radii>` moves it there over the captures in equal ratios: `--gas-distance 2.6 --gas-distance-to 30 --capture-count 12 --capture-every 0.7` crosses both hand-overs.
@@ -601,7 +610,7 @@ Coverage renderer follow-up:
 
 Ice and gas fields:
 
-- Cloud fields use 90% probability above x half-size 20 km, otherwise the existing 50%; content owns both threshold and probability. No additional slider is needed.
+- Cloud fields use 90% probability at x half-size 30 km and above, otherwise the existing 50%; content owns both threshold and probability. No additional slider is needed.
 - Every generated asteroid whose final centre lies inside a cold gameplay envelope uses the icicle shape, including ordinary fields and the part of normal-cloud fields mixed with cold.
 - Ice is appended to the resource catalogue, preserving existing indices. It has weight 2, presence 1, core bias 0; ordinary rocks may also carry ice ore. A sector without ice can still contain bare icicle shapes.
 - `iceAbundance` and `iceGradeMin`/`iceGradeMax` use the existing abundance and grade paths. Grade uses the same global ore tuning before the per-material clamp. The commented server example is covered by the existing catalogue drift test.
@@ -712,10 +721,10 @@ Kind costs, at 5096x1390 on an RTX 5070 Ti, Release, best of three 4 s benchmark
 | View | Before the kinds | With them |
 | --- | --- | --- |
 | Normal `127,-1,-127`, inside / 2 / 6 / 14 radii | 9.55 / 1.70 / 1.00 / 0.87 ms | 10.39 / 1.72 / 1.15 / 0.90 ms |
-| Lightning `-15,-1,3`, inside: quiet / in a burst | | 10.2 / 11.0 ms |
+| Lightning, inside: quiet / in a burst | | 10.2 / 11.0 ms |
 | Lightning, 2 / 6 radii in a burst | | 2.15 / 0.95 ms |
 | Huge lightning `133,0,-77` (`gasLightningChance=1`), inside: quiet / bolts nearby | | 10.6 / 13.8 ms |
-| Cold `43,0,38`, inside / 2 radii | | 11.1 / 2.2 ms |
+| Cold, inside / 2 radii | | 11.1 / 2.2 ms |
 | Cold/normal pair (`sectorSize=20`, `-21,2,35`): side view / inside the cold one / inside the overlap | | 5.0 / 21.8 / 33.8 ms |
 
 - With no cold, lightning or pair in view nothing extra runs; the normal-cloud figures above are that case.

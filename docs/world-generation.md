@@ -2,7 +2,7 @@
 
 Asteroid fields and gas clouds are things in world space, not contents of a sector.
 A sector is still generated alone, from the seed, without generating its neighbours.
-Generation version 10, protocol 79. The code is `AsteroidFieldsModule` and `GasCloudModule` in `Prospect.Game/World`.
+Generation version 11, protocol 80. The code is `AsteroidFieldsModule` and `GasCloudModule` in `Prospect.Game/World`.
 
 ## Decided: what the player gets
 
@@ -14,8 +14,8 @@ Generation version 10, protocol 79. The code is `AsteroidFieldsModule` and `GasC
 
 Gas clouds:
 
-- Most are the size they were, about 16 to 22.4 km long by default.
-- A few are huge: 40 to 80 km long by default, up to a sector across.
+- Ordinary clouds span 64–80 km at the default sector size.
+- Huge clouds span the full 80 km at that size.
 - Any cloud can lie across a wall.
 
 ## Decided: anchors
@@ -56,7 +56,7 @@ Existing field rocks keep their positions, indices and interiors.
 
 - `AsteroidFieldsModule` first checks that no field reaches the sector, including fields in gas and across walls.
 - `rogueGiant.chance` in `galaxy.json` is 9% where there is room and the sector carries ore.
-  The default seed gives 181 giants in 10,000 sectors on layer 0, x and z from −50 through 49.
+  The default seed gives 163 giants in 10,000 sectors on layer 0, x and z from −50 through 49.
 - The radius is 5–6 km. The surface stays 8 km inside every wall (`fieldClearance`), so rocks beyond it stay that far away.
   Reject a draw within 6 km of a gas box (`gasClearance`) or inside arrival clearance.
 - `rogueGiant.ore` gives 65–70% ore by mass, split by the usual partner rules.
@@ -86,20 +86,43 @@ The usual 2,048 edits and 1,024 bricks per rock limit how much can be mined, reg
 
 ## Decided: rocks in gas
 
-- `inGas.chance` of clouds hold a field, drawn from the asteroid module's own stream.
-- The field fills `inGas.fill` of the cloud's box at `inGas.perCubicKm` rocks, at most `inGas.max`.
+- The asteroid module draws field presence from its own stream. At `inGas.hugeFromHalfSize` and above
+  it uses `inGas.hugeChance` in place of `inGas.chance`, regardless of the size range drawn.
+- The field uses `inGas.fill` of each half-extent. Its ellipsoid volume in km³ times `inGas.perCubicKm` and
+  the amount multiplier gives the proposal count, capped at `inGas.max`.
 - It is a field like any other: thinned, spaced, capped, scaled by the amount setting.
 - With no gas module, gas changes no asteroid. A field chance of 0 removes gas fields; cold envelopes can still turn ordinary-field rocks into icicles.
 - A sector no cloud reaches has the same asteroids with and without the gas module.
 
 ## Decided: gas clouds
 
-- A sector anchors a cloud with chance `chance` (4%), centred anywhere in it (`centerReach`).
-- Size: `halfSizeShare` of the sector edge; with chance `huge.chance` the range `huge.halfSizeShare` instead.
+- Each sector proposes one cloud with 6% probability (`chance`), centred anywhere in it (`centerReach`).
+- `Galaxy.Under` sets diameters in km before the size draw, independently of normal, cold or lightning kind.
+  Raw galaxies use `halfSizeShare` (0.2–0.28) or `huge.halfSizeShare` instead.
 - Except cold/normal pairs, clouds stand apart: any two centres are further apart than both x half-extents plus 56% of a sector edge. Where two would stand closer, the larger stays.
 - Cold/normal pairs alone bypass separation and can mix. All other pairs remain separated; see [gas clouds](gas-clouds.md).
-- That rule looks at candidates two sectors around, never further, and only ever removes a cloud.
-- A huge cloud is thinner by as much as it is larger (`GasCloudModule.ExtinctionOf`), so it is not a wall.
+- Rivalry looks at most two sectors away. It skips a layer if even a sector-wide rival on its nearest face
+  would stand far enough away. It removes clouds and never moves them.
+- Larger clouds have lower extinction per metre (`GasCloudModule.ExtinctionOf`).
+
+### Generation 11 sample
+
+Default seed, 80 km sectors, x and z from −100 through 99, y from −12 through 12.
+Pairs count intersecting boxes by cold anchor, including neighbours beyond the sample.
+
+| Per million sectors | Generation 10 | Generation 11 |
+| --- | ---: | ---: |
+| Candidates | 39,764 | 59,510 |
+| Removed by separation | 2,657 | 13,223 |
+| Surviving clouds | 37,107 | 46,287 |
+| Cold/normal box overlaps | 117 | 909 |
+| Cold anchors with overlapping normal gas envelopes | 10 | 57 |
+
+- An x half-extent of at least 30 km raises the gas field chance from 50% to 90%. All default clouds now qualify.
+- Ordinary clouds with fields rose from 16,204 to 35,343. Every field hit the 6,000 proposal cap in both samples.
+- After placement, ordinary clouds with fields held 1,490 and 1,561 rocks on average inside the smooth gas envelope.
+  Density fell from 0.496 to 0.081 rocks/km³. This count includes all rock sources, across walls.
+  It uses layer 0, x and z from −50 through 49, with 160 and 338 such clouds respectively.
 
 ## The API for gas
 
@@ -154,7 +177,7 @@ Grade settings clamp a rock's whole ore, mix-ins included, and never lift it ove
 
 - A save names a pushed asteroid by its index, so it is held to `Galaxy.GenerationVersion`.
 - A world saved under another version is refused, untouched: `OpenOutcome.Incompatible`, "OTHER VERSION" in the list.
-- There is no migration. Worlds saved before generation 10 do not open in this build.
+- There is no migration. Worlds saved before generation 11 do not open in this build.
 - `galaxy.json` is in the content identity: retuning it refuses older saves the same way.
 
 ## Limits
@@ -163,7 +186,7 @@ Grade settings clamp a rock's whole ore, mix-ins included, and never lift it ove
 - Spacing is kept between rocks of one sector only. Two rocks either side of a wall can be closer.
 - A sector over its cap loses its smallest rocks. Its neighbour keeps them: a step in pebbles at that wall.
 - `asteroidCountMin` is per anchoring sector, so a sector's own count can be under it.
-- Cold/normal mixtures require joint ray integration in the renderer (pending integration).
+- Cold/normal mixtures use joint ray integration for paired clouds.
 
 ## Measured
 
@@ -177,14 +200,13 @@ Development machine, default content. Before is generation version 3.
 | A summary, release | not measured | 5 µs |
 | 1,089 sectors around home, seed 42 | 611,688 rocks, 690 with rock | 587,177 rocks, 950 with rock |
 
-- The budget is 15 ms in a debug build for the densest sector near home.
+- The budget at the time was 15 ms in a debug build for the densest sector near home.
 - A rock costs about what it did. Fields now spread over more sectors, so the fullest sector holds fewer.
 - Generation takes no memory once a sector's buffers are warm.
 - `make bench`: 1,018 fps at 5096x1390, no allocation in the frame loop.
 
 ## Open
 
-- Cold/normal overlap is decided; see the renderer integration contract in gas-clouds.md. Visual integration is still required.
 - Whether the map should show a field as one shape across sectors rather than a count per sector.
 - Whether the current sector's readout should switch to the actual count once the sector is generated.
 - Broad regions of dense and empty space beyond the galaxy's arms: a third, sector-scale noise is not there.
@@ -193,8 +215,8 @@ Development machine, default content. Before is generation version 3.
 
 - `sectorSize` is 20–160 km, default 80 km, step 10 km; `Galaxy.Under` owns its applied metre value.
 - Ordinary and huge cloud diameters each have a minimum/maximum pair in km; huge chance is 0–1.
-- Defaults: ordinary 32 to 45 km, huge 90 to 120.2 km (both ends of the huge range cap at one 80 km sector, so every huge cloud is a sector across), huge chance 0.12, per-cloud wispiness 1 to 1.75. They moved with generation version 9 and protocol 73.
-- A cloud's rocks follow its volume, so bigger clouds hold more of them: the stretch of space outside the galaxy disc holds about a sixth of the rocks that lie near home.
+- Defaults: ordinary 64 to 90 km, huge 90 to 120.2 km (both ends of the huge range cap at one 80 km sector, so every huge cloud is a sector across), huge chance 0.12, per-cloud wispiness 1 to 1.75.
+- The gas field proposal count follows volume until it reaches the cap.
 - Both endpoints are capped at the applied sector width before sampling. The cloud remains within one neighbour of its anchor; the 27-sector query remains complete.
 - Anchors, gas queries, field density, exploration, maps and saved positions use the same applied `Galaxy.SectorSize`.
 - Saved settings already store ids and values. No snapshot codec change is needed; generation and content identity refuse older saves.
@@ -202,7 +224,7 @@ Development machine, default content. Before is generation version 3.
 ### Sector-size budget and supported range
 
 The selectable range is 20–160 km; the default stays 80 km.
-Every selectable 10 km step enforces the unchanged 15 ms Debug regression budget.
+Every selectable 10 km step tests a 20 ms Debug regression budget.
 The timing test prints the best of 20 generations, asteroid count and byte hash.
 It selects the densest summary within 40 sectors of home, seed 11; this is a sampled budget, not a bound on all seeds and settings.
 

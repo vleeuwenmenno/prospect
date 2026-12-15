@@ -91,10 +91,10 @@
   "gasWispiness": 1,
   // Sector edge length. Drive range and the blind-safe band scale with it; minimum jump distance stays fixed. Unit: km; range: 20–160; default: 80.
   "sectorSize": 80,
-  // Longest box diameter; sampled uniformly, capped to one sector width to preserve neighbour queries. Unit: km; range: 1–80; default: 32.
-  "gasSizeMin": 32,
-  // Longest box diameter; sampled uniformly, capped to one sector width to preserve neighbour queries. Unit: km; range: 1–80; default: 45.
-  "gasSizeMax": 45,
+  // Longest box diameter; sampled uniformly, capped to one sector width to preserve neighbour queries. Unit: km; range: 1–90; default: 64.
+  "gasSizeMin": 64,
+  // Longest box diameter; sampled uniformly, capped to one sector width to preserve neighbour queries. Unit: km; range: 1–90; default: 90.
+  "gasSizeMax": 90,
   // Longest box diameter; sampled uniformly, capped to one sector width to preserve neighbour queries. Unit: km; range: 1–160; default: 90.
   "gasHugeSizeMin": 90,
   // Longest box diameter; sampled uniformly, capped to one sector width to preserve neighbour queries. Unit: km; range: 1–160; default: 120.2.

@@ -1247,7 +1247,7 @@ internal sealed partial class WorldView
                         if (content.Asteroids[i].Shape == AsteroidShape.Icicle)
                             _gasCaptureIce = (galaxy.CenterOf(_gasCapture.Anchor) + content.Asteroids[i].LocalPosition, content.Asteroids[i].Radius);
                     if (_gasCaptureIce is null)
-                        throw new InvalidDataException("--gas-view ice needs a sector with ice shards: try --sector 43,0,38 with the default seed.");
+                        throw new InvalidDataException("--gas-view ice needs a sector with ice shards: try --sector -57,-1,-74 with the default seed.");
                 }
                 var (rock, radius) = _gasCaptureIce.Value;
                 var toward = Vector3.Normalize(new Vector3(0.35f, -0.25f, -1f));
