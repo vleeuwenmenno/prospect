@@ -217,12 +217,36 @@ How it works (`gas_half.frag`, `gas_half.glsl`):
   reads it only for the interval from the camera to the pixel's own opaque depth on an unbent ray; lenses, shields in front
   of the opaque depth and the own-hull tunnel march as before.
 - `GasConstants.Budget.w` is `HalfMarched` (-1) on a draw, or on the deferred `frame.gas`, whose cloud the target holds.
+- The primary may be any kind: normal, lightning, cold, or a cold/normal pair (one draw, `gasSegment` cuts it as before).
+
+Ice glints at half resolution (cold clouds and pairs):
+
+- A glint is a dot about a pixel across, so it cannot be blurred over a block. The half march adds none to its colour.
+- Instead each texel keeps its one strongest glint in a second target of the same size (`outGlint`, RGBA16F): the
+  glint's place on screen relative to the texel (pixels), its view depth in kilometres and its brightness. Half floats
+  end at 65,504, so a depth in metres past 65.5 km was infinite. The brightness already holds the transmission in front
+  of it, worked out by the texel's own march (`gasGlint`, `gasGlintKept`), the stretches of a pair in front of the
+  one marched included (`gasGlintFront`, set by `gasSegment`). Without that a glint behind the normal cloud of a pair
+  outshone a nearer one and showed through gas that hides it.
+- A glint counts only if it lands within reach of the block (`gasGlintReach`, the block's half diagonal) plus three
+  dot widths; the strongest by brightness times size squared times its fall-off at the block wins.
+- Brightness is weighted by the chance a full-resolution pixel's samples would have landed in the glint's cell (the
+  ray's chord through the cell over the step length, at most 1). Without it a glint showed on every block it touched,
+  and the ice looked denser and brighter than before.
+- A pixel reads the three by three texels around it (`gasHalfGlints`), skips glints behind its own opaque depth, counts
+  a glint kept by two texels once, and draws each as `gasGlintSeen`, the same dot the full march draws.
+- The ordinary pass and composition both read it, only where they read the half target; a pixel that falls back to its
+  own march draws its glints as before.
+- Shield refraction (`shield.frag`) marches without glints (`gasGlintsOn` false). Composition adds the glints behind a
+  shield unbent, as the pixel shows them without it; bending them there subtracted full-resolution glints from
+  half-resolution ones and left dark specks on the rim.
+- `gasGlint` takes the ray's chord through a cell as a slab interval with a guard for a ray parallel to an axis: a
+  sample exactly on a cell face gave 0/0 there.
 
 What marches at full resolution, as before:
 
 - Pixels near a bolt (the half march leaves bolt lines out; their light on the gas stays in).
 - The pilot's own hull while hyperspace thins the gas there, and every frame while the pilot's own rift or wormhole is open.
-- Cold clouds and cold/normal pairs: their ice glints are dots a pixel across.
 - The gas fixtures (`--gas-fixture 1..12`), which must take the exact march. Fixture 13 uses the target in both captures.
 - Every draw other than the primary (middle and far levels, a second full cloud).
 
@@ -236,19 +260,84 @@ What it costs and saves, Release, RTX 5070 Ti, mean of 5 s benchmarks, other GPU
 | Huge `133,0,-77`, inside | 77 fps | 215 fps | 178 fps | 417 fps |
 | Lightning `-15,-1,3`, inside | 49 fps | 204 fps | 185 fps | 415 fps |
 
-- Cold clouds and pairs are unchanged: about 90 fps inside a cold cloud and 46 fps inside a pair at 5096x1390.
-- `make bench-gas` runs these views and fails under 144 fps or on a managed allocation; cold and pair are reported only.
+- `make bench-gas` runs these views, cold and pair included, and fails under 144 fps or on a managed allocation.
+
+Cold clouds and pairs, added later. Release, RTX 4060 Laptop (power-capped, about eight times slower than the
+machine above), 3200x1800, Medium, median of five 6 s benchmarks run in turn (spread under 1 ms but the first):
+
+| View | full resolution before | half resolution | x ordinary inside |
+| --- | --- | --- | --- |
+| Ordinary `127,-1,-127`, inside | | 27.3 ms | 1.0 |
+| Cold `43,0,38`, inside | 114.3 ms | 28.1 ms | 1.03 |
+| Pair (`sectorSize=20`, `-21,2,35`), inside the cold one | 158.4 ms | 56.2 ms | 2.06 |
+| Pair, inside the overlap (`--gas-view pair --gas-distance 0.1`) | 197.1 ms | 70.0 ms | 2.56 |
+
+- Ordinary, pilot, huge and lightning views are unchanged: within 0.5 ms of the build before, repeated six times.
+  The ordinary pass's pixels are the same bit for bit (fixture 13 captured with both builds).
+- Scaled by the ordinary view (4.3 ms, 235 fps on the RTX 5070 Ti): cold about 230 fps, inside a pair about 115 fps,
+  inside the overlap about 90 fps. Scaled by each view's own time before: about 365, 130 and 85 fps. Not yet measured there.
+- A joint step evaluates both clouds, density and probes, so a pair's joint stretch costs twice a single cloud's. Marching
+  the second cloud not at all (a test, not a look) took the pair to the ordinary cloud's time.
+- Tried and not kept: cheaper density and probes once 90% of the light is taken, stopping at 2% transmission, probes at
+  half the rate (3–8%), the joint loop unrolled or without arrays. None gained more than noise.
+- Tried and not kept: joint steps 1.5 times as long. About 20% off a pair (overlap 70 to 55 ms), but the darker gas of
+  the overlap mottles and its error against High rose from 2.1% to 3.2% RMSE.
+
+Pairs, second pass. Same laptop, 2530x1538, Medium, another agent's GPU work on the machine: runs taken only at full
+window size with no other client running, builds in turn, median of two or three 6 s benchmarks (spread about 1 ms,
+up to 3 ms in the overlap):
+
+| View | before | after | x ordinary before | after |
+| --- | --- | --- | --- | --- |
+| Ordinary `127,-1,-127`, inside | 19.2 ms | 18.9 ms | 1.0 | 1.0 |
+| Cold `43,0,38`, inside | 19.3 ms | 19.3 ms | 1.0 | 1.02 |
+| Pair (`sectorSize=20`, `-21,2,35`), inside the cold one | 37.8 ms | 33.4 ms | 1.97 | 1.77 |
+| Pair, inside the overlap | 47.6 ms | 40.8 ms | 2.48 | 2.16 |
+| Pair at 80 km sectors (`-105,0,25`: cold 18.5 km, normal 16.6 km, strands on both), inside | 27.6 ms | 28.3 ms | 1.44 | 1.50 |
+
+- Kept: the joint stretch's local self-shadow without the near probe (see "Cold and normal overlap"). Ordinary and cold
+  views do not take that code and are unchanged. In the 80 km pair the camera's rays cross little joint gas: no change
+  there beyond the noise.
+- Where the rest of a pair's time goes, measured by taking one thing out at a time (tests, not looks):
+  - The full-resolution fallback: 6 to 8 ms in a pair, under 1 ms for a single cloud, though only 0.03% of pixels take
+    it (isolated pixels of tiny far rocks and shards). A pixel marching a pair alone keeps the pass waiting.
+  - The glint code in the half march: 1 to 3 ms in every view, the ordinary one included (register pressure).
+  - Working out each texel's depth when reading: 2 to 4 ms with no lookups at all.
+- Tried and not kept:
+  - Writing each texel's depth to a third target: 16 fetches cost what 16 gathers did; read with 4 gathers, under
+    1 ms, inside the noise.
+  - The nearest texel by depth where none matches, in place of the fallback: 8 ms off a pair, but tiny rocks far into
+    the gas take the background's gas and vanish.
+  - No strands in the joint stretch: 5 ms off, but the strands' relief goes and the overlap visibly smooths.
+  - Leaving out the lightning flash work in the joint stretch: no gain.
+- Not done: a quarter-resolution march or longer joint steps for pairs (excluded), a glint-free half march for clouds
+  without ice (would serve the ordinary cloud, not the pair).
 
 How it looks:
 
 - The same at hull, shield, rock and bolt edges (in-process captures with the clock held, half off and on in turn).
 - Slightly cleaner: the per-pixel grain of the jitter is gone, and thin gas in front of a rock is its mean, not speckle.
+- Ice glints sit in the same places with the same mean brightness. The full march also showed many faint part-glints
+  (a ray whose sample just caught a cell); those are now spread over the glint's whole chance, so the ice shows fewer
+  faint specks and the same bright dots.
+
+Check with `--gas-compare` (captures only): the gas clock is held, even captures draw at High (every pixel marches, as
+before this march) and odd ones at `--gas-quality` (default Medium), in one process. For example
+`--start local --sector 43,0,38 --gas-view inside --gas-compare --capture f.png --capture-after 6 --capture-count 2 --capture-every 3`.
+`--gas-view pair-through` (with `--set sectorSize=20 --sector -21,2,35 --gas-distance 0.1`) looks through a pair's
+normal cloud at its cold one, for glints behind gas in front.
 
 Open:
 
-- Glints for cold clouds and pairs at half resolution: a pixel would need the transmission at the glint's depth.
 - Motion has not been reviewed: the read-back is stable from frame to frame (no history), but grain at 2 px may shimmer
   differently from the old 1 px grain.
+- Whether a pair, and the inside of its overlap, hold 144 fps at 5096x1390 on the RTX 5070 Ti; `make bench-gas` judges
+  the pair's cold cloud, and the overlap is not in it. If the pair falls short, the largest cost left is the
+  full-resolution fallback (6 to 8 ms of a pair on the laptop); the other choices are longer joint steps (with their
+  mottling) or a quarter-resolution march for pairs alone.
+- Glints in motion: each is now a whole soft dot on every pixel it reaches, at the brightness it had on average, where
+  the full march broke it into a few bright pixels that changed as the camera moved. Whether that reads as ice the same
+  way in flight is the product owner's call.
 
 ## Graphics quality
 
@@ -273,7 +362,7 @@ What each figure does:
   test and the fall-back to a pixel's own march are unchanged. At 4 a texel's depth is the farthest of 16 pixels.
 - `steps` multiplies the content's sample count of the full level (48 for an ordinary cloud) in `gasMarch`, and the
   step length follows, so more steps are finer ones. Kept between 16 and 128 (`GasMaxSteps`, `GasQualityRules.MaxSteps`).
-  It applies to every full-level march, so a cold cloud or a pair, which always march every pixel, still follow it.
+  It applies to every full-level march, cold clouds and pairs included.
 - The noise fade, Low only: from `noiseFrom` to `noiseTo` x half-extents from the camera the finest octave blends into
   what it averages to (`gasDensity` detail 3, one lookup less). Single clouds only; the paired march keeps all of it.
 - The fixtures (`--gas-fixture`) always take the exact march: the renderer sends `GasQualityFigures.Exact` for them.
@@ -295,7 +384,8 @@ What it costs, Release, RTX 5070 Ti, 5096x1390, median of three 6 s benchmarks r
 | Lightning `-15,-1,3`, inside | 349 | 210 | 79 | 54 |
 
 - A first run after a build can read far lower (High 46 fps once); repeat before believing a number.
-- Low also speeds up cold clouds and pairs (133 and 65 fps against 94 and 46) through the step count alone.
+- Low also sped up cold clouds and pairs (133 and 65 fps against 94 and 46) through the step count alone, before they
+  took the half-resolution march.
 
 Decided:
 
@@ -591,7 +681,8 @@ Cold and normal overlap:
 - `GasCloudField.Pair` pairs every cold cloud with the first normal cloud whose box overlaps its own, on the worker. Each cloud has at most one partner.
 - The pair is one draw, levelled by the sphere around both, so both change level together. At most 8 pairs a frame; a pair past that is left out whole.
 - Along a ray the pair is cut at both boxes' ends into at most three stretches: one cloud alone (the ordinary march), both jointly, one alone.
-- Joint stretch: even steps, both clouds sampled each step with their own light probes, extinctions summed, light weighted by extinction, one transmission update. A cloud does not shade the other.
+- Joint stretch: even steps, both clouds sampled each step with their own far light probes, extinctions summed, light weighted by extinction, one transmission update. A cloud does not shade the other.
+- In a joint stretch local self-shadow is `0.07` times the sample's own density at every level, as the middle and far levels take it; the full level's near probe (two octaves a cloud every other step) is left out there. It was an eighth of a pair's time at half resolution, and the difference does not show (mean 0.2% against the same build with it, under the half march's own 0.5% against High). A single cloud keeps its near probe.
 - Deferred composition, shield refraction, the own-hull hyperspace thinning (`gasThin`) and own-passage checks all go through the same `gasSegment`.
 
 Lightning:
@@ -635,7 +726,9 @@ Kind costs, at 5096x1390 on an RTX 5070 Ti, Release, best of three 4 s benchmark
 Open:
 
 - Normal clouds cost up to 15% more at the middle level and about 9% more inside than before the kinds, though a normal draw never takes the joint or lightning paths; the larger shader is the likely cause, unproven.
-- Inside a cold/normal overlap a frame costs two to three times a single cloud's.
+- Inside a cold/normal overlap a frame costs about 2.2 times a single cloud's, inside a pair's cold cloud about 1.8
+  times, even at half resolution (see "Half-resolution march", "Pairs, second pass"). Whether that holds 144 fps on the RTX 5070 Ti is not yet
+  measured.
 - A cold cloud does not shade its normal partner or the other way round; a joint stretch takes even steps (no close-up step bend).
 - Flash strength and bolt look are the product owner's call; motion (growth, flicker, glints) has only been seen in stills.
 - The sensor outline does not yet follow bursts, and the hull environment flags are not shown in the interface.

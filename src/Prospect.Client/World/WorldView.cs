@@ -622,6 +622,8 @@ internal sealed partial class WorldView
 
     /// <summary>For a muted run: the gas quality to draw with instead of the setting, which a capture must not save over.</summary>
     public GasQuality? GasQualityOverride { get; set; }
+    /// <summary>For a muted run: hold the clock the gas is drawn with (drift, twinkle), as the overlay check does.</summary>
+    public bool GasClockHeld { get; set; }
     /// <summary>With the outside cloud camera: its distance from the cloud's centre, in the cloud's largest half-extents.</summary>
     public float? GasDistance { get; set; }
     /// <summary>Controlled shader inputs, applied only while devices are muted.</summary>
@@ -1254,7 +1256,7 @@ internal sealed partial class WorldView
                 _up = Vector3.Normalize(Vector3.Cross(Vector3.Cross(_forward, Vector3.UnitY), _forward));
                 _right = Vector3.Normalize(Vector3.Cross(_forward, _up));
             }
-            else if (gasView == "pair")
+            else if (gasView is "pair" or "pair-through")
             {
                 // The anchored cloud and the cloud of the other kind it overlaps, seen side on: the camera looks at the
                 // middle of the two centres across the line between them.
@@ -1269,6 +1271,15 @@ internal sealed partial class WorldView
                 var size = MathF.Max(cloud.HalfSize.X, partner.Cloud.HalfSize.X) + (float)(to - from).Length * 0.5f;
                 CameraPosition = middle + across * (size * (GasDistance ?? 1.6f));
                 _forward = -across;
+                if (gasView == "pair-through")
+                {
+                    // Along the line instead: from beyond the normal cloud, through it, at the cold one behind it.
+                    var coldFirst = cloud.Kind == GasCloudKind.Cold;
+                    var normal = coldFirst ? to : from;
+                    var normalHalf = coldFirst ? partner.Cloud.HalfSize.X : cloud.HalfSize.X;
+                    _forward = coldFirst ? -line : line;
+                    CameraPosition = normal - _forward * (normalHalf * (GasDistance ?? 1.5f));
+                }
                 _up = Vector3.Normalize(Vector3.Cross(Vector3.Cross(_forward, Vector3.UnitY), _forward));
                 _right = Vector3.Normalize(Vector3.Cross(_forward, _up));
             }
@@ -1299,7 +1310,7 @@ internal sealed partial class WorldView
     {
         // The overlay check compares two captures pixel for pixel: dust, gas drift and composition time stand still.
         var overlayCheck = _devices.Muted && GasFixture == GasShaderFixture.OverlayCheck;
-        if (overlayCheck) time = GasShaderFixture.OverlayCheckTime;
+        if (overlayCheck || (_devices.Muted && GasClockHeld)) time = GasShaderFixture.OverlayCheckTime;
         var galaxy = _galaxy!;
         // The same moment the camera was placed at. Asking the clock again here would put hulls a fraction of a
         // frame ahead of the camera, which at speed shows as the flown hull shivering against the view.

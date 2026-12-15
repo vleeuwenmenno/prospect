@@ -466,6 +466,11 @@ internal sealed unsafe class SceneRenderer : IDisposable
     private VkImage _gasHalfImage;
     private VmaAllocation _gasHalfAllocation;
     private VkImageView _gasHalfView;
+    // The ice glints that march keeps (gas_half.glsl), one a texel, beside it: the same size, layouts and readers, at
+    // binding 3 of the shield layout and binding 9 of the tone mapper's set. Zero where a texel kept none.
+    private VkImage _gasGlintImage;
+    private VmaAllocation _gasGlintAllocation;
+    private VkImageView _gasGlintView;
     private VkExtent2D _gasHalfExtent;
     private bool _gasHalfReady;
     private readonly VkPipeline _gasHalfPipeline;
@@ -565,7 +570,7 @@ internal sealed unsafe class SceneRenderer : IDisposable
         [
             new VkDescriptorPoolSize { Type = VkDescriptorType.StorageBuffer, DescriptorCount = 2 * FrameRenderer.FramesInFlight },
             new VkDescriptorPoolSize { Type = VkDescriptorType.UniformBuffer, DescriptorCount = 2 * FrameRenderer.FramesInFlight },
-            new VkDescriptorPoolSize { Type = VkDescriptorType.CombinedImageSampler, DescriptorCount = 9 + 3 + 3 + SkyCubes.Count + FrameRenderer.FramesInFlight },
+            new VkDescriptorPoolSize { Type = VkDescriptorType.CombinedImageSampler, DescriptorCount = 10 + 4 + 4 + SkyCubes.Count + FrameRenderer.FramesInFlight },
         ];
         _descriptorPool = device.CreateDescriptorPool(
             new DescriptorPoolEx.CreateInfo { MaxSets = 2 * FrameRenderer.FramesInFlight + 4, PoolSizes = poolSizes },
@@ -658,6 +663,13 @@ internal sealed unsafe class SceneRenderer : IDisposable
                 DescriptorCount = 1,
                 StageFlags = VkShaderStageFlags.FragmentBit,
             },
+            new VkDescriptorSetLayoutBinding
+            {
+                Binding = 9,
+                DescriptorType = VkDescriptorType.CombinedImageSampler,
+                DescriptorCount = 1,
+                StageFlags = VkShaderStageFlags.FragmentBit,
+            },
         ];
         _sceneLayout = device.CreateDescriptorSetLayout(new DescriptorSetLayoutEx.CreateInfo { Bindings = sceneBindings }, null);
 
@@ -679,7 +691,8 @@ internal sealed unsafe class SceneRenderer : IDisposable
         );
 
         // Set 1 of the shield shader: what was behind the shields, colour and depth. The gas passes share the layout;
-        // binding 2, the half-resolution march of the primary cloud, is read by the ordinary gas pass alone.
+        // bindings 2 and 3, the half-resolution march of the primary cloud and its ice glints, are read by the ordinary gas
+        // pass alone.
         Span<VkDescriptorSetLayoutBinding> shieldBindings =
         [
             new VkDescriptorSetLayoutBinding
@@ -699,6 +712,13 @@ internal sealed unsafe class SceneRenderer : IDisposable
             new VkDescriptorSetLayoutBinding
             {
                 Binding = 2,
+                DescriptorType = VkDescriptorType.CombinedImageSampler,
+                DescriptorCount = 1,
+                StageFlags = VkShaderStageFlags.FragmentBit,
+            },
+            new VkDescriptorSetLayoutBinding
+            {
+                Binding = 3,
                 DescriptorType = VkDescriptorType.CombinedImageSampler,
                 DescriptorCount = 1,
                 StageFlags = VkShaderStageFlags.FragmentBit,
@@ -976,7 +996,11 @@ internal sealed unsafe class SceneRenderer : IDisposable
                 _gpu.Device.DestroyShaderModule(halfVertex, null);
                 throw;
             }
-            _gasHalfPipeline = Pipeline(halfVertex, halfFragment, noInput, Presets.Rasterization.Fill.CullNone, &depthOff, Presets.BlendState.BlendNone, _shieldPipelineLayout, VkRenderPass.NullHandle, depthAttachment: false);
+            var halfAttachments = stackalloc VkPipelineColorBlendAttachmentState[2];
+            halfAttachments[0] = new VkPipelineColorBlendAttachmentState { ColorWriteMask = VkColorComponentFlags.RBit | VkColorComponentFlags.GBit | VkColorComponentFlags.BBit | VkColorComponentFlags.ABit };
+            halfAttachments[1] = halfAttachments[0];
+            var halfBlend = new VkPipelineColorBlendStateCreateInfo { AttachmentCount = 2, Attachments = halfAttachments };
+            _gasHalfPipeline = Pipeline(halfVertex, halfFragment, noInput, Presets.Rasterization.Fill.CullNone, &depthOff, &halfBlend, _shieldPipelineLayout, VkRenderPass.NullHandle, depthAttachment: false, colorAttachments: 2);
         }
         catch
         {
@@ -1184,6 +1208,7 @@ internal sealed unsafe class SceneRenderer : IDisposable
         if (!_gasHalfReady)
         {
             Transition(commands, _gasHalfImage, VkImageAspectFlags.ColorBit, VkImageLayout.Undefined, VkImageLayout.ShaderReadOnlyOptimal, VkAccessFlags.ShaderReadBit, VkPipelineStageFlags.FragmentShaderBit);
+            Transition(commands, _gasGlintImage, VkImageAspectFlags.ColorBit, VkImageLayout.Undefined, VkImageLayout.ShaderReadOnlyOptimal, VkAccessFlags.ShaderReadBit, VkPipelineStageFlags.FragmentShaderBit);
             _gasHalfReady = true;
         }
         if (!_ownBehindReady)
@@ -1665,18 +1690,13 @@ internal sealed unsafe class SceneRenderer : IDisposable
     /// <summary>
     /// Whether this frame's primary cloud is marched at half resolution (gas_half.glsl), or at a quarter when the
     /// quality says so. Not at all at the high qualities, where every pixel marches itself. Not for the gas fixtures, which
-    /// must take the exact march; not for a cold cloud or a cold and normal pair, whose ice glints are dots a pixel
-    /// across; not while the pilot's own rift or wormhole is open, whose passage is tested at every sample and would
-    /// be blurred along its outline.
+    /// must take the exact march; not while the pilot's own rift or wormhole is open, whose passage is tested at every
+    /// sample and would be blurred along its outline. A cold cloud and a cold and normal pair are marched so too; their
+    /// ice glints, dots a pixel across, go to a second target and are drawn again for each pixel.
     /// </summary>
     private bool HalfMarches(in FrameConstants constants)
     {
         if (!_gas.HasPrimary || constants.Gas.Budget.Z > 0 || _gas.Primary.Budget.Z > 0 || !GasQualityRules.Marches(_gasQuality))
-            return false;
-        var code = (int)(_gas.Primary.Motion.W + 0.5f);
-        var kind = code & 3;
-        var paired = (code >> 2) > 0 && kind != (int)Prospect.Game.World.GasCloudKind.Lightning;
-        if (kind == (int)Prospect.Game.World.GasCloudKind.Cold || paired)
             return false;
         var ownKind = (int)(constants.Ftl.X + 0.5f);
         return !(constants.Ftl.Y > 0 && (ownKind == 2 || ownKind == 3));
@@ -1694,18 +1714,22 @@ internal sealed unsafe class SceneRenderer : IDisposable
         // Every texel is written, so what was there is dropped; the last frame's reads finish first.
         Barrier(commands, _gasHalfImage, VkImageLayout.Undefined, VkImageLayout.ColorAttachmentOptimal, VkAccessFlags.ShaderReadBit, VkAccessFlags.ColorAttachmentWriteBit,
             VkPipelineStageFlags.FragmentShaderBit, VkPipelineStageFlags.ColorAttachmentOutputBit);
-        var target = new VkRenderingAttachmentInfo
+        Barrier(commands, _gasGlintImage, VkImageLayout.Undefined, VkImageLayout.ColorAttachmentOptimal, VkAccessFlags.ShaderReadBit, VkAccessFlags.ColorAttachmentWriteBit,
+            VkPipelineStageFlags.FragmentShaderBit, VkPipelineStageFlags.ColorAttachmentOutputBit);
+        var targets = stackalloc VkRenderingAttachmentInfo[2];
+        targets[0] = new VkRenderingAttachmentInfo
         {
             ImageView = _gasHalfView,
             ImageLayout = VkImageLayout.ColorAttachmentOptimal,
             LoadOp = VkAttachmentLoadOp.DontCare,
             StoreOp = VkAttachmentStoreOp.Store,
         };
+        targets[1] = targets[0] with { ImageView = _gasGlintView };
         // The target is allocated for the half resolution; a quarter takes its top left corner, so a change of quality
         // reallocates nothing. The shaders ask the frame constants how many pixels a texel covers.
         var (marchWidth, marchHeight) = GasQualityRules.TargetSize((int)_extent.Width, (int)_extent.Height, (int)_gasQuality.Resolution);
         var marchExtent = new VkExtent2D(Math.Min(marchWidth, (int)_gasHalfExtent.Width), Math.Min(marchHeight, (int)_gasHalfExtent.Height));
-        commands.BeginRendering(new VkRenderingInfo { RenderArea = new VkRect2D(marchExtent), LayerCount = 1, ColorAttachmentCount = 1, ColorAttachments = &target });
+        commands.BeginRendering(new VkRenderingInfo { RenderArea = new VkRect2D(marchExtent), LayerCount = 1, ColorAttachmentCount = 2, ColorAttachments = targets });
         // The whole target, not the cloud's outline: a pixel at the outline reads the texels beside it, and a texel
         // whose ray misses the box costs only the box test.
         SetViewport(commands, marchExtent);
@@ -1717,6 +1741,8 @@ internal sealed unsafe class SceneRenderer : IDisposable
         commands.Draw(3, 1, 0, 0);
         commands.EndRendering();
         Barrier(commands, _gasHalfImage, VkImageLayout.ColorAttachmentOptimal, VkImageLayout.ShaderReadOnlyOptimal, VkAccessFlags.ColorAttachmentWriteBit, VkAccessFlags.ShaderReadBit,
+            VkPipelineStageFlags.ColorAttachmentOutputBit, VkPipelineStageFlags.FragmentShaderBit);
+        Barrier(commands, _gasGlintImage, VkImageLayout.ColorAttachmentOptimal, VkImageLayout.ShaderReadOnlyOptimal, VkAccessFlags.ColorAttachmentWriteBit, VkAccessFlags.ShaderReadBit,
             VkPipelineStageFlags.ColorAttachmentOutputBit, VkPipelineStageFlags.FragmentShaderBit);
     }
 
@@ -2046,7 +2072,8 @@ internal sealed unsafe class SceneRenderer : IDisposable
         VkPipelineLayout layout,
         VkRenderPass renderPass,
         VkSpecializationInfo* fragmentConstants = null,
-        bool depthAttachment = true
+        bool depthAttachment = true,
+        int colorAttachments = 1
     )
     {
         // The stages object owns both modules and destroys them once the pipeline exists.
@@ -2057,11 +2084,12 @@ internal sealed unsafe class SceneRenderer : IDisposable
         var viewportState = new VkPipelineViewportStateCreateInfo { ViewportCount = 1, ScissorCount = 1 };
         var dynamicStates = stackalloc VkDynamicState[] { VkDynamicState.Viewport, VkDynamicState.Scissor };
         var dynamicState = new VkPipelineDynamicStateCreateInfo { DynamicStateCount = 2, DynamicStates = dynamicStates };
-        var colorFormat = ColorFormat;
+        // Every colour target of these passes has the one format.
+        var colorFormats = stackalloc VkFormat[] { ColorFormat, ColorFormat };
         var rendering = new VkPipelineRenderingCreateInfo
         {
-            ColorAttachmentCount = 1,
-            ColorAttachmentFormats = &colorFormat,
+            ColorAttachmentCount = colorAttachments,
+            ColorAttachmentFormats = colorFormats,
             DepthAttachmentFormat = depthAttachment ? DepthFormat : VkFormat.Undefined,
         };
 
@@ -2105,6 +2133,7 @@ internal sealed unsafe class SceneRenderer : IDisposable
         // Half the size, rounded up, so every pixel has a texel.
         _gasHalfExtent = new VkExtent2D((extent.Width + 1) / 2, (extent.Height + 1) / 2);
         (_gasHalfImage, _gasHalfAllocation, _gasHalfView) = CreateTarget(ColorFormat, VkImageUsageFlags.ColorAttachmentBit | VkImageUsageFlags.SampledBit, VkImageAspectFlags.ColorBit, _gasHalfExtent);
+        (_gasGlintImage, _gasGlintAllocation, _gasGlintView) = CreateTarget(ColorFormat, VkImageUsageFlags.ColorAttachmentBit | VkImageUsageFlags.SampledBit, VkImageAspectFlags.ColorBit, _gasHalfExtent);
         _gasHalfReady = false;
 
         var imageInfo = new VkDescriptorImageInfo
@@ -2124,6 +2153,7 @@ internal sealed unsafe class SceneRenderer : IDisposable
         var behindDepthInfo = depthInfo with { ImageView = _behindDepthView };
         var attachedDepthInfo = depthInfo with { ImageLayout = VkImageLayout.DepthStencilReadOnlyOptimal };
         var halfInfo = depthInfo with { ImageView = _gasHalfView };
+        var glintInfo = depthInfo with { ImageView = _gasGlintView };
         _gpu.Device.UpdateDescriptorSets(
             [
                 new VkWriteDescriptorSet
@@ -2200,11 +2230,35 @@ internal sealed unsafe class SceneRenderer : IDisposable
                 },
                 new VkWriteDescriptorSet
                 {
+                    DstSet = _sceneSet,
+                    DstBinding = 9,
+                    DescriptorCount = 1,
+                    DescriptorType = VkDescriptorType.CombinedImageSampler,
+                    ImageInfo = &glintInfo,
+                },
+                new VkWriteDescriptorSet
+                {
                     DstSet = _shieldSet,
                     DstBinding = 2,
                     DescriptorCount = 1,
                     DescriptorType = VkDescriptorType.CombinedImageSampler,
                     ImageInfo = &halfInfo,
+                },
+                new VkWriteDescriptorSet
+                {
+                    DstSet = _shieldSet,
+                    DstBinding = 3,
+                    DescriptorCount = 1,
+                    DescriptorType = VkDescriptorType.CombinedImageSampler,
+                    ImageInfo = &glintInfo,
+                },
+                new VkWriteDescriptorSet
+                {
+                    DstSet = _gasDepthSet,
+                    DstBinding = 3,
+                    DescriptorCount = 1,
+                    DescriptorType = VkDescriptorType.CombinedImageSampler,
+                    ImageInfo = &glintInfo,
                 },
                 new VkWriteDescriptorSet
                 {
@@ -2307,6 +2361,8 @@ internal sealed unsafe class SceneRenderer : IDisposable
         _gpu.Device.DestroyImageView(_ownBehindView, null);
         _gpu.Device.DestroyImageView(_gasHalfView, null);
         _gpu.Allocator.DestroyImage(_gasHalfImage, _gasHalfAllocation);
+        _gpu.Device.DestroyImageView(_gasGlintView, null);
+        _gpu.Allocator.DestroyImage(_gasGlintImage, _gasGlintAllocation);
         _gpu.Allocator.DestroyImage(_ownBehindImage, _ownBehindAllocation);
         _gpu.Allocator.DestroyImage(_colorImage, _colorAllocation);
         _gpu.Allocator.DestroyImage(_skyImage, _skyAllocation);

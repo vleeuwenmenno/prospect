@@ -6,6 +6,8 @@ layout(set = 1, binding = 0) uniform sampler2D opaqueColor;
 layout(set = 1, binding = 1) uniform sampler2D opaqueDepth;
 // The primary cloud at half resolution, when budget.w is below zero (GasConstants.HalfMarched).
 layout(set = 1, binding = 2) uniform sampler2D halfGas;
+// The ice glints that march kept, drawn here at full resolution (gasHalfGlints).
+layout(set = 1, binding = 3) uniform sampler2D halfGlints;
 layout(push_constant) uniform GasPush { GasData gas; } pushGas;
 layout(location = 0) in vec2 ndc;
 layout(location = 0) out vec4 outColor;
@@ -24,5 +26,7 @@ void main() {
     bool fromHalf=gas.budget.w<0.0 && gasThin>=1.0 && !gasNearBolt(gas,ray,pixelAngle);
     if(!fromHalf || !gasHalfRead(halfGas,opaqueDepth,pixel,depth,volume))
         volume=gasSegment(gas,ray,0.0,depth,pixelAngle);
+    else if(gasHasGlints(gas))
+        volume.rgb+=gasHalfGlints(halfGlints,opaqueDepth,pixel,depth,ray,pixelAngle);
     outColor=vec4(volume.rgb,1.0-volume.a);
 }

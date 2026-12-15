@@ -168,6 +168,8 @@ void main()
     if(frame.gas.budget.x>0.0 && there!=here) {
         float at=gasViewDepth(gl_FragCoord.z);
         float angle=2.0*frame.lens.x/frame.lens.w;
+        // Ice glints stay where composition draws them, unbent (see gasGlintsOn).
+        gasGlintsOn=false;
         vec4 thereGas=gasSegment(frame.gas,gasRay(there),at,gasViewDepth(texture(behindDepth,there).r),angle);
         vec4 hereGas=gasSegment(frame.gas,gasRay(here),at,gasViewDepth(texture(behindDepth,here).r),angle);
         bent=gasOver(thereGas,texture(behind,there).rgb)-gasOver(hereGas,texture(behind,here).rgb);

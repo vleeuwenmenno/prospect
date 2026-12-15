@@ -50,8 +50,12 @@ internal static class Program
                                   view's three at once, and reset (with --start settings) opens the Reset tips question
           --gas-fixture <1..13>    With --capture only: controlled production-shader regression inputs (13: real-source overlay check)
           --gas-quality <q>       With --capture or --bench: draw gas at low, medium, high or ultra instead of the setting
-          --gas-view <view>       Muted cloud camera: outside, inside, edge, offscreen, absent, inside-absent, pilot-absent, pilot
-          --gas-distance <radii>  With --gas-view outside or absent: the camera's distance in largest half-extents of the cloud
+          --gas-compare           With --capture only: hold the gas clock and draw even captures at high quality (every
+                                  pixel marches), odd ones at --gas-quality (default medium), to compare them pixel for pixel
+          --gas-view <view>       Muted cloud camera: outside, inside, edge, offscreen, absent, inside-absent, pilot-absent,
+                                  pilot, pair, pair-through (through a pair's normal cloud at its cold one), ice
+          --gas-distance <radii>  With --gas-view outside, absent, pair, pair-through or ice: the camera's distance in
+                                  largest half-extents of the cloud
           --gas-distance-to <radii>  Move from --gas-distance to this distance over the captures, in equal ratios
           --sector <x>,<y>,<z>    With --start local or --bench: start in this sector instead of the home sector
           --charted <n>           With --capture or --bench and a new local game: every sector within n sectors (0 to 4) of the start is charted, to look at the Charts window
@@ -299,10 +303,13 @@ internal static class Program
                         return Fail("Invalid --gas-quality: low, medium, high, ultra.");
                     options.GasQuality = gasQuality;
                     break;
+                case "--gas-compare":
+                    options.GasCompare = true;
+                    break;
                 case "--gas-view" when hasValue:
                     options.GasView = args[++i];
-                    if (options.GasView is not ("outside" or "inside" or "edge" or "offscreen" or "absent" or "inside-absent" or "pilot-absent" or "pilot" or "pair" or "ice"))
-                        return Fail("Invalid --gas-view: outside, inside, edge, offscreen, absent, inside-absent, pilot-absent, pilot, pair, ice.");
+                    if (options.GasView is not ("outside" or "inside" or "edge" or "offscreen" or "absent" or "inside-absent" or "pilot-absent" or "pilot" or "pair" or "pair-through" or "ice"))
+                        return Fail("Invalid --gas-view: outside, inside, edge, offscreen, absent, inside-absent, pilot-absent, pilot, pair, pair-through, ice.");
                     break;
                 case "--gas-flash" when hasValue:
                 case "--gas-flash-to" when hasValue:
@@ -709,8 +716,8 @@ internal static class Program
         if (options.GasFixture > 0 && (options.CapturePath is null || options.BenchSeconds > 0))
             return Fail("--gas-fixture works only with --capture, without --bench.");
 
-        if ((options.GasDistance is not null || options.GasDistanceTo is not null) && options.GasView is not ("outside" or "absent" or "pair" or "ice"))
-            return Fail("--gas-distance works only with --gas-view outside, absent, pair or ice.");
+        if ((options.GasDistance is not null || options.GasDistanceTo is not null) && options.GasView is not ("outside" or "absent" or "pair" or "pair-through" or "ice"))
+            return Fail("--gas-distance works only with --gas-view outside, absent, pair, pair-through or ice.");
         if ((options.GasFlash is not null || options.GasFlashTo is not null) && options.CapturePath is null && options.BenchSeconds <= 0)
             return Fail("--gas-flash works only with --capture or --bench.");
         if (options.GasFlashTo is not null && options.GasFlash is null)
@@ -719,6 +726,8 @@ internal static class Program
             return Fail("--gas-distance-to needs --gas-distance.");
         if (options.GasQuality is not null && options.CapturePath is null && options.BenchSeconds <= 0)
             return Fail("--gas-quality works only with --capture or --bench.");
+        if (options.GasCompare && options.CapturePath is null)
+            return Fail("--gas-compare works only with --capture.");
         if (options.GasView is not null && (options.CapturePath is null && options.BenchSeconds <= 0))
             return Fail("--gas-view works only with --capture or --bench.");
 

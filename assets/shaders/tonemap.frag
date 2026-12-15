@@ -22,6 +22,8 @@ layout(set = 1, binding = 7) uniform sampler2D opaqueDepth;
 // The deferred cloud marched at half resolution to opaqueDepth, when frame.gas.budget.w is below zero
 // (GasConstants.HalfMarched); see gas_half.glsl.
 layout(set = 1, binding = 8) uniform sampler2D halfGas;
+// The ice glints that march kept, drawn at full resolution (gasHalfGlints).
+layout(set = 1, binding = 9) uniform sampler2D halfGlints;
 
 // Bit of bentBy for the pilot's own opening; bits 0 to 3 are frame.openings.
 const int OwnBit = 16;
@@ -540,6 +542,8 @@ vec3 gasComposite(GasData gas, GasEvent events[5], int count, vec2 pos, float as
             && stop==cutoff && !gasNearBolt(gas,ray,pixelAngle);
         if(!fromHalf || !gasHalfRead(halfGas,opaqueDepth,ivec2(gl_FragCoord.xy),cutoff,volume))
             volume=gasSegment(gas,ray,start,stop,pixelAngle);
+        else if(gasHasGlints(gas))
+            volume.rgb+=gasHalfGlints(halfGlints,opaqueDepth,ivec2(gl_FragCoord.xy),cutoff,ray,pixelAngle);
         if(stage==count || occludes) {
             // Here the interval ends at the opaque depth, so a shield at or behind it is attenuated by the whole
             // interval: the volume above.

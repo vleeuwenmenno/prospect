@@ -53,6 +53,23 @@ bool gasBoltLines=true;
 // Where in its step each sample is taken, 0 to 1, when the pass chooses it (the half-resolution march); below zero, an
 // integer hash of the pixel.
 float gasJitter=-1.0;
+// The half-resolution march keeps ice glints aside instead of adding them to its light: a glint is a dot about a pixel
+// across, which a texel two pixels wide would blur. Below zero, glints are light as always. Otherwise this is how far,
+// in pixels, the texel's block reaches from its ray, and gasGlint keeps the one glint that shows most there: its
+// camera-relative point (xyz) and its brightness with the transmission in front of it (w). gas_half.glsl draws it again
+// for each pixel, exactly as gasGlint would have.
+float gasGlintReach=-1.0;
+vec4 gasGlintKept=vec4(0);
+float gasGlintScore=0.0;
+// The transmission of the stretches of a pair in front of the one being marched (gasSegment sets it). Full-resolution
+// glints are light in the stretch's own result, which gasSegment dims by it; a glint kept aside is not, so its brightness
+// takes it here, or a glint behind a normal cloud would shine through it and outrank a nearer one.
+float gasGlintFront=1.0;
+// False where a pass leaves ice glints out: shield refraction (shield.frag), whose bend of the gas behind a shield is a
+// difference of two segments. A glint is a dot a pixel across that one segment's samples catch and the other's miss, so
+// it left specks on the shield, and the half-resolution march draws its glints for every pixel anyway. Unbent there,
+// the glints behind a shield are the ones the pixel shows without it.
+bool gasGlintsOn=true;
 GasShape gasShape(GasData gas) {
     GasShape shape;
     float seed=gas.center.w;
@@ -367,7 +384,19 @@ vec3 gasBoltLamp(GasData gas, vec3 p, vec4 lamp) {
 // Ice glints in a cold cloud: a few cells of a fixed grid in the cloud's metres hold a glint, a point drawn a pixel or
 // two across where the ray passes it, lit by as much starlight as reaches it and twinkling slowly. Added once per cell
 // a ray samples, so a glint is the same dot from neighbouring pixels.
-vec3 gasGlint(GasData gas, vec3 ray, vec3 p, float pixelAngle, float sunlight, inout vec3 lastCell) {
+// The light of one glint at point g (camera-relative) toward a pixel whose ray is `ray`, per unit of its brightness.
+vec3 gasGlintSeen(vec3 g, vec3 ray, float pixelAngle) {
+    float t=dot(g,ray);
+    if(t<=0.0) return vec3(0);
+    float miss=length(g-ray*t);
+    // A glint is a point about a pixel across wherever it is; one whose crystal is smaller than a pixel fades.
+    float w=pixelAngle*t*1.2;
+    float size=min(1.0,frame.gasCold.w/w);
+    return vec3(0.85,0.95,1.1)*frame.sunColor.rgb*size*size*exp(-(miss*miss)/(w*w));
+}
+// The glint of the cell around sample p, if it holds one, with the transmission in front of the sample. `width` is the
+// length of the step the sample stands for.
+vec3 gasGlint(GasData gas, vec3 ray, vec3 p, float width, float pixelAngle, float sunlight, float transmission, inout vec3 lastCell) {
     float cell=frame.gasCold.y;
     vec3 m=p*gas.halfSize.xyz;
     vec3 c=floor(m/cell);
@@ -376,14 +405,30 @@ vec3 gasGlint(GasData gas, vec3 ray, vec3 p, float pixelAngle, float sunlight, i
     float h=gasHash(c+vec3(gas.center.w*0.37,11.1,3.3));
     if(h>=frame.gasCold.z) return vec3(0);
     vec3 g=gas.center.xyz+(c+0.2+0.6*gasHash3(h*311.0,c.x+c.y*7.0+c.z*13.0))*cell;
+    float twinkle=0.35+0.65*pow(0.5+0.5*sin(frame.gasKindTime.x*(1.3+2.0*h/frame.gasCold.z)+h*731.0),3.0);
+    float brightness=transmission*frame.gasCold.x*sunlight*twinkle;
+    if(gasGlintReach<0.0) return brightness*gasGlintSeen(g,ray,pixelAngle);
+    // Kept aside: the glint that shows most at the pixel of the block nearest to it, dimmed by the stretches in front.
+    brightness*=gasGlintFront;
     float t=dot(g,ray);
     if(t<=0.0) return vec3(0);
-    float miss=length(g-ray*t);
-    // A glint is a point about a pixel across wherever it is; one whose crystal is smaller than a pixel fades.
-    float w=pixelAngle*t*1.2;
-    float size=min(1.0,frame.gasCold.w/w);
-    float twinkle=0.35+0.65*pow(0.5+0.5*sin(frame.gasKindTime.x*(1.3+2.0*h/frame.gasCold.z)+h*731.0),3.0);
-    return vec3(0.85,0.95,1.1)*frame.sunColor.rgb*frame.gasCold.x*sunlight*twinkle*size*size*exp(-(miss*miss)/(w*w));
+    // A ray adds a cell's glint only when one of its samples falls in the cell: where steps are longer than the ray's
+    // chord through the cell, only that share of the pixels around a glint show it, at random. Kept for every pixel
+    // around it, the glint is weighted by that share, so it shows as bright on average as it did. The chord is the
+    // ray's interval in the cell's three slabs, from the sample; a ray parallel to a slab is inside it all along (the
+    // sample is in the cell), and dividing by its zero component gave 0/0 for a sample on the slab's face.
+    bvec3 parallel=lessThan(abs(ray),vec3(1e-12));
+    vec3 safe=mix(ray,vec3(1.0),parallel);
+    vec3 near=(c*cell-m)/safe, beyond=((c+1.0)*cell-m)/safe;
+    vec3 lo=mix(min(near,beyond),vec3(-1e30),parallel), hi=mix(max(near,beyond),vec3(1e30),parallel);
+    float chord=max(min(hi.x,min(hi.y,hi.z))-max(lo.x,max(lo.y,lo.z)),0.0);
+    brightness*=min(chord/max(width,1e-3),1.0);
+    float pixels=max(length(g-ray*t)/(pixelAngle*t)-gasGlintReach,0.0)/1.2;
+    if(pixels>3.0) return vec3(0);
+    float w=pixelAngle*t*1.2, size=min(1.0,frame.gasCold.w/w);
+    float score=brightness*size*size*exp(-pixels*pixels);
+    if(score>gasGlintScore) { gasGlintScore=score; gasGlintKept=vec4(g,brightness); }
+    return vec3(0);
 }
 // The ray-distance interval a cloud's box takes of [fromDepth, toDepth] (view depths), clipped as gasMarch clips
 // it; empty when y <= x.
@@ -484,7 +529,7 @@ vec4 gasMarch(GasData gas, GasData other, bool joint, vec3 ray, float fromDepth,
     // One cloud, as every cloud was always marched: the paired case below costs an unpaired cloud nothing but this
     // branch, which is the same for every pixel of a draw.
     vec3 lastCell=vec3(1e9);
-    bool glints=cloudKind==1 && level==0 && frame.gasCold.x>0.0;
+    bool glints=cloudKind==1 && level==0 && frame.gasCold.x>0.0 && gasGlintsOn;
     // Light probes march toward the star: a near one for local self-shadow, three over the chord for the bulk.
     vec3 sunStep=frame.sunDirection.xyz*gas.halfSize.x/gas.halfSize.xyz;
     float near=0.0, far=0.0;
@@ -566,17 +611,17 @@ vec4 gasMarch(GasData gas, GasData other, bool joint, vec3 ray, float fromDepth,
         vec3 lit=gasSampleLight(gas,phase,depth);
         if(flash) lit+=gasFlashAt(gas,shape,p,stroke)+gasBoltLamp(gas,p,lampA)+gasBoltLamp(gas,p,lampB);
         light+=transmission*absorbed*lit;
-        if(glints) light+=transmission*gasGlint(gas,ray,p,pixelAngle,exp(-depth*gas.halfSize.x*gas.halfSize.w),lastCell);
+        if(glints) light+=gasGlint(gas,ray,p,width,pixelAngle,exp(-depth*gas.halfSize.x*gas.halfSize.w),transmission,lastCell);
         transmission*=1.0-absorbed;
     }
     }
     else {
-    // Per cloud of the sample (the pushed one, then in a joint stretch the other): the last glint cell, and the light
-    // probes, near and far, with the pair and group of four steps they were taken for. Both clouds go through the one
-    // body below, so its density and light code is compiled once for the two.
+    // Per cloud of the sample (the pushed one, then in a joint stretch the other): the last glint cell, and the far
+    // light probe with the pair or group of four steps it was taken for. Both clouds go through the one body below, so
+    // its density and light code is compiled once for the two.
     vec3 lastCells[2]=vec3[2](vec3(1e9),vec3(1e9));
-    vec2 nearProbe=vec2(0), farProbe=vec2(0);
-    ivec2 nearProbeAt=ivec2(-1), farProbeAt=ivec2(-1);
+    vec2 farProbe=vec2(0);
+    ivec2 farProbeAt=ivec2(-1);
     int clouds=2;
     // Everything about the clouds that does not change along the ray, worked out once: their shapes, frames, phases,
     // extinctions and the star's direction in their units.
@@ -623,10 +668,13 @@ vec4 gasMarch(GasData gas, GasData other, bool joint, vec3 ray, float fromDepth,
                 d*=strands.x;
                 if(d<0.001) continue;
             }
+            // Local self-shadow follows the sample's own density, which is what the near probe finds on average, at every
+            // level: a joint step evaluates two clouds, and the near probe's lookups, one pair of octaves per cloud every
+            // other step, were an eighth of a pair's time at half resolution for a difference that does not show (the
+            // fine relief of a knot's sunward side, in gas that is mostly the deep middle of two clouds).
+            float near=d*0.07;
             float depth;
             if(level>0) {
-                // Local self-shadow follows the sample's own density, which is what the near probe finds on average.
-                nearProbe[k]=d*0.07;
                 vec3 e=(p-cut.lean)*cut.scale;
                 float b=dot(e,sunEnvelope), c=dot(e,e)-3.6;
                 float chord=cloud.budget.z>0.0 ? 1.0 : clamp((-b+sqrt(max(b*b-sunReach*c,0.0)))/sunReach,0.1,2.0);
@@ -636,21 +684,16 @@ vec4 gasMarch(GasData gas, GasData other, bool joint, vec3 ray, float fromDepth,
                     farProbe[k]=(gasDensity(cloud,cut,p+sunStep*(chord*0.2),0)+gasDensity(cloud,cut,p+sunStep*(chord*0.5),0)
                         +gasEnvelope(cloud,cut,p+sunStep*(chord*0.8)))*(chord*0.33);
                 }
-                depth=nearProbe[k]+farProbe[k];
+                depth=near+farProbe[k];
             }
             else {
-                // One near probe resolves local self-shadow. The others are spread over the sun's chord through the
-                // outer envelope, so a thick core really shades the far side wherever the sample is. Light changes
-                // slowly along the view ray, so the near probe belongs to each pair of steps and the chord to each
-                // group of four, both taken at the group's first step whether or not that step held gas. Taking them
-                // where the last lit step happened to be instead made a sample's light jump when a neighbour crossed the
-                // density cut by a rounding error, which is how the ordinary pass and composition disagreed at single
-                // pixels. The group index is the same for every pixel in a wave, so this removes lookups for whole waves.
-                int pair=i&~1, quad=i&~3;
-                if(pair!=nearProbeAt[k]) {
-                    nearProbeAt[k]=pair;
-                    nearProbe[k]=gasDensity(cloud,cut,gasStepPoint(start,toward,enter,stepLength,bend,budget,leave,jitter,pair)+sunStep*0.035,1)*0.07;
-                }
+                // The far probes are spread over the sun's chord through the outer envelope, so a thick core really
+                // shades the far side wherever the sample is. Light changes slowly along the view ray, so the chord
+                // belongs to each group of four steps, taken at the group's first step whether or not that step held gas.
+                // Taking it where the last lit step happened to be instead made a sample's light jump when a neighbour
+                // crossed the density cut by a rounding error, which is how the ordinary pass and composition disagreed
+                // at single pixels. The group index is the same for every pixel in a wave.
+                int quad=i&~3;
                 if(quad!=farProbeAt[k]) {
                     farProbeAt[k]=quad;
                     vec3 q=gasStepPoint(start,toward,enter,stepLength,bend,budget,leave,jitter,quad);
@@ -662,7 +705,7 @@ vec4 gasMarch(GasData gas, GasData other, bool joint, vec3 ray, float fromDepth,
                         +gasDensity(cloud,cut,q+sunStep*(chord*0.5),0)
                         +gasEnvelope(cloud,cut,q+sunStep*(chord*0.8)))*(chord*0.33);
                 }
-                depth=max(nearProbe[k]+farProbe[k]+relief,0.0);
+                depth=max(near+farProbe[k]+relief,0.0);
             }
             // The weight thins the cloud to the view only (see extinction above); a partner takes the pushed weight.
             float own=d*extinctions[k];
@@ -670,14 +713,14 @@ vec4 gasMarch(GasData gas, GasData other, bool joint, vec3 ray, float fromDepth,
             if(flash) scattered+=gasFlashAt(cloud,cut,p,stroke);
             lit+=scattered*own;
             sigma+=own;
-            if(level==0 && gasKindOf(cloud)==1 && frame.gasCold.x>0.0)
-                sparkle+=gasGlint(cloud,ray,p,pixelAngle,exp(-depth*cloud.halfSize.x*cloud.halfSize.w),lastCells[k]);
+            if(level==0 && gasKindOf(cloud)==1 && frame.gasCold.x>0.0 && gasGlintsOn)
+                sparkle+=gasGlint(cloud,ray,p,width,pixelAngle,exp(-depth*cloud.halfSize.x*cloud.halfSize.w),transmission,lastCells[k]);
         }
         if(sigma<=0.0) continue;
         lit/=sigma;
         float absorbed=1.0-exp(-sigma*width);
         light+=transmission*absorbed*lit;
-        if(sparkle!=vec3(0)) light+=transmission*sparkle;
+        light+=sparkle;
         transmission*=1.0-absorbed;
     }
     }
@@ -734,6 +777,7 @@ vec4 gasSegment(GasData gas, vec3 ray, float fromDepth, float toDepth, float pix
             int which=k==0 ? which0 : k==1 ? which1 : which2;
             vec2 range=k==0 ? range0 : k==1 ? range1 : range2;
             bool second=which==1;
+            gasGlintFront=total.a;
             vec4 part=gasMarch(second ? partner : gas,second ? gas : partner,which==2,ray,range.x,range.y,pixelAngle,span);
             total=vec4(total.rgb+total.a*part.rgb,total.a*part.a);
         }
