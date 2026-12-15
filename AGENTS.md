@@ -434,8 +434,9 @@ scenario run with `Run`, `Start` and `Stop`. `TEST_ENV` in the Makefile keeps co
     uses one). `drift` fails on any managed memory on any thread, on a frame slower with the sky at work than
     without (and than two 60 Hz frames), on a slice over twice its limit, on other work waiting for a worker
     longer than that, and under two bakes and a star set. `jump` fails unless the sky shown on arrival was baked
-    for the place arrived at, and on any memory the sky's own work took; it does not judge the process, as a jump
-    names the sectors it crosses (`Galaxy.NameOf` in `WorldView.Update`, a string each).
+    for the place arrived at, and on any memory the sky's own work took; it does not judge the process because
+    `SectorSlot.Run` and `RockField.Sector` can grow asteroid buffers on arrival.
+    The current and plotted sector names use separate UTF-8 buffers reserved when the galaxy changes.
   - Capture: each capture prints the sky's state. Arm `--sector -34,0,-38`, between arms `30,0,100`, rim
     `290,0,100`, above `0,14,0`; all with `--look 0 --look-to 270 --capture-count 4`. Stars without rocks:
     `--sector -5,0,0`. The whole spiral from above: `--sector -150,500,100 --laser-camera 400,180,-89` (the

@@ -1457,6 +1457,37 @@ public sealed class FrameOrderTests : IDisposable
     }
 
     [Fact]
+    public void CrossingSectorsInTransitKeepsBothNamesWithoutAllocating()
+    {
+        var galaxy = _snapshot.Galaxy!;
+        ref var own = ref _snapshot.Hulls[_snapshot.OwnHull];
+        own.Jump = JumpPhase.Tunnel;
+        Frame();
+        _world.NavName(own.Position, out _);
+
+        var probe = new AllocationProbe();
+        while (probe.Run())
+        {
+            for (var x = -16; x <= 16; x++)
+            {
+                var here = new SectorCoord(x, 0, 0);
+                var next = here.Offset(1, 0, 0);
+                own.PreviousPosition = own.Position = galaxy.CenterOf(here);
+                probe.Start();
+                _world.Update(_snapshot, Bridge, 1f / 60f, false, Screen, Screen, false);
+                var name = _world.NavName(galaxy.CenterOf(next), out var destination);
+                probe.Stop();
+
+                Assert.Equal(here, _world.Sector.Coord);
+                Assert.Equal(next, destination);
+                Assert.Equal(galaxy.NameOf(here), Encoding.UTF8.GetString(_world.SectorName));
+                Assert.Equal(galaxy.NameOf(next), Encoding.UTF8.GetString(name));
+            }
+        }
+        Assert.Equal(0, probe.Bytes);
+    }
+
+    [Fact]
     public void MutedCommandOrbitProtectsFocusAcrossYRowsAndReleasesItAfterPilotBlend()
     {
         Assert.False(_world.SetCommandCapturePose(default, 90000, 0, -0.7f));
