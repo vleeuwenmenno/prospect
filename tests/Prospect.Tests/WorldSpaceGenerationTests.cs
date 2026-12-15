@@ -131,6 +131,7 @@ public sealed class WorldSpaceGenerationTests
         if (!thinned)
             module.Remove("density");
         module.Remove("inGas");
+        module.Remove("rogueGiant");
         module["fieldsPerSector"] = new JsonArray(1, 1);
         module["emptySectorChance"] = 1;
         module["voidFieldChance"] = share;

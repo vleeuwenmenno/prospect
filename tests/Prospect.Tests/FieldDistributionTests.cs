@@ -216,6 +216,9 @@ public sealed class FieldDistributionTests
     [InlineData("inGas", "chance", 1.5f)]
     [InlineData("inGas", "fill", 0f)]
     [InlineData("inGas", "max", 0f)]
+    [InlineData("rogueGiant", "chance", 1.1f)]
+    [InlineData("rogueGiant", "fieldClearance", -1f)]
+    [InlineData("rogueGiant", "gasClearance", -1f)]
     public void InvalidWorldSpaceRulesAreRejected(string block, string key, float value)
     {
         var json = JsonNode.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "content", "galaxy", "galaxy.json")))!;

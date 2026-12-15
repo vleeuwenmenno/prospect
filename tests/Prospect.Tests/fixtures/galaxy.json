@@ -73,6 +73,7 @@
       "distribution": { "outskirts": 0.3, "width": [0.65, 1.0], "bend": 0.85, "fade": 0.6, "jitter": 6 },
       "density": { "cells": 16, "broadCells": 4, "broadShare": 0.6, "sparse": 0.05, "from": 0.3, "to": 0.6 },
       "inGas": { "chance": 0.5, "hugeChance": 0.9, "hugeFromHalfSize": 20000, "perCubicKm": 0.8, "fill": 0.8, "max": 6000 },
+      "rogueGiant": { "chance": 0.09, "radius": [5000, 6000], "ore": [0.65, 0.7], "fieldClearance": 8000, "gasClearance": 6000 },
       "largestShareOfField": 0.35,
       "kinds": [
         { "name": "Scatter", "weight": 6, "asteroids": [12, 110], "length": [1500, 4000], "width": [1200, 3000], "height": [400, 1000] },
