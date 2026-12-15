@@ -47,6 +47,52 @@ bool gasNearBolt(GasData gas, vec3 ray, float pixelAngle) {
     }
     return false;
 }
+// A glint kept by the march of texel `texel` (gasGlintKept), as the second target holds it: where it is on the screen in
+// pixels from the texel's centre (xy), its view depth (z) and its brightness (w). Half floats keep a few pixels' offset
+// to a hundredth of a pixel, which a camera-relative point in metres would not.
+vec4 gasHalfKeepGlint(sampler2D depths, ivec2 texel, vec4 kept) {
+    float forward=dot(kept.xyz,frame.cameraForward.xyz);
+    vec2 at=vec2(dot(kept.xyz,frame.cameraRight.xyz)/(frame.lens.x*frame.lens.y),-dot(kept.xyz,frame.cameraUp.xyz)/frame.lens.x)/forward;
+    vec2 pixel=(at*0.5+0.5)*vec2(textureSize(depths,0));
+    return vec4(pixel-(vec2(texel)+0.5)*float(gasHalfScale()),forward,kept.w);
+}
+// The ice glints around full-resolution pixel `pixel` that the half-resolution march kept, in front of view depth
+// `depth`, drawn for this pixel's own ray as the full march would. A glint near a block's edge may be kept by the
+// texels on both sides of it: it is drawn once, the brighter.
+vec3 gasHalfGlints(sampler2D glints, sampler2D depths, ivec2 pixel, float depth, vec3 ray, float pixelAngle) {
+    int scale=gasHalfScale();
+    ivec2 size=gasHalfSize(depths), base=pixel/scale;
+    vec2 screen=vec2(textureSize(depths,0));
+    vec3 found[9];
+    float bright[9];
+    int count=0;
+    for(int k=0;k<9;k++) {
+        ivec2 texel=base+ivec2(k%3,k/3)-1;
+        if(any(lessThan(texel,ivec2(0))) || any(greaterThanEqual(texel,size))) continue;
+        vec4 kept=texelFetch(glints,texel,0);
+        if(kept.w<=0.0 || kept.z>depth) continue;
+        vec3 at=vec3((vec2(texel)+0.5)*float(scale)+kept.xy,kept.z);
+        bool same=false;
+        for(int j=0;j<9;j++) {
+            if(j>=count) break;
+            if(distance(found[j].xy,at.xy)<0.25 && abs(found[j].z-at.z)<0.01*at.z) { bright[j]=max(bright[j],kept.w); same=true; }
+        }
+        if(same) continue;
+        found[count]=at; bright[count]=kept.w; count++;
+    }
+    vec3 light=vec3(0);
+    for(int j=0;j<9;j++) {
+        if(j>=count) break;
+        vec3 toward=gasRay(found[j].xy/screen);
+        light+=bright[j]*gasGlintSeen(toward*(found[j].z/dot(toward,frame.cameraForward.xyz)),ray,pixelAngle);
+    }
+    return light;
+}
+// Whether a draw can hold ice glints: a cold cloud, or a pair, whose partner is the cold one when the draw is not.
+bool gasHasGlints(GasData gas) {
+    int kind=gasKindOf(gas);
+    return frame.gasCold.x>0.0 && (kind==1 || (kind==0 && gasSlotOf(gas)>=0));
+}
 // The primary cloud from the camera to view depth `depth` at full-resolution pixel `pixel`, from the half-resolution
 // march; false where no texel around the pixel was marched to its depth.
 bool gasHalfRead(sampler2D marched, sampler2D depths, ivec2 pixel, float depth, out vec4 volume) {

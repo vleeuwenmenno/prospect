@@ -50,6 +50,8 @@ internal static class Program
                                   view's three at once, and reset (with --start settings) opens the Reset tips question
           --gas-fixture <1..13>    With --capture only: controlled production-shader regression inputs (13: real-source overlay check)
           --gas-quality <q>       With --capture or --bench: draw gas at low, medium, high or ultra instead of the setting
+          --gas-compare           With --capture only: hold the gas clock and draw even captures at high quality (every
+                                  pixel marches), odd ones at --gas-quality (default medium), to compare them pixel for pixel
           --gas-view <view>       Muted cloud camera: outside, inside, edge, offscreen, absent, inside-absent, pilot-absent, pilot
           --gas-distance <radii>  With --gas-view outside or absent: the camera's distance in largest half-extents of the cloud
           --gas-distance-to <radii>  Move from --gas-distance to this distance over the captures, in equal ratios
@@ -289,6 +291,9 @@ internal static class Program
                     if (!Prospect.Client.Render.GasQualityTable.TryParse(args[++i], out var gasQuality))
                         return Fail("Invalid --gas-quality: low, medium, high, ultra.");
                     options.GasQuality = gasQuality;
+                    break;
+                case "--gas-compare":
+                    options.GasCompare = true;
                     break;
                 case "--gas-view" when hasValue:
                     options.GasView = args[++i];
@@ -698,6 +703,8 @@ internal static class Program
             return Fail("--gas-distance-to needs --gas-distance.");
         if (options.GasQuality is not null && options.CapturePath is null && options.BenchSeconds <= 0)
             return Fail("--gas-quality works only with --capture or --bench.");
+        if (options.GasCompare && options.CapturePath is null)
+            return Fail("--gas-compare works only with --capture.");
         if (options.GasView is not null && (options.CapturePath is null && options.BenchSeconds <= 0))
             return Fail("--gas-view works only with --capture or --bench.");
 

@@ -53,6 +53,14 @@ bool gasBoltLines=true;
 // Where in its step each sample is taken, 0 to 1, when the pass chooses it (the half-resolution march); below zero, an
 // integer hash of the pixel.
 float gasJitter=-1.0;
+// The half-resolution march keeps ice glints aside instead of adding them to its light: a glint is a dot about a pixel
+// across, which a texel two pixels wide would blur. Below zero, glints are light as always. Otherwise this is how far,
+// in pixels, the texel's block reaches from its ray, and gasGlint keeps the one glint that shows most there: its
+// camera-relative point (xyz) and its brightness with the transmission in front of it (w). gas_half.glsl draws it again
+// for each pixel, exactly as gasGlint would have.
+float gasGlintReach=-1.0;
+vec4 gasGlintKept=vec4(0);
+float gasGlintScore=0.0;
 GasShape gasShape(GasData gas) {
     GasShape shape;
     float seed=gas.center.w;
@@ -367,7 +375,19 @@ vec3 gasBoltLamp(GasData gas, vec3 p, vec4 lamp) {
 // Ice glints in a cold cloud: a few cells of a fixed grid in the cloud's metres hold a glint, a point drawn a pixel or
 // two across where the ray passes it, lit by as much starlight as reaches it and twinkling slowly. Added once per cell
 // a ray samples, so a glint is the same dot from neighbouring pixels.
-vec3 gasGlint(GasData gas, vec3 ray, vec3 p, float pixelAngle, float sunlight, inout vec3 lastCell) {
+// The light of one glint at point g (camera-relative) toward a pixel whose ray is `ray`, per unit of its brightness.
+vec3 gasGlintSeen(vec3 g, vec3 ray, float pixelAngle) {
+    float t=dot(g,ray);
+    if(t<=0.0) return vec3(0);
+    float miss=length(g-ray*t);
+    // A glint is a point about a pixel across wherever it is; one whose crystal is smaller than a pixel fades.
+    float w=pixelAngle*t*1.2;
+    float size=min(1.0,frame.gasCold.w/w);
+    return vec3(0.85,0.95,1.1)*frame.sunColor.rgb*size*size*exp(-(miss*miss)/(w*w));
+}
+// The glint of the cell around sample p, if it holds one, with the transmission in front of the sample. `width` is the
+// length of the step the sample stands for.
+vec3 gasGlint(GasData gas, vec3 ray, vec3 p, float width, float pixelAngle, float sunlight, float transmission, inout vec3 lastCell) {
     float cell=frame.gasCold.y;
     vec3 m=p*gas.halfSize.xyz;
     vec3 c=floor(m/cell);
@@ -376,14 +396,25 @@ vec3 gasGlint(GasData gas, vec3 ray, vec3 p, float pixelAngle, float sunlight, i
     float h=gasHash(c+vec3(gas.center.w*0.37,11.1,3.3));
     if(h>=frame.gasCold.z) return vec3(0);
     vec3 g=gas.center.xyz+(c+0.2+0.6*gasHash3(h*311.0,c.x+c.y*7.0+c.z*13.0))*cell;
+    float twinkle=0.35+0.65*pow(0.5+0.5*sin(frame.gasKindTime.x*(1.3+2.0*h/frame.gasCold.z)+h*731.0),3.0);
+    float brightness=transmission*frame.gasCold.x*sunlight*twinkle;
+    if(gasGlintReach<0.0) return brightness*gasGlintSeen(g,ray,pixelAngle);
+    // Kept aside: the glint that shows most at the pixel of the block nearest to it.
     float t=dot(g,ray);
     if(t<=0.0) return vec3(0);
-    float miss=length(g-ray*t);
-    // A glint is a point about a pixel across wherever it is; one whose crystal is smaller than a pixel fades.
-    float w=pixelAngle*t*1.2;
-    float size=min(1.0,frame.gasCold.w/w);
-    float twinkle=0.35+0.65*pow(0.5+0.5*sin(frame.gasKindTime.x*(1.3+2.0*h/frame.gasCold.z)+h*731.0),3.0);
-    return vec3(0.85,0.95,1.1)*frame.sunColor.rgb*frame.gasCold.x*sunlight*twinkle*size*size*exp(-(miss*miss)/(w*w));
+    // A ray adds a cell's glint only when one of its samples falls in the cell: where steps are longer than the ray's
+    // chord through the cell, only that share of the pixels around a glint show it, at random. Kept for every pixel
+    // around it, the glint is weighted by that share, so it shows as bright on average as it did.
+    vec3 near=(c*cell-m)/ray, beyond=((c+1.0)*cell-m)/ray;
+    vec3 lo=min(near,beyond), hi=max(near,beyond);
+    float chord=max(min(hi.x,min(hi.y,hi.z))-max(lo.x,max(lo.y,lo.z)),0.0);
+    brightness*=min(chord/max(width,1e-3),1.0);
+    float pixels=max(length(g-ray*t)/(pixelAngle*t)-gasGlintReach,0.0)/1.2;
+    if(pixels>3.0) return vec3(0);
+    float w=pixelAngle*t*1.2, size=min(1.0,frame.gasCold.w/w);
+    float score=brightness*size*size*exp(-pixels*pixels);
+    if(score>gasGlintScore) { gasGlintScore=score; gasGlintKept=vec4(g,brightness); }
+    return vec3(0);
 }
 // The ray-distance interval a cloud's box takes of [fromDepth, toDepth] (view depths), clipped as gasMarch clips
 // it; empty when y <= x.
@@ -566,7 +597,7 @@ vec4 gasMarch(GasData gas, GasData other, bool joint, vec3 ray, float fromDepth,
         vec3 lit=gasSampleLight(gas,phase,depth);
         if(flash) lit+=gasFlashAt(gas,shape,p,stroke)+gasBoltLamp(gas,p,lampA)+gasBoltLamp(gas,p,lampB);
         light+=transmission*absorbed*lit;
-        if(glints) light+=transmission*gasGlint(gas,ray,p,pixelAngle,exp(-depth*gas.halfSize.x*gas.halfSize.w),lastCell);
+        if(glints) light+=gasGlint(gas,ray,p,width,pixelAngle,exp(-depth*gas.halfSize.x*gas.halfSize.w),transmission,lastCell);
         transmission*=1.0-absorbed;
     }
     }
@@ -671,13 +702,13 @@ vec4 gasMarch(GasData gas, GasData other, bool joint, vec3 ray, float fromDepth,
             lit+=scattered*own;
             sigma+=own;
             if(level==0 && gasKindOf(cloud)==1 && frame.gasCold.x>0.0)
-                sparkle+=gasGlint(cloud,ray,p,pixelAngle,exp(-depth*cloud.halfSize.x*cloud.halfSize.w),lastCells[k]);
+                sparkle+=gasGlint(cloud,ray,p,width,pixelAngle,exp(-depth*cloud.halfSize.x*cloud.halfSize.w),transmission,lastCells[k]);
         }
         if(sigma<=0.0) continue;
         lit/=sigma;
         float absorbed=1.0-exp(-sigma*width);
         light+=transmission*absorbed*lit;
-        if(sparkle!=vec3(0)) light+=transmission*sparkle;
+        light+=sparkle;
         transmission*=1.0-absorbed;
     }
     }
