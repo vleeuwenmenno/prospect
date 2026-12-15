@@ -130,20 +130,20 @@ public sealed class DamageRenderTests
         var design = Design(910); var tuning = new CollisionDetail(); var report = new List<string> { "Debug CPU only; 910 separated boxes/hull; 3 warmups, 20 timed render preparations; worker build average of 3; no GPU/FPS claim.", "hulls,dents,distance,worker_ms,prep_ms,thread_bytes,draws,instances,triangles,upload_bytes" };
         var destination = new MeshVertex[2000000];
         foreach (var hulls in new[] { 30, 50 }) foreach (var dents in new[] { 0, 4, 16 }) foreach (var far in new[] { false, true })
-                {
-                    var state = Dents(dents); var timer = Stopwatch.StartNew(); DamageMesh? mesh = null;
-                    for (var i = 0; i < 3; i++) mesh = DamageMesh.Build(design, design.FullSet, state, DamageMeshes.VertexCapacity, Content.Rules.DentMaxDepth);
-                    var worker = timer.Elapsed.TotalMilliseconds / 3;
-                    var position = new Vector3(0, 0, far ? 5000 : 200);
-                    void Prepare() { for (var h = 0; h < hulls; h++) { var fade = tuning.Fade(position, design.Flight.Radius, 100); if (fade > 0 && dents > 0) mesh!.CopyTo(destination.AsSpan(h * mesh.Dented.Length), fade); } }
-                    for (var i = 0; i < 3; i++) Prepare();
-                    timer.Restart(); for (var i = 0; i < 20; i++) Prepare(); timer.Stop();
-                    var allocation = new AllocationProbe();
-                    for (var i = 0; i < 20; i++)
-                        while (allocation.Measuring()) Prepare();
-                    var allocated = allocation.Bytes; Assert.Equal(0, allocated); var detailed = !far && dents > 0;
-                    report.Add($"{hulls},{dents},{(far ? "far" : "near")},{worker:F4},{timer.Elapsed.TotalMilliseconds / 20:F4},{allocated},{(detailed ? hulls : 1)},{hulls},{(detailed ? mesh!.Dented.Length / 3 : 910 * 12) * hulls},{(detailed ? mesh!.Dented.Length * 24L * hulls : 0)}");
-                }
+        {
+            var state = Dents(dents); var timer = Stopwatch.StartNew(); DamageMesh? mesh = null;
+            for (var i = 0; i < 3; i++) mesh = DamageMesh.Build(design, design.FullSet, state, DamageMeshes.VertexCapacity, Content.Rules.DentMaxDepth);
+            var worker = timer.Elapsed.TotalMilliseconds / 3;
+            var position = new Vector3(0, 0, far ? 5000 : 200);
+            void Prepare() { for (var h = 0; h < hulls; h++) { var fade = tuning.Fade(position, design.Flight.Radius, 100); if (fade > 0 && dents > 0) mesh!.CopyTo(destination.AsSpan(h * mesh.Dented.Length), fade); } }
+            for (var i = 0; i < 3; i++) Prepare();
+            timer.Restart(); for (var i = 0; i < 20; i++) Prepare(); timer.Stop();
+            var allocation = new AllocationProbe();
+            for (var i = 0; i < 20; i++)
+                while (allocation.Measuring()) Prepare();
+            var allocated = allocation.Bytes; Assert.Equal(0, allocated); var detailed = !far && dents > 0;
+            report.Add($"{hulls},{dents},{(far ? "far" : "near")},{worker:F4},{timer.Elapsed.TotalMilliseconds / 20:F4},{allocated},{(detailed ? hulls : 1)},{hulls},{(detailed ? mesh!.Dented.Length / 3 : 910 * 12) * hulls},{(detailed ? mesh!.Dented.Length * 24L * hulls : 0)}");
+        }
         File.WriteAllLines("/tmp/prospect-visual-damage-render-performance.csv", report);
         Assert.Equal(0, tuning.Fade(new Vector3(0, 0, 5000), 100, 100));
         Assert.True(tuning.Fade(new Vector3(0, 0, 1500), 1200, 100) > 0);
