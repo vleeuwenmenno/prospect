@@ -19,6 +19,8 @@ to work.
 - `docs/world-generation.md`: fields and clouds in world space: anchors, which sector takes a rock, the gas query.
 - `docs/roadmap/drones-mining.md`: drones, rock edits, interiors and mining lasers: decided, built, open.
 - `docs/roadmap/mining-rework.md`: the rework of mining, ore collection and ship parts; overrides the page above where they differ.
+- `docs/roadmap/ships-rework.md`: ships as trees of parts; the current focus. Overrides the block and editor pages.
+- `docs/roadmap/world-filling.md`: the real-galaxy sky, rogue giants, dust lanes, comets, ice belts, bigger gas.
 - An item under "Open" is not decided. Ask; do not guess and build.
 - When a decision is made in conversation, move it from "Open" to "Decided" in the same change.
 

@@ -5,6 +5,13 @@
 The [persistence and exploration roadmap](roadmap/README.md) records the agreed next work in detail.
 Its product decisions are settled; technical proposals and remaining questions are labelled separately.
 
+## Current focus (2026-12-15)
+
+- Ships are being redone as trees of parts: [ships rework](roadmap/ships-rework.md). It overrides this page's
+  sections on blocks, building and the ship editor where they differ.
+- The world gets a real sky and more things in it: [filling the world](roadmap/world-filling.md).
+- Mining, trading, hauling, combat and building costs wait until ships, the editor and parts are good.
+
 ## The game in one line
 
 A multiplayer space sandbox: build ships from blocks, mine, and command a fleet across one continuous galaxy that

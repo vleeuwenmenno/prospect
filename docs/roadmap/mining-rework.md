@@ -2,6 +2,7 @@
 
 Started 2026-11-18, after play showed the mining loop unreliable, unpolished and too easy.
 This page overrides [Drones and mining](drones-mining.md) where the two differ.
+[Ships: the rework](ships-rework.md) (2026-12-15) overrides this page on ships, and puts mining after ships.
 
 ## Why
 
@@ -13,6 +14,11 @@ This page overrides [Drones and mining](drones-mining.md) where the two differ.
 ## Decided
 
 Agreed 2026-11-18.
+
+### Mining waits for ships (2026-12-15)
+
+- Work on mining resumes after ships, the editor and parts.
+- Everything mining needs on a ship is a part: laser, collector, bins.
 
 ### Order of work
 
@@ -59,12 +65,9 @@ Recommendations, not yet agreed. Each needs a yes before it is built.
 - Containers: trade goods and refined products, moved by the tractor beam.
 - Chunks and containers stop sharing the tractor code.
 
-### Ships: authored parts on a block hull
+### Ships
 
-- Blocks stay as structure. Collision, shields, wreckage and the editor are kept.
-- Every functional thing becomes a part of fixed sizes with its own model: cockpit, engine pod, cargo bay, mining
-  rig, reactor. The turrets, engines and work drone already are.
-- No part tree as in Kerbal Space Program: it would replace the editor and the block systems.
+Replaced by [Ships: the rework](ships-rework.md): ships are trees of parts, and the block editor goes.
 
 ## Open
 
@@ -73,5 +76,4 @@ Not decided. Ask; do not guess and build.
 1. Collector: a beam the player aims, a fixed scoop the ship is flown into the ore with, or automatic within range?
 2. Do loose chunks still exist as bodies in space, or does ore go from the cut to the collector as an effect only?
 3. What drones do besides scanning (charges, hauling as a late upgrade, mining on their own).
-4. Which authored parts come first, and whether plain structure blocks get a new look too.
-5. How hard mining should be: how much ore an hour for a starting ship, and what a mistake costs.
+4. How hard mining should be: how much ore an hour for a starting ship, and what a mistake costs.

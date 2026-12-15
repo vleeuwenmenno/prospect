@@ -1,0 +1,154 @@
+# Ships: the rework
+
+Agreed 2026-12-15. Ships stop being built from blocks and are built from parts.
+This page overrides [direction](../direction.md), [blocks at scale](../blocks-at-scale.md) and
+[the mining rework](mining-rework.md) where they differ.
+
+## Why
+
+- Ships look like boxes on boxes.
+- Building by placing and stretching blocks is tedious.
+- References for feel: Kerbal Space Program and Kitten Space Agency (parts, nodes, symmetry), Star Citizen
+  (bays and modules). References, not clone targets.
+
+## Focus
+
+- Now: good-looking ships, a good editor, good parts.
+- After that: mining, trading, hauling, combat, building.
+- Stations and wrecks as world content wait for the part system and its parts list.
+
+## Decided: what a part is
+
+- A ship is a tree of parts. Each part hangs on one parent.
+- A part has an authored model: what the player sees.
+- A part has hidden boxes: what collides, takes damage and shapes the shield. They are never drawn.
+- A part has attach nodes: where other parts snap on.
+- A part has figures: mass, thrust, power, capacity.
+
+More:
+
+- Models are generated in code first. Importing model files comes later, as an option.
+- A part declares what it is made of, as shares of its mass. Nothing charges for it yet. Building and repair
+  cost will come from it.
+- Old ships, saved designs and saved worlds do not survive. The Prospector is rebuilt from parts.
+- The block editor goes once the part editor replaces it.
+
+## Decided: kinds of part
+
+- **Authored parts** have a fixed shape per size class.
+- **Procedural parts** stretch along their length in whole steps. Their cross-section stays a size class.
+  Fuselage, truss, tank. They are the option for power users, not the default.
+- **Variants.** A part has a role (engine, reactor) and a variant (model and figures). Many variants may share a
+  role. A new variant is data and a model builder, never a new rule.
+- Start small: few parts, generic ones welcome. Variety comes later.
+
+## Decided: size classes
+
+- Every joining face has a size class: S, M, L. XL later.
+- Classes are content, not code: S 2 m, M 4 m, L 8 m across for now.
+- The same class joins flush. An adapter part goes between classes.
+- No free scaling. A part that allows it steps up or down a class; its model is rebuilt and its figures follow
+  a rule in content.
+
+## Decided: bays and modules
+
+Reference: Star Citizen's components.
+
+- Internal systems (reactor, battery, gyro, shield emitter, FTL drive and the like) are modules.
+- A bay is a part that holds modules. Bays and modules have sizes.
+- A bigger module needs a bigger bay.
+- Some bays hold one module, some hold several.
+- Some modules also run outside a bay, mounted in the open: that looks industrial. Some require a bay.
+
+## Decided: styles
+
+- A style is a family of hull parts with its own cross-section and paint.
+- Two families: industrial (trusses, exposed tanks, radiators) and sleek (faceted hulls, flush panels).
+- Families may be mixed on one ship. Functional parts are shared, with a trim per family.
+- Industrial comes first.
+
+## Decided: rotation
+
+- Parts turn as in Kerbal Space Program, with angle snap.
+- Angles are whole degrees, so every machine gets the same ship. Default snap 15 degrees; finer steps exist.
+- Collision learns rotated boxes for this.
+
+## Decided: physical thrust
+
+- An engine pushes at the place it sits. Thrust off the centre of mass turns the ship.
+- Turning comes from thrusters and gyros together.
+- A flight computer picks which thrusters fire to give what the pilot asks. It is on by default and the pilot
+  can switch it off.
+- The editor shows the centre of mass and the centre of thrust, and warns when they are out of line.
+- A ship that loses an engine pulls to one side.
+
+## Decided: damage
+
+- **Tearing is real.** Joints between parts have a strength. Overload breaks the joint; the branch flies off as
+  a wreck.
+- **Cracking is real, in stages.** Intact, cracked, broken. A cracked part shows fractures and works worse: an
+  engine loses thrust, a tank leaks. A broken part splits into fragments.
+- **Bending is seen, not collided.** The model crumples where the server says it was hit; every player sees the
+  same dent. The hidden boxes do not bend.
+- Damage weakens: a bent or cracked part tears sooner.
+
+## Decided: the editor
+
+- Pick a part, drag it near a node, it snaps on.
+- Small parts attach to surfaces.
+- Symmetry: mirror and radial.
+- Grabbing a part takes its whole branch.
+- Undo, copy and saved designs stay.
+
+## Starting set
+
+Industrial family, classes S and M.
+
+Hull:
+
+1. Cockpit nose
+2. Fuselage (procedural length)
+3. Adapter S to M
+4. Truss (procedural length)
+5. Tail cap
+
+Function:
+
+1. Main engine
+2. Thruster block
+3. Tank (procedural length)
+4. Service bay
+5. Modules: reactor, battery, gyro, shield emitter, FTL drive
+
+Cargo racks, turrets, scanners, drone bays and mining parts return as parts in a second round.
+
+## Order of work
+
+1. Part format and tree: data and tests only.
+2. Collision with rotated boxes.
+3. Physical thrust and the flight computer.
+4. The part editor: nodes, snap, symmetry.
+5. The industrial family and the rebuilt Prospector.
+6. Damage: joints, crack stages, visual bending.
+7. The sleek family.
+
+A step is seen working before the next starts, as [the mining rework](mining-rework.md) already demands.
+
+## Proposed
+
+Technical recommendations. Each needs a yes before it is built.
+
+- The hidden boxes keep feeding the systems that work on boxes today: collision tree, shield shell, hull sums,
+  the wire and saves. Only what is drawn and edited is replaced.
+- Wreck splitting follows the part tree, not touching faces.
+- If a crumpled part's unchanged collision shape shows, a part may swap to a "crushed" box set in steps.
+
+## Open
+
+Not decided. Ask; do not guess and build.
+
+1. The technical design of the part format, the tree and bays: under review, not yet agreed.
+2. The flight computer's rules: how it shares thrust out, and what "off" leaves the pilot with.
+3. Which bay sizes exist and how many modules each holds.
+4. The scale rule per role when a part steps a class (thrust, mass, power).
+5. How joints are rated, and which loads count (impact, thrust, turning).
