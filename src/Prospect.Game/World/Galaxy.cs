@@ -209,12 +209,26 @@ public sealed class GalaxyShape
         // on every machine.
         var core = DetMath.Exp(-(r * r) / (0.11f * 0.11f));
         var disc = DetMath.Exp(-r * 3.0f);
-        var phase = DetMath.Atan2(dz, dx) * Arms - DetMath.Log(r + 0.04f) * Winding;
+        var phase = Phase(dx, dz, r);
         var arm = 0.5f + 0.5f * DetMath.Cos(phase);
         arm *= arm * arm;
         var edge = 1f - Math.Clamp((r - 0.85f) / 0.3f, 0f, 1f);
         return Math.Clamp((core * 1.2f + disc * (0.22f + 1.5f * arm)) * edge, 0f, 1f);
     }
+
+    /// <summary>
+    /// Where a point of the galactic plane lies across the spiral, in radians: an arm's crest lies where the cosine of
+    /// this is one, midway between two arms where it is minus one, and it grows toward the core, so the inner edge of
+    /// an arm is a little above its crest. The same figure <see cref="Density"/> shapes the arms with.
+    /// </summary>
+    public float ArmPhase(float sectorX, float sectorZ)
+    {
+        var dx = (sectorX - Center.X) / Radius;
+        var dz = (sectorZ - Center.Z) / Radius;
+        return Phase(dx, dz, MathF.Sqrt(dx * dx + dz * dz));
+    }
+
+    private float Phase(float dx, float dz, float r) => DetMath.Atan2(dz, dx) * Arms - DetMath.Log(r + 0.04f) * Winding;
 
     /// <summary>How the disc thins with distance from its plane, from 1 on the plane toward 0.</summary>
     public float LayerFalloff(int sectorY) => LayerFalloff((float)sectorY);
