@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "parts": [
+    { "type": "cockpit", "size": "S" },
+    { "type": "fuselage", "size": "S", "steps": 2, "parent": 0, "join": { "on": "tail", "using": "nose" } },
+    { "type": "thruster", "size": "S", "parent": 1, "join": { "on": "portFore", "using": "base" } },
+    { "type": "thruster", "size": "S", "parent": 1, "join": { "on": "starboardFore", "using": "base" } },
+    { "type": "adapter", "size": "S", "parent": 1, "join": { "on": "tail", "using": "nose" } },
+    { "type": "serviceBay", "size": "M", "parent": 4, "join": { "on": "tail", "using": "nose" } },
+    { "type": "thruster", "size": "M", "parent": 5, "join": { "on": "port", "using": "base" } },
+    { "type": "thruster", "size": "M", "parent": 5, "join": { "on": "starboard", "using": "base" } },
+    { "type": "tank", "size": "M", "steps": 3, "parent": 5, "join": { "on": "tail", "using": "nose" } },
+    { "type": "truss", "size": "M", "steps": 2, "parent": 8, "join": { "on": "tail", "using": "nose" } },
+    { "type": "engine", "size": "S", "parent": 9, "join": { "on": "tailPort", "using": "nose" } },
+    { "type": "engine", "size": "S", "parent": 9, "join": { "on": "tailStarboard", "using": "nose" } }
+  ]
+}

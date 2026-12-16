@@ -157,7 +157,7 @@ internal sealed partial class WorldView
     public RockInteriorCapture? RockInterior { get; set; }
 
     /// <summary>Whether a render-only capture fixture replaces the world's hulls, rocks and interface.</summary>
-    public bool CaptureFixture => ExhaustRock is not null || RockInterior is not null;
+    public bool CaptureFixture => ExhaustRock is not null || RockInterior is not null || Parts is not null;
     private readonly RockExhaust _rockExhaust = new();
     private readonly ThrustEffects _thrust = new(PropulsionLook.Shared);
 
@@ -1484,6 +1484,8 @@ internal sealed partial class WorldView
             _scene.AddTriangles(frameIndex, cut.Cut, MeshTransform(at, turn, new Vector3(cut.Radius), new Vector3(0.5f), 1, 1));
         }
 
+        DrawPartShowcase(frameIndex, camera);
+
         if (ExhaustRock is { } capture)
         {
             capture.Advance(time);
@@ -1530,7 +1532,7 @@ internal sealed partial class WorldView
             Add(ref candidateCount, _asteroidMeshBase + DetailFine * Galaxy.AsteroidShapes, center, Quaternion.Identity, ExhaustRockCapture.Radius, new Vector3(0.3f), 0);
             _rockExhaust.Offer(default, 0, 0, center, Quaternion.Identity, ExhaustRockCapture.Radius, new Vector3(0.3f), _thrust, candidateCount - 1);
         }
-        else if (RockInterior is null) PrepareRockInstances(camera, aspect, ref candidateCount);
+        else if (RockInterior is null && Parts is null) PrepareRockInstances(camera, aspect, ref candidateCount);
         _rockPatches.End();
         var rockEffects = _rockExhaust.End(_thrust, _right, _up);
         _rockExhaust.Instances.AsSpan(0, rockEffects).CopyTo(_scene.RockEffects(frameIndex));
@@ -1587,7 +1589,7 @@ internal sealed partial class WorldView
         _scene.AddSparks(frameIndex, _sparks.Expand(camera, _right, _up, _forward, aspect, _tanHalfFov, _viewport.Y, snapshot.ServerTickPrecise + alpha, _collision));
         var f = 1f / _tanHalfFov;
         var sunColor = galaxy.StarClasses[Sector.StarClass].Color * 1.7f;
-        var sunDirection = RockInterior is not null ? Vector3.Normalize(-_forward + _up * 0.7f - _right * 0.5f) : ExhaustRock is null ? Sector.SunDirection : -Vector3.UnitZ;
+        var sunDirection = RockInterior is not null || Parts is not null ? Vector3.Normalize(-_forward + _up * 0.7f - _right * 0.5f) : ExhaustRock is null ? Sector.SunDirection : -Vector3.UnitZ;
         if (_jumpSunBlend < 1f)
         {
             sunColor = Vector3.Lerp(_jumpFromSunColor * 1.7f, sunColor, _jumpSunBlend);

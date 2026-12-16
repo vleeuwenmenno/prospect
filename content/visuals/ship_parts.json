@@ -1,0 +1,53 @@
+{
+  "chamfer": 0.3,
+  "flange": 0.08,
+  "inset": 0.05,
+  "seam": 0.03,
+  "panelLift": 0.016,
+  "panelBevel": 0.018,
+  "boltsPerFace": 3,
+  "detailMargin": 0.12,
+
+  "hull": [0.25, 0.25, 0.24],
+  "hullAlt": [0.40, 0.385, 0.35],
+  "dark": [0.05, 0.055, 0.065],
+  "frame": 0.3,
+  "accent": [0.80, 0.24, 0.02],
+  "stripe": [0.035, 0.035, 0.04],
+  "glass": 0.035,
+  "tank": [0.66, 0.63, 0.56],
+  "tankBand": [0.80, 0.24, 0.02],
+
+  "navPort": [1.0, 0.06, 0.03],
+  "navStarboard": [0.06, 0.9, 0.25],
+  "lamp": [1.0, 0.6, 0.18],
+  "window": [0.3, 0.7, 1.0],
+  "throat": [1.0, 0.5, 0.16],
+
+  "canopy": 0.42,
+  "nose": 0.62,
+
+  "bellExit": 0.86,
+  "bellThroat": 0.38,
+  "bellCurve": 1.9,
+  "bellSides": 20,
+  "bellRings": 6,
+  "bellWall": 0.035,
+  "glowReach": 0.3,
+  "collar": 0.48,
+
+  "longeron": 0.06,
+  "brace": 0.032,
+  "frameAt": 0.64,
+  "conduit": 0.07,
+
+  "vessel": 0.8,
+  "tankAcross": { "S": 1, "M": 2 },
+  "bandsPerStep": 2,
+  "band": 0.05,
+
+  "thrusterBody": 0.58,
+  "thrusterNozzle": 0.2,
+
+  "bayWall": 0.07
+}
