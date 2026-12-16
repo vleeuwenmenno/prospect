@@ -300,7 +300,8 @@ internal sealed class HullVisuals
     public PickHull Pick(uint id, in HullVisual visual, Double3 position, HullDesign design)
     {
         var hull = new PickHull(id, position, visual.Orientation, design.BlockOffsets, design.BlockSize, visual.PickBlocks,
-            design.Flight.Radius, visual.Stretch, Faces: visual.Intact ? design.ExteriorFaces : null, HalfExtents: design.BlockHalfExtents, Shapes: design.Shapes);
+            design.Flight.Radius, visual.Stretch, Faces: visual.Intact && !design.HasPartSolids ? design.ExteriorFaces : null, HalfExtents: design.BlockHalfExtents, Shapes: design.Shapes,
+            Colliders: design.HasPartSolids ? design.Colliders : default);
         if (visual.Clip < 0)
             return hull;
         ref readonly var slot = ref _passages[visual.Clip];

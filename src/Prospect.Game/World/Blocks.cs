@@ -606,7 +606,40 @@ public sealed class HullDesign
     internal readonly int[] ChartingBlocks;
     private readonly BoxDesign _boxes;
     private FlightRules _rules = null!;
-    internal BoxCollision Collision { get; }
+    internal BoxCollision Collision { get; private set; }
+
+    /// <summary>
+    /// The hull's solids, owner by owner: what collides and is picked, whatever is drawn. A block ship has one a
+    /// block, in block order.
+    /// </summary>
+    public ReadOnlyMemory<HullCollider> Colliders => Collision.Boxes;
+
+    /// <summary>
+    /// Whether the solids are a part ship's, which may be turned on the hull and are no longer the blocks: picking
+    /// then reads <see cref="Colliders"/>, where a block ship is picked from its blocks as it always was.
+    /// </summary>
+    public bool HasPartSolids => Collision.Oriented;
+
+    /// <summary>
+    /// This design with a part ship's solids in place of its blocks' boxes, for running part colliders through the
+    /// shared contact code before parts have sums, hit points and a shield of their own (stage 2 of the ships
+    /// rework). The tree needs as many parts as the design has blocks: part <c>i</c> lives, takes damage and weighs
+    /// as block <c>i</c> does. Only contact and picking read the solids; the shield shell, wreck splitting and every
+    /// rule of blocks still read the blocks, so such a design is for tests and never reaches a session.
+    /// </summary>
+    internal HullDesign WithColliders(PartTree tree) => WithColliders(HullCollider.Expand(tree));
+
+    /// <summary>As the other form, from solids already laid out: one owner a block, in owner order.</summary>
+    internal HullDesign WithColliders(HullCollider[] solids)
+    {
+        var collision = new BoxCollision(solids, oriented: true);
+        if (collision.Owners != BlockCount) throw new ArgumentException("A design needs one owner of solids a block.", nameof(solids));
+        var design = (HullDesign)MemberwiseClone();
+        design.Collision = collision;
+        design.Apply(_rules);
+        return design;
+    }
+
     internal FlightRules CollisionRules => _rules;
     private float[] _hitPoints = [];
     private readonly ulong[] _fullSet;
@@ -662,7 +695,7 @@ public sealed class HullDesign
         UsesRoundedUnitShell = true;
         foreach (var box in blocks) UsesRoundedUnitShell &= box.Shape == BlockShape.Box && box.Size == new GridSize(1, 1, 1) && box.At.IsWhole;
 
-        Collision = new BoxCollision(BlockOffsets, BlockHalfExtents);
+        Collision = new BoxCollision(HullCollider.Grid(BlockOffsets, BlockHalfExtents, Shapes));
         // Partial adjacency retains a whole face, shared with picking. Adjacent boxes never overlap in area. Edges
         // and areas are in quarter cells, the unit a block's place is whole in, so a block set half a cell over
         // touches, and covers part of a face, exactly.
@@ -978,13 +1011,18 @@ public sealed class HullDesign
     /// A hull's flight figures and data sheet read off its sums, in the world the design was evaluated for.
     /// Constant time: this is what a hull is refitted with when it loses blocks.
     /// </summary>
-    public void Figures(ReadOnlySpan<HullSum> sums, out FlightParams flight, out HullStats stats, ReadOnlySpan<HoldContainer> cargo = default, ReadOnlySpan<OreBin> ore = default) =>
+    public void Figures(ReadOnlySpan<HullSum> sums, out FlightParams flight, out HullStats stats, ReadOnlySpan<HoldContainer> cargo = default, ReadOnlySpan<OreBin> ore = default)
+    {
         Sums.Evaluate(sums, _rules, out flight, out stats, cargo, ore);
+
+        // The sphere every contact starts from must hold the solids, which for parts are not the blocks.
+        if (Collision.Oriented) flight.Radius = Collision.Radius;
+    }
 
     private void Apply(FlightRules rules)
     {
         _rules = rules;
-        Sums.Evaluate(Sums.Intact, rules, out var flight, out var stats);
+        Figures(Sums.Intact, out var flight, out var stats);
         Flight = flight;
         Stats = stats;
 

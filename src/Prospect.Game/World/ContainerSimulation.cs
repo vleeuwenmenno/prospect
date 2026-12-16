@@ -48,30 +48,38 @@ public sealed class ContainerSimulation
                 var design = field.Designs[field.Hulls.Info(h).Design];
                 var inverse = Quaternion.Conjugate(state.Orientation);
                 var local = HullRotation.Rotate(c.Position.RelativeTo(state.Position), inverse);
-                var extent = BoxCollision.Bounds(half, inverse * c.Orientation);
+                // A part ship's solids may be turned on the hull, and its contacts use plain arithmetic.
+                var oriented = design.Collision.Oriented;
+                var extent = oriented ? PartFrame.Bounds(half, PartFrame.Compose(inverse, c.Orientation))
+                    : GridFrame.Bounds(half, GridFrame.Compose(inverse, c.Orientation));
                 var cursor = 0;
                 while (design.Collision.Next(ref cursor, local - extent, local + extent, field.Hulls.Blocks(h), ref budget, out var b))
                 {
-                    var position = state.Position + HullRotation.Rotate(design.BlockOffsets[b], state.Orientation);
+                    ref readonly var box = ref design.Collision.Boxes[b];
+                    var position = state.Position + HullRotation.Rotate(box.Center, state.Orientation);
                     var before = c.Velocity;
                     var hp = c.Hull;
                     ref var flight = ref field.Hulls.Flight(h);
-                    if (!FreeContainers.BoxContact(ref c, content.Cargo, position, state.Orientation, design.BlockHalfExtents[b],
-                        design.Boxes[b].Shape, state.Velocity, flight.CollisionSafeSpeed, flight.CollisionDamagePerTonneSpeedSquared, out var normal)) continue;
+                    var hit = oriented
+                        ? FreeContainers.BoxContact<PartFrame>(ref c, content.Cargo, position, box.In(state.Orientation), box.Half,
+                            box.Shape, state.Velocity, flight.CollisionSafeSpeed, flight.CollisionDamagePerTonneSpeedSquared, out var normal)
+                        : FreeContainers.BoxContact(ref c, content.Cargo, position, state.Orientation, box.Half,
+                            box.Shape, state.Velocity, flight.CollisionSafeSpeed, flight.CollisionDamagePerTonneSpeedSquared, out normal);
+                    if (!hit) continue;
                     var mass = (float)(c.Amount / 1000) + content.Cargo.SpaceShellKg * content.Cargo.Sizes[c.Size].Units / 1000;
                     var fraction = flight.Mass / (flight.Mass + mass);
                     var delta = (c.Velocity - before) * fraction;
                     c.Velocity = before + delta;
                     state.Velocity -= delta * (mass / flight.Mass);
-                    _touching.AsSpan().Clear(); BlockSet.Add(_touching, b);
+                    _touching.AsSpan().Clear(); BlockSet.Add(_touching, box.Owner);
                     var body = field.Body(h);
                     HullSim.ShieldContact(ref state, flight, design, _touching, Math.Max(0, -Vector3.Dot(before - state.Velocity, normal)),
-                        design.BlockOffsets[b], mass * fraction);
+                        box.Center, mass * fraction);
                     var closing = Math.Max(0, -Vector3.Dot(before - state.Velocity, normal));
                     var excess = Math.Max(0, closing - flight.CollisionSafeSpeed);
                     var damage = excess * excess * mass * fraction * flight.CollisionDamagePerTonneSpeedSquared;
                     c.Hull = Math.Max(0, hp - damage);
-                    if (damage > 0) HullSim.Damage(ref state, flight, ref body, _touching, 1, damage, design.BlockOffsets[b]);
+                    if (damage > 0) HullSim.Damage(ref state, flight, ref body, _touching, 1, damage, box.Center);
                     field.Refit(h);
                     break;
                 }

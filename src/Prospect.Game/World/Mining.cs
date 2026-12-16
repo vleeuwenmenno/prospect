@@ -425,15 +425,25 @@ public sealed class OreChunkSimulation
                 var design = field.Designs[field.Hulls.Info(h).Design];
                 var inverse = Quaternion.Conjugate(state.Orientation);
                 var local = HullRotation.Rotate(c.Position.RelativeTo(state.Position), inverse);
-                var extent = BoxCollision.Bounds(half, inverse * c.Orientation);
+                // A part ship's solids may be turned on the hull, and its contacts use plain arithmetic.
+                var oriented = design.Collision.Oriented;
+                var extent = oriented ? PartFrame.Bounds(half, PartFrame.Compose(inverse, c.Orientation))
+                    : GridFrame.Bounds(half, GridFrame.Compose(inverse, c.Orientation));
                 var cursor = 0;
                 while (design.Collision.Next(ref cursor, local - extent, local + extent, field.Hulls.Blocks(h), ref budget, out var b))
                 {
-                    var position = state.Position + HullRotation.Rotate(design.BlockOffsets[b], state.Orientation);
-                    var between = HullRotation.Rotate(c.Position.RelativeTo(position), inverse);
-                    if (!BoxCollision.Contact(between, half, inverse * c.Orientation, design.BlockHalfExtents[b],
-                        BlockShape.Box, design.Boxes[b].Shape, out var normalLocal, out var depth)) continue;
-                    var normal = HullRotation.Rotate(normalLocal, state.Orientation);
+                    ref readonly var box = ref design.Collision.Boxes[b];
+                    var position = state.Position + HullRotation.Rotate(box.Center, state.Orientation);
+                    var orientation = oriented ? box.In(state.Orientation) : state.Orientation;
+                    var toBox = Quaternion.Conjugate(orientation);
+                    var between = HullRotation.Rotate(c.Position.RelativeTo(position), toBox);
+                    var hit = oriented
+                        ? BoxCollision.Contact<PartFrame>(between, half, PartFrame.Compose(toBox, c.Orientation), box.Half,
+                            BlockShape.Box, box.Shape, out var normalLocal, out var depth)
+                        : BoxCollision.Contact<GridFrame>(between, half, GridFrame.Compose(inverse, c.Orientation), box.Half,
+                            BlockShape.Box, box.Shape, out normalLocal, out depth);
+                    if (!hit) continue;
+                    var normal = HullRotation.Rotate(normalLocal, orientation);
                     c.Position += normal * depth;
                     var closing = -Vector3.Dot(c.Velocity - state.Velocity, normal);
                     if (closing > 0)

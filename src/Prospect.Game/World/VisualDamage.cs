@@ -147,6 +147,6 @@ public struct VisualDamageState
 
 internal struct VisualContact
 {
-    internal int Block;
+    internal int Block, Box;
     internal Vector3 Point, Normal;
 }
