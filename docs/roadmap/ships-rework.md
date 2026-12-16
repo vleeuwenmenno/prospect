@@ -194,12 +194,23 @@ Part ship against part ship (`HullSim.TouchSolids`):
   (`BoxCollision.Overlap`). A hit on the tip of a long box turns it; a hit through the middle does not.
 - **Block ships** keep the middle between the two block centres, to the bit.
 
+The point of a contact, in detail:
+
+- **Graze.** A touch too shallow for any edge to count is looked at again with room for rounding given to both
+  solids (`Graze`). A wide face laid on an edge is said to touch at the edge, not at the face's middle.
+- **Bound.** The point lies in both solids, grown by the contact's depth and that room: 0.1 mm for 30 m solids.
+- **Wedges.** A wedge's edges are the box edges it keeps and the two its slant makes across its ends.
+- **Last resort.** With no edge found at 64 times that room, the point midway between the solids' nearest
+  points (`Nearest`). No test pair has reached it.
+
 Fast ships (`HullSim.Meet`, `Meeting`):
 
 - **Stride.** A tick's flight is walked in strides of a quarter of the two thinnest sides, of the solids the
   flight brings together. A thin aerial at the far end of a ship no longer shortens every stride.
 - **Limit.** At most 32 strides a tick (`collisionStrides`). Two solids are sure to be caught while the path
   between the hulls in a tick is under eight times their two thinnest sides together.
+- **Never none.** Solids too thin to count strides for get all 32 (`HullSim.Strides`): the path is compared
+  with 32 strides' length before the count is made a whole number.
 - **In figures.** Two plates 0.1 m thick: 1.6 m a tick, 96 m/s. Two 1 m boxes: 960 m/s. Faster than that, thin
   solids can pass through each other.
 
@@ -209,14 +220,22 @@ Rocks, for a part ship (`HullSim.Strike`):
   A ship of thousands of solids is freed whichever of them are in the rock.
 - **Order.** The marked solids are moved clear one after another in the ship's own order, as a block ship's
   blocks are. The tree's order would hang on how the solids happen to lie.
-- **Limit.** The marks hold 32,768 solids. A ship of more looks at all of them, in order, until its tests run out.
+- **Looks.** Every pass of the push out has its own looks at the tree (`collisionTreeVisits`, 8,192). The
+  bounce's search before it spends none of them.
 - **Block ships** look at their blocks one after another, as before, to the bit.
+
+Limits of the push out:
+
+- **Marks.** The marks hold 32,768 solids. A ship of more looks at all of them, in order, until its tests run out.
+- **Reach.** A pass reaches about 4,000 solids inside the box about the rock. Any beyond are not moved clear.
+- **Passes.** At most 32 a rock a tick (`collisionStrides`), and 2,048 tests in all (`collisionBoxTests`).
 
 Refused (`BoxCollision`, `ArgumentException`):
 
 - A solid with a half extent that is zero, negative or not a number.
 - A centre that is not finite, or a turn that is not a unit rotation.
-- Solids out of owner order. All of this is checked before anything is sized from it.
+- Solids out of owner order, the first included: it is the first solid of owner zero.
+- All of this is checked before anything is sized from it.
 
 Tests:
 
@@ -228,15 +247,26 @@ Tests:
   rock for part ships. Block and part ships round a turn into the rock's frame differently, and in a pit that
   flips a corner between a wall and a facet.
 - **Scale.** `ColliderScaleTests`: two ships of 1,000 solids, 500 m long, pass close or touch at their tips.
+- **Point.** 115,000 touching pairs, 70,000 of them grazing: cubes, rods, plates to 30 m, sheets thinner than
+  the room for rounding, wedges. The point is within both solids by the bound above. In `ColliderTests`.
 
 Cost, measured (Release, one core, microseconds a step):
 
-- **Two ships of 1,000 solids.** Passing close: 84 before, 0.3 now. Tips touching: 12.3 before, 5.5 now.
-- **Two part ships of 256 solids in broad contact.** 7 to 23 % slower than before: the price of the real point.
-- **Block ships.** Within 2 % of the commit before stage 2 in the game's own mode, which is the measurement's noise.
-- **How.** `CollisionCostProbe` (set `PROSPECT_COLLISION_COST`), several processes a build, medians compared.
-  The first case of a run is measured on code the runtime has not optimised yet; `DOTNET_TieredCompilation=0`
-  avoids that, and is how the part-ship figures above were taken.
+- **Two ships of 1,000 solids.** Passing close: 84 before, 0.3 now. Tips touching: 12.3 before, 5.2 now.
+- **Two part ships of 256 solids in broad contact.** 7 to 23 % slower than before the real point. The review's
+  follow-up took 3 to 5 % of a step back: a result is turned out of a solid's axes once, not three times.
+- **Wedges on a part ship.** 0.4 to 2 % slower than before the follow-up: the slanted end edges are counted.
+- **A part ship of 256 solids pressed into a rock.** 1 to 5 % slower than before the follow-up: passes of the push
+  out that used to be cut off now run.
+- **Block ships.** Within 2 % of the commit before stage 2, and within 1 % across the follow-up: the noise.
+
+How it is measured:
+
+- **Probes.** `CollisionCostProbe` for block ships, `PartCollisionCostProbe` for part ships. Set
+  `PROSPECT_COLLISION_COST` to a file.
+- **Runs.** Several processes a build, in turn, on one core. Medians are compared.
+- **Compiled code.** `DOTNET_TieredCompilation=0`. Without it the first case of a run is measured on code the
+  runtime has not optimised yet.
 
 Not built yet:
 
