@@ -22,11 +22,6 @@ internal sealed partial class ScreenHost
     /// <summary>Where the jump strip sits this frame, at the top centre under the target readout and scan strip; empty when not drawn.</summary>
     private HudRect _jumpStrip;
 
-    // The plotted destination's name, made once per destination: naming a sector allocates.
-    private SectorCoord _navCoord;
-    private Galaxy? _navGalaxy;
-    private string _navName = "";
-
     /// <summary>The strip's state for the hull being flown.</summary>
     private JumpPrompt PromptFor(WorldView world)
     {
@@ -43,19 +38,6 @@ internal sealed partial class ScreenHost
         // The server's refusal of a plot or a start is news for a few seconds, over a plot or an idle strip.
         var news = world.NavRefusal != JumpRefusal.None && world.Time - world.NavRefusalAt < MapLook.CourseRefusalSeconds;
         return news && prompt is JumpPrompt.None or JumpPrompt.OffCourse or JumpPrompt.Refused or JumpPrompt.Aligned ? JumpPrompt.Denied : prompt;
-    }
-
-    private string NavName(WorldView world, Double3 nav)
-    {
-        var coord = world.Galaxy!.SectorOf(nav);
-        if (_navName.Length == 0 || coord != _navCoord || !ReferenceEquals(_navGalaxy, world.Galaxy))
-        {
-            _navCoord = coord;
-            _navGalaxy = world.Galaxy;
-            _navName = world.Galaxy!.NameOf(coord);
-        }
-
-        return _navName;
     }
 
     private static ReadOnlySpan<byte> DriveName(FtlKind kind) =>
@@ -150,13 +132,12 @@ internal sealed partial class ScreenHost
     /// </summary>
     private bool DrawNavCard(ImDrawListPtr draw, WorldView world, in HudCueRoom room, Double3 nav, float2 marker, uint color, bool lit)
     {
-        var name = NavName(world, nav);
-        var coord = _navCoord;
+        var name = world.NavName(nav, out var coord);
         var distance = Distance(nav.RelativeTo(world.OwnPosition).Length());
         var details = Kit.F($"{distance}   SECTOR {coord.X} {coord.Y} {coord.Z}");
         var pad = Kit.Px(Theme.Space3);
         var tag = Kit.Measure(_ui.SansMedium, Theme.FontCaption, "NAV"u8).X + Kit.Px(Theme.Space2);
-        var nameWidth = Kit.Measure(_ui.SansMedium, Theme.FontSmall, Kit.F($"{name}")).X;
+        var nameWidth = Kit.Measure(_ui.SansMedium, Theme.FontSmall, name).X;
         var detailWidth = Kit.Measure(_ui.Mono, Theme.FontCaption, details).X;
         var width = Math.Clamp(Math.Max(tag + nameWidth, detailWidth) + pad * 2 + Kit.Px(4), Kit.Px(HudLayout.NavCardMin), Kit.Px(HudLayout.NavCardMax));
         // Rounded up, so a line measured to a fraction of a pixel is never cut by the rounding.
@@ -212,7 +193,7 @@ internal sealed partial class ScreenHost
         Kit.ClippedText(draw, _ui.SansMedium, Theme.FontSmall, new float2(statusLeft, strip.Top + Kit.Px(4)), tone, HudLayout.PromptWord(prompt, calculation >= 1f), statusWidth);
         ReadOnlySpan<byte> under = prompt switch
         {
-            JumpPrompt.OffCourse or JumpPrompt.Refused or JumpPrompt.Aligned or JumpPrompt.Denied when world.NavTarget is { } nav => Kit.F($"{NavName(world, nav)}"),
+            JumpPrompt.OffCourse or JumpPrompt.Refused or JumpPrompt.Aligned or JumpPrompt.Denied when world.NavTarget is { } nav => world.NavName(nav, out _),
             JumpPrompt.Aligning or JumpPrompt.Working => "HALT CANCELS"u8,
             JumpPrompt.Autopilot => "MOVE ORDER"u8,
             _ => DriveName(flight.Ftl),

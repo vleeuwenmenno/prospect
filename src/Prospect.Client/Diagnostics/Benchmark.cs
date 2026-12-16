@@ -202,8 +202,8 @@ internal sealed class Benchmark(float seconds, int resizes, int moduleScansWante
         var p99 = times[Math.Min(_frames - 1, (int)(_frames * 0.99))];
         var worst = times[^1];
         var fpsOk = fpsNotJudged || fps >= TargetFps;
-        // A jump makes the sectors it arrives in and names each sector it crosses: that memory is the world's, taken
-        // with or without a sky. Such a run asks the sky for none of its own instead.
+        // At jump arrival SectorSlot.Run and RockField.Sector can grow asteroid buffers.
+        // This run checks the sky's own allocation until those buffers are also reserved.
         var allocJudged = sky != SkyBench.Jump;
         var allocOk = !allocJudged || (_threadBytes == 0 && processBytes == 0);
         // A frame or a wait with the sky at work fails only when it is both long enough to be seen and clearly longer
@@ -236,7 +236,7 @@ internal sealed class Benchmark(float seconds, int resizes, int moduleScansWante
         if (_skyFrames > 0)
             Console.WriteLine($"  Worst, sky at work   {_skyWorstMs:F3} ms in {_skyFrames} frames with a worker on the sky; {_quietWorstMs:F3} ms in the others{(sky == SkyBench.None ? "" : $"   target <= {MathF.Max(_quietWorstMs * SkyOverOthers, SpikeFloorMs):F1}   {(spikeOk ? "PASS" : "FAIL")}")}");
         Console.WriteLine($"  Allocated, render    {_threadBytes} bytes in {_allocatingFrames} frames");
-        Console.WriteLine($"  Allocated, process   {processBytes} bytes (all threads)   {(allocJudged ? $"target 0   {(allocOk ? "PASS" : "FAIL")}" : "(not judged: a jump makes and names the sectors it crosses)")}");
+        Console.WriteLine($"  Allocated, process   {processBytes} bytes (all threads)   {(allocJudged ? $"target 0   {(allocOk ? "PASS" : "FAIL")}" : "(not judged: sector buffers can grow on arrival)")}");
         if (sky != SkyBench.None)
         {
             Console.WriteLine($"  Sky, own memory      {skyResult.Bytes} bytes on any thread   target 0   {(skyBytesOk ? "PASS" : "FAIL")}");

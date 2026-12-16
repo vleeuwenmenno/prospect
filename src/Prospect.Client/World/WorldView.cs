@@ -234,7 +234,6 @@ internal sealed partial class WorldView
     private SectorCoord _streamCenter;
     private SectorCoord _streamAhead;
     private bool _streamDirty = true;
-    private SectorCoord _currentCoord = new(int.MinValue, 0, 0);
 
     // Camera.
     private Quaternion _chaseOrientation = Quaternion.Identity;
@@ -811,7 +810,33 @@ internal sealed partial class WorldView
 
     /// <summary>The sector the player's hull is in.</summary>
     public SectorSummary Sector { get; private set; }
-    public string SectorName { get; private set; } = "";
+    private byte[] _sectorName = [];
+    private int _sectorNameLength;
+    public ReadOnlySpan<byte> SectorName => _sectorName.AsSpan(0, _sectorNameLength);
+
+    private byte[] _navName = [];
+    private int _navNameLength;
+    private SectorCoord _navCoord;
+
+    /// <summary>The plotted sector's name, held separately so the HUD can show both names together.</summary>
+    public ReadOnlySpan<byte> NavName(Double3 target, out SectorCoord coord)
+    {
+        coord = _galaxy!.SectorOf(target);
+        if (_navNameLength == 0 || coord != _navCoord)
+        {
+            _navCoord = coord;
+            _navNameLength = WriteSectorName(_galaxy, coord, _navName);
+        }
+        return _navName.AsSpan(0, _navNameLength);
+    }
+
+    private static int WriteSectorName(Galaxy galaxy, SectorCoord coord, Span<byte> destination)
+    {
+        Span<char> name = stackalloc char[galaxy.MaxNameLength];
+        var length = galaxy.NameOf(coord, name);
+        return System.Text.Encoding.UTF8.GetBytes(name[..length], destination);
+    }
+
     public Galaxy? Galaxy => _galaxy;
     public Double3 CommandFocus => _commandFocus;
     public float CommandDistance => _commandDistance;
@@ -904,7 +929,9 @@ internal sealed partial class WorldView
             _pickHits = new PickHit[SlotCount * galaxy.MaxAsteroidsPerSector + snapshot.Hulls.Length];
             _streamDirty = true;
             _chaseInitialised = false;
-            _currentCoord = new SectorCoord(int.MinValue, 0, 0);
+            _sectorName = new byte[System.Text.Encoding.UTF8.GetMaxByteCount(galaxy.MaxNameLength)];
+            _navName = new byte[_sectorName.Length];
+            _navNameLength = _sectorNameLength = 0;
         }
 
         UpdateFreeContainers(snapshot);
@@ -975,11 +1002,10 @@ internal sealed partial class WorldView
         }
 
         var coord = galaxy.SectorOf(OwnPosition);
-        if (coord != _currentCoord)
+        if (_sectorNameLength == 0 || coord != Sector.Coord)
         {
-            _currentCoord = coord;
             Sector = galaxy.Summarize(coord);
-            SectorName = galaxy.NameOf(coord);
+            _sectorNameLength = WriteSectorName(galaxy, coord, _sectorName);
         }
 
         UpdateNav();
