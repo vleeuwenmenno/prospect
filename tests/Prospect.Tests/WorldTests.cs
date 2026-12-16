@@ -2331,19 +2331,36 @@ public sealed class FlightSessionTests
     [Fact]
     public void RammingAFleetHullShovesAndDamagesBothAndThePredictionHoldsThroughTheContact()
     {
-        using var session = GameSession.StartLocal(new ServerConfig { MaxPlayers = 1 }, Content, "Pilot");
-        var pod = WaitForOwnHull(session);
-
-        HullView Vessel(uint id = 0)
+        // Keep prediction ahead of authority. If the client thread stalls, a newer snapshot can overtake
+        // its last prediction and the distance travelled in a tick counts as error even before contact.
+        var clock = new ManualTime();
+        using var link = new Prospect.Engine.Net.LoopbackLink();
+        using var server = new ServerHost(new ServerConfig { MaxPlayers = 1, Clock = clock }, Content, link.Server);
+        using var client = new ClientSession(link.Client, Content, "Pilot", clock: clock);
+        long tick = 0;
+        void Step()
         {
-            var snapshot = session.Client.AcquireSnapshot();
-            return snapshot.Hulls.Take(snapshot.HullCount).FirstOrDefault(h => !h.IsOwn && (id == 0 || h.Id == id));
+            clock.Advance(ManualTime.Tick);
+            ((Prospect.Engine.Time.ITickHandler)server).Tick(tick);
+            ((Prospect.Engine.Time.ITickHandler)client).Tick(tick++);
         }
 
-        var deadline = Stopwatch.GetTimestamp() + Stopwatch.Frequency * 10;
-        while (Vessel().Id == 0 && Stopwatch.GetTimestamp() < deadline)
-            Thread.Sleep(20);
-        var parked = Vessel();
+        static HullView Vessel(SessionSnapshot snapshot, uint id = 0)
+        {
+            for (var i = 0; i < snapshot.HullCount; i++)
+            {
+                var hull = snapshot.Hulls[i];
+                if (!hull.IsOwn && (id == 0 || hull.Id == id)) return hull;
+            }
+            return default;
+        }
+
+        for (var i = 0; i < 30; i++)
+            Step();
+        var snapshot = client.AcquireSnapshot();
+        Assert.True(snapshot.OwnHull >= 0);
+        var pod = snapshot.Hulls[snapshot.OwnHull];
+        var parked = Vessel(snapshot);
         Assert.NotEqual(0u, parked.Id);
         var vesselFlight = Content.Designs[parked.Design].Flight;
         Assert.Equal(vesselFlight.ShieldCapacity, parked.Shield);
@@ -2351,24 +2368,26 @@ public sealed class FlightSessionTests
         // The vessel is parked behind and to one side of the pod. Back into it on the thrusters, without turning,
         // and keep them on for a while after the impact so the bounces and the shoving that follow count too.
         var toVessel = Vector3.Normalize(parked.Position.RelativeTo(pod.Position));
-        session.Client.Input.Submit(new PlayerControls { Strafe = toVessel.X, Forward = -toVessel.Z });
+        client.Input.Submit(new PlayerControls { Strafe = toVessel.X, Forward = -toVessel.Z });
+        const int hz = Prospect.Engine.Time.TickLoop.SimulationHz;
         var worst = 0f;
-        var struckAt = 0L;
-        var start = Stopwatch.GetTimestamp();
-        while (Stopwatch.GetElapsedTime(start).TotalSeconds < 15 && (struckAt == 0 || Stopwatch.GetElapsedTime(struckAt).TotalSeconds < 2))
+        var struckAt = -1;
+        for (var i = 0; i < 15 * hz && (struckAt < 0 || i <= struckAt + 2 * hz); i++)
         {
-            worst = Math.Max(worst, session.Client.AcquireSnapshot().PredictionError);
-            if (struckAt == 0 && Vessel(parked.Id).Shield < vesselFlight.ShieldCapacity)
-                struckAt = Stopwatch.GetTimestamp();
-            Thread.Sleep(5);
+            Step();
+            snapshot = client.AcquireSnapshot();
+            worst = Math.Max(worst, snapshot.PredictionError);
+            if (struckAt < 0 && Vessel(snapshot, parked.Id).Shield < vesselFlight.ShieldCapacity)
+                struckAt = i;
         }
 
-        session.Client.Input.Submit(default);
-        Assert.True(struckAt != 0, "the pod never reached the vessel");
+        Assert.True(struckAt >= 0, "the pod never reached the vessel");
 
         // The server shoved and damaged the vessel, and damaged the pod: the client is shown all of it.
-        var after = Vessel(parked.Id);
-        var flown = OwnHull(session);
+        var after = Vessel(snapshot, parked.Id);
+        Assert.Equal(parked.Id, after.Id);
+        Assert.True(snapshot.OwnHull >= 0);
+        var flown = snapshot.Hulls[snapshot.OwnHull];
         Assert.Equal(pod.Id, flown.Id);
         Assert.True(after.Position.RelativeTo(parked.Position).Length() > 1f, "the vessel was not moved");
         Assert.True(after.Shield < vesselFlight.ShieldCapacity, "the vessel was not damaged");
@@ -2377,7 +2396,8 @@ public sealed class FlightSessionTests
         // The client ran into the vessel in its own prediction and moved it there as the server did: the pod
         // was never shown inside the vessel and pulled back out.
         Assert.True(worst < 0.15f, $"prediction was off by up to {worst:0.000} m");
-        Assert.Null(session.Fault);
+        Assert.Null(server.Fault);
+        Assert.Null(client.Fault);
     }
 
     [Fact]
