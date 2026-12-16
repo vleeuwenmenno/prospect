@@ -1630,6 +1630,7 @@ internal sealed partial class WorldView
             constants.SkyStarLight = new float4(starLook.Light, starLook.LightPower, starLook.CorePixels, starLook.Halo);
             var grain = _skyLook.Grain;
             constants.SkyGrain = new float4(grain.CellsPerFace, grain.Share, grain.SigmaPixels, grain.Spread);
+            constants.SkyPoints = new float4(grain.FullLight, grain.Least, starLook.Saturation, grain.Power);
             SkyShown = (skyFrame.Baked, skyFrame.Blend, skyFrame.StarCount);
             _scene.QueueSky(skyFrame, sky.Stars);
         }

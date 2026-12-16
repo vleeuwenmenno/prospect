@@ -96,7 +96,7 @@ public sealed class SkyTests
             ("\"faceSize\": 384", "\"faceSize\": 8"),
             ("\"rebakeSectors\": 0.5", "\"rebakeSectors\": 0"),
             ("\"fadeSeconds\": 1.5", "\"fadeSeconds\": -1"),
-            ("\"discColor\": [0.6, 0.7, 1.0]", "\"discColor\": [0.6, 0.7]"),
+            ("\"discColor\": [0.75, 0.82, 1.0]", "\"discColor\": [0.6, 0.7]"),
             ("\"stepGrowth\": 1.08", "\"stepGrowth\": 0.9"),
             ("\"maxSteps\": 96", "\"maxSteps\": 2"),
             ("\"tableSize\": 1024", "\"tableSize\": 16"),
@@ -110,8 +110,17 @@ public sealed class SkyTests
             ("\"warpScaleSectors\": 30", "\"warpScaleSectors\": 0"),
             ("\"coarseFactor\": 4", "\"coarseFactor\": 1"),
             ("\"coarseStride\": 3", "\"coarseStride\": -1"),
-            ("\"nearToSectors\": 24", "\"nearToSectors\": 1"),
-            ("\"nearSectors\": 32", "\"nearSectors\": 10"),
+            ("\"nearToSectors\": 10", "\"nearToSectors\": 1"),
+            ("\"nearSectors\": 12", "\"nearSectors\": 8"),
+            ("\"thinThickness\": 0.35", "\"thinThickness\": 0"),
+            ("\"puffSectors\": 4", "\"puffSectors\": 0"),
+            ("\"puffLiftSectors\": 0.75", "\"puffLiftSectors\": -1"),
+            ("\"puffSpread\": 0.6", "\"puffSpread\": 5"),
+            ("\"reddening\": 0.15", "\"reddening\": 1"),
+            ("\"saturation\": 0.45", "\"saturation\": 2"),
+            ("\"fullLight\": 0.35", "\"fullLight\": 0"),
+            ("\"least\": 0.02", "\"least\": 0"),
+            ("\"power\": 0.5", "\"power\": 2"),
             ("\"headroom\": 0.5", "\"headroom\": -1"),
             ("\"knotThreshold\": 0.45", "\"knotThreshold\": 1"),
             ("\"thinShare\": 0.5", "\"thinShare\": 2"),
@@ -119,7 +128,7 @@ public sealed class SkyTests
             ("\"glowColor\": [1.0, 0.36, 0.55]", "\"glowColor\": [-1, 0.36, 0.55]"),
             ("\"lanePower\": 8", "\"lanePower\": 0"),
             ("\"cellDegrees\": 0.1", "\"cellDegrees\": 0"),
-            ("\"share\": 0.35", "\"share\": 2"),
+            ("\"share\": 0.18", "\"share\": 2"),
             ("\"max\": 8000", "\"max\": 100000"),
             ("\"searchSectors\": 40", "\"searchSectors\": 3"),
             ("\"marginSectors\": 1.5", "\"marginSectors\": 0.5"),
@@ -178,8 +187,11 @@ public sealed class SkyTests
             var exact = GalaxySkyStructure.At(shape, galaxy.Seed, Look.Galaxy, x - shape.Center.X, z - shape.Center.Z, shape.Density(x, z));
             var held = table.Cell(x - shape.Center.X, z - shape.Center.Z);
             Assert.Equal(exact.Old, held.Old, 0.06f + exact.Old * 0.15f);
+            // The layer's middle rises and falls by sectors within a few sectors (the warp and the puffs on it), so
+            // between nodes the table holds it only roughly; the bake reads the table, so what is drawn is the table's.
+            var dust = Look.Galaxy.Dust;
             if (MathF.Max(MathF.Abs(x - shape.Center.X), MathF.Abs(z - shape.Center.Z)) < table.Reach)
-                Assert.Equal(exact.Lift, held.Lift, 0.05f);
+                Assert.Equal(exact.Lift, held.Lift, 0.05f + 0.3f * (dust.WarpSectors + 2f * dust.PuffLiftSectors));
             if (shape.Density(x, z) == 0f)
                 Assert.Equal(0f, exact.Old + exact.Young + exact.Glow + exact.Dust);
         }
@@ -300,16 +312,17 @@ public sealed class SkyTests
             return moved / total;
         }
 
-        // The structure is the galaxy's, fixed in its plane: half a sector on, the sky has barely changed, whereas
-        // another seed seen from the very same place shows another sky.
+        // The structure is the galaxy's, fixed in its plane: half a sector on, the sky has changed little (the dust
+        // and star clouds a few sectors off move against the far band, as near things do), whereas another seed seen
+        // from the very same place shows another sky.
         var here = Bake(table, galaxy, new Double3(0.3, 0.1, -0.2));
         var on = Bake(table, galaxy, new Double3(0.8, 0.1, -0.2));
         var seeded = Galaxy(42);
         var elsewhere = Bake(Table(seeded, 1024), seeded, new Double3(0.3, 0.1, -0.2));
         var travel = Change(here, on);
         var reseeded = Change(here, elsewhere);
-        Assert.True(travel < 0.05, $"half a sector changes {travel:P1} of the light");
-        Assert.True(reseeded > travel * 4.0, $"another seed changes {reseeded:P1}, half a sector {travel:P1}");
+        Assert.True(travel < 0.12, $"half a sector changes {travel:P1} of the light");
+        Assert.True(reseeded > travel * 3.0, $"another seed changes {reseeded:P1}, half a sector {travel:P1}");
     }
 
     [Fact]
@@ -364,7 +377,7 @@ public sealed class SkyTests
         var galaxy = Galaxy();
         var shape = galaxy.Shape;
         var table = Table(galaxy, 512);
-        var look = LookWith(("\"opacity\": 0.07", "\"opacity\": 0"));
+        var look = LookWith(("\"opacity\": 0.15", "\"opacity\": 0"));
 
         float Light(Vector3 eyeFromCentre, Vector3 direction)
         {
@@ -436,8 +449,9 @@ public sealed class SkyTests
         var above = new Double3(0, 150, 0);
         var inside = GalaxySkyBake.Reference(table, galaxy.Shape, Look.Galaxy, home, samples);
         var over = GalaxySkyBake.Reference(table, galaxy.Shape, Look.Galaxy, above, samples);
-        // From inside the band toward the core is far brighter than anything seen from above the disc.
-        Assert.True(inside > over * 2f, $"inside {inside}, above {over}");
+        // From inside the band toward the core is far brighter than anything seen from above the disc, though the
+        // dust in the way takes some of it.
+        Assert.True(inside > over * 1.5f, $"inside {inside}, above {over}");
         // The directions are fixed, so half a sector of travel (a rebake) barely moves it.
         var moved = GalaxySkyBake.Reference(table, galaxy.Shape, Look.Galaxy, new Double3(0.5, 0, 0), samples);
         Assert.True(MathF.Abs(moved - inside) < inside * 0.1f, $"{inside} then {moved}");
@@ -472,7 +486,7 @@ public sealed class SkyTests
         var galaxy = Galaxy();
         var shape = galaxy.Shape;
         var table = Table(galaxy, 512);
-        var clear = LookWith(("\"opacity\": 0.07", "\"opacity\": 0"));
+        var clear = LookWith(("\"opacity\": 0.15", "\"opacity\": 0"));
         var eye = new Vector3(shape.Radius * 0.45f, 0f, 0f);
         var along = Vector3.Normalize(new Vector3(-1f, 0.002f, 0.1f));
         var dusty = GalaxySkyBake.Gather(table, shape, Look.Galaxy, eye, along).Total;
@@ -1425,8 +1439,8 @@ public sealed class SkyTests
         // The brightest and the dimmest the look file allows, from inside the core where the most light is gathered.
         foreach (var look in new[]
         {
-            LookWith(("\"brightness\": 0.85", "\"brightness\": 1000"), ("\"discColor\": [0.6, 0.7, 1.0]", "\"discColor\": [4, 4, 4]"), ("\"curve\": 3", "\"curve\": 0.5")),
-            LookWith(("\"brightness\": 0.85", "\"brightness\": 0")),
+            LookWith(("\"brightness\": 0.6", "\"brightness\": 1000"), ("\"discColor\": [0.75, 0.82, 1.0]", "\"discColor\": [4, 4, 4]"), ("\"curve\": 3", "\"curve\": 0.5")),
+            LookWith(("\"brightness\": 0.6", "\"brightness\": 0")),
             Look,
         })
         {
@@ -1513,9 +1527,9 @@ public sealed class SkyTests
     [Fact]
     public void TheShadersReadWhatTheFrameConstantsAndAStarCarry()
     {
-        // The sky's six vectors close the frame block, in this order, on both sides.
+        // The sky's seven vectors close the frame block, in this order, on both sides.
         var frame = Shader("frame.glsl");
-        var order = new[] { "vec4 skyCamera;", "vec4 skyStars;", "vec4 skyStarSize;", "vec4 skyBlend;", "vec4 skyStarLight;", "vec4 skyGrain;" };
+        var order = new[] { "vec4 skyCamera;", "vec4 skyStars;", "vec4 skyStarSize;", "vec4 skyBlend;", "vec4 skyStarLight;", "vec4 skyGrain;", "vec4 skyPoints;" };
         var at = -1;
         foreach (var name in order)
         {
@@ -1526,12 +1540,13 @@ public sealed class SkyTests
 
         Assert.Equal(frame.LastIndexOf("vec4 ", StringComparison.Ordinal), at);
         var total = Marshal.SizeOf<FrameConstants>();
-        Assert.Equal(total - 96, Marshal.OffsetOf<FrameConstants>(nameof(FrameConstants.SkyCamera)).ToInt32());
-        Assert.Equal(total - 80, Marshal.OffsetOf<FrameConstants>(nameof(FrameConstants.SkyStars)).ToInt32());
-        Assert.Equal(total - 64, Marshal.OffsetOf<FrameConstants>(nameof(FrameConstants.SkyStarSize)).ToInt32());
-        Assert.Equal(total - 48, Marshal.OffsetOf<FrameConstants>(nameof(FrameConstants.SkyBlend)).ToInt32());
-        Assert.Equal(total - 32, Marshal.OffsetOf<FrameConstants>(nameof(FrameConstants.SkyStarLight)).ToInt32());
-        Assert.Equal(total - 16, Marshal.OffsetOf<FrameConstants>(nameof(FrameConstants.SkyGrain)).ToInt32());
+        Assert.Equal(total - 112, Marshal.OffsetOf<FrameConstants>(nameof(FrameConstants.SkyCamera)).ToInt32());
+        Assert.Equal(total - 96, Marshal.OffsetOf<FrameConstants>(nameof(FrameConstants.SkyStars)).ToInt32());
+        Assert.Equal(total - 80, Marshal.OffsetOf<FrameConstants>(nameof(FrameConstants.SkyStarSize)).ToInt32());
+        Assert.Equal(total - 64, Marshal.OffsetOf<FrameConstants>(nameof(FrameConstants.SkyBlend)).ToInt32());
+        Assert.Equal(total - 48, Marshal.OffsetOf<FrameConstants>(nameof(FrameConstants.SkyStarLight)).ToInt32());
+        Assert.Equal(total - 32, Marshal.OffsetOf<FrameConstants>(nameof(FrameConstants.SkyGrain)).ToInt32());
+        Assert.Equal(total - 16, Marshal.OffsetOf<FrameConstants>(nameof(FrameConstants.SkyPoints)).ToInt32());
 
         Assert.Equal(32, Marshal.SizeOf<StarInstance>());
         var stars = Shader("stars.vert");

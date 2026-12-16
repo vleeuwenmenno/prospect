@@ -47,7 +47,9 @@ void main()
     float light = frame.skyStarLight.x * pow(shown, frame.skyStarLight.y);
     vec3 dir = away / range;
     corner = corners[gl_VertexIndex];
-    color = colorIn.rgb * light;
+    // The class's colour only hinted at: a star is nearly white, tinted toward its class.
+    float grey = dot(colorIn.rgb, vec3(0.2126, 0.7152, 0.0722));
+    color = mix(vec3(grey), colorIn.rgb, frame.skyPoints.z) * light;
     float size = min(frame.skyStarSize.x + frame.skyStarSize.y * light, frame.skyStarSize.z);
     shape = vec3(size, frame.skyStarLight.z / size, frame.skyStarLight.w);
 

@@ -8,14 +8,18 @@ namespace Prospect.Client.World;
 /// What the far galaxy is made of at one point of its plane: the light of the stars of its thick disc (the cool and
 /// the warm part), of the stars of its thin layer, of the young stars along the arms' crests, of the gas that glows
 /// round the brightest of them, its dust, and how far the middle of the thin layer (dust, thin and young stars) lies
-/// from the plane. Every figure adds up linearly, so a stretch of cells is averaged by averaging each.
+/// from the plane and how thick it is there. Every figure adds up linearly, so a stretch of cells is averaged by
+/// averaging each.
 /// </summary>
 internal struct SkyCell
 {
     /// <summary>Values a cell keeps, in this order.</summary>
-    public const int Values = 7;
+    public const int Values = 8;
 
     public float Disc, Warm, Young, Glow, Dust, Lift, Thin;
+
+    /// <summary>How many times its usual thickness the thin layer is here (<see cref="SkyDustLook.PuffSpread"/>).</summary>
+    public float Spread;
 
     /// <summary>The light of all stars but the young: the thick disc's and the thin layer's.</summary>
     public readonly float Old => Disc + Warm + Thin;
@@ -35,6 +39,7 @@ internal static class GalaxySkyStructure
     private const ulong WarpXKey = 0x2545F4914F6CDD1DUL, WarpZKey = 0x9E3779B97F4A7C15UL, ArmWarpKey = 0xD1B54A32D192ED03UL;
     private const ulong CloudKey = 0x8CB92BA72F3D8DD7UL, KnotKey = 0xA24BAED4963EE407UL, WarmKey = 0x9FB21C651E98DF25UL;
     private const ulong FilamentKey = 0xC13FA9A902A6328FUL, LiftKey = 0x3C6EF372FE94F82BUL, DustCloudKey = 0x510E527FADE682D1UL;
+    private const ulong PuffLiftKey = 0x1F83D9ABFB41BD6BUL, PuffSpreadKey = 0x5BE0CD19137E2179UL;
 
     /// <summary>
     /// The cell at a point given in sector edges from the galaxy's centre, where the shape's matter is
@@ -46,6 +51,11 @@ internal static class GalaxySkyStructure
         var cell = default(SkyCell);
         var dust = look.Dust;
         cell.Lift = dust.WarpSectors * (Patches(seed ^ LiftKey, x / dust.WarpScaleSectors, z / dust.WarpScaleSectors) * 2f - 1f);
+        // The layer in puffs: its middle rises and falls and it swells and thins from one to the next, so what lies in
+        // it has an outline of its own above and below the plane.
+        var puff = 1f / dust.PuffSectors;
+        cell.Lift += dust.PuffLiftSectors * 4f * (Value(seed ^ PuffLiftKey, x * puff, z * puff) - 0.5f);
+        cell.Spread = MathF.Exp(dust.PuffSpread * 4f * (Value(seed ^ PuffSpreadKey, x * puff + 11.3f, z * puff - 4.1f) - 0.5f));
         if (!(density > 0f))
             return cell;
 

@@ -19,22 +19,28 @@ uvec3 grainHash(uvec3 v)
     return v;
 }
 
-// The far galaxy's unresolved stars: a point in each cell of a lattice fixed on the sky, so the baked light, a texel
-// of which covers several pixels, reads as countless stars rather than a smooth glow. Each point has a brightness
-// drawn for its cell, most faint and a few bright, and the whole is one on average: what it multiplies keeps its
-// light. The lattice is a cube's faces, equal angles to equal steps, in the galaxy's axes, so it never moves with the
-// camera. A pixel reads the four cells round it; where the points would be smaller than a pixel's share of a cell
-// they are let go into the smooth light.
-// One cell's point: placed in its cell and given its brightness by the cell's hash, spread over sigma cells.
-float grainPoint(vec2 p, vec2 cell, uint face, float spread, float sigma)
+// The far galaxy's unresolved stars: at most a point in each cell of a lattice fixed on the sky, so the baked light, a
+// texel of which covers several pixels, reads as countless stars rather than a smooth glow. Each point has a
+// brightness drawn for its cell, most faint and a few bright. How many cells hold their point follows the light: where
+// the band is faint few do, each a little dimmer than where all do (the light to a power under one), so a faint
+// stretch is mostly fewer stars, the dark sky beside the band is not sprinkled, and the grain is dense only where the
+// band is bright. On average the whole is one: what it multiplies keeps its light.
+// The lattice is a cube's faces, equal angles to equal steps, in the galaxy's axes, so it never moves with the camera.
+// A pixel reads the four cells round it; where the points would be smaller than a pixel's share of a cell they are
+// let go into the smooth light.
+// One cell's point: placed in its cell, held by it with chance `held`, and given its brightness, over that chance, by
+// the cell's hash; spread over sigma cells.
+float grainPoint(vec2 p, vec2 cell, uint face, float spread, float sigma, float held)
 {
     uvec3 h = grainHash(uvec3(uvec2(ivec2(cell)), face));
+    if (float(h.z & 0xFFFFFu) * (1.0 / 1048576.0) >= held)
+        return 0.0;
     vec2 d = p - cell - vec2(h.xy >> 8u) * (1.0 / 16777216.0);
     float draw = float((h.z >> 20u) + 1u) * (1.0 / 4096.0);
-    return (1.0 - spread) * pow(draw, -spread) * exp(-dot(d, d) / (2.0 * sigma * sigma));
+    return (1.0 - spread) * pow(draw, -spread) / held * exp(-dot(d, d) / (2.0 * sigma * sigma));
 }
 
-float skyGrain(vec3 dir)
+float skyGrain(vec3 dir, float light)
 {
     vec3 a = abs(dir);
     vec2 uv;
@@ -50,9 +56,10 @@ float skyGrain(vec3 dir)
     if (sigma >= 0.3)
         return 1.0;
     float spread = frame.skyGrain.w;
+    float held = clamp(pow(light / frame.skyPoints.x, frame.skyPoints.w), frame.skyPoints.y, 1.0);
     vec2 base = floor(p - 0.5);
-    float sum = grainPoint(p, base, face, spread, sigma) + grainPoint(p, base + vec2(1.0, 0.0), face, spread, sigma)
-        + grainPoint(p, base + vec2(0.0, 1.0), face, spread, sigma) + grainPoint(p, base + vec2(1.0, 1.0), face, spread, sigma);
+    float sum = grainPoint(p, base, face, spread, sigma, held) + grainPoint(p, base + vec2(1.0, 0.0), face, spread, sigma, held)
+        + grainPoint(p, base + vec2(0.0, 1.0), face, spread, sigma, held) + grainPoint(p, base + vec2(1.0, 1.0), face, spread, sigma, held);
     sum /= 6.2831853 * sigma * sigma;
     return mix(sum, 1.0, smoothstep(0.15, 0.3, sigma));
 }
@@ -74,7 +81,7 @@ void main()
             color = texture(skySecond, dir).rgb;
         else
             color = mix(texture(skyFirst, dir).rgb, texture(skySecond, dir).rgb, second);
-        color *= 1.0 - frame.skyGrain.y + frame.skyGrain.y * skyGrain(dir);
+        color *= 1.0 - frame.skyGrain.y + frame.skyGrain.y * skyGrain(dir, dot(color, vec3(0.2126, 0.7152, 0.0722)));
     }
 
     // The sector's star: a hard disc with a wide glow.

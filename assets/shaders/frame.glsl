@@ -68,4 +68,7 @@ layout(set = 0, binding = 0) uniform Frame
                             // star's sharp core in pixels (its Gaussian's sigma); w how bright its halo is beside it.
     vec4 skyGrain;          // The far galaxy's unresolved stars: x cells of their lattice along a cube face's side, y the
                             // share of the baked light gathered into them, z a point's sigma in pixels, w how unequal.
+    vec4 skyPoints;         // Grain: x the baked light at which every cell holds its point, y the least share of cells
+                            // that do, w the power of the light that share follows. Stars: z how much of its class's
+                            // colour a star keeps (0 white, 1 all).
 } frame;
