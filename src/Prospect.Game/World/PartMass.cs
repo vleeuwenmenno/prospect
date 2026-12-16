@@ -1,0 +1,168 @@
+namespace Prospect.Game.World;
+
+/// <summary>Symmetric inertia about the live centre in design axes, in tonne square metres.</summary>
+public readonly record struct InertiaTensor(double XX, double YY, double ZZ, double XY, double XZ, double YZ)
+{
+    internal InertiaTensor Plus(in InertiaTensor b) =>
+        new(XX + b.XX, YY + b.YY, ZZ + b.ZZ, XY + b.XY, XZ + b.XZ, YZ + b.YZ);
+
+    internal InertiaTensor Scale(double factor) =>
+        new(XX * factor, YY * factor, ZZ * factor, XY * factor, XZ * factor, YZ * factor);
+
+    // The parallel-axis term. A uniform line along d has the same tensor per tonne divided by twelve.
+    internal static InertiaTensor Offset(Double3 d) => new(
+        d.Y * d.Y + d.Z * d.Z, d.X * d.X + d.Z * d.Z, d.X * d.X + d.Y * d.Y,
+        -d.X * d.Y, -d.X * d.Z, -d.Y * d.Z);
+
+    /// <summary>Solves I α = torque in design axes. An empty hull cannot accelerate.</summary>
+    public Double3 Solve(Double3 torque)
+    {
+        // LDLᵀ avoids cancelling the large terms of a determinant for a long, thin hull. A pivot
+        // lost to cancellation can even be negative for a rod turned off the axes. Bound each
+        // subtraction by its own rounding scale so an axis-aligned rod keeps its small moment.
+        if (XX == 0 || YY == 0 || ZZ == 0) return default;
+        var yx = XY / XX;
+        var zx = XZ / XX;
+        var y = YY - yx * XY;
+        if (y < YY * 1e-15) y = YY * 1e-15;
+        var cross = YZ - zx * XY;
+        var zy = cross / y;
+        var z = ZZ - zx * XZ - zy * cross;
+        if (z < ZZ * 1e-15) z = ZZ * 1e-15;
+
+        var b = torque.Y - yx * torque.X;
+        var az = (torque.Z - zx * torque.X - zy * b) / z;
+        var ay = b / y - zy * az;
+        var ax = torque.X / XX - yx * ay - zx * az;
+        return new(ax, ay, az);
+    }
+}
+
+/// <summary>Tonnes, centre in metres from the command pivot, and inertia about that centre.</summary>
+public readonly record struct PartMass(double Mass, Double3 Center, InertiaTensor Inertia)
+{
+    // Combine about the new centre directly. Subtracting moments about the pivot would lose
+    // the inertia of a millimetre box left alone kilometres from that pivot.
+    internal PartMass Merge(in PartMass b)
+    {
+        if (Mass == 0) return b;
+        if (b.Mass == 0) return this;
+        var total = Mass + b.Mass;
+        var delta = b.Center - Center;
+        var share = b.Mass / total;
+        var shift = InertiaTensor.Offset(delta).Scale(Mass * share);
+        return new(total, Center + delta * share, Inertia.Plus(b.Inertia).Plus(shift));
+    }
+
+    internal PartMass Scale(double factor) => new(Mass * factor, Center, Inertia.Scale(factor));
+
+    internal static PartMass Unit(in ResolvedPart part, in PartPose pose)
+    {
+        var sum = default(PartMass);
+        for (int i = 0; i < part.Definition.Boxes.Length; i++)
+        {
+            var box = part.Box(i);
+            // Subtract in whole millimetres before converting a thin box far from its pivot.
+            var lo = new Double3(box.Min.X, box.Min.Y, box.Min.Z);
+            var hi = new Double3(box.Max.X, box.Max.Y, box.Max.Z);
+            var size = (hi - lo) * .001;
+            var center = pose.Point((lo + hi) * .0005);
+            // Each side contributes its variance along the corresponding turned axis.
+            var tensor = InertiaTensor.Offset(pose.X * size.X)
+                .Plus(InertiaTensor.Offset(pose.Y * size.Y))
+                .Plus(InertiaTensor.Offset(pose.Z * size.Z));
+            sum = sum.Merge(new(box.MassShare, center, tensor.Scale(box.MassShare / 12d)));
+        }
+        return new(1, sum.Center, sum.Inertia.Scale(1 / sum.Mass));
+    }
+}
+
+/// <summary>
+/// Live mass of one part hull. Each alive word owns one dry subtotal. Changing it rebuilds
+/// that leaf and its ancestors in the same left-to-right order as a fresh build.
+/// </summary>
+public sealed class PartMassSums
+{
+    private readonly PartMass[] _dry;
+    private readonly (int Owner, PartMass Full)[] _tanks;
+    private readonly ulong[] _alive;
+    private readonly PartMass[] _nodes;
+    private readonly int _leaves;
+
+    /// <summary>Compiles all box geometry once. Only the owner mask and tank fills vary in play.</summary>
+    public PartMassSums(PartTree tree) : this(tree, PartPose.Frame(default, default)) { }
+
+    internal PartMassSums(PartTree tree, in PartPose root)
+    {
+        _dry = new PartMass[tree.Parts.Length];
+        _alive = new ulong[BlockSet.WordCount(_dry.Length)];
+        _leaves = 1;
+        while (_leaves < _alive.Length) _leaves *= 2;
+        _nodes = new PartMass[2 * _leaves];
+        var tanks = new List<(int, PartMass)>();
+        for (int i = 0; i < _dry.Length; i++)
+        {
+            ref readonly var part = ref tree.Resolved[i];
+            var unit = PartMass.Unit(part, root.Compose(tree.Poses[i]));
+            _dry[i] = unit.Scale(part.Figure("mass"));
+            if (part.Definition.Role == "tank") tanks.Add((i, unit.Scale(part.Figure("capacity"))));
+        }
+        _tanks = tanks.ToArray();
+    }
+
+    /// <summary>Number of fills required, in tree order, including lost tanks.</summary>
+    public int TankCount => _tanks.Length;
+
+    /// <summary>Reads current owner bits and fractional tank fills (0 to 1). Lost tanks contribute nothing.</summary>
+    public PartMass Refresh(ReadOnlySpan<ulong> alive, ReadOnlySpan<double> fills = default)
+    {
+        Check(alive, fills);
+        for (int i = 0; i < alive.Length; i++)
+        {
+            if (_alive[i] == alive[i]) continue;
+            Leaf(i, alive[i]);
+            for (int n = (_leaves + i) / 2; n > 0; n /= 2) Merge(n);
+        }
+        return Loaded(fills);
+    }
+
+    internal PartMass Rebuild(ReadOnlySpan<ulong> alive, ReadOnlySpan<double> fills = default)
+    {
+        Check(alive, fills);
+        for (int i = 0; i < alive.Length; i++) Leaf(i, alive[i]);
+        for (int n = _leaves - 1; n > 0; n--) Merge(n);
+        return Loaded(fills);
+    }
+
+    private void Check(ReadOnlySpan<ulong> alive, ReadOnlySpan<double> fills)
+    {
+        if (alive.Length != _alive.Length || fills.Length != TankCount)
+            throw new ArgumentException("The owner set or tank fills do not match this part tree.");
+    }
+
+    private void Leaf(int word, ulong bits)
+    {
+        _alive[word] = bits;
+        var sum = default(PartMass);
+        int start = word * 64;
+        int end = Math.Min(start + 64, _dry.Length);
+        for (int i = start; i < end; i++)
+            if (BlockSet.Has(_alive, i)) sum = sum.Merge(_dry[i]);
+        _nodes[_leaves + word] = sum;
+    }
+
+    private void Merge(int n) => _nodes[n] = _nodes[n * 2].Merge(_nodes[n * 2 + 1]);
+
+    private PartMass Loaded(ReadOnlySpan<double> fills)
+    {
+        var sum = _nodes[1];
+        for (int i = 0; i < fills.Length; i++)
+        {
+            ref readonly var tank = ref _tanks[i];
+            if (!BlockSet.Has(_alive, tank.Owner)) continue;
+            if (!(fills[i] >= 0 && fills[i] <= 1)) throw new ArgumentOutOfRangeException(nameof(fills));
+            sum = sum.Merge(tank.Full.Scale(fills[i]));
+        }
+        return sum;
+    }
+}
