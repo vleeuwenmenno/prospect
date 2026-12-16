@@ -990,6 +990,59 @@ public sealed class ColliderTests(ITestOutputHelper output)
     }
 
     /// <summary>
+    /// The way out of a rock does not live on what the search before it left over. Given just the looks at the tree
+    /// that the bounce's search needs to find both of two pads set in a rock, that search used them all and none was
+    /// left to find the pads again: the hull stayed in the rock. Each pass of the way out now has the rules' looks to
+    /// itself, and frees the hull as it does with looks to spare.
+    /// </summary>
+    [Fact]
+    public void TheWayOutOfARockHasItsOwnLooksAtTheTree()
+    {
+        const int count = 60;
+        var rocks = Rocks.Value;
+        var up = Vector3.Normalize(new Vector3(0.2f, 1, 0.1f));
+        var side = Vector3.Normalize(Vector3.Cross(up, Vector3.UnitZ));
+        Surface(rocks, up, out var rock, 0);
+        var centre = rocks.Galaxy.CenterOf(default) + rock.LocalPosition;
+        var origin = centre + up * (rock.Radius * 1.5f);
+        var solids = new HullCollider[count];
+        // Small solids about the pivot, then the two pads, each half in the rock.
+        for (var i = 0; i < count - 2; i++)
+            solids[i] = new(i, 0, new Vector3(i % 8 - 3.5f, i / 8 - 3.5f, 0) * 1.5f, new(0.5f), Quaternion.Identity, BlockShape.Box);
+        for (var i = 0; i < 2; i++)
+        {
+            var outward = Vector3.Normalize(up * 0.9f + side * (i == 0 ? 0.43f : -0.43f));
+            var draws = new CollisionDraws(40 + (ulong)i);
+            solids[count - 2 + i] = new(count - 2 + i, 0, Surface(rocks, outward, out _, 0).RelativeTo(origin), new(1), draws.Turn(), BlockShape.Box);
+        }
+
+        var boxes = Enumerable.Range(0, count).Select(i => new DesignBox(new(0, i % 16 * 2, i / 16 * 2),
+            new(2, 2, 2), new BlockType { Id = "test", Name = "Hull", Core = i == 0, Mass = 10, Hull = 1e6f })).ToArray();
+        var least = 0;
+        for (var looks = 1; looks <= 4 * count; looks++)
+        {
+            var design = HullDesign.Of(new BoxDesign("Carrier", 1, boxes, Content.Blocks.Limits, "test"), Content.Rules with { CollisionTreeVisits = looks }).WithColliders(solids);
+            using var hulls = new HullStore(1);
+            var field = new HullField(hulls, [design]);
+            hulls.Create(1, 0, design, origin);
+            ref var state = ref hulls.State(0);
+            (state.Velocity, state.Shield, state.ShieldOffline) = (up * -3, 0, true);
+            var body = field.Body(0);
+            var order = default(HullOrder);
+            HullSim.Step(ref state, ref order, default, design.Flight, ref body, rocks);
+            // The fewest looks with which the bounce's search finds both pads, and then every count from there on.
+            if (body.Contacts.Length < 2) continue;
+            if (least == 0) least = looks;
+            var pads = design.Colliders.Span[(count - 2)..];
+            for (var i = 0; i < 2; i++)
+                if (BoxCollision.Rock<PartFrame>(state.Position.RelativeTo(centre) + pads[i].Center, pads[i].Half, pads[i].Orientation, rock, out _, out var depth, out _))
+                    Assert.True(depth < 0.02f, $"With {looks} looks, {looks - least} more than the search needs, pad {i} is left {depth} m inside.");
+        }
+
+        Assert.True(least is > 2 and < 2 * count, $"Both pads were found with {least} looks.");
+    }
+
+    /// <summary>
     /// The point two turned boxes touch at lies in both of them: within each one's faces, grown by no more than
     /// the depth of the contact and a rounding.
     /// </summary>
@@ -1026,6 +1079,122 @@ public sealed class ColliderTests(ITestOutputHelper output)
         Assert.True(flush.X is >= 1.75f and <= 2 && MathF.Abs(flush.Y - 0.5f) < 1e-4f && MathF.Abs(flush.Z - 3) < 0.1f, $"{flush}");
         var back = BoxCollision.Overlap(new(-2.75f, -0.5f, -3), new(2, 4, 4), Vector3.UnitX, Vector3.UnitY, Vector3.UnitZ, new(1));
         Assert.True(back.X is >= -1 and <= -0.75f && MathF.Abs(back.Y) < 1e-4f && MathF.Abs(back.Z) < 0.1f, $"{back}");
+    }
+
+    /// <summary>How far a point lies outside a solid, in the solid's own axes: nothing inside it, a wedge's slant counted.</summary>
+    private static float Outside(BlockShape shape, Vector3 half, Vector3 point) => Vector3.Distance(point, BlockShapes.Closest(shape, half, point));
+
+    /// <summary>
+    /// A graze is said to be where it is. A wide plate laid on the corner edge of a long box, five hundredths of a
+    /// millimetre in: no edge of the plate is near, and the box's edge is in the plate by less than the room rounding
+    /// is given, so neither counted. The point was then the plate's nearest the box's middle, ten metres from the
+    /// touch and seven outside the box.
+    /// </summary>
+    [Fact]
+    public void AGrazeOnAWideFaceIsSaidToBeWhereItIs()
+    {
+        var a = new Vector3(10, 10, 1);
+        var b = new Vector3(1, 1, 20);
+        HullRotation.Axes(Quaternion.Normalize(Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.PI / 4)), out var x, out var y, out var z);
+        var between = new Vector3(1, 0, 20) + z * (1 - 5e-5f);
+        Assert.True(BoxCollision.Contact(between, a, x, y, z, b, out _, out var depth));
+        Assert.True(depth is > 1e-5f and < 1e-4f, $"The plate is {depth} m in.");
+        var point = BoxCollision.Overlap(between, a, x, y, z, b);
+        Assert.True(MathF.Abs(point.X - 1) < 1e-3f && MathF.Abs(point.Y) < 1e-3f && MathF.Abs(point.Z - 20) < 1e-3f, $"The graze is said to be at {point}.");
+
+        // The last resort, which nothing above reaches: between the two solids' nearest points, and so at the touch too.
+        var nearest = BoxCollision.Nearest(between, a, x, y, z, b, BlockShape.Box, BlockShape.Box);
+        Assert.True(MathF.Abs(nearest.X - 1) < 1e-3f && MathF.Abs(nearest.Y) < 1e-3f && MathF.Abs(nearest.Z - 20) < 1e-3f, $"The nearest points meet at {nearest}.");
+    }
+
+    /// <summary>
+    /// The point of a contact lies in both solids, grown by no more than the depth of the contact and the room
+    /// rounding is given, whatever the solids: cubes, rods and plates up to thirty metres long, some thinner than
+    /// that room, wedges among them, and half of the pairs drawn apart until only a graze is left, down to the
+    /// least depth that counts as a touch.
+    /// </summary>
+    [Fact]
+    public void ThePointOfContactLiesInBothSolidsHoweverTheyGraze()
+    {
+        var draws = new CollisionDraws(417);
+        int touching = 0, grazing = 0, slanted = 0, thin = 0;
+        var worst = 0f;
+        for (var i = 0; i < 200000; i++)
+        {
+            var a = Size(ref draws);
+            var b = Size(ref draws);
+            var shapeA = draws.Below(5) == 0 ? (BlockShape)(1 + draws.Below(12)) : BlockShape.Box;
+            var shapeB = draws.Below(5) == 0 ? (BlockShape)(1 + draws.Below(12)) : BlockShape.Box;
+            // Whole quarter turns, where edges run along faces, whole degrees as parts have them, and any turn at all.
+            var turn = (i % 4) switch
+            {
+                0 => HullCollider.TurnOf(PartPose.Frame(default, new(draws.Below(4) * 90, draws.Below(4) * 90, draws.Below(4) * 90))),
+                1 => HullCollider.TurnOf(PartPose.Frame(default, new(draws.Below(24) * 15, draws.Below(24) * 15, draws.Below(360)))),
+                _ => draws.Turn(),
+            };
+            HullRotation.Axes(turn, out var x, out var y, out var z);
+            var reach = Vector3.Abs(x) * a.X + Vector3.Abs(y) * a.Y + Vector3.Abs(z) * a.Z + b;
+            var between = draws.Vector(1) * reach;
+            if (!BoxCollision.Contact<PartFrame>(between, a, turn, b, shapeA, shapeB, out var normal, out var depth)) continue;
+            var graze = i % 2 == 0;
+            if (graze)
+            {
+                // Back along the way out until a little is left: from the least that touches to past the room for rounding.
+                var room = 2e-6f * (MathF.Abs(between.X) + MathF.Abs(between.Y) + MathF.Abs(between.Z) + a.X + a.Y + a.Z + b.X + b.Y + b.Z) + 1e-6f;
+                between += normal * (depth - draws.Between(1.1e-5f, Math.Max(3e-5f, 2 * room)));
+                if (!BoxCollision.Contact<PartFrame>(between, a, turn, b, shapeA, shapeB, out _, out depth)) continue;
+                grazing++;
+            }
+
+            touching++;
+            if (shapeA != BlockShape.Box || shapeB != BlockShape.Box) slanted++;
+            var slack = 2e-6f * (MathF.Abs(between.X) + MathF.Abs(between.Y) + MathF.Abs(between.Z) + a.X + a.Y + a.Z + b.X + b.Y + b.Z) + 1e-6f;
+            if (Math.Min(Math.Min(a.X, a.Y), a.Z) < slack || Math.Min(Math.Min(b.X, b.Y), b.Z) < slack) thin++;
+            var point = BoxCollision.Overlap(between, a, x, y, z, b, shapeA, shapeB);
+            var tolerance = depth + 2 * slack + 1e-5f;
+            var own = point - between;
+            var outside = Math.Max(Outside(shapeB, b, point), Outside(shapeA, a, new(Vector3.Dot(own, x), Vector3.Dot(own, y), Vector3.Dot(own, z))));
+            Assert.True(outside <= tolerance, $"pair {i}: {point} lies {outside} m outside a solid, the contact {depth} m deep; {a} {shapeA} at {between} turned {turn}, on {b} {shapeB}");
+            worst = Math.Max(worst, outside - depth);
+        }
+
+        output.WriteLine($"{touching} pairs touch, {grazing} of them grazing, {slanted} with a wedge, {thin} with a solid thinner than the room for rounding; a point at most {worst:E2} m further out than the contact is deep");
+        Assert.True(touching > 20000 && grazing > 5000 && slanted > 5000 && thin > 500, $"{touching} touching, {grazing} grazing, {slanted} slanted, {thin} thin");
+
+        // A cube, a rod, a plate or a sheet thinner than the room rounding is given beside a long solid.
+        static Vector3 Size(ref CollisionDraws draws)
+        {
+            var kind = draws.Below(4);
+            var size = kind switch
+            {
+                0 => new Vector3(draws.Between(0.05f, 3), draws.Between(0.05f, 3), draws.Between(0.05f, 3)),
+                1 => new Vector3(draws.Between(2, 30), draws.Between(0.02f, 1), draws.Between(0.02f, 1)),
+                2 => new Vector3(draws.Between(2, 30), draws.Between(2, 30), draws.Between(0.02f, 1)),
+                _ => new Vector3(draws.Between(1, 30), draws.Between(1, 30), draws.Between(2e-6f, 2e-4f)),
+            };
+            return draws.Below(3) switch { 0 => size, 1 => new(size.Y, size.Z, size.X), _ => new(size.Z, size.X, size.Y) };
+        }
+    }
+
+    /// <summary>
+    /// A sheet thinner than the room rounding is given has no inside left once that room is taken off it. Nothing of
+    /// another solid then counts as in it on the first look, and the box that pierces it is still said to touch it
+    /// where it does: in the sheet, in the middle of the box's four edges through it.
+    /// </summary>
+    [Theory]
+    [InlineData(0f)]
+    [InlineData(0.25f)]
+    [InlineData(-0.9988f)]
+    public void ASheetThinnerThanRoundingIsTouchedWhereItIsPierced(float along)
+    {
+        var a = new Vector3(0.001f, 500, 500);
+        var b = new Vector3(1, 1, 1);
+        var between = new Vector3(along, 3, -7);
+        Assert.True(BoxCollision.Contact(between, a, Vector3.UnitX, Vector3.UnitY, Vector3.UnitZ, b, out _, out var depth));
+        var point = BoxCollision.Overlap(between, a, Vector3.UnitX, Vector3.UnitY, Vector3.UnitZ, b);
+        var slack = 2e-6f * (MathF.Abs(along) + 10 + 1000.001f + 3) + 1e-6f;
+        Assert.True(slack > a.X);
+        Assert.True(MathF.Abs(point.X - along) <= a.X + 2 * slack && MathF.Abs(point.Y) < 1e-4f && MathF.Abs(point.Z) < 1e-4f, $"The sheet at {along} is said to be touched at {point}, {depth} m deep.");
     }
 
     /// <summary>
@@ -1126,6 +1295,24 @@ public sealed class ColliderTests(ITestOutputHelper output)
     }
 
     /// <summary>
+    /// The first solid is held to the order too: it is the first of owner zero, whatever it says of itself. One that
+    /// names no owner and a later place among its solids used to be compared with the solid before it, which is none.
+    /// </summary>
+    [Theory]
+    [InlineData(-1, 1)]
+    [InlineData(-1, 0)]
+    [InlineData(0, 1)]
+    [InlineData(1, 0)]
+    [InlineData(int.MinValue, int.MaxValue)]
+    public void AFirstSolidThatIsNotTheFirstOfOwnerZeroIsRefused(int owner, int box)
+    {
+        var first = new HullCollider(owner, box, default, new(1), Quaternion.Identity, BlockShape.Box);
+        Assert.Throws<ArgumentException>(() => new BoxCollision([first], oriented: true));
+        Assert.Throws<ArgumentException>(() => new BoxCollision([first, first with { Owner = owner + 1, Box = 0 }], oriented: true));
+        Assert.Throws<ArgumentException>(() => new BoxCollision([first]));
+    }
+
+    /// <summary>
     /// A stride is as short as the solids the flight brings together need, not as the thinnest solid the ship has
     /// anywhere: a ship whose far end carries an aerial a tenth of a metre thick strikes exactly as it does with a
     /// thick box there, to the bit, at a speed where the aerial's thickness would have asked for twice the strides.
@@ -1192,6 +1379,62 @@ public sealed class ColliderTests(ITestOutputHelper output)
         field.Step(0, default);
         Assert.True(hulls.State(1).Position.RelativeTo(hulls.State(0).Position).X > 0, "The plate ended beyond the other.");
         Assert.Equal(0, field.Body(1).Scratch!.OwnContacts[0].Block);
+    }
+
+    /// <summary>
+    /// Solids too thin to count strides for are still walked: two sheets a few millionths of a millimetre thick, one
+    /// across the other's way, ask for more strides of a three-metre flight than a whole number holds. The count is
+    /// the most a tick may take, never none, so the sheet that flies edge on into the other strikes it.
+    /// </summary>
+    [Fact]
+    public void SolidsTooThinToCountStridesForStillStrike()
+    {
+        var carrier = Carrier(1, 1e6f);
+        var wall = carrier.WithColliders([new HullCollider(0, 0, default, new(1e-9f, 2, 2), Quaternion.Identity, BlockShape.Box)]);
+        var floor = carrier.WithColliders([new HullCollider(0, 0, default, new(2, 1e-9f, 2), Quaternion.Identity, BlockShape.Box)]);
+        var origin = Content.Galaxy.CenterOf(new(0, 100, 0));
+        using var hulls = new HullStore(2);
+        var field = new HullField(hulls, [wall, floor]);
+        hulls.Create(1, 0, wall, origin);
+        hulls.Create(2, 1, floor, origin + new Vector3(3.5f, 0.3f, 0.2f));
+        hulls.State(1).Velocity = new(-180, 0, 0);
+        for (var i = 0; i < 2; i++) (hulls.State(i).Shield, hulls.State(i).ShieldOffline) = (0, true);
+        // Three metres in the tick over a stride of a millionth of a millimetre: three thousand million strides.
+        Assert.True(180 * HullSim.Dt / ((wall.Collision.MinimumSide + floor.Collision.MinimumSide) * 0.25f) > int.MaxValue);
+        field.BeginRound();
+        field.Step(1, default);
+        Assert.True(hulls.State(1).Velocity.X > -179, "The sheets passed through each other.");
+    }
+
+    /// <summary>
+    /// The count of strides is the most allowed for any path that asks for more, however much more, one for a path
+    /// within a stride or one that is no number, and otherwise what the division always gave.
+    /// </summary>
+    [Fact]
+    public void TheCountOfStridesIsNeverNoneAndNeverOverTheMost()
+    {
+        Assert.Equal(32, HullSim.Strides(3, 1e-9f, 32));
+        Assert.Equal(32, HullSim.Strides(3, float.Epsilon, 32));
+        Assert.Equal(32, HullSim.Strides(3, 0, 32));
+        Assert.Equal(32, HullSim.Strides(float.MaxValue, 1e-30f, 32));
+        Assert.Equal(32, HullSim.Strides(float.PositiveInfinity, 1, 32));
+        Assert.Equal(1, HullSim.Strides(float.NaN, 1, 32));
+        Assert.Equal(1, HullSim.Strides(0, 0, 32));
+        Assert.Equal(1, HullSim.Strides(1, 2, 32));
+        Assert.Equal(1, HullSim.Strides(2, 2, 32));
+        Assert.Equal(3, HullSim.Strides(2.5f, 1, 32));
+        Assert.Equal(32, HullSim.Strides(32, 1, 32));
+        Assert.Equal(1, HullSim.Strides(5, 1, 1));
+        var draws = new CollisionDraws(77);
+        for (var i = 0; i < 200000; i++)
+        {
+            var most = 1 + draws.Below(1024);
+            var stride = draws.Between(0.001f, 4);
+            // About the most strides' length as often as anywhere, where the two ways of counting could part.
+            var path = i % 2 == 0 ? most * stride * draws.Between(0.999f, 1.001f) : draws.Between(0, 2 * most * stride);
+            var old = path > stride ? Math.Min(most, (int)MathF.Ceiling(path / stride)) : 1;
+            Assert.Equal(old, HullSim.Strides(path, stride, most));
+        }
     }
 
     /// <summary>

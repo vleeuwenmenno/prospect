@@ -772,7 +772,7 @@ public static class HullSim
             }
             else
             {
-                corrected = Free(ref state, ref local, design, body, rock, rockOffset, cut, ref tests, ref visits);
+                corrected = Free(ref state, ref local, design, body, rock, rockOffset, cut, ref tests);
             }
 
             if (!corrected) break;
@@ -831,9 +831,17 @@ public static class HullSim
     /// rock. They are then taken in the ship's order and not the tree's, because where a hull comes to rest in a pit
     /// hangs on that order, and the tree's follows how the solids happen to lie and be turned. A ship of more solids
     /// than the marks hold (<see cref="NearWords"/> words) looks at all of them, as a block ship does.
+    /// <para>
+    /// Each pass has the rules' looks at the tree (<see cref="FlightRules.CollisionTreeVisits"/>) to itself. Shared
+    /// with the search of the bounce and the passes before, as they were, a ship with many solids about the rock
+    /// used them up, a later pass marked nothing and the way out stopped with tests to spare. What is left is one
+    /// walk's reach: a pass marks the solids its looks get to, two looks a solid and a few for the way down, so
+    /// with 8,192 looks some four thousand solids within the box about the rock; the rest are not moved clear.
+    /// </para>
     /// </remarks>
-    private static bool Free(ref HullState state, ref Vector3 local, HullDesign design, in HullBody body, in Asteroid rock, Vector3 rockOffset, RockEditing.RockCut cut, ref int tests, ref int visits)
+    private static bool Free(ref HullState state, ref Vector3 local, HullDesign design, in HullBody body, in Asteroid rock, Vector3 rockOffset, RockEditing.RockCut cut, ref int tests)
     {
+        var visits = design.CollisionRules.CollisionTreeVisits;
         var boxes = design.Collision.Boxes;
         var words = BlockSet.WordCount(boxes.Length);
         Span<ulong> near = words <= NearWords ? stackalloc ulong[words] : default;
@@ -988,7 +996,10 @@ public static class HullSim
             }
         }
 
-        var strides = pathLength > stride ? Math.Min(design.CollisionRules.CollisionStrides, (int)MathF.Ceiling(pathLength / stride)) : 1;
+        // Two block ships count their strides as they always have, to the bit: a block is never thin enough for
+        // the count to outgrow a whole number.
+        var strides = typeof(T) != typeof(GridFrame) ? Strides(pathLength, stride, design.CollisionRules.CollisionStrides)
+            : pathLength > stride ? Math.Min(design.CollisionRules.CollisionStrides, (int)MathF.Ceiling(pathLength / stride)) : 1;
         var pushed = Vector3.Zero;
         for (var k = 1; k <= strides; k++)
         {
@@ -1092,6 +1103,17 @@ public static class HullSim
         state.Position += pushed;
         return false;
     }
+
+    /// <summary>
+    /// How many strides a path is walked in, <paramref name="most"/> at most and one for a path no longer than a
+    /// stride. The path is held against the most strides' length before the count is made a whole number: over a
+    /// solid thin enough the count is more than a whole number holds, and what the conversion makes of that must
+    /// never be none, or two hulls would pass through each other unsearched.
+    /// </summary>
+    internal static int Strides(float pathLength, float stride, int most) =>
+        !(pathLength > stride) ? 1
+        : pathLength >= most * stride ? most
+        : Math.Min(most, (int)MathF.Ceiling(pathLength / stride));
 
     /// <summary>
     /// The working memory a body brings for its contacts. A hull that can run into something must bring some
@@ -1209,7 +1231,7 @@ public static class HullSim
         var visits = rules.CollisionTreeVisits;
         var tests = rules.CollisionBoxTests;
         var frame = new BoxCollision.PairFrame(rotation, centre, default, design.Collision, other.Collision);
-        var walk = new BoxCollision.PairWalk(stackalloc int[BoxCollision.PairWalk.Room(design.Collision, other.Collision)], other.Collision);
+        var walk = new BoxCollision.PairWalk(stackalloc int[BoxCollision.PairWalk.Room(design.Collision, other.Collision)]);
         while (tests > 0 && touch.Pairs < rules.CollisionContacts
             && walk.Next(design.Collision, other.Collision, frame, mine, mineCounts, theirs, theirCounts, ref visits, out var a, out var b))
         {
@@ -1237,22 +1259,27 @@ public static class HullSim
                 if (!BoxCollision.Contact<PartFrame>(between, first.Half, relative, second.Half, first.Shape, second.Shape, out normal, out depth)) continue;
             }
 
+            // The point and the way out are in the second solid's own axes, where the first's axes are at hand: each
+            // solid's surface point is found there, in its own axes, before anything is turned out into a hull's.
             var point = BoxCollision.Overlap(between, first.Half, x, y, z, second.Half, first.Shape, second.Shape);
+            var mineSurface = BoxSurface(Into(point - between, x, y, z), first.Half, -Into(normal, x, y, z), first.Shape);
+            var otherSurface = BoxSurface(point, second.Half, normal, second.Shape);
             if (turned)
             {
                 normal = bx * normal.X + by * normal.Y + bz * normal.Z;
                 point = bx * point.X + by * point.Y + bz * point.Z;
+                otherSurface = bx * otherSurface.X + by * otherSurface.Y + bz * otherSurface.Z;
             }
+
+            otherSurface += second.Center;
+            var ownSurface = first.Center + (design.Collision.Turned(a, out var ax, out var ay, out var az) ? ax * mineSurface.X + ay * mineSurface.Y + az * mineSurface.Z : mineSurface);
 
             // Weight the manifold by penetration so grazing edges do not dominate a broad face contact.
             point += second.Center;
             touch.NormalSum += normal * depth;
             touch.Weight += depth;
             touch.PointSum += point * depth;
-            var minePoint = frame.Back(point - centre) - first.Center;
             var ownNormal = frame.Back(-normal);
-            var ownSurface = first.Center + first.Turn(BoxSurface(first.Local(minePoint), first.Half, first.Local(ownNormal), first.Shape));
-            var otherSurface = second.Center + second.Turn(BoxSurface(second.Local(point - second.Center), second.Half, second.Local(normal), second.Shape));
             touch.ShieldMineSum += ownSurface * depth;
             touch.ShieldTheirsSum += otherSurface * depth;
             scratch.OwnContacts[touch.Pairs] = new VisualContact
@@ -1292,7 +1319,7 @@ public static class HullSim
         var sides = float.PositiveInfinity;
         var visits = design.CollisionRules.CollisionTreeVisits;
         var frame = new BoxCollision.PairFrame(rotation, middle, way, design.Collision, other.Collision);
-        var walk = new BoxCollision.PairWalk(stackalloc int[BoxCollision.PairWalk.Room(design.Collision, other.Collision)], other.Collision);
+        var walk = new BoxCollision.PairWalk(stackalloc int[BoxCollision.PairWalk.Room(design.Collision, other.Collision)]);
         var half = way * 0.5f;
         while (walk.Next(design.Collision, other.Collision, frame, mine, mineCounts, theirs, theirCounts, ref visits, out var a, out var b))
         {
