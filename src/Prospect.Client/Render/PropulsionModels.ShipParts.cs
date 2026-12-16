@@ -29,7 +29,7 @@ internal static partial class PropulsionModels
             case "engine": BuildMainEngine(kit, part); break;
             case "thruster": BuildThrusterBlock(kit, part); break;
             case "tank": BuildShipTank(kit, part, look.TankAcross.GetValueOrDefault(definition.Size, 1)); break;
-            case "serviceBay": BuildServiceBay(kit, part, sizes); break;
+            case "serviceBay": BuildServiceBay(kit, part); break;
             default: return false;
         }
         kit.Pads(part);
@@ -50,757 +50,488 @@ internal static partial class PropulsionModels
         return far;
     }
 
-    // The cockpit: a cabin of the full section behind the joint, a sloped canopy of glass in mullions, and a nose that
-    // drops to a blunt chin with a sensor eye and two lamps. Grab rails and running lights on its flanks, an antenna on top.
-    private static void BuildCockpit(ShipKit k, in ResolvedPart part)
+    // Box-section stringers and equipment cases. Their long axis runs down the ship.
+    private static void Case(ShipKit k, float x, float y, float width, float height, float from, float to, float tag, float bevel = 0f, bool caps = true)
     {
-        // The nose box is the one that does not reach the joint; the cabin box does.
-        PartCollider cabin = default, noseBox = default;
-        for (var i = 0; i < part.Definition.Boxes.Length; i++)
+        Span<Vector2> section = stackalloc Vector2[8];
+        if (bevel > 0)
+            Octagon(section, width, height, bevel);
+        else
         {
-            var box = part.Box(i);
-            if (box.Max.Z >= 0) cabin = box;
-            else noseBox = box;
+            section = section[..4];
+            Rectangle(section, width, height);
         }
-        var h = k.H;
-        var body = k.Body;
-        var lift = k.Lift;
-        var rear = -cabin.Min.Z / 1000f;
-        var length = -noseBox.Min.Z / 1000f;
-        var nx = noseBox.Max.X / 1000f;
-        var top = noseBox.Max.Y / 1000f;
-        var f = h * k.L.Flange;
-        k.Flange(-f, 0f, 0f, false);
-
-        Span<Vector2> s0 = stackalloc Vector2[8];
-        Span<Vector2> s1 = stackalloc Vector2[8];
-        Span<Vector2> s2 = stackalloc Vector2[8];
-        Span<Vector2> s3 = stackalloc Vector2[8];
-        k.Outline(s0, body);
-        var inset = h - body;
-        var c = k.Cut(body);
-        k.Outline(s1, nx - inset, -body, top - inset, 0.8f * c);
-        var zc = -rear * (1f - k.L.Canopy);
-        var z2 = -rear - k.L.Nose * (length - rear);
-        k.Outline(s2, 0.9f * (nx - inset), -body, 0.55f * (top - inset), 0.7f * c);
-        k.Outline(s3, 0.55f * (nx - inset), -0.82f * body, -0.1f * h, 0.4f * c);
-
-        // Faces: 0 top right, 1 top, 2 top left, 3 port, 4 bottom left, 5 bottom, 6 bottom right, 7 starboard.
-        Span<float> hull = [k.Alt, k.Hull, k.Alt, k.Hull, k.Alt, k.Dark, k.Alt, k.Hull];
-        Span<float> seams = [k.Dark, k.Dark, k.Dark, k.Dark, k.Dark, k.Dark, k.Dark, k.Dark];
-        k.Panels(s0, zc, s0, -f, 2, seams, hull, 1);
-        Span<float> glassBase = [k.Glass, k.Glass, k.Glass, k.Dark, k.Dark, k.Dark, k.Dark, k.Dark];
-        Span<float> canopy = [0f, 0f, 0f, k.Hull, k.Alt, k.Dark, k.Alt, k.Hull];
-        k.Panels(s0, zc, s1, -rear, 1, glassBase, canopy, 2);
-        Span<float> nose = [k.Hull, k.Alt, k.Hull, k.Hull, k.Alt, k.Dark, k.Alt, k.Hull];
-        k.Panels(s1, -rear, s2, z2, 1, seams, nose, 3);
-        Span<float> chin = [k.Alt, k.Hull, k.Alt, k.Alt, k.Dark, k.Dark, k.Dark, k.Alt];
-        k.Panels(s2, z2, s3, -length, 1, seams, chin, 4);
-        k.Space.Cap(s3, new Vector2(0f, 0.5f * (s3[1].Y + s3[5].Y)), -length, -1f, k.Dark);
-
-        // Mullions round the canopy's panes and one down the middle of each.
-        var up = Vector3.UnitY;
-        var bar = 0.028f * h;
-        for (var p = 0; p < 4; p++)
-        {
-            var from = new Vector3(s0[p], zc);
-            var to = new Vector3(s1[p], -rear);
-            var out0 = new Vector3(s0[p] - new Vector2(0f, 0.2f * body), 0f);
-            out0 = Vector3.Normalize(out0) * bar;
-            k.Bar(from + out0, to + out0, out0, bar, bar, k.Dark);
-        }
-        for (var p = 0; p < 3; p++)
-        {
-            var mid0 = new Vector3(0.5f * (s0[p] + s0[p + 1]), zc);
-            var mid1 = new Vector3(0.5f * (s1[p] + s1[p + 1]), -rear);
-            var outward = Vector3.Normalize(new Vector3(0.5f * (s0[p] + s0[p + 1]), 0f)) * (0.6f * bar);
-            k.Bar(mid0 + outward, mid1 + outward, outward, 0.6f * bar, 0.6f * bar, k.Dark);
-            k.Bar(new Vector3(s0[p], zc) + outward, new Vector3(s0[p + 1], zc) + outward, Vector3.UnitZ, 1.3f * bar, bar, k.Dark);
-            k.Bar(new Vector3(s1[p], -rear) + outward, new Vector3(s1[p + 1], -rear) + outward, Vector3.UnitZ, 1.3f * bar, bar, k.Dark);
-        }
-
-        // Lit window slits along the cabin's flanks, and a running light at each side of the canopy's foot.
-        for (var side = -1; side <= 1; side += 2)
-        {
-            var x = side * (body + lift);
-            var normal = new Vector3(side, 0f, 0f);
-            for (var w = 0; w < 3; w++)
-            {
-                var z = zc + (w + 0.6f) * 0.22f * (-f - zc);
-                k.Face(new Vector3(x + side * 0.2f * lift, 0.28f * h, z), new Vector3(x + side * 0.2f * lift, 0.28f * h, z + 0.13f * h),
-                    new Vector3(x + side * 0.2f * lift, 0.4f * h, z + 0.13f * h), new Vector3(x + side * 0.2f * lift, 0.4f * h, z), normal, k.Window);
-            }
-            k.Light(new Vector3(side * (nx - inset), -0.1f * h, -rear + 0.04f * h), normal, 0.045f * h, side < 0 ? k.Port : k.Starboard);
-
-            // A grab rail on three standoffs along the flank, under the windows.
-            var railX = side * (body + lift + 0.06f * h);
-            var y = 0.08f * h;
-            k.Bar(new Vector3(railX, y, zc + 0.08f * h), new Vector3(railX, y, -f - 0.12f * h), Vector3.UnitY, 0.018f * h, 0.018f * h, k.Accent);
-            for (var s = 0; s < 3; s++)
-            {
-                var z = zc + 0.08f * h + s * 0.5f * (-f - 0.2f * h - zc);
-                k.Bar(new Vector3(side * body, y, z), new Vector3(railX, y, z), Vector3.UnitY, 0.012f * h, 0.012f * h, k.Frame);
-            }
-        }
-
-        // The sensor eye in the chin's face, a lamp either side, and hazard stripes along its lower lip.
-        var eyeAt = new Vector3(0f, 0.5f * (s3[1].Y + s3[5].Y), -length);
-        Span<Vector2> ring = stackalloc Vector2[12];
-        Span<Vector2> lens = stackalloc Vector2[12];
-        var eye = 0.16f * h;
-        Polygon(ring, Vector2.Zero, eye, 0f);
-        Polygon(lens, Vector2.Zero, 0.72f * eye, 0f);
-        k.Prism(eyeAt, eyeAt - Vector3.UnitZ * (0.05f * h), up, ring, ring, k.Frame, false, false);
-        k.Space.Annulus(ring, lens, new Vector2(eyeAt.X, eyeAt.Y), -length - 0.05f * h, -1f, k.Frame);
-        k.Space.Cap(lens, Vector2.Zero, -length - 0.02f * h, -1f, k.Glass);
-        Span<Vector2> pupil = stackalloc Vector2[12];
-        for (var p = 0; p < 12; p++)
-            pupil[p] = new Vector2(0f, eyeAt.Y) + 0.3f * lens[p];
-        k.Space.Cap(pupil, new Vector2(0f, eyeAt.Y), -length - 0.024f * h, -1f, k.Window);
-        for (var side = -1; side <= 1; side += 2)
-            k.Light(new Vector3(side * 0.62f * s3[0].X, eyeAt.Y, -length), -Vector3.UnitZ, 0.05f * h, k.Lamp);
-        var lip = new Vector3(0f, 0f, -length - 0.004f * h);
-        k.Stripes(new Vector3(s3[5].X, s3[5].Y + 0.03f * h, 0f) + lip, new Vector3(s3[6].X, s3[6].Y + 0.03f * h, 0f) + lip,
-            new Vector3(s3[6].X, s3[6].Y + 0.13f * h, 0f) + lip, new Vector3(s3[5].X, s3[5].Y + 0.13f * h, 0f) + lip, -Vector3.UnitZ, 0f, 7);
-
-        // The antenna mast and a dish on the cabin's roof, behind the canopy.
-        var roof = body + lift;
-        var mastAt = new Vector3(-0.45f * h, roof, -0.3f * rear);
-        k.Bar(mastAt, mastAt + new Vector3(0f, 0.05f * h, 0f), Vector3.UnitZ, 0.07f * h, 0.07f * h, k.Dark);
-        k.Pipe(mastAt, mastAt + new Vector3(0f, h * (1f + k.L.DetailMargin * 0.85f) - roof, 0f), 0.014f * h, k.Frame);
-        k.Light(mastAt + new Vector3(0f, h * (1f + k.L.DetailMargin * 0.85f) - roof, 0f), Vector3.UnitY, 0.02f * h, k.Port);
-        var dishAt = new Vector3(0.42f * h, roof, -0.62f * rear);
-        Span<Vector2> dish = stackalloc Vector2[10];
-        Span<Vector2> rim = stackalloc Vector2[10];
-        Polygon(dish, Vector2.Zero, 0.05f * h, 0f);
-        Polygon(rim, Vector2.Zero, 0.17f * h, 0f);
-        k.Pipe(dishAt, dishAt + new Vector3(0f, 0.04f * h, 0f), 0.025f * h, k.Frame);
-        k.Prism(dishAt + new Vector3(0f, 0.04f * h, 0f), dishAt + new Vector3(0f, 0.08f * h, 0.02f * h), Vector3.UnitZ, dish, rim, k.Alt, true, true);
+        k.Prism(new(x, y, from), new(x, y, to), Vector3.UnitY, section, section, tag, caps, caps);
     }
 
-    // A fuselage: a flange at each end and a panelled body between, ribbed at every step, with a conduit along each upper
-    // chamfer held by clamps and a strip light low on each flank at every step.
+    // A flush-ended pressure shell between two couplers. Open structures have a solid bulkhead at each end.
+    private static void Couplers(ShipKit k, float length, bool open)
+    {
+        var f = k.H * k.L.Flange;
+        k.Flange(0, f, 0, open);
+        k.Flange(length - f, length, length, open);
+    }
+
+    // Rectangular access cover on a surface, with a folded edge revealing the primer.
+    private static void Cover(ShipKit k, Vector3 at, Vector3 across, Vector3 along, Vector3 normal, float tag)
+    {
+        k.Plate(at - across - along, at + across - along, at + across + along, at - across + along,
+            normal, k.Lift, k.H * k.L.PanelBevel, tag, k.Frame);
+    }
+
+    // Low, projecting keel with the bridge stepped back above it. The visor wraps across the
+    // sloping front and both shoulders, within a raised roll cage. The brow carries the dorsal pad.
+    private static void BuildCockpit(ShipKit k, in ResolvedPart part)
+    {
+        Reach(part, out var tip);
+        var h = k.H;
+        var f = h * k.L.Flange;
+        var shoulder = MathF.Min(part.Box(0).Max.Z, part.Box(1).Max.Z) / 1000f;
+        var sill = float.Lerp(tip, shoulder, k.L.Nose);
+        var brow = float.Lerp(shoulder, -f, 1f - k.L.Canopy);
+        k.Flange(-f, 0, 0, true);
+
+        Span<Vector2> chin = stackalloc Vector2[8];
+        Span<Vector2> lip = stackalloc Vector2[8];
+        Span<Vector2> mid = stackalloc Vector2[8];
+        Span<Vector2> roof = stackalloc Vector2[8];
+        k.Outline(chin, .44f * h, -.72f * h, -.32f * h, .10f * h);
+        k.Outline(lip, .735f * h, -.91f * h, -.13f * h, .15f * h);
+        k.Outline(mid, .76f * h, -.955f * h, .40f * h, .21f * h);
+        k.Outline(roof, k.Body, -.92f * h, .94f * h, .29f * h);
+        var g = k.Space;
+        g.Cap(chin, new(0, -.52f * h), tip, -1, k.Dark);
+        ReadOnlySpan<float> armour = [k.Alt, k.Hull, k.Alt, k.Hull, k.Alt, k.Dark, k.Alt, k.Hull];
+        ReadOnlySpan<float> visor = [k.Window, k.Glass, k.Window, k.Alt, k.Frame, k.Dark, k.Frame, k.Alt];
+        g.Loft(chin, tip, lip, sill, new(0, -.5f * h), armour, 1);
+        g.Loft(lip, sill, mid, shoulder, new(0, -.3f * h), visor, 1);
+        g.Loft(mid, shoulder, roof, brow, Vector2.Zero, visor, 1);
+        g.Loft(roof, brow, roof, -f, Vector2.Zero, k.Dark, 1);
+        // Two rake angles, with a narrow centre post and cyan instrument reflections below the glass.
+        for (int i = -1; i <= 1; i++)
+        {
+            var a = new Vector3(i * .585f * h, -.13f * h, sill);
+            var b = new Vector3(i * .55f * h, .40f * h, shoulder);
+            var c = new Vector3(i * (k.Body - .29f * h), .94f * h, brow);
+            var w = (i == 0 ? .026f : .055f) * h;
+            k.Bar(a, b, Vector3.UnitY, w, .043f * h, k.Frame);
+            k.Bar(b, c, Vector3.UnitY, w, .043f * h, k.Frame);
+            if (i == 0) continue;
+
+            // Quarter light framed against the sloping cheek, with a forward windscreen post.
+            var fore = new Vector3(.76f * i * h, .19f * h, shoulder);
+            var aft = new Vector3(k.Body * i, .65f * h, brow);
+            var rise = Vector3.UnitY * (.27f * h);
+            var normal = i * Vector3.Normalize(Vector3.Cross(Vector3.UnitY, aft - fore));
+            var left = Vector3.Lerp(fore, aft, .14f);
+            var right = Vector3.Lerp(fore, aft, .91f);
+            k.Plate(left - rise, right - 1.6f * rise, right, left, normal, k.Lift, .023f * h, k.Glass, k.Frame);
+            k.Bar(fore, new(.55f * i * h, .4f * h, shoulder), Vector3.UnitZ, .023f * h, .026f * h, k.Frame);
+            var x = i * h;
+            Case(k, .267f * x, -.52f * h, .114f * h, .042f * h, tip - .012f * h, tip + .04f * h, k.Lamp);
+            Case(k, .302f * x, -.112f * h, .238f * h, .022f * h, sill - .023f * h, sill + .04f * h, k.Window);
+            Case(k, .81f * x, -.27f * h, .15f * h, .26f * h, shoulder + .07f * h, -f, k.Hull, .07f * h);
+            Case(k, .815f * x, -.274f * h, .16f * h, .24f * h, shoulder + .22f * h, shoulder + .47f * h, k.Accent, .05f * h);
+            k.Light(new(.96f * x, -.28f * h, shoulder + .13f * h), i * Vector3.UnitX, .047f * h, i < 0 ? k.Port : k.Starboard);
+            k.Bar(new(.695f * x, -.39f * h, sill), new(.84f * x, -.40f * h, shoulder + .12f * h), Vector3.UnitY, .07f * h, .13f * h, k.Hull);
+            k.Bar(new(.74f * x, -.22f * h, sill), new(.85f * x, -.16f * h, shoulder + .12f * h), Vector3.UnitY, .036f * h, .055f * h, k.Accent);
+            Cover(k, new(i * k.Body, .34f * h, (brow - f) / 2), Vector3.UnitY * (.29f * h),
+                Vector3.UnitZ * ((-f - brow) * .46f), i * Vector3.UnitX, k.Hull);
+            for (var j = 0; j < 4; j++)
+                Case(k, .93f * x, .36f * h, .022f * h, .135f * h, brow + (.18f + j * .1f) * h, brow + (.24f + j * .1f) * h, k.Dark);
+        }
+        // Dorsal survey camera on the glacis, between the headlamps.
+        Case(k, 0, -.28f * h, .129f * h, .087f * h, tip + .085f * h, sill, k.Alt, .038f * h);
+        Case(k, 0, -.273f * h, .081f * h, .039f * h, tip + .068f * h, tip + .102f * h, k.Window);
+        Case(k, 0, .93f * h, .59f * h, .047f * h, brow - .212f * h, -f, k.Hull);
+        Case(k, 0, .936f * h, .26f * h, .027f * h, brow - .223f * h, brow - .207f * h, k.Lamp);
+        Case(k, 0, -.91f * h, .35f * h, .08f * h, sill, -f, k.Alt);
+    }
+
+    // Segmented pressure car. White saddle plates straddle an inset radiator. The continuous
+    // orange cable trays sit in trenches between the plates and the side hardpoints.
     private static void BuildFuselage(ShipKit k, in ResolvedPart part)
     {
         var h = k.H;
-        var length = part.LengthMm / 1000f;
-        var step = (part.Definition.Length?.StepMm ?? 1000) / 1000f;
         var f = h * k.L.Flange;
-        k.Flange(0f, f, 0f, false);
-        k.Flange(length - f, length, length, false);
-        Span<Vector2> s = stackalloc Vector2[8];
-        k.Outline(s, k.Body);
-        Span<float> seams = [k.Dark, k.Dark, k.Dark, k.Dark, k.Dark, k.Dark, k.Dark, k.Dark];
-        Span<float> panels = [k.Alt, k.Hull, k.Alt, k.Hull, k.Alt, k.Dark, k.Alt, k.Hull];
-        var rib = 0.035f * h;
-        for (var i = 0; i < part.Steps; i++)
+        var length = part.LengthMm / 1000f;
+        var step = length / part.Steps;
+        Couplers(k, length, false);
+        Span<Vector2> outline = stackalloc Vector2[8];
+        k.Outline(outline, k.Body);
+        k.Space.Loft(outline, f, outline, length - f, Vector2.Zero, k.Dark, 1);
+        for (int i = -1; i <= 1; i += 2)
         {
-            var z0 = i == 0 ? f : i * step + rib;
-            var z1 = i == part.Steps - 1 ? length - f : (i + 1) * step - rib;
-            k.Panels(s, z0, s, z1, 1, seams, panels, i);
-            if (i > 0)
-                k.Rib(k.Body, i * step - rib, i * step + rib, k.Frame);
-        }
-
-        // Conduits along the upper chamfers, clamped every half step, and a strip light low on each flank.
-        var lift = k.Lift;
-        for (var side = -1; side <= 1; side += 2)
-        {
-            var corner = side > 0 ? 0.5f * (s[0] + s[1]) : 0.5f * (s[2] + s[3]);
-            var outward = Vector2.Normalize(corner);
-            var radius = 0.045f * h;
-            var at = corner + outward * (lift + radius);
-            k.Pipe(new Vector3(at, f), new Vector3(at, length - f), radius, k.FrameDark, 8);
-            var clamps = Math.Max(1, (int)MathF.Round((length - 2f * f) / (0.5f * step)));
-            for (var c = 0; c <= clamps; c++)
+            Case(k, .76f * i * h, .71f * h, .072f * h, .072f * h, f, length - f, k.Accent, .026f * h);
+            Case(k, .72f * i * h, -.72f * h, .085f * h, .085f * h, f, length - f, k.Frame);
+            for (int j = 0; j < part.Steps; j++)
             {
-                var z = f + 0.1f * h + c * (length - 2f * f - 0.2f * h) / clamps;
-                var base3 = new Vector3(corner, z);
-                k.Bar(base3, new Vector3(at + outward * radius, z), Vector3.UnitZ, 0.03f * h, 0.035f * h, k.Frame);
-            }
-            for (var i = 0; i < part.Steps; i++)
-            {
-                var z = (i + 0.5f) * step;
-                var x = side * (k.Body + lift);
-                k.Face(new Vector3(x + side * 0.3f * lift, -0.42f * h, z - 0.16f * h), new Vector3(x + side * 0.3f * lift, -0.42f * h, z + 0.16f * h),
-                    new Vector3(x + side * 0.3f * lift, -0.38f * h, z + 0.16f * h), new Vector3(x + side * 0.3f * lift, -0.38f * h, z - 0.16f * h),
-                    new Vector3(side, 0f, 0f), k.LampDim);
-                // A vent grille high on the flank: dark slats standing on a frame.
-                var vx = side * (k.Body + lift);
-                var normal = new Vector3(side, 0f, 0f);
-                var vz = z + (((i + side) & 1) == 0 ? 0.18f : -0.18f) * step;
-                k.Plate(new Vector3(vx, 0.08f * h, vz - 0.14f * h), new Vector3(vx, 0.08f * h, vz + 0.14f * h), new Vector3(vx, 0.34f * h, vz + 0.14f * h),
-                    new Vector3(vx, 0.34f * h, vz - 0.14f * h), normal, 0.6f * lift, 0.01f * h, k.Frame, k.FrameDark);
-                for (var slat = 0; slat < 4; slat++)
+                var a = MathF.Max(f, step * j) + h * k.L.Seam;
+                var b = MathF.Min(length - f, step * (j + 1)) - h * k.L.Seam;
+                var mid = (a + b) / 2;
+                var run = Vector3.UnitZ * ((b - a) / 2);
+                Cover(k, new(i * k.Body, 0, mid), Vector3.UnitY * (.55f * h), run, Vector3.UnitX * i, k.Alt);
+                Case(k, .405f * i * h, .862f * h, .235f * h, .111f * h, a, b, k.Hull, .062f * h);
+                Case(k, .33f * i * h, -.876f * h, .30f * h, .068f * h, a, b, k.Alt, .05f * h);
+                Case(k, .75f * i * h, .72f * h, .111f * h, .113f * h, a + .009f * h, a + .065f * h, k.Frame);
+                for (int v = 0; v < 3; v++)
                 {
-                    var y = (0.12f + 0.055f * slat) * h;
-                    k.Bar(new Vector3(vx + side * 0.6f * lift, y, vz - 0.11f * h), new Vector3(vx + side * 0.6f * lift, y, vz + 0.11f * h), normal, 0.4f * lift, 0.012f * h, k.Dark);
+                    var z = a + (b - a) * (.2f + v * .3f);
+                    Case(k, i * .083f * h, k.Body, .078f * h, .034f * h, z, z + .028f * h, k.Frame);
                 }
-                // A service box on the lower chamfer of every other step, bolted on, a lamp on its end.
-                if (((i + (side > 0 ? 0 : 1)) & 1) == 0)
-                {
-                    var lower = side > 0 ? 0.5f * (s[6] + s[7]) : 0.5f * (s[4] + s[5]);
-                    var down = Vector2.Normalize(lower);
-                    var bz0 = i * step + 0.22f * step;
-                    var bz1 = (i + 1) * step - 0.22f * step;
-                    var centre = new Vector3(lower + down * (lift + 0.07f * h), 0.5f * (bz0 + bz1));
-                    var axis = new Vector3(0f, 0f, 1f);
-                    k.Bar(centre - axis * (0.5f * (bz1 - bz0)), centre + axis * (0.5f * (bz1 - bz0)), new Vector3(down, 0f), 0.13f * h, 0.07f * h, k.Hull);
-                    k.Bar(centre - axis * (0.5f * (bz1 - bz0) + 0.01f * h), centre - axis * (0.5f * (bz1 - bz0) - 0.03f * h), new Vector3(down, 0f), 0.14f * h, 0.075f * h, k.Frame);
-                    k.Bar(centre + axis * (0.5f * (bz1 - bz0) - 0.03f * h), centre + axis * (0.5f * (bz1 - bz0) + 0.01f * h), new Vector3(down, 0f), 0.14f * h, 0.075f * h, k.Frame);
-                    k.Stripes(centre + new Vector3(down * 0.075f * h, 0f) + new Vector3(new Vector2(-down.Y, down.X) * 0.1f * h, -0.4f * (bz1 - bz0)),
-                        centre + new Vector3(down * 0.075f * h, 0f) + new Vector3(new Vector2(-down.Y, down.X) * 0.1f * h, 0.4f * (bz1 - bz0)),
-                        centre + new Vector3(down * 0.075f * h, 0f) + new Vector3(new Vector2(-down.Y, down.X) * 0.04f * h, 0.4f * (bz1 - bz0)),
-                        centre + new Vector3(down * 0.075f * h, 0f) + new Vector3(new Vector2(-down.Y, down.X) * 0.04f * h, -0.4f * (bz1 - bz0)),
-                        new Vector3(down, 0f), 0.002f * h, 8);
-                }
-            }
-        }
-
-        // Handrails along the roof, on stanchions every half step.
-        var roof = k.Body + lift;
-        var posts = Math.Max(2, (int)MathF.Round((length - 2f * f) / (0.5f * step)) + 1);
-        for (var side = -1; side <= 1; side += 2)
-        {
-            var x = side * 0.22f * h;
-            var top = roof + 0.09f * h;
-            k.Bar(new Vector3(x, top, f + 0.12f * h), new Vector3(x, top, length - f - 0.12f * h), Vector3.UnitY, 0.012f * h, 0.012f * h, k.Accent);
-            for (var p = 0; p < posts; p++)
-            {
-                var z = f + 0.12f * h + p * (length - 2f * f - 0.24f * h) / (posts - 1);
-                k.Bar(new Vector3(x, roof - lift, z), new Vector3(x, top, z), Vector3.UnitZ, 0.01f * h, 0.01f * h, k.FrameDark);
             }
         }
     }
 
-    // The adapter from one class to the next: the small flange, a short neck, a panelled taper with a stiffener down
-    // each flat and the large flange. It may be fitted either way round.
+    // The converter spreads the load through four sloping buttresses. Exposed hydraulic
+    // rams run from the small neck to the broad end, either side of each buttress.
     private static void BuildAdapter(ShipKit k, in ResolvedPart part, IReadOnlyDictionary<string, PartSize> sizes)
     {
-        var nose = part.Definition.Nodes.First(n => n.Id == "nose");
-        var tail = part.Definition.Nodes.First(n => n.Id == "tail");
-        var small = k.Sized(sizes[nose.Size].WidthMm / 2000f);
-        var large = k.Sized(sizes[tail.Size].WidthMm / 2000f);
-        var length = Reach(part, out _);
-        var neck = float.MaxValue;
-        for (var i = 0; i < part.Definition.Boxes.Length; i++)
-            neck = MathF.Min(neck, part.Box(i).Max.Z / 1000f);
-        var fs = small.H * k.L.Flange;
-        var fl = large.H * k.L.Flange;
-        small.Flange(0f, fs, 0f, false);
-        large.Flange(length - fl, length, length, false);
+        var end = Reach(part, out _);
+        var big = k.Sized(sizes[part.Node(0).At.Z > 0 ? part.Node(0).Size : part.Node(1).Size].WidthMm / 2000f);
+        var neck = MathF.Max(part.Box(0).Min.Z, part.Box(1).Min.Z) / 1000f;
+        var f = k.H * k.L.Flange;
+        var back = end - big.H * k.L.Flange;
+        k.Flange(0, f, 0, true);
+        big.Flange(back, end, end, true);
         Span<Vector2> a = stackalloc Vector2[8];
         Span<Vector2> b = stackalloc Vector2[8];
-        small.Outline(a, small.Body);
-        large.Outline(b, large.Body);
-        Span<float> seams = [k.Dark, k.Dark, k.Dark, k.Dark, k.Dark, k.Dark, k.Dark, k.Dark];
-        Span<float> panels = [k.Alt, k.Hull, k.Alt, k.Hull, k.Alt, k.Dark, k.Alt, k.Hull];
-        small.Panels(a, fs, a, neck, 1, seams, panels, 0);
-        small.Rib(small.Body, neck - 0.03f * small.H, neck, k.Frame);
-        large.Panels(a, neck, b, length - fl, 2, seams, panels, 2);
-
-        // A stiffener down the middle of each flat face, from the neck's rib to the large flange.
-        for (var face = 1; face < 8; face += 2)
+        k.Outline(a, k.Body);
+        big.Outline(b, big.Body);
+        k.Space.Loft(a, f, a, neck, Vector2.Zero, k.Alt, 1);
+        k.Rib(k.Body, f + .10f * k.H, f + .21f * k.H, k.Accent);
+        k.Space.Loft(a, neck, b, back, Vector2.Zero, k.Dark, 1);
+        for (var i = 0; i < 4; i++)
         {
-            var p0 = new Vector3(0.5f * (a[face] + a[(face + 1) % 8]), neck);
-            var p1 = new Vector3(0.5f * (b[face] + b[(face + 1) % 8]), length - fl);
-            var outward = Vector3.Normalize(new Vector3(p0.X, p0.Y, 0f));
-            var rise = 0.07f * small.H;
-            k.Bar(p0 + outward * rise, p1 + outward * rise, outward, 0.035f * small.H, rise, k.Frame);
+            var n = Cardinal(i);
+            var t = Cardinal((i + 1) % 4);
+            var start = n * k.Body + Vector3.UnitZ * neck;
+            var finish = n * big.Body + Vector3.UnitZ * back;
+            var slope = Vector3.Normalize(Vector3.Cross(t, finish - start));
+            var u = t * (.35f * k.H);
+            var v = t * (.31f * big.H);
+            k.Plate(start - u, start + u, finish + v, finish - v, slope, .13f * k.H, .045f * k.H, k.Hull, k.Alt);
+            var panel = Vector3.Lerp(start, finish, .60f) + slope * (.13f * k.H);
+            var along = Vector3.Normalize(finish - start);
+            Cover(k, panel, .25f * k.H * t, .22f * k.H * along, slope, k.Alt);
+            for (int louvre = -1; louvre <= 1; louvre++)
+            {
+                var at = panel + louvre * .113f * k.H * along + slope * k.Lift;
+                k.Bar(at - .19f * k.H * t, at + .19f * k.H * t, slope, .031f * k.H, .025f * k.H, k.Glass);
+            }
+            for (int s = -1; s <= 1; s += 2)
+            {
+                var p = start + t * (s * .51f * k.H) + Vector3.UnitZ * (.052f * k.H);
+                var q = finish + t * (s * .47f * big.H);
+                var mid = Vector3.Lerp(p, q, .52f);
+                k.Pipe(p, mid, .071f * k.H, k.Frame);
+                k.Pipe(mid, q, .115f * k.H, k.Accent, 8, true);
+            }
         }
-        var lamp = new Vector3(0.5f * (b[1] + b[2]), length - fl - 0.1f * large.H);
-        k.Light(lamp + new Vector3(0f, large.Lift, 0f), Vector3.UnitY, 0.03f * large.H, k.Lamp);
     }
 
-    // A truss: a plate at each end and between them four longerons, a square frame at every step, cross bracing on its
-    // four sides and a bundle of pipes down the middle, clamped to the frames.
+    private static Vector3 Cardinal(int i) => (i & 3) switch
+    {
+        0 => Vector3.UnitX,
+        1 => Vector3.UnitY,
+        2 => -Vector3.UnitX,
+        _ => -Vector3.UnitY
+    };
+
+    // Four open Warren girders. Each diagonal pair lands on an orange shoe. Supply and
+    // return lines sit well inside the cage so there is daylight through the web.
     private static void BuildTruss(ShipKit k, in ResolvedPart part)
     {
         var h = k.H;
         var length = part.LengthMm / 1000f;
-        var step = (part.Definition.Length?.StepMm ?? 1000) / 1000f;
         var f = h * k.L.Flange;
-        k.Flange(0f, f, 0f, true);
-        k.Flange(length - f, length, length, true);
-        var a = k.L.FrameAt * h;
-        var lw = k.L.Longeron * h;
-        var bw = k.L.Brace * h;
-        Span<Vector2> corners = [new(a, a), new(-a, a), new(-a, -a), new(a, -a)];
-        foreach (var c in corners)
+        var pitch = (length - 2 * f) / part.Steps;
+        var rail = h * k.L.Longeron;
+        var brace = h * k.L.Brace;
+        var r = h * k.L.FrameAt;
+        Couplers(k, length, true);
+        for (int i = 0; i < 4; i++)
         {
-            k.Bar(new Vector3(c, f), new Vector3(c, length - f), Vector3.UnitY, lw, lw, k.Frame, false);
-            // A gusset where it meets each plate.
-            k.Bar(new Vector3(c, f), new Vector3(c, f + 0.12f * h), Vector3.UnitY, 1.8f * lw, 1.8f * lw, k.FrameDark, false);
-            k.Bar(new Vector3(c, length - f - 0.12f * h), new Vector3(c, length - f), Vector3.UnitY, 1.8f * lw, 1.8f * lw, k.FrameDark, false);
-        }
-        for (var i = 0; i <= part.Steps; i++)
-        {
-            var z = Math.Clamp(i * step, f + lw, length - f - lw);
-            for (var c = 0; c < 4; c++)
-                k.Bar(new Vector3(corners[c], z), new Vector3(corners[(c + 1) % 4], z), Vector3.UnitZ, 0.8f * lw, 0.8f * lw, i == 0 || i == part.Steps ? k.FrameDark : k.Frame);
-            if (i == part.Steps)
-                break;
-            var z0 = Math.Max(i * step, f + lw);
-            var z1 = Math.Min((i + 1) * step, length - f - lw);
-            for (var c = 0; c < 4; c++)
+            var n = Cardinal(i);
+            var t = Cardinal(i + 1);
+            var corner = (n + t) * r;
+            var pipe = n * (1.55f * k.L.Conduit * h);
+            k.Pipe(pipe + Vector3.UnitZ * f, pipe + Vector3.UnitZ * (length - f), h * k.L.Conduit, i % 2 == 0 ? k.Accent : k.Frame, 8);
+            k.Bar(corner + Vector3.UnitZ * f, corner + Vector3.UnitZ * (length - f), n, rail, rail, k.Alt, false);
+            for (int j = 0; j < part.Steps; j++)
             {
-                var p = corners[c];
-                var q = corners[(c + 1) % 4];
-                var across = Vector3.Normalize(new Vector3(p + q, 0f));
-                var inward = -across * (0.4f * lw);
-                k.Bar(new Vector3(p, z0) + inward, new Vector3(q, z1) + inward, across, bw, bw, k.FrameDark);
-                k.Bar(new Vector3(q, z0) + inward * 1.6f, new Vector3(p, z1) + inward * 1.6f, across, bw, bw, k.FrameDark);
+                var a = f + pitch * j;
+                var b = a + pitch;
+                var start = n * r + Vector3.UnitZ * a;
+                var end = n * r + Vector3.UnitZ * b;
+                var mid = (start + end) / 2 + t * r;
+                k.Bar(start - t * r, mid, n, brace, brace, k.Hull, false);
+                k.Bar(end - t * r, mid, n, brace, brace, k.Hull, false);
+                k.Bar(mid - Vector3.UnitZ * brace, mid + Vector3.UnitZ * brace, n, 1.26f * rail, 1.26f * rail, k.Accent);
+                k.Bar(start - t * r, start + t * r, n, brace * .6f, brace * .8f, k.Frame, false);
             }
         }
-
-        // The conduit: three pipes in a bundle, and a clamp at each frame.
-        var r = k.L.Conduit * h;
-        Span<Vector2> pipes = [new(0f, r * 1.1f), new(-r * 0.95f, -r * 0.55f), new(r * 0.95f, -r * 0.55f)];
-        float[] paints = [k.Accent, k.FrameDark, k.Alt];
-        for (var p = 0; p < 3; p++)
-            k.Pipe(new Vector3(pipes[p], f), new Vector3(pipes[p], length - f), r * 0.55f, paints[p], 8);
-        for (var i = 1; i < part.Steps; i++)
-        {
-            var z = i * step;
-            k.Bar(new Vector3(0f, 0f, z - 0.04f * h), new Vector3(0f, 0f, z + 0.04f * h), Vector3.UnitY, 2.4f * r, 2.4f * r, k.Dark);
-            k.Bar(new Vector3(0f, 0f, z), new Vector3(a, a, z), Vector3.UnitZ, 0.5f * lw, 0.5f * lw, k.FrameDark);
-            k.Bar(new Vector3(0f, 0f, z), new Vector3(-a, -a, z), Vector3.UnitZ, 0.5f * lw, 0.5f * lw, k.FrameDark);
-        }
-        // A beacon on each plate's upper chamfer, so a long truss reads at a distance.
-        Span<Vector2> o = stackalloc Vector2[8];
-        k.Outline(o, h);
-        foreach (var z in new[] { 0.5f * f, length - 0.5f * f })
-            k.Light(new Vector3(0.5f * (o[1] + o[2]) + new Vector2(0f, 0.01f * h), z), Vector3.UnitY, 0.035f * h, k.LampDim);
     }
 
-    // The tail cap: a flange, a short panelled body and a stepped dome ending in a hatch, a beacon and running lights.
+    // Recessed maintenance plug under a tapered four-leaf shield, with a pair of red beacons.
     private static void BuildTailCap(ShipKit k, in ResolvedPart part)
     {
         var h = k.H;
-        var length = Reach(part, out _);
+        var end = Reach(part, out _);
         var f = h * k.L.Flange;
-        k.Flange(0f, f, 0f, false);
-        Span<Vector2> s0 = stackalloc Vector2[8];
-        Span<Vector2> s1 = stackalloc Vector2[8];
-        Span<Vector2> s2 = stackalloc Vector2[8];
-        k.Outline(s0, k.Body);
-        k.Outline(s1, 0.8f * k.Body);
-        k.Outline(s2, 0.52f * k.Body);
-        var z0 = 0.4f * length;
-        var z1 = 0.78f * length;
-        var end = length - 0.04f * h;
-        Span<float> seams = [k.Dark, k.Dark, k.Dark, k.Dark, k.Dark, k.Dark, k.Dark, k.Dark];
-        Span<float> panels = [k.Alt, k.Hull, k.Alt, k.Hull, k.Alt, k.Dark, k.Alt, k.Hull];
-        k.Panels(s0, f, s0, z0, 1, seams, panels, 5);
-        k.Rib(k.Body, z0, z0 + 0.04f * h, k.Frame);
-        k.Panels(s0, z0 + 0.04f * h, s1, z1, 1, seams, panels, 6);
-        Span<float> dome = [k.Hull, k.Alt, k.Hull, k.Alt, k.Hull, k.Dark, k.Hull, k.Alt];
-        k.Panels(s1, z1, s2, end, 1, seams, dome, 7);
-        k.Space.Cap(s2, Vector2.Zero, end, 1f, k.Dark);
-
-        // A hatch on the end face: a raised frame with stripes over its top and bottom, a beacon in the middle.
-        var hw = 0.32f * k.Body;
-        var normal = Vector3.UnitZ;
-        k.Plate(new Vector3(-hw, -hw, end), new Vector3(hw, -hw, end), new Vector3(hw, hw, end), new Vector3(-hw, hw, end), normal, 0.02f * h, 0.012f * h, k.Alt, k.Dark);
-        k.Stripes(new Vector3(-0.85f * hw, 0.6f * hw, end + 0.02f * h), new Vector3(0.85f * hw, 0.6f * hw, end + 0.02f * h),
-            new Vector3(0.85f * hw, 0.85f * hw, end + 0.02f * h), new Vector3(-0.85f * hw, 0.85f * hw, end + 0.02f * h), normal, 0.002f * h, 6);
-        k.Stripes(new Vector3(-0.85f * hw, -0.85f * hw, end + 0.02f * h), new Vector3(0.85f * hw, -0.85f * hw, end + 0.02f * h),
-            new Vector3(0.85f * hw, -0.6f * hw, end + 0.02f * h), new Vector3(-0.85f * hw, -0.6f * hw, end + 0.02f * h), normal, 0.002f * h, 6);
-        k.Light(new Vector3(0f, 0f, end + 0.02f * h), normal, 0.05f * h, k.Lamp);
-        k.Light(new Vector3(0.5f * (s1[3].X + s2[3].X) - 0.02f * h, 0f, 0.5f * (z1 + end)), -Vector3.UnitX, 0.035f * h, k.Port);
-        k.Light(new Vector3(0.5f * (s1[7].X + s2[7].X) + 0.02f * h, 0f, 0.5f * (z1 + end)), Vector3.UnitX, 0.035f * h, k.Starboard);
+        k.Flange(0, f, 0, true);
+        Span<Vector2> a = stackalloc Vector2[8];
+        Span<Vector2> b = stackalloc Vector2[8];
+        k.Outline(a, k.Body);
+        k.Outline(b, .47f * h);
+        var lip = .83f * end;
+        k.Space.Loft(a, f, b, lip, Vector2.Zero, k.Dark, 1);
+        k.Space.Cap(b, Vector2.Zero, lip, 1, k.Alt);
+        k.Pipe(Vector3.UnitZ * lip, Vector3.UnitZ * (.97f * end), .34f * h, k.Frame, 12, true);
+        k.Pipe(Vector3.UnitZ * (.96f * end), Vector3.UnitZ * end, .271f * h, k.Dark, 12, true);
+        Case(k, 0, 0, .173f * h, .041f * h, .98f * end, end + .022f * h, k.Accent);
+        for (int i = 0; i < 4; i++)
+        {
+            var n = Cardinal(i);
+            var t = Cardinal(i + 1);
+            var p = n * k.Body + Vector3.UnitZ * f;
+            var q = n * (.47f * h) + Vector3.UnitZ * lip;
+            var normal = Vector3.Normalize(Vector3.Cross(t, q - p));
+            var u = t * (.51f * h);
+            var v = t * (.24f * h);
+            k.Plate(p - u, p + u, q + v, q - v, normal, .11f * h, k.Lift, k.Hull, k.Alt);
+            var corner = (n + t) * (.70f * h);
+            var foot = corner + Vector3.UnitZ * f;
+            var top = (n + t) * (.39f * h) + Vector3.UnitZ * (.88f * end);
+            k.Bar(foot, top, n + t, .092f * h, .072f * h, k.Alt);
+            k.Bar(Vector3.Lerp(foot, top, .62f), Vector3.Lerp(foot, top, .78f), n + t, .103f * h, .081f * h, k.Accent);
+            if (i % 2 == 0) k.Light(top, Vector3.UnitZ, .061f * h, k.Port);
+        }
     }
 
-    // A main engine: a flange, a panelled thrust housing, an open thrust frame of struts round a cone, two turbopumps fed
-    // into the collar, a ring collar with a hazard band and lamps, and a bell with cooling bands and a lit throat.
+    // The combustion chamber is suspended from four armoured pump housings. A stepped
+    // ceramic liner and coolant hoops give the bell a visible wall even seen end-on.
     private static void BuildMainEngine(ShipKit k, in ResolvedPart part)
     {
         var h = k.H;
-        float housing = float.MaxValue;
-        for (var i = 0; i < part.Definition.Boxes.Length; i++)
-            housing = MathF.Min(housing, part.Box(i).Max.Z / 1000f);
+        var l = k.L;
+        var f = h * l.Flange;
         var end = Reach(part, out _);
-        var f = h * k.L.Flange;
-        k.Flange(0f, f, 0f, false);
-        var body = k.Body;
-        var z1 = 0.45f * housing;
-        var z2 = 0.86f * housing;
-        Span<Vector2> s = stackalloc Vector2[8];
-        Span<Vector2> cone = stackalloc Vector2[8];
-        Span<Vector2> tip = stackalloc Vector2[8];
-        k.Outline(s, body);
-        k.Outline(cone, 0.72f * body);
-        var rc = k.L.Collar * h;
-        k.Outline(tip, 0.9f * rc);
-        Span<float> seams = [k.Dark, k.Dark, k.Dark, k.Dark, k.Dark, k.Dark, k.Dark, k.Dark];
-        Span<float> panels = [k.Alt, k.Hull, k.Alt, k.Hull, k.Alt, k.Hull, k.Alt, k.Hull];
-        k.Panels(s, f, s, z1, 1, seams, panels, 8);
+        var root = MathF.Max(part.Box(0).Min.Z, part.Box(1).Min.Z) / 1000f;
+        k.Flange(0, f, 0, true);
+        var axis = Vector3.UnitZ;
+        k.Pipe(axis * f, axis * root, l.Collar * h, k.Alt, 16, true);
+        for (var i = 0; i < 4; i++)
+        {
+            var n = Cardinal(i);
+            var t = Cardinal(i + 1);
+            var a = .707f * h * n + axis * (f + .016f * h);
+            var b = .64f * h * n + axis * (.78f * root);
+            k.Bar(a, b, n, .275f * h, .203f * h, k.Dark);
+            k.Bar(a + n * (.18f * h), b + n * (.18f * h), n, .224f * h, .074f * h, k.Hull);
+            k.Bar(Vector3.Lerp(a, b, .65f) + n * (.19f * h), Vector3.Lerp(a, b, .84f) + n * (.19f * h), n, .232f * h, .078f * h, k.Accent);
+            var inlet = (n + t) * (.49f * h) + axis * f;
+            var elbow = (n + t) * (.52f * h) + axis * (.79f * root);
+            k.Pipe(inlet, elbow, .105f * h, k.Frame, 8);
+            k.Pipe(elbow, (n + t) * (.304f * h) + axis * root, .108f * h, k.TankBand, 8, true);
+        }
+        k.Pipe(axis * (.88f * root), axis * (root + .025f * h), (l.Collar + .052f) * h, k.Frame, l.BellSides, true);
+        var throat = h * l.BellExit * l.BellThroat;
+        var wall = l.BellWall * h;
+        float Radius(float t) => float.Lerp(throat, h * l.BellExit, 1 - MathF.Pow(1 - t, l.BellCurve));
+        Span<Vector2> aRing = stackalloc Vector2[l.BellSides];
+        Span<Vector2> bRing = stackalloc Vector2[l.BellSides];
+        Span<Vector2> slot = stackalloc Vector2[l.BellSides];
         var g = k.Space;
-        g.Annulus(s, cone, Vector2.Zero, z1, 1f, k.Dark);
-        g.Loft(cone, z1, tip, z2, Vector2.Zero, k.FrameDark, 1f);
-        // Hazard paint round the housing's aft rim.
-        for (var face = 1; face < 8; face += 2)
+        Polygon(aRing, Vector2.Zero, throat, 0);
+        g.Cap(aRing, Vector2.Zero, root + .03f * h, 1, k.ThroatHot);
+        for (int j = 0; j < l.BellRings; j++)
         {
-            var p = s[face];
-            var q = s[(face + 1) % 8];
-            var outward = Vector3.Normalize(new Vector3(0.5f * (p + q), 0f));
-            var lift = k.Lift;
-            k.Stripes(new Vector3(p, z1 - 0.1f * h), new Vector3(q, z1 - 0.1f * h), new Vector3(q, z1 - 0.01f * h), new Vector3(p, z1 - 0.01f * h), outward, 1.6f * lift, 9);
-        }
-
-        // Struts from the housing's corners to the collar.
-        for (var c = 0; c < 4; c++)
-        {
-            var dir = new Vector2(c is 0 or 3 ? 1f : -1f, c < 2 ? 1f : -1f);
-            var from = new Vector3(dir * (0.76f * body), z1);
-            var to = new Vector3(dir * (0.62f * rc), z2);
-            k.Bar(from, to, new Vector3(dir, 0f), 0.04f * h, 0.04f * h, k.Frame);
-        }
-        // Two turbopumps on the flanks, each fed into the collar.
-        Span<Vector2> pump = stackalloc Vector2[10];
-        Span<Vector2> pumpCap = stackalloc Vector2[10];
-        Polygon(pump, Vector2.Zero, 0.15f * h, 0f);
-        Polygon(pumpCap, Vector2.Zero, 0.1f * h, 0f);
-        Span<Vector2> band = stackalloc Vector2[10];
-        Polygon(band, Vector2.Zero, 0.165f * h, 0f);
-        for (var side = -1; side <= 1; side += 2)
-        {
-            var at = new Vector2(side * 0.66f * h, 0f);
-            k.Prism(new Vector3(at, z1), new Vector3(at, z2 - 0.08f * h), Vector3.UnitY, pump, pump, k.Alt, false, false);
-            k.Prism(new Vector3(at, z2 - 0.08f * h), new Vector3(at, z2), Vector3.UnitY, pump, pumpCap, k.FrameDark, false, true);
-            k.Prism(new Vector3(at, z1 + 0.25f * (z2 - z1)), new Vector3(at, z1 + 0.32f * (z2 - z1)), Vector3.UnitY, band, band, k.Accent, true, true);
-            k.Pipe(new Vector3(at, z2 - 0.02f * h), new Vector3(side * 0.9f * rc, 0f, housing - 0.06f * h), 0.04f * h, k.FrameDark, 8);
-        }
-
-        // The collar: a drum with an accent band and a lamp either side.
-        var sides = 16;
-        Span<Vector2> drum = stackalloc Vector2[sides];
-        Span<Vector2> band2 = stackalloc Vector2[sides];
-        Polygon(drum, Vector2.Zero, rc, MathF.PI / sides);
-        Polygon(band2, Vector2.Zero, rc * 1.05f, MathF.PI / sides);
-        g.Cap(drum, Vector2.Zero, z2, -1f, k.Dark);
-        g.Loft(drum, z2, drum, z2 + 0.3f * (housing - z2), Vector2.Zero, k.Frame, 1f);
-        var zb0 = z2 + 0.3f * (housing - z2);
-        var zb1 = z2 + 0.65f * (housing - z2);
-        g.Annulus(band2, drum, Vector2.Zero, zb0, -1f, k.Accent);
-        g.Loft(band2, zb0, band2, zb1, Vector2.Zero, k.Accent, 1f);
-        g.Annulus(band2, drum, Vector2.Zero, zb1, 1f, k.Accent);
-        g.Loft(drum, zb1, drum, housing, Vector2.Zero, k.Frame, 1f);
-        for (var side = -1; side <= 1; side += 2)
-            k.Light(new Vector3(0f, side * rc * 1.05f, 0.5f * (zb0 + zb1)), new Vector3(0f, side, 0f), 0.03f * h, k.Lamp);
-
-        // The bell: faceted rings opening from the throat, a raised cooling band at every other ring, a lip, and a lining
-        // that is dark toward the exit and lit toward the throat.
-        var bellSides = k.L.BellSides;
-        var rings = k.L.BellRings;
-        var exit = k.L.BellExit * h;
-        var throat = exit * k.L.BellThroat;
-        var wall = k.L.BellWall * h;
-        var turn = MathF.PI / bellSides;
-        Span<Vector2> ra = stackalloc Vector2[bellSides];
-        Span<Vector2> rb = stackalloc Vector2[bellSides];
-        Span<Vector2> rr = stackalloc Vector2[bellSides];
-        var length = end - housing;
-        Polygon(ra, Vector2.Zero, MathF.Min(throat + wall, rc), turn);
-        g.Annulus(drum, ra, Vector2.Zero, housing, 1f, k.Frame);
-        for (var r = 0; r < rings; r++)
-        {
-            var t0 = (float)r / rings;
-            var t1 = (float)(r + 1) / rings;
-            Polygon(ra, Vector2.Zero, Bell(throat, exit, k.L.BellCurve, t0) + wall, turn);
-            Polygon(rb, Vector2.Zero, Bell(throat, exit, k.L.BellCurve, t1) + wall, turn);
-            g.Loft(ra, housing + length * t0, rb, housing + length * t1, Vector2.Zero, k.FrameDark, 1f);
-            if (r % 2 == 1 && r < rings - 1)
+            var a = (float)j / l.BellRings;
+            var b = (j + 1f) / l.BellRings;
+            var z0 = float.Lerp(root, end, a);
+            var z1 = float.Lerp(root, end, b);
+            Polygon(aRing, Vector2.Zero, Radius(a), 0);
+            Polygon(bRing, Vector2.Zero, Radius(b), 0);
+            // The liner has one luminous cooling slot two courses back from the rim.
+            if (j == l.BellRings - 2)
             {
-                var radius = Bell(throat, exit, k.L.BellCurve, t1) + wall;
-                var bandHalf = 0.025f * h;
-                Polygon(rr, Vector2.Zero, radius + 0.025f * h, turn);
-                Polygon(rb, Vector2.Zero, Bell(throat, exit, k.L.BellCurve, t1 - bandHalf / length) + wall, turn);
-                g.Annulus(rr, rb, Vector2.Zero, housing + length * t1 - bandHalf, -1f, k.Frame);
-                g.Loft(rr, housing + length * t1 - bandHalf, rr, housing + length * t1 + bandHalf, Vector2.Zero, k.Frame, 1f);
-                Polygon(rb, Vector2.Zero, Bell(throat, exit, k.L.BellCurve, MathF.Min(1f, t1 + bandHalf / length)) + wall, turn);
-                g.Annulus(rr, rb, Vector2.Zero, housing + length * t1 + bandHalf, 1f, k.Frame);
+                Polygon(slot, Vector2.Zero, float.Lerp(Radius(a), Radius(b), 1 - l.CoolingSlot), 0);
+                var seat = float.Lerp(z0, z1, 1 - l.CoolingSlot);
+                g.Loft(aRing, z0, slot, seat, Vector2.Zero, k.FrameDark, -1);
+                g.Loft(slot, seat, bRing, z1, Vector2.Zero, k.ThroatHot, -1);
             }
+            else
+                g.Loft(aRing, z0, bRing, z1, Vector2.Zero, a < l.GlowReach ? k.Throat : k.Glass, -1);
+            Polygon(aRing, Vector2.Zero, Radius(a) + wall, 0);
+            Polygon(bRing, Vector2.Zero, Radius(b) + wall, 0);
+            g.Loft(aRing, z0, bRing, z1, Vector2.Zero, j % 2 == 0 ? k.Alt : k.FrameDark, 1);
+            var outer = MathF.Min(.95f * h, Radius(b) + 1.92f * wall);
+            Polygon(aRing, Vector2.Zero, outer, 0);
+            var back = z1 - .19f * (z1 - z0);
+            g.Loft(aRing, back, aRing, z1, Vector2.Zero, j == l.BellRings - 1 ? k.Hull : k.Frame, 1);
+            Polygon(bRing, Vector2.Zero, float.Lerp(Radius(a), Radius(b), .81f) + wall, 0);
+            g.Annulus(aRing, bRing, Vector2.Zero, back, -1, k.Frame);
+            Polygon(bRing, Vector2.Zero, Radius(b) + (j == l.BellRings - 1 ? 0 : wall), 0);
+            g.Annulus(aRing, bRing, Vector2.Zero, z1, 1, j == l.BellRings - 1 ? k.TankBand : k.Frame);
         }
-        Polygon(ra, Vector2.Zero, exit + wall, turn);
-        Polygon(rb, Vector2.Zero, exit, turn);
-        g.Annulus(ra, rb, Vector2.Zero, end, 1f, k.Frame);
-        var reach = k.L.GlowReach;
-        Polygon(ra, Vector2.Zero, Bell(throat * 0.7f, exit, k.L.BellCurve, reach), turn);
-        g.Loft(ra, housing + length * reach, rb, end, Vector2.Zero, Tag(0.08f), -1f);
-        Polygon(rb, Vector2.Zero, Bell(throat * 0.7f, exit, k.L.BellCurve, 0.05f), turn);
-        g.Loft(rb, housing + length * 0.05f, ra, housing + length * reach, Vector2.Zero, k.Throat, -1f);
-        g.Cap(rb, Vector2.Zero, housing + length * 0.05f, 1f, k.ThroatHot);
     }
 
-    // A thruster block: a bolted base plate, a neck, a chamfered head with a hazard-striped top and a lamp, and a small
-    // bell out of each of its four sides.
+    // Four transverse jets and a larger outward jet on a short manifold.
     private static void BuildThrusterBlock(ShipKit k, in ResolvedPart part)
     {
-        var box = part.Box(0);
-        var t = MathF.Min(box.Max.X, box.Max.Y) / 1000f;
-        var d = box.Max.Z / 1000f;
-        var g = k.Space;
-        Span<Vector2> plate = stackalloc Vector2[8];
-        Span<Vector2> plateTop = stackalloc Vector2[8];
-        Span<Vector2> neck = stackalloc Vector2[8];
-        Span<Vector2> head = stackalloc Vector2[8];
-        Span<Vector2> headTop = stackalloc Vector2[8];
-        Octagon(plate, 0.95f * t, 0.95f * t, 0.25f * t);
-        Octagon(plateTop, 0.88f * t, 0.88f * t, 0.22f * t);
-        Octagon(neck, 0.42f * t, 0.42f * t, 0.1f * t);
-        var b = k.L.ThrusterBody * t;
-        Octagon(head, b, b, 0.3f * b);
-        Octagon(headTop, 0.86f * b, 0.86f * b, 0.3f * 0.86f * b);
-        var zp = 0.12f * d;
-        var zn = 0.32f * d;
-        var zh = 0.9f * d;
-        g.Cap(plate, Vector2.Zero, 0f, -1f, k.Dark);
-        g.Loft(plate, 0f, plate, 0.7f * zp, Vector2.Zero, k.Alt, 1f);
-        g.Loft(plate, 0.7f * zp, plateTop, zp, Vector2.Zero, k.Alt, 1f);
-        g.Annulus(plateTop, neck, Vector2.Zero, zp, 1f, k.Alt);
-        g.Loft(neck, zp, neck, zn, Vector2.Zero, k.FrameDark, 1f);
-        g.Annulus(head, neck, Vector2.Zero, zn, -1f, k.Dark);
-        g.Loft(head, zn, head, zh - 0.08f * d, Vector2.Zero, k.Hull, 1f);
-        g.Loft(head, zh - 0.08f * d, headTop, zh, Vector2.Zero, k.Hull, 1f);
-        g.Cap(headTop, Vector2.Zero, zh, 1f, k.Hull);
-        var top = Vector3.UnitZ;
-        k.Stripes(new Vector3(-0.7f * b, -0.7f * b, zh), new Vector3(0.7f * b, -0.7f * b, zh), new Vector3(0.7f * b, -0.35f * b, zh),
-            new Vector3(-0.7f * b, -0.35f * b, zh), top, 0.004f * t, 5);
-        k.Light(new Vector3(0.35f * b, 0.4f * b, zh), top, 0.08f * t, k.Lamp);
-        for (var c = 0; c < 4; c++)
-            k.Bolt(new Vector3(plateTop[2 * c] * 0.86f, zp), top, 0.06f * t, k.FrameDark);
-
-        // A nozzle out of each side of the head: a collar and a short bell, its lining dark.
-        var rn = k.L.ThrusterNozzle * t;
-        var zm = 0.5f * (zn + zh);
-        Span<Vector2> collar = stackalloc Vector2[8];
-        Span<Vector2> exitRing = stackalloc Vector2[10];
-        Span<Vector2> throatRing = stackalloc Vector2[10];
-        Span<Vector2> lining = stackalloc Vector2[10];
-        Polygon(collar, Vector2.Zero, 0.55f * rn, MathF.PI / 8f);
-        Polygon(throatRing, Vector2.Zero, 0.45f * rn, 0f);
-        Polygon(exitRing, Vector2.Zero, rn, 0f);
-        Polygon(lining, Vector2.Zero, 0.86f * rn, 0f);
-        for (var n = 0; n < 4; n++)
+        var h = part.Box(0).Max.X / 1000f;
+        var end = Reach(part, out _);
+        var head = k.L.ThrusterBody * h;
+        var exit = k.L.ThrusterNozzle * h;
+        Case(k, 0, 0, h, h, 0, .21f * end, k.Alt, .32f * h);
+        Case(k, 0, 0, .77f * h, .77f * h, .21f * end, .31f * end, k.Accent, .21f * h);
+        Case(k, 0, 0, head, head, .31f * end, .8f * end, k.Hull, .19f * h);
+        Span<Vector2> lip = stackalloc Vector2[8];
+        Span<Vector2> baseRing = stackalloc Vector2[8];
+        for (int i = 0; i < 5; i++)
         {
-            var dir = n switch { 0 => Vector3.UnitX, 1 => Vector3.UnitY, 2 => -Vector3.UnitX, _ => -Vector3.UnitY };
-            var start = new Vector3(0f, 0f, zm) + dir * (0.95f * b);
-            var neckEnd = start + dir * (0.12f * t);
-            var mouth = new Vector3(0f, 0f, zm) + dir * (0.98f * t);
-            var up = MathF.Abs(dir.Y) > 0.5f ? Vector3.UnitZ : Vector3.UnitY;
-            k.Prism(start, neckEnd, up, collar, collar, k.FrameDark, false, false);
-            k.Prism(neckEnd, mouth, up, throatRing, exitRing, k.Frame, true, false);
-            var along = mouth - neckEnd;
-            k.Prism(mouth, mouth - along * 0.7f, up, lining, lining, Tag(0.05f), false, true);
-            var lipFrame = new Geometry(k.V, k.I, new Frame(mouth, dir, Vector3.Normalize(Vector3.Cross(up, dir)), Vector3.Cross(dir, Vector3.Normalize(Vector3.Cross(up, dir))), 0f));
-            lipFrame.Annulus(exitRing, lining, Vector2.Zero, 0f, 1f, k.Frame);
+            var n = i == 4 ? Vector3.UnitZ : Cardinal(i);
+            var u = i == 4 ? Vector3.UnitX : Cardinal(i + 1);
+            var centre = i == 4 ? end * n : Vector3.UnitZ * (.56f * end) + n * h;
+            var reach = i == 4 ? .2f * end : h - head;
+            var radius = i == 4 ? 1.6f * exit : exit;
+            var g = new Geometry(k.V, k.I, new Frame(centre, n, u, Vector3.Cross(n, u), reach));
+            Polygon(baseRing, Vector2.Zero, .62f * radius, 0);
+            Polygon(lip, Vector2.Zero, radius, 0);
+            g.Loft(baseRing, 0, lip, reach, Vector2.Zero, k.Frame, 1);
+            Polygon(baseRing, Vector2.Zero, .79f * radius, 0);
+            g.Annulus(lip, baseRing, Vector2.Zero, reach, 1, k.TankBand);
+            Polygon(lip, Vector2.Zero, .42f * radius, 0);
+            g.Loft(lip, .1f * reach, baseRing, reach, Vector2.Zero, k.Dark, -1);
+            g.Cap(lip, Vector2.Zero, .1f * reach, 1, k.Window);
         }
     }
 
-    // A tank: a plate at each end, vessels between them (one, or a cluster of two by two), each with domed ends, a neck
-    // into each plate, clamp bands at every step and a painted band round its middle; longerons and a ring frame at
-    // every step hold them.
+    // Pressure bottles in an open cradle. The heads neck down to painted bosses.
+    // Each length step buys a set of retaining straps and a tie on each side rail.
     private static void BuildShipTank(ShipKit k, in ResolvedPart part, int across)
     {
         var h = k.H;
-        var length = part.LengthMm / 1000f;
-        var step = (part.Definition.Length?.StepMm ?? 1000) / 1000f;
         var f = h * k.L.Flange;
-        k.Flange(0f, f, 0f, true);
-        k.Flange(length - f, length, length, true);
-        var body = k.Body;
-        var cell = body / across;
-        var radius = k.L.Vessel * cell;
-        var sides = across == 1 ? 20 : 14;
-        var gap = 0.1f * h;
-        var za = f + gap;
-        var zb = length - f - gap;
-        var dome = MathF.Min(0.6f * radius, 0.3f * (zb - za));
-        Span<Vector2> ring = stackalloc Vector2[sides];
-        Span<Vector2> next = stackalloc Vector2[sides];
-        Span<Vector2> clamp = stackalloc Vector2[sides];
+        var length = part.LengthMm / 1000f;
+        var cell = h / across;
+        var radius = cell * k.L.Vessel;
+        var cap = MathF.Min(.48f * radius, .19f * (length - 2 * f));
+        Couplers(k, length, true);
+        var rings = k.L.BandsPerStep * part.Steps;
         var g = k.Space;
-        for (var i = 0; i < across; i++)
-        {
-            for (var j = 0; j < across; j++)
+        Span<Vector2> shell = stackalloc Vector2[12];
+        Span<Vector2> head = stackalloc Vector2[12];
+        Span<Vector2> boss = stackalloc Vector2[12];
+        for (int x = 0; x < across; x++)
+            for (int y = 0; y < across; y++)
             {
-                var centre = new Vector2((2 * i + 1 - across) * cell, (2 * j + 1 - across) * cell);
-                // Domes: rings of an ellipse at each end.
-                const int domeRings = 4;
-                for (var end = 0; end < 2; end++)
+                var centre = new Vector2((2 * x + 1) * cell - h, (2 * y + 1) * cell - h);
+                Polygon(shell, centre, radius, 0);
+                Polygon(head, centre, .8f * radius, 0);
+                Polygon(boss, centre, .41f * radius, 0);
+                for (int side = -1; side <= 1; side += 2)
                 {
-                    var sign = end == 0 ? -1f : 1f;
-                    var zEdge = end == 0 ? za + dome : zb - dome;
-                    for (var r = 0; r < domeRings; r++)
-                    {
-                        var a0 = r * MathF.PI / 2f / domeRings;
-                        var a1 = (r + 1) * MathF.PI / 2f / domeRings;
-                        Polygon(ring, centre, radius * MathF.Cos(a0), MathF.PI / sides);
-                        Polygon(next, centre, MathF.Max(radius * MathF.Cos(a1), 1e-3f), MathF.PI / sides);
-                        var z0 = zEdge + sign * dome * MathF.Sin(a0);
-                        var z1 = zEdge + sign * dome * MathF.Sin(a1);
-                        if (r == domeRings - 1)
-                            g.Cap(ring, centre, z0, sign, k.Tank);
-                        else
-                            g.Loft(ring, z0, next, z1, centre, k.Tank, 1f);
-                    }
-                    k.Pipe(new Vector3(centre, end == 0 ? f : zb - 0.05f * dome), new Vector3(centre, end == 0 ? za + 0.05f * dome : length - f), 0.14f * radius, k.FrameDark, 8, false);
+                    var z = side < 0 ? f : length - f;
+                    var dz = -side * cap;
+                    g.Loft(boss, z, head, z + .42f * dz, centre, k.Alt, 1);
+                    g.Loft(head, z + .42f * dz, shell, z + dz, centre, k.TankBand, 1);
                 }
-                // The cylinder, its middle band painted and clamp bands at every step.
-                Polygon(ring, centre, radius, MathF.PI / sides);
-                Polygon(clamp, centre, radius + 0.022f * h, MathF.PI / sides);
-                var c0 = za + dome;
-                var c1 = zb - dome;
-                var mid = 0.5f * (c0 + c1);
-                var bands = part.Steps * k.L.BandsPerStep;
-                var bw = k.L.Band * h * 0.5f;
-                // The painted band lies between the two clamp bands nearest the middle (there are always an even number).
-                var stripe = MathF.Max(MathF.Min(0.08f * h, 0.5f * (c1 - c0) / bands - 2f * bw), 0.2f * bw);
-                g.Loft(ring, c0, ring, mid - stripe, centre, k.Tank, 1f);
-                g.Loft(ring, mid - stripe, ring, mid + stripe, centre, k.TankBand, 1f);
-                g.Loft(ring, mid + stripe, ring, c1, centre, k.Tank, 1f);
-                for (var n = 0; n < bands; n++)
+                // Split the skin at the straps, so there is no hidden skin beneath them.
+                var start = f + cap;
+                var span = length - 2 * start;
+                var previous = start;
+                Polygon(head, centre, radius + .034f * cell, 0);
+                for (int j = 0; j < rings; j++)
                 {
-                    var z = c0 + (n + 0.5f) * (c1 - c0) / bands;
-                    g.Annulus(clamp, ring, centre, z - bw, -1f, k.Frame);
-                    g.Loft(clamp, z - bw, clamp, z + bw, centre, k.Frame, 1f);
-                    g.Annulus(clamp, ring, centre, z + bw, 1f, k.Frame);
+                    var z = start + span * ((j + .5f) / rings);
+                    var w = MathF.Min(.5f * k.L.Band * cell, .32f * span / rings);
+                    g.Loft(shell, previous, shell, z - w, centre, k.Tank, 1);
+                    g.Annulus(head, shell, centre, z - w, -1, k.Frame);
+                    g.Loft(head, z - w, head, z + w, centre, j % 2 == 0 ? k.Alt : k.TankBand, 1);
+                    g.Annulus(head, shell, centre, z + w, 1, k.Frame);
+                    previous = z + w;
                 }
+                g.Loft(shell, previous, shell, length - start, centre, k.Tank, 1);
+            }
+
+        for (int i = 0; i < 4; i++)
+        {
+            var n = Cardinal(i);
+            var p = n * (.90f * h);
+            k.Bar(p + Vector3.UnitZ * f, p + Vector3.UnitZ * (length - f), n, .093f * h, .069f * h, k.Alt, false);
+            k.Pipe(1.078f * p + Vector3.UnitZ * f, 1.078f * p + Vector3.UnitZ * (length - f), .029f * h, k.TankBand);
+            for (int j = 0; j < part.Steps; j++)
+            {
+                var at = p + Vector3.UnitZ * (length * (j + .5f) / part.Steps);
+                k.Bar(at - n * (.18f * h), at + n * (.091f * h), Vector3.UnitZ, .157f * h, .057f * h, k.Hull);
             }
         }
-
-        // Longerons: at the corners round one vessel, at the middle of each side round a cluster.
-        var lw = k.L.Longeron * h;
-        Span<Vector2> spots = stackalloc Vector2[4];
-        if (across % 2 == 1)
-        {
-            var a = 0.72f * body;
-            spots[0] = new(a, a); spots[1] = new(-a, a); spots[2] = new(-a, -a); spots[3] = new(a, -a);
-        }
-        else
-        {
-            var a = body - 1.4f * lw;
-            spots[0] = new(a, 0f); spots[1] = new(0f, a); spots[2] = new(-a, 0f); spots[3] = new(0f, -a);
-        }
-        foreach (var spot in spots)
-            k.Bar(new Vector3(spot, f), new Vector3(spot, length - f), Vector3.UnitZ, lw, lw, k.Frame, false);
-        Span<Vector2> outer = stackalloc Vector2[8];
-        Span<Vector2> inner = stackalloc Vector2[8];
-        k.Outline(outer, 0.97f * body);
-        k.Outline(inner, 0.97f * body - 0.06f * h);
-        var hw = 0.03f * h;
-        for (var i = 1; i < part.Steps; i++)
-        {
-            var z = i * step;
-            g.Loft(outer, z - hw, outer, z + hw, Vector2.Zero, k.FrameDark, 1f);
-            g.Loft(inner, z - hw, inner, z + hw, Vector2.Zero, k.FrameDark, -1f);
-            g.Annulus(outer, inner, Vector2.Zero, z - hw, -1f, k.FrameDark);
-            g.Annulus(outer, inner, Vector2.Zero, z + hw, 1f, k.FrameDark);
-        }
-        if (across % 2 == 0)
-            k.Pipe(new Vector3(0f, 0f, f), new Vector3(0f, 0f, length - f), 0.08f * h, k.Accent, 8);
     }
 
-    // A service bay: a closed hull below, open above between hazard-striped coamings, a deck inside with a cradle for
-    // every slot (corner brackets, a docking socket and a lamp), beams across the opening and lamps inside its walls.
-    private static void BuildServiceBay(ShipKit k, in ResolvedPart part, IReadOnlyDictionary<string, PartSize> sizes)
+    // Open module well. Slot centres come from the deck nodes. The widest layout shares
+    // its socket with the narrow layout, with the additional sockets visible on either side.
+    private static void BuildServiceBay(ShipKit k, in ResolvedPart part)
     {
         var h = k.H;
-        var length = Reach(part, out _);
         var f = h * k.L.Flange;
-        k.Flange(0f, f, 0f, true);
-        k.Flange(length - f, length, length, true);
-        var body = k.Body;
-        var wall = k.L.BayWall * h;
-        Span<Vector2> outer = stackalloc Vector2[8];
-        Span<Vector2> inner = stackalloc Vector2[8];
-        k.Outline(outer, body);
-        k.Outline(inner, body - wall);
-        // Faces 0, 1 and 2 (the top and its chamfers) are open.
-        Span<float> bases = [0f, 0f, 0f, k.Dark, k.Dark, k.Dark, k.Dark, k.Dark];
-        Span<float> panels = [0f, 0f, 0f, k.Hull, k.Alt, k.Dark, k.Alt, k.Hull];
-        Span<float> insideBase = [0f, 0f, 0f, k.FrameDark, k.FrameDark, k.FrameDark, k.FrameDark, k.FrameDark];
-        Span<float> none = [0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f];
-        var segments = Math.Max(2, (int)MathF.Round((length - 2f * f) / h));
-        k.Panels(outer, f, outer, length - f, segments, bases, panels, 9);
-        k.Panels(inner, f, inner, length - f, 1, insideBase, none, 0, -1f);
-        // The coamings: the walls' top edges, striped.
-        for (var e = 0; e < 2; e++)
-        {
-            var p = e == 0 ? 0 : 3;
-            var o = outer[p];
-            var i = inner[p];
-            var normal = Vector3.Normalize(new Vector3(e == 0 ? -1f : 1f, 1f, 0f) * new Vector3(0.3f, 1f, 0f));
-            var count = Math.Max(4, (int)MathF.Round((length - 2f * f) / (0.18f * h)));
-            k.Face(new Vector3(o, f), new Vector3(o, length - f), new Vector3(i, length - f), new Vector3(i, f), Vector3.UnitY, k.Dark);
-            k.Stripes(new Vector3(i, f + 0.02f * h), new Vector3(i, length - f - 0.02f * h), new Vector3(o, length - f - 0.02f * h), new Vector3(o, f + 0.02f * h),
-                normal.Y > 0 ? Vector3.UnitY : normal, 0.004f * h, count);
-        }
-
-        // The deck, at the slots' height, from wall to wall.
-        var deck = float.NaN;
-        for (var n = 0; n < part.Definition.Nodes.Length; n++)
-            if (part.Definition.Nodes[n].Kind == PartJoin.Slot)
-                deck = part.Node(n).At.Y / 1000f;
-        if (float.IsNaN(deck))
-            deck = -0.6f * h;
-        var iw = body - wall;
-        var deckHalf = MathF.Min(iw, 2f * iw - k.Cut(iw) - MathF.Abs(deck));
-        Slab(k.V, k.I, new Vector3(0f, deck - 0.03f * h, 0.5f * length), new Vector3(deckHalf, 0.03f * h, 0.5f * length - f), k.Alt);
-        // Rails along the deck's edges.
-        for (var side = -1; side <= 1; side += 2)
-            Slab(k.V, k.I, new Vector3(side * 0.9f * deckHalf, deck + 0.02f * h, 0.5f * length), new Vector3(0.025f * h, 0.02f * h, 0.5f * length - f), k.Frame);
-
-        Span<Vector2> socket = stackalloc Vector2[8];
-        Span<Vector2> socketTop = stackalloc Vector2[8];
-        // A cradle for every slot: brackets at its corners as high as its class is wide, a socket and a lamp.
-        for (var n = 0; n < part.Definition.Nodes.Length; n++)
-        {
-            var node = part.Node(n);
-            if (node.Kind != PartJoin.Slot)
-                continue;
-            var width = sizes[node.Size].WidthMm / 1000f;
-            var half = MathF.Min(0.38f * width, 0.8f * deckHalf);
-            var at = new Vector3(node.At.X, node.At.Y, node.At.Z) / 1000f;
-            var high = 0.035f * width;
-            var arm = 0.22f * half;
-            var thick = 0.03f * width;
-            for (var c = 0; c < 4; c++)
-            {
-                var sx = c is 0 or 3 ? 1f : -1f;
-                var sz = c < 2 ? 1f : -1f;
-                var corner = at + new Vector3(sx * half, 0f, sz * half);
-                Slab(k.V, k.I, corner + new Vector3(-sx * arm * 0.5f, 0.5f * high, -sz * thick * 0.5f), new Vector3(arm * 0.5f, 0.5f * high, thick * 0.5f), k.Accent);
-                Slab(k.V, k.I, corner + new Vector3(-sx * thick * 0.5f, 0.5f * high, -sz * (arm * 0.5f + thick)), new Vector3(thick * 0.5f, 0.5f * high, arm * 0.5f - thick * 0.5f), k.Accent);
-            }
-            Polygon(socket, Vector2.Zero, 0.07f * width, MathF.PI / 8f);
-            Polygon(socketTop, Vector2.Zero, 0.05f * width, MathF.PI / 8f);
-            k.Prism(at, at + new Vector3(0f, 0.6f * high, 0f), Vector3.UnitZ, socket, socketTop, k.Dark, false, true);
-            k.Light(at + new Vector3(0f, 0.6f * high, 0f), Vector3.UnitY, 0.015f * width, k.LampDim);
-        }
-
-        // Beams across the opening, following the outline over the top.
-        var beams = Math.Max(1, segments - 1);
-        for (var bIndex = 1; bIndex <= beams; bIndex++)
-        {
-            var z = f + bIndex * (length - 2f * f) / (beams + 1);
-            for (var p = 0; p < 3; p++)
-            {
-                var from = new Vector3(outer[p], z);
-                var to = new Vector3(outer[p + 1], z);
-                var outward = Vector3.Normalize(new Vector3(0.5f * (outer[p] + outer[p + 1]), 0f));
-                k.Bar(from - outward * (0.5f * wall), to - outward * (0.5f * wall), outward, 0.03f * h, 0.5f * wall, k.Frame);
-            }
-        }
-        // Lamps high inside each wall.
+        var end = Reach(part, out _);
+        var wall = h * k.L.BayWall;
+        Couplers(k, end, true);
+        // High on the end walls, two rows of work lights above the lifting limits.
         for (var side = -1; side <= 1; side += 2)
         {
-            for (var n = 0; n < segments; n++)
+            var z = side < 0 ? f : end - f;
+            var inward = -side * Vector3.UnitZ;
+            var at = new Vector3(0, .784f * h, z);
+            Cover(k, at, .54f * h * Vector3.UnitX, .139f * h * Vector3.UnitY, inward, k.Alt);
+            for (int lamp = -1; lamp <= 1; lamp += 2)
             {
-                var z = f + (n + 0.5f) * (length - 2f * f) / segments;
-                k.Light(new Vector3(side * iw, 0.35f * iw, z), new Vector3(-side, 0f, 0f), 0.025f * h, k.Lamp);
+                var light = at + .282f * lamp * h * Vector3.UnitX + k.Lift * inward;
+                k.Bar(light - .178f * h * Vector3.UnitX, light + .178f * h * Vector3.UnitX, Vector3.UnitY, .021f * h, .037f * h, k.Lamp);
             }
+            var line = new Vector3(0, .531f * h, z);
+            var u = .47f * h * Vector3.UnitX;
+            var v = .049f * h * Vector3.UnitY;
+            k.Stripes(line - u - v, line + u - v, line + u + v, line - u + v, inward, k.Lift / 4, 9);
+        }
+        var deck = 0f;
+        for (int i = 0; i < part.Definition.Nodes.Length; i++)
+        {
+            var slot = part.Node(i);
+            if (slot.Kind != PartJoin.Slot) continue;
+            deck = slot.At.Y / 1000f;
+            var z = slot.At.Z / 1000f;
+            Case(k, 0, deck - .019f * h, .42f * h, .019f * h, z - .222f * h, z + .222f * h, k.Frame);
+            Case(k, 0, deck - .01f * h, .34f * h, .018f * h, z - .168f * h, z + .168f * h, k.Dark);
+            for (int pin = -2; pin <= 2; pin++)
+                Case(k, .125f * pin * h, deck, .032f * h, .022f * h, z - .085f * h, z + .085f * h, k.TankBand);
+        }
+        Case(k, 0, deck - .188f * h, .857f * h, .16f * h, f, end - f, k.Alt, .14f * h, caps: false);
+        for (int i = -1; i <= 1; i += 2)
+        {
+            var x = i * h;
+            var inner = k.Body - wall;
+            Case(k, i * (k.Body - wall / 2), -.082f * h, wall / 2, .694f * h, f, end - f, k.Dark, caps: false);
+            Case(k, i * (k.Body - wall), .608f * h, .115f * h, .084f * h, f, end - f, k.Hull, .04f * h, caps: false);
+            Case(k, .562f * x, deck, .039f * h, .052f * h, f, end - f, k.Frame, caps: false);
+            Case(k, i * inner, .45f * h, .03f * h, .029f * h, .19f * end, .81f * end, k.Lamp);
+            Case(k, .86f * x, -.56f * h, .11f * h, .14f * h, f, end - f, k.Hull, .065f * h, caps: false);
+            for (int j = 0; j < 4; j++)
+            {
+                var z = f + (j + .5f) * (end - 2 * f) / 4;
+                var dz = .113f * (end - 2 * f);
+                Cover(k, new(i * k.Body, .029f * h, z), Vector3.UnitY * (.52f * h), Vector3.UnitZ * dz, i * Vector3.UnitX, k.Alt);
+                Case(k, i * inner, .005f * h, .046f * h, .33f * h, z - .047f * h, z + .047f * h, k.Frame);
+                Case(k, i * inner, .591f * h, .126f * h, .125f * h, z - .059f * h, z + .059f * h, k.Accent, .038f * h);
+            }
+            for (int side = -1; side <= 1; side += 2)
+            {
+                var z = side < 0 ? f : end - f;
+                k.Bar(new(.74f * x, .641f * h, z), new(.74f * x, .88f * h, z - .116f * side * h), Vector3.UnitX, .043f * h, .046f * h, k.TankBand);
+            }
+            k.Bar(new(.74f * x, .88f * h, f + .10f * h), new(.74f * x, .88f * h, end - f - .10f * h), Vector3.UnitY, .044f * h, .04f * h, k.TankBand);
         }
     }
 }

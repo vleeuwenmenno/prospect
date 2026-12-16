@@ -192,8 +192,8 @@ public sealed class ShipPartModelTests
             var path = Path.Combine(folder.FullName, "ship_parts.json");
             File.WriteAllText(path, text);
             ShipPartLook.Load(path);
-            // A chamfer that eats the outline, a colour past one, a bell wider than its box, and a broken file.
-            foreach (var (from, to) in new[] { ("\"chamfer\": 0.3", "\"chamfer\": 0.8"), ("\"accent\": [0.80", "\"accent\": [1.80"), ("\"bellExit\": 0.86", "\"bellExit\": 0.99"), ("{", "[") })
+            // A chamfer that eats the outline, a colour past one, a bell wider than its box, an oversized cooling slot and a broken file.
+            foreach (var (from, to) in new[] { ("\"chamfer\": 0.3", "\"chamfer\": 0.8"), ("\"accent\": [0.80", "\"accent\": [1.80"), ("\"bellExit\": 0.86", "\"bellExit\": 0.99"), ("\"coolingSlot\": 0.28", "\"coolingSlot\": 1.2"), ("{", "[") })
             {
                 Assert.Contains(from, text);
                 File.WriteAllText(path, ReplaceFirst(text, from, to));
