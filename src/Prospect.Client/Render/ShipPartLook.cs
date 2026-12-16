@@ -47,7 +47,7 @@ internal sealed class ShipPartLook
     /// <summary>Hull panels.</summary>
     public float[] Hull { get; set; } = [0.25f, 0.25f, 0.24f];
 
-    /// <summary>The second hull panel colour: chamfers and every so many panels.</summary>
+    /// <summary>The contrasting paint on the frames, rails and mountings.</summary>
     public float[] HullAlt { get; set; } = [0.4f, 0.385f, 0.35f];
 
     /// <summary>The body under the panels, interiors, chins and frames' dark parts.</summary>
@@ -68,7 +68,7 @@ internal sealed class ShipPartLook
     /// <summary>The paint of a tank's vessels.</summary>
     public float[] Tank { get; set; } = [0.66f, 0.63f, 0.56f];
 
-    /// <summary>The band round each tank vessel's middle.</summary>
+    /// <summary>Safety paint on vessel shoulders and alternate straps.</summary>
     public float[] TankBand { get; set; } = [0.8f, 0.24f, 0.02f];
 
     /// <summary>Lights: the port and starboard running lights, lamps, the cockpit's lit strip, an engine's throat.</summary>
@@ -86,10 +86,10 @@ internal sealed class ShipPartLook
     /// <summary>See <see cref="NavPort"/>.</summary>
     public float[] Throat { get; set; } = [1f, 0.5f, 0.16f];
 
-    /// <summary>The share of a cockpit's cabin taken by the sloped canopy in front of it.</summary>
+    /// <summary>The fraction of the cabin behind the glazing.</summary>
     public float Canopy { get; set; } = 0.42f;
 
-    /// <summary>The share of a cockpit's nose before its blunt chin.</summary>
+    /// <summary>The fraction of the nose ahead of the windscreen sill.</summary>
     public float Nose { get; set; } = 0.62f;
 
     /// <summary>A main engine's bell: its exit radius (with its wall, within the bell's box), and its throat in exit radii.</summary>
@@ -113,6 +113,9 @@ internal sealed class ShipPartLook
     /// <summary>The share of the bell's length from its throat that is lit.</summary>
     public float GlowReach { get; set; } = 0.3f;
 
+    /// <summary>Width of the luminous cooling slot as a fraction of the penultimate bell ring.</summary>
+    public float CoolingSlot { get; set; } = .28f;
+
     /// <summary>The radius of the ring the bell hangs from.</summary>
     public float Collar { get; set; } = 0.48f;
 
@@ -134,7 +137,7 @@ internal sealed class ShipPartLook
     /// <summary>Vessels across a tank of each size class: 1 is one vessel, 2 a cluster of two by two.</summary>
     public Dictionary<string, int> TankAcross { get; set; } = new() { ["S"] = 1, ["M"] = 2 };
 
-    /// <summary>Clamp bands round each vessel for every step of the tank's length (0, 2 or 4: even, so the painted band falls between two), and their width.</summary>
+    /// <summary>Clamp bands round each vessel for every step of the tank's length (pairs of contrasting colours), and their width in cell radii.</summary>
     public int BandsPerStep { get; set; } = 2;
 
     /// <summary>See <see cref="BandsPerStep"/>.</summary>
@@ -187,7 +190,7 @@ internal sealed class ShipPartLook
             throw new InvalidDataException("ship_parts.json: canopy and nose must be shares from 0.1 to 0.9.");
         if (!(Within(BellExit, 0.3f, 0.95f) && Within(BellWall, 0.005f, 0.1f) && BellExit + BellWall <= 0.95f
             && Within(BellThroat, 0.15f, 0.8f) && Within(BellCurve, 1f, 4f) && BellSides is >= 8 and <= 48 && BellRings is >= 1 and <= 16
-            && Within(GlowReach, 0.05f, 0.9f) && Within(Collar, BellExit * BellThroat, 0.8f)))
+            && Within(CoolingSlot, .05f, .8f) && Within(GlowReach, 0.05f, 0.9f) && Within(Collar, BellExit * BellThroat, 0.8f)))
             throw new InvalidDataException("ship_parts.json: a bell figure is out of range (the bell and its wall must fit its box, the collar must hold the throat).");
         if (!(Within(Longeron, 0.01f, 0.15f) && Within(Brace, 0.005f, Longeron) && Within(FrameAt, 0.3f, 0.8f) && Within(Conduit, 0.01f, 0.2f)))
             throw new InvalidDataException("ship_parts.json: a truss figure is out of range (a brace is never thicker than a longeron).");

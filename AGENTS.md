@@ -1646,7 +1646,7 @@ The industrial parts of `docs/roadmap/ships-rework.md` as code-built models. Not
   client only: never put it through `Shared(...)` in `GameContent.Load` until parts are simulated), example ship
   `content/parts/prospector.json`, look `content/visuals/ship_parts.json` (`ShipPartLook`, validated; linear colours).
 - Models: `PropulsionModels.BuildShipPart` (`PropulsionModels.ShipParts.cs`, one builder a role; `ShipPartLook.Roles`
-  lists them), shared pieces in `PropulsionModels.ShipKit.cs` (outline, `Flange`/`JointFace`, `Panels`, `Plate`,
+  lists them), shared pieces in `PropulsionModels.ShipKit.cs` (outline, `Flange`/`JointFace`, `Plate`,
   `Stripes`, `Pads`). A model is a pure function of the `ResolvedPart` and the look, built on a worker.
 - Rules the tests hold (`ShipPartModelTests`): structure inside the hidden boxes, details past them by at most
   `detailMargin` times half the class width; a stack joint's plane holds only the class's outline, the same points for

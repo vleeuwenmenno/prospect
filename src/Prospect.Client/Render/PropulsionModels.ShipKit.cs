@@ -4,7 +4,7 @@ using Prospect.Game.World;
 namespace Prospect.Client.Render;
 
 // The shared pieces of the industrial ship parts (ShipPartLook): the family's chamfered-square outline, joint flanges,
-// panelled bodies, raised plates, hazard stripes, bars, pipes and the pads that carry surface-mounted parts. Everything
+// raised plates, hazard stripes, bars, pipes and the pads that carry surface-mounted parts. Everything
 // is built in the part's own space, in metres: +Z runs from its nose face toward its tail, +Y is up.
 internal static partial class PropulsionModels
 {
@@ -18,7 +18,7 @@ internal static partial class PropulsionModels
         /// <summary>Half the width of the size class, in metres.</summary>
         public readonly float H;
 
-        public readonly float Hull, Alt, Dark, Frame, FrameDark, Accent, Stripe, Glass, Tank, TankBand, Port, Starboard, Lamp, LampDim, Window, Throat, ThroatHot;
+        public readonly float Hull, Alt, Dark, Frame, FrameDark, Accent, Stripe, Glass, Tank, TankBand, Port, Starboard, Lamp, Window, Throat, ThroatHot;
 
         public ShipKit(List<MeshVertex> vertices, List<uint> indices, ShipPartLook look, float half)
         {
@@ -39,7 +39,6 @@ internal static partial class PropulsionModels
             Port = Glow(look.NavPort, 1f);
             Starboard = Glow(look.NavStarboard, 1f);
             Lamp = Glow(look.Lamp, 1f);
-            LampDim = Glow(look.Lamp, 0.45f);
             Window = Glow(look.Window, 0.55f);
             Throat = Glow(look.Throat, 0.75f);
             ThroatHot = Glow(look.Throat, 1f);
@@ -190,12 +189,26 @@ internal static partial class PropulsionModels
             var g = Space;
             var side = face == z0 ? -1f : 1f;
             var back = face == z0 ? z1 : z0;
-            g.Loft(outer, z0, outer, z1, Vector2.Zero, Frame, 1f);
+            // The seam reads as a dark gasket between the two steel clamping rings.
+            var split = float.Lerp(face, back, .28f);
+            g.Loft(outer, face, outer, split, Vector2.Zero, Stripe, 1f);
+            g.Loft(outer, split, outer, back, Vector2.Zero, Frame, 1f);
             JointFace(face, side, MathF.Abs(z1 - z0));
             if (plate)
                 g.Cap(outer, Vector2.Zero, back, -side, FrameDark);
             else
                 g.Annulus(outer, inner, Vector2.Zero, back, -side, Frame);
+            // Four lifting catches in the diagonal flats, well clear of the mating plane.
+            for (var i = 0; i < 8; i += 2)
+            {
+                var a = new Vector3(outer[i], split);
+                var b = new Vector3(outer[i + 1], split);
+                var n = Vector3.Normalize(new Vector3(a.X + b.X, a.Y + b.Y, 0));
+                var centre = (a + b) / 2 - Vector3.UnitZ * (side * .21f * MathF.Abs(back - face));
+                var t = .27f * (b - a);
+                Bar(centre - t, centre + t, n, .23f * MathF.Abs(back - face), .023f * H, Alt);
+                Bar(centre - t * .55f, centre + t * .55f, n, .27f * MathF.Abs(back - face), .031f * H, TankBand);
+            }
             if (L.BoltsPerFace == 0)
                 return;
             var normal = new Vector3(0f, 0f, -side);
@@ -252,56 +265,6 @@ internal static partial class PropulsionModels
             }
         }
 
-        /// <summary>
-        /// A body lofted between two outlines of eight points, covered in raised panels: each face split into
-        /// <paramref name="segments"/> along the axis, the darker body showing in the seams. A face whose base tag is 0
-        /// is left open; one whose panel tag is 0 is plain. Some panels of the hull paint take the second colour.
-        /// </summary>
-        public void Panels(ReadOnlySpan<Vector2> a, float za, ReadOnlySpan<Vector2> b, float zb, int segments,
-            ReadOnlySpan<float> bases, ReadOnlySpan<float> panels, int salt, float side = 1f)
-        {
-            var centre = Vector2.Zero;
-            for (var k = 0; k < 8; k++)
-                centre += a[k] + b[k];
-            centre /= 16f;
-            var seam = H * L.Seam;
-            var lift = Lift;
-            var bevel = H * L.PanelBevel;
-            for (var k = 0; k < 8; k++)
-            {
-                var k1 = (k + 1) % 8;
-                var p0 = new Vector3(a[k], za);
-                var p1 = new Vector3(a[k1], za);
-                var p2 = new Vector3(b[k1], zb);
-                var p3 = new Vector3(b[k], zb);
-                var mid = 0.25f * (p0 + p1 + p2 + p3);
-                var outward = side * new Vector3(mid.X - centre.X, mid.Y - centre.Y, 0f);
-                if (bases[k] != 0f)
-                    Face(p0, p1, p2, p3, outward, bases[k]);
-                if (panels[k] == 0f)
-                    continue;
-                var normal = Vector3.Cross(p1 - p0, p3 - p0);
-                if (normal.LengthSquared() < 1e-12f)
-                    continue;
-                normal = Vector3.Normalize(normal);
-                if (Vector3.Dot(normal, outward) < 0)
-                    normal = -normal;
-                var edge = 0.5f * (Vector3.Distance(p0, p1) + Vector3.Distance(p3, p2));
-                var run = 0.5f * (Vector3.Distance(p0, p3) + Vector3.Distance(p1, p2)) / segments;
-                if (edge < 4f * seam || run < 4f * seam)
-                    continue;
-                var sw = seam / edge;
-                for (var s = 0; s < segments; s++)
-                {
-                    var t0 = (float)s / segments + seam / (run * segments);
-                    var t1 = (float)(s + 1) / segments - seam / (run * segments);
-                    Vector3 At(float t, float w) => Vector3.Lerp(Vector3.Lerp(p0, p1, w), Vector3.Lerp(p3, p2, w), t);
-                    var tag = panels[k] == Hull && ((k * 7 + s * 3 + salt) % 5 == 0) ? Alt : panels[k];
-                    Plate(At(t0, sw), At(t0, 1f - sw), At(t1, 1f - sw), At(t1, sw), normal, lift, bevel, tag, Dark);
-                }
-            }
-        }
-
         /// <summary>A ring standing proud of a body of outline <paramref name="half"/> round the axis, from z0 to z1.</summary>
         public void Rib(float half, float z0, float z1, float tag)
         {
@@ -332,13 +295,24 @@ internal static partial class PropulsionModels
                 var hv = node.HalfV / 1000f;
                 var depth = H - Body + 2f * Lift;
                 Octagon(rect, hu, hv, 0.18f * MathF.Min(hu, hv));
-                Prism(at - z * depth, at, y, rect, rect, Alt, false, true);
+                Prism(at - z * depth, at - z * Lift, y, rect, rect, Dark, false, true);
+                Octagon(rect, .955f * hu, .955f * hv, .21f * MathF.Min(hu, hv));
+                Prism(at - z * Lift, at, y, rect, rect, Alt, false, true);
+                // Two pairs of captive locks on either side of the socket.
+                for (int u = -1; u <= 1; u += 2)
+                    for (int v = -1; v <= 1; v += 2)
+                    {
+                        var p = at + u * x * (.72f * hu) + v * y * (.44f * hv);
+                        var w = .09f * MathF.Min(hu, hv);
+                        Bar(p - x * w, p + x * w, z, w, .25f * Lift, Dark);
+                        Bar(p - x * (.65f * w), p + x * (.65f * w), z, .3f * w, .4f * Lift, Hull);
+                    }
                 // The stripes lie on the pad's face along its two edges across U, inside a margin of the patch.
-                var band = 0.16f * MathF.Min(hu, hv);
+                var band = 0.14f * MathF.Min(hu, hv);
                 var count = Math.Max(3, (int)MathF.Round(2f * hu / (2.2f * band)));
                 for (var e = -1; e <= 1; e += 2)
                 {
-                    var v0 = e * (hv - 0.12f * hv);
+                    var v0 = e * (hv - 0.15f * hv);
                     var v1 = v0 - e * band;
                     var u0 = -hu + 0.2f * hu;
                     var u1 = hu - 0.2f * hu;
