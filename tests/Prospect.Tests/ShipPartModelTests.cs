@@ -38,14 +38,16 @@ public sealed class ShipPartModelTests
 
     private static string Name(in ResolvedPart part) => $"{part.Definition.Id} {part.Definition.Size}";
 
-    [Fact]
-    public void TheShippedCatalogueAndExampleShipLoad()
+    [Theory]
+    [InlineData("prospector.json", 12)]
+    [InlineData("modules.json", 16)]
+    public void TheShippedCatalogueAndExampleShipLoad(string file, int count)
     {
         Assert.Contains(Catalog.Parts.ToArray(), p => p.Role == "cockpit");
-        var bytes = File.ReadAllBytes(AppPaths.Content("parts", "prospector.json"));
+        var bytes = File.ReadAllBytes(AppPaths.Content("parts", file));
         Assert.True(PartBytes.TryJson(Catalog, bytes, out var tree, out var error), error);
-        Assert.Equal(12, tree!.Parts.Length);
-        var ship = PartShowcase.Ship(Catalog, Look, tree, "prospector.json");
+        Assert.Equal(count, tree!.Parts.Length);
+        var ship = PartShowcase.Ship(Catalog, Look, tree, file);
         ship.Run();
         Assert.All(ship.Items, item => Assert.NotEmpty(item.Vertices));
     }
@@ -62,6 +64,82 @@ public sealed class ShipPartModelTests
             Assert.True(indices.Count >= 300, $"{Name(part)} has only {indices.Count / 3} triangles");
             Assert.Equal(0, indices.Count % 3);
             Assert.All(vertices, v => Assert.True(float.IsFinite(v.Position.X) && float.IsFinite(v.Position.Y) && float.IsFinite(v.Position.Z)));
+        }
+    }
+
+    [Theory]
+    [InlineData("S", "S", "S1")]
+    [InlineData("M", "M", "M1")]
+    [InlineData("M", "S", "S1")]
+    [InlineData("M", "S", "S2")]
+    public void EachModuleFitsTheClearVolumeOfItsSlot(string baySize, string size, string slot)
+    {
+        foreach (var role in new[] { "reactor", "battery", "gyro", "shield", "ftl" })
+        {
+            PartInstance[] parts =
+            [
+                new("cockpit", baySize),
+                new("serviceBay", baySize, 0, 0, new("tail", "nose")),
+                new(role, size, 0, 1, new(slot))
+            ];
+            Assert.True(PartRules.TryCreate(Catalog, parts, out var tree, out var error), error);
+            var ship = PartShowcase.Ship(Catalog, Look, tree!, role);
+            ship.Run();
+            var bay = ship.Items[1];
+            var module = ship.Items[2];
+            var intoBay = Quaternion.Conjugate(bay.Rotation);
+            var socket = Vector3.Transform(module.Position - bay.Position, intoBay);
+            var rotation = intoBay * module.Rotation;
+            var h = Half(bay.Part);
+            var box = bay.Part.Box(0);
+            var centre = (box.Max.Z + box.Min.Z) / 2000f;
+            // Clear from the deck to the lip, between the lifting rails and end walls.
+            // Each small socket in a pair owns only its half of the opening.
+            var low = new Vector3(slot == "S2" ? 0 : -.63f * h, socket.Y, centre - .7f * h);
+            var high = new Vector3(baySize != size && slot == "S1" ? 0 : .63f * h, h, centre + .7f * h);
+            const float Epsilon = 1e-5f;
+            foreach (var vertex in module.Vertices)
+            {
+                var p = socket + Vector3.Transform(P(vertex), rotation);
+                for (int axis = 0; axis < 3; axis++)
+                    Assert.InRange(p[axis], low[axis] - Epsilon, high[axis] + Epsilon);
+            }
+            // Even the bounding box of each bay triangle must stay out of that space.
+            for (int i = 0; i < bay.Vertices.Length; i += 3)
+            {
+                var a = P(bay.Vertices[i]);
+                var b = P(bay.Vertices[i + 1]);
+                var c = P(bay.Vertices[i + 2]);
+                var min = Vector3.Min(a, Vector3.Min(b, c));
+                var max = Vector3.Max(a, Vector3.Max(b, c));
+                bool outside = false;
+                for (int axis = 0; axis < 3; axis++)
+                    outside |= min[axis] >= high[axis] - Epsilon || max[axis] <= low[axis] + Epsilon;
+                Assert.True(outside, $"{baySize} bay triangle {i / 3} reaches into {slot} at {a}");
+            }
+        }
+    }
+
+    [Fact]
+    public void BareModulesStandOnTheirBasesAndFitTheirBoxesWithoutAMargin()
+    {
+        var built = Built();
+        var bayIndices = built.Where(p => p.Part.Definition.Role == "serviceBay").Max(p => p.Indices.Count);
+        foreach (var (part, vertices, indices) in built)
+        {
+            if (part.Definition.Module is null) continue;
+            Assert.True(indices.Count <= bayIndices, $"{Name(part)} exceeds the largest service bay triangle count");
+            var box = part.Box(0);
+            Assert.Equal(0f, vertices.Min(v => v.Position.Z));
+            foreach (var vertex in vertices)
+            {
+                var p = P(vertex) * 1000f;
+                Assert.InRange(p.X, box.Min.X, box.Max.X);
+                Assert.InRange(p.Y, box.Min.Y, box.Max.Y);
+                Assert.InRange(p.Z, box.Min.Z, box.Max.Z);
+            }
+            var sheet = PartShowcase.Sheet(Catalog, Look, part.Definition.Size, roleFilter: part.Definition.Role);
+            Assert.Same(part.Definition, Assert.Single(sheet.Items).Part.Definition);
         }
     }
 
@@ -193,7 +271,7 @@ public sealed class ShipPartModelTests
             File.WriteAllText(path, text);
             ShipPartLook.Load(path);
             // A chamfer that eats the outline, a colour past one, a bell wider than its box, an oversized cooling slot and a broken file.
-            foreach (var (from, to) in new[] { ("\"chamfer\": 0.3", "\"chamfer\": 0.8"), ("\"accent\": [0.80", "\"accent\": [1.80"), ("\"bellExit\": 0.86", "\"bellExit\": 0.99"), ("\"coolingSlot\": 0.28", "\"coolingSlot\": 1.2"), ("{", "[") })
+            foreach (var (from, to) in new[] { ("\"chamfer\": 0.3", "\"chamfer\": 0.8"), ("\"accent\": [0.80", "\"accent\": [1.80"), ("\"bellExit\": 0.86", "\"bellExit\": 0.99"), ("\"coolingSlot\": 0.28", "\"coolingSlot\": 1.2"), ("\"driveCoils\": 3", "\"driveCoils\": 0"), ("{", "[") })
             {
                 Assert.Contains(from, text);
                 File.WriteAllText(path, ReplaceFirst(text, from, to));

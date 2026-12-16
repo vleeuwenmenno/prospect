@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "parts": [
+    {"type": "cockpit", "size": "S"},
+    {"type": "serviceBay", "size": "S", "parent": 0, "join": {"on": "tail", "using": "nose"}},
+    {"type": "shield", "size": "S", "parent": 1, "join": {"on": "S1"}},
+    {"type": "thruster", "size": "S", "parent": 1, "join": {"on": "port", "using": "base", "angles": {"z": 90}}},
+    {"type": "thruster", "size": "S", "parent": 1, "join": {"on": "starboard", "using": "base", "angles": {"z": 90}}},
+    {"type": "adapter", "size": "S", "parent": 1, "join": {"on": "tail", "using": "nose"}},
+    {"type": "serviceBay", "size": "M", "parent": 5, "join": {"on": "tail", "using": "nose"}},
+    {"type": "reactor", "size": "M", "parent": 6, "join": {"on": "M1"}},
+    {"type": "ftl", "size": "M", "parent": 6, "join": {"on": "port", "using": "base", "angles": {"z": 90}}},
+    {"type": "ftl", "size": "M", "parent": 6, "join": {"on": "starboard", "using": "base", "angles": {"z": 90}}},
+    {"type": "serviceBay", "size": "M", "parent": 6, "join": {"on": "tail", "using": "nose"}},
+    {"type": "gyro", "size": "S", "parent": 10, "join": {"on": "S1"}},
+    {"type": "battery", "size": "S", "parent": 10, "join": {"on": "S2"}},
+    {"type": "truss", "size": "M", "steps": 2, "parent": 10, "join": {"on": "tail", "using": "nose"}},
+    {"type": "engine", "size": "S", "parent": 13, "join": {"on": "tailPort", "using": "nose"}},
+    {"type": "engine", "size": "S", "parent": 13, "join": {"on": "tailStarboard", "using": "nose"}}
+  ]
+}

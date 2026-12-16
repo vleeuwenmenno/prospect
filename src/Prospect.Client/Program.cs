@@ -560,6 +560,9 @@ internal static class Program
                     options.PartClass = args[i + 1];
                     i++;
                     break;
+                case "--part-role" when hasValue:
+                    options.PartRole = args[++i];
+                    break;
                 case "--part-ship" when hasValue:
                     options.PartShip = args[i + 1];
                     i++;
@@ -819,8 +822,8 @@ internal static class Program
 
         if ((options.PartSheet || options.PartShip is not null || options.PartCamera is not null || options.PartClass is not null) && options.CapturePath is null && options.BenchSeconds <= 0)
             return Fail("--part-sheet, --part-class, --part-ship and --part-camera work only with --capture or --bench.");
-        if (options.PartClass is not null && !options.PartSheet)
-            return Fail("--part-class needs --part-sheet.");
+        if ((options.PartClass is not null || options.PartRole is not null) && !options.PartSheet)
+            return Fail("--part-class and --part-role need --part-sheet.");
 
         if (options.PartSheet && options.PartShip is not null)
             return Fail("--part-sheet and --part-ship cannot be used together.");

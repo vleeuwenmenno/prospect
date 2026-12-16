@@ -163,10 +163,17 @@ Choices made here, not by an earlier decision:
 - **Surface nodes.** Each sits on a striped pad, so a part set there stands flush on it.
 - **Nodes.** The M truss carries two S tail nodes for twin engines. Fuselages have fore and aft side nodes,
   0.6 m in from each end, and are at least two steps long.
-- **Interiors.** A tank is one vessel (S) or a cluster of four (M) in an open frame. A service bay's slots lie
-  along its length, on a deck under an open top.
+- **Interiors.** A tank is one vessel (S) or a cluster of four (M) in an open frame. A service bay has an open top and a common socket plane.
 
-Left out: the modules (reactor, battery, gyro, shield emitter, FTL drive) and every class above M.
+Modules in [the example ship](../../content/parts/modules.json), built by `PropulsionModels.Modules.cs`:
+
+- The S bay holds a shield emitter with a segmented dish and a lit feed.
+- The first M bay holds a reactor with a finned core. A bank of FTL coils sits on each outer wall.
+- The second M bay holds two S modules side by side, a spoked reaction wheel and a battery with bus bars.
+- All five come in S and M. The same cradle exposes its coolant lines and radiator outside a bay.
+- The capture catalogue allows both mounts for comparison. Mass and ore shares are sample values.
+
+Left out: models above M and the rules for which modules need a bay to run.
 
 ## Stage 2 as built
 

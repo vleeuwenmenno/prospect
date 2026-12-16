@@ -1644,10 +1644,11 @@ The industrial parts of `docs/roadmap/ships-rework.md` as code-built models. Not
 
 - Data: catalogue `content/parts/industrial.json` (loaded with `PartCatalog.Load` by `PartShowcase.LoadCatalog`,
   client only: never put it through `Shared(...)` in `GameContent.Load` until parts are simulated), example ship
-  `content/parts/prospector.json`, look `content/visuals/ship_parts.json` (`ShipPartLook`, validated; linear colours).
+  `content/parts/prospector.json` and module example `content/parts/modules.json`, look `content/visuals/ship_parts.json` (`ShipPartLook`, validated; linear colours).
 - Models: `PropulsionModels.BuildShipPart` (`PropulsionModels.ShipParts.cs`, one builder a role; `ShipPartLook.Roles`
   lists them), shared pieces in `PropulsionModels.ShipKit.cs` (outline, `Flange`/`JointFace`, `Plate`,
-  `Stripes`, `Pads`). A model is a pure function of the `ResolvedPart` and the look, built on a worker.
+  `Stripes`, `Pads`). Module builders share `ModuleCradle` in `PropulsionModels.Modules.cs`.
+  A model is a pure function of the `ResolvedPart` and the look, built on a worker.
 - Rules the tests hold (`ShipPartModelTests`): structure inside the hidden boxes, details past them by at most
   `detailMargin` times half the class width; a stack joint's plane holds only the class's outline, the same points for
   every part of the class (so parts meet flush); no fighting faces (`ModelFaces.Fight`); a procedural part adds the
@@ -1656,13 +1657,20 @@ The industrial parts of `docs/roadmap/ships-rework.md` as code-built models. Not
 - Drawing: `PartShowcase` (`World/PartShowcase.cs`, an `IJob`) builds every model once; `WorldView.DrawPartShowcase`
   draws them through `AddTriangles`. It is a capture fixture (`WorldView.CaptureFixture`): no hulls, rocks, grid,
   interface or top bar; the key light follows the camera, as for `--open rock-interior`.
-- Capture (scripted runs only): `--part-sheet` lays every part side on in a grid of three columns, one block a size
-  class (procedural parts at three steps); `--part-class S|M` keeps one class. `--part-ship <file>` draws a part design
-  assembled from `PartTree.Poses`. `--part-camera <metres>,<yaw>,<pitch>` holds the command camera on the middle of
-  it (yaw 0 looks along -z, the ship's forward; 145 looks back at the nose from the starboard bow, -35 from behind).
-  `--sector 290,0,100` gives a plain, neutral backdrop. Capture after 6 s. Sheet:
-  `--start local --sector 290,0,100 --part-sheet --part-class S --part-camera 14,-25,-30`; ship:
-  `--part-ship content/parts/prospector.json --part-camera 24,145,-20` (or `22,-35,-18`, and `110,130,-25` for 100 m).
+- Modules: local +Z points out of the socket. The bay supplies the whole pose, with no `using` node.
+  S1 in S and M1 in M sit in the middle. S1 and S2 in M sit side by side across X.
+  Socket pins and rails stop at the deck plane. Tests keep every bay triangle clear of the slot volume.
+  A bare module uses `base`. All five allow both mounts for captures only. Which require a bay in play stays open.
+
+Scripted captures with `--start local --sector 290,0,100` and `--capture-after 6`:
+
+- `--part-sheet` gives each class five columns, modules first, procedural parts at three steps.
+  Use `--part-class S --part-camera 20,-5,-43` or `--part-class M --part-camera 37,-5,-43`.
+- For a close-up, use `--part-sheet --part-class S --part-role reactor --part-camera 2.81,-30,-27`.
+  The other module roles are `battery`, `gyro`, `shield` and `ftl`.
+- `--part-ship content/parts/modules.json` draws the example from `PartTree.Poses`.
+  Use `--part-camera 24,145,-20` for the bow, `22,-35,-18` for the stern or `16,92,-63` for the open bays.
+  The camera takes metres, yaw and pitch. Yaw 0 looks along -Z.
 
 ## Free containers: cargo step 2
 
