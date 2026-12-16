@@ -372,20 +372,28 @@ scenario run with `Run`, `Start` and `Stop`. `TEST_ENV` in the Makefile keeps co
     for it. Dust is the same matter in a thinner, wandering layer, its patches keyed by the seed.
   - Structure: a table cell is a `SkyCell` from `GalaxySkyStructure.At` (`World/GalaxySkyStructure.cs`): the shape's
     matter split into thick-disc stars (cool and warm), thin-layer stars, young stars, glow and dust, plus the thin
-    layer's lift. Arms come from `GalaxyShape.ArmPhase` (the one phase `Density` uses; generation is unchanged):
+    layer's lift and its spread (`dust.puff*`: the layer in puffs, so its outline is ragged). Arms come from `GalaxyShape.ArmPhase` (the one phase `Density` uses; generation is unchanged):
     young knots on the crest, the dust lane `dust.laneShift` inside it. Every other break-up is noise keyed by the
     seed in galaxy-plane sector coordinates (`GalaxySkyStructure.Value`, simplex: value noise drew squares), so it
     is the same for every player and fixed as the camera moves. Never key it by the camera or by time.
   - Two tables: the fine one (`tableSize`, about a sector a cell) and a coarse average (`coarseFactor`). A step at
     least `coarseStride` long reads the coarse one, so a long step never picks out one knot. Cells are eight floats so
-    a corner is one 256-bit load; keep `SkyCell.Values` at seven or fewer.
+    a corner is one 256-bit load; all eight are taken (`Spread` is the last), so a ninth value costs a second load.
   - Near the eye the glow fades in from `nearFromSectors` to `nearToSectors` and the dust to `dust.nearSectors`:
     nearer, a table cell is a column across the band. The point stars are the galaxy there.
+  - Layers: dust lies in the thin layer (`dust.thickness`, swollen and thinned by `Spread`); thin and young stars in
+    a thicker one of their own (`structure.thinThickness`). One shared layer drew the far thin stars as one bright
+    line and its arm ridges as streaks fanning from a point in perspective.
+  - Reddening: `SkyLight.Red`/`Blue` carry the light through dust at `1 - dust.reddening` and `1 + dust.reddening`
+    times its depth; `Color` tints by their shares of `Total`. Half a sector of travel changes under 12 % of the
+    light (near dust and star clouds move against the far band); the puffs' lift is most of that.
   - The bulge (`bulge`) is light only, a flattened ball added along the ray, warm (`coreColor`). Above `white` the
     light rolls off by `exposure.headroom` instead of clipping, so the core is not a white-out.
   - Grain: `background.frag` (`skyGrain`, `grainPoint`) multiplies the cube's light by points on a lattice of equal
-    angles on the cube's faces, mean one (`grain` in the look, `frame.skyGrain`). No loop, no texture: the test
-    reads the shader for `for (`. It lets go where a point would be smaller than a pixel.
+    angles on the cube's faces, mean one (`grain` in the look, `frame.skyGrain`, `frame.skyPoints.xyw`). The share of
+    cells holding a point is the light over `fullLight` to `power`, never under `least`, so the grain is dense over
+    the band and sparse beside it. No loop, no texture: the test reads the shader for `for (`. It lets go where a
+    point would be smaller than a pixel.
   - Exposure: the table job also works out `GalaxySkyBake.Reference` (the mean light of the brightest
     `exposure.brightestShare` of a fixed Fibonacci spread of `exposure.samples` directions, never under `least`) and
     every face job maps light against it: black at `black` times it, `brightness` at `white` times it, by doublings
@@ -430,7 +438,9 @@ scenario run with `Run`, `Start` and `Stop`. `TEST_ENV` in the Makefile keeps co
     its own brightness; `stars.vert` works out direction, brightness, size, the fade at the search horizon and the
     hiding of the camera's own sector's star (that one is the sun) from `frame.skyCamera`. What is drawn is
     `light` times the shown brightness to `lightPower` (`frame.skyStarLight`); `stars.frag` draws a core of sigma
-    `corePixels` and a halo of share `halo` that fills the sprite, gone in a jump's line. `SkyStarBake.Shown` is
+    `corePixels` and a halo of share `halo` that fills the sprite and fades as the fourth power to its rim, gone in a
+    jump's line. The colour is the class's paled toward white by `stars.saturation` (`frame.skyPoints.z`), brightness
+    kept; the instance keeps the class's colour. `SkyStarBake.Shown` is
     the same figure on the CPU: change both or stars pop when a set is swapped.
   - A set holds every star that shows from within `stars.marginSectors` of its origin sector's middle, so taking
     a new set changes nothing on screen. Over `stars.max` the faintest are left out and that no longer holds: keep
@@ -440,12 +450,12 @@ scenario run with `Run`, `Start` and `Stop`. `TEST_ENV` in the Makefile keeps co
     through the old expressions unchanged: the set is the same to the bit, and
     `SkyTests.TheQuickSearchMakesTheVerySetTheLongOneDoes` keeps a copy of the search without tables to prove it.
     A bound must stay an over-estimate (`BoundOver`): tighten one only with that test.
-  - Figures: `content/visuals/sky.json` (`SkyLook`, validated). The six sky vectors (the last `skyGrain`) close
+  - Figures: `content/visuals/sky.json` (`SkyLook`, validated). The seven sky vectors (the last `skyPoints`) close
     `FrameConstants` and the `Frame` block of `frame.glsl`. The background's pipeline layout has set 1 for the two cubes.
   - The sun's light and disc are unchanged: `WorldView` takes them from the sector's star class and `SunDirection`.
   - Tests: `SkyTests` (the bake is a pure function, a star is the star of its sector, the look, the hand-over
     through a real `JobSystem`, slices, another galaxy at every stage, the jump's sky, no memory; the structure is
-    the seed's, young stars on crests and lanes inside them, a warm core, half a sector of travel changes under 5 %).
+    the seed's, young stars on crests and lanes inside them, a warm core, half a sector of travel changes under 12 %).
   - Benchmark: `--bench-sky drift|jump` (three runs of `make bench`). `--sky-drift <sectors per second>` moves
     the sky's camera so bakes and star sets chain; `--workers <n>` sets the job system's workers (the first run
     uses one). `drift` fails on any managed memory on any thread, on a frame slower with the sky at work than

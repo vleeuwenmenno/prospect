@@ -31,30 +31,38 @@ What exists. Figures are client data in `content/visuals/sky.json`.
 - **Structure.** The same matter, broken up by the galaxy's own arms and its seed:
   - Young blue stars along each arm's crest, most in knots; a faint pink glow round the brightest knots.
   - Dust lanes on each arm's inner edge, dark clouds and filaments, in a thin layer that wanders off the plane.
+  - The thin layer comes in puffs: its middle rises and falls and it swells and thins from place to place, so the
+    dark rift and the band's edges are ragged, not straight lines.
+  - Young and thin-layer stars lie in a layer of their own, thicker than the dust. The dust cuts a dark rift
+    through them instead of the far thin layer piling up into one bright line.
+  - Dust reddens what lies behind it: thin dust warms the light, thick dust blackens it.
   - Star clouds and gaps in the thin layer; older, warmer stars between the arms and toward the core.
   - A warm bulge round the core that rises above the disc.
-  - Noise keyed by the seed in the galaxy's plane: the same for every player, fixed as you fly (half a sector
-    changes under 2 % of the light).
+  - Noise keyed by the seed in the galaxy's plane: the same for every player, fixed as you fly. Half a sector of
+    travel changes under 12 % of the light: near dust and star clouds move against the far band.
 - **Pink is not where the gas clouds are.** Clouds are 4 % of sectors everywhere, whatever the matter. The glow
   follows the young knots instead.
-- **Near the eye** the glow and the dust fade out: the stars drawn as points are the galaxy there.
+- **Near the eye** the glow fades out within about 10 sectors and the dust within 12: the stars drawn as points
+  are the galaxy there. Dust from 12 sectors on is in front of the band, so it has dark clouds in front of it.
 - **Grain.** The background pass sprinkles unresolved stars over the band, a fixed pattern on the sky. Its mean is
-  the baked light, so the band keeps its brightness. Gone where a point would be smaller than a pixel.
+  the baked light, so the band keeps its brightness. How many cells hold a point follows the light: dense over the
+  bright band, few and faint beside it. Gone where a point would be smaller than a pixel.
 - **Stars.** The star of every sector near enough to show, each at a place inside its own sector, in its class's
-  colour. At most 8,000; in the densest space about 6,900 are held.
+  colour, paled toward white (`saturation`). At most 8,000; in the densest space about 6,900 are held.
 - **Exposure.** A bake is shown against how bright its own sky is: the mean of its brightest 1 % of directions.
   Light is drawn by doublings over a black floor, so the band has dark sky beside it from inside, and the spiral
   reads from above with dark between its arms.
 - **Star light.** A star is drawn by magnitude: its shown brightness to a power under 1. A sharp core a pixel or so
-  across; the brighter ones a larger sprite with a halo. In a jump the halo goes, the core makes the line.
+  across; the brighter ones a larger sprite with a soft halo that fades to nothing at its rim. In a jump the halo goes, the core makes the line.
 - **Moving.** A new bake after half a sector of travel, cross-faded over 1.5 s. Stars are positions: they shift as
   you fly, stream past in a jump and fade in as they are neared.
 - **Jumping.** One bake and one set of stars for where the jump ends, made while the drive charges. They are
   swapped in while the tunnel hides the sky, so the far side's sky is there the moment it opens. Through a wormhole
   or a rift they are swapped in while the exit is still a point. Nothing is baked for the way.
 - **Cost.** A frame reads one cube map, adds the grain (four hashed points, no texture) and draws the stars.
-  A bake costs 3–10 % more worker time than the smooth sky inside the disc, about 28 % more from above. Its tables
-  are built once a galaxy: about half a second more on one core, the first bake only.
+  A bake costs about a third more worker time than the sky before the thin-star layer and the puffs (about 1.4 s
+  on one core instead of 1.05 s, the mean of five places), most of it a third layer read each step. Its tables
+  are built once a galaxy: about a second on one core, the first bake only.
 - **Workers.** A bake is made in slices of a few milliseconds on at most half the workers, never all of them,
   so nothing else waits behind it. One no longer wanted is dropped.
 - **The sector's own star** is still the sun: light and disc as before, from the sector's star class.

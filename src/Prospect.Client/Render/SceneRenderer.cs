@@ -143,6 +143,13 @@ internal struct FrameConstants
     /// the share of the baked light gathered into them, z a point's sigma in pixels, w how unequal they are.
     /// </summary>
     public float4 SkyGrain;
+
+    /// <summary>
+    /// The far galaxy's unresolved stars, how many there are (<c>SkyGrainLook</c>): x the light at which every cell
+    /// holds its point, y the least share of cells that do. Stars: z how much of its class's colour a star is drawn
+    /// with (<c>SkyStarLook.Saturation</c>). Grain: w the power of the light that share follows.
+    /// </summary>
+    public float4 SkyPoints;
 }
 
 /// <summary>The second cloud of each overlapping pair, <see cref="Capacity"/> at most; matches <c>frame.glsl</c>.</summary>

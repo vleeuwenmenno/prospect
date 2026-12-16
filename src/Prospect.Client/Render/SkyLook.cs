@@ -77,8 +77,8 @@ internal sealed class SkyLook
             throw new InvalidDataException($"{path}: galaxy.structure: warpSectors is 0 to 50, warpScaleSectors 1 to 400, armWarpSectors 0 to 50");
         if (!(structure.CloudSectors is >= 1 and <= 400) || !(structure.CloudContrast is >= 0 and <= 4) || !(structure.ThickCloudContrast is >= 0 and <= 4))
             throw new InvalidDataException($"{path}: galaxy.structure: cloudSectors is 1 to 400, cloudContrast and thickCloudContrast 0 to 4");
-        if (!(structure.ThinShare is >= 0 and <= 1))
-            throw new InvalidDataException($"{path}: galaxy.structure: thinShare is 0 to 1");
+        if (!(structure.ThinShare is >= 0 and <= 1) || !(structure.ThinThickness is >= 0.02f and <= 2))
+            throw new InvalidDataException($"{path}: galaxy.structure: thinShare is 0 to 1, thinThickness 0.02 to 2");
         if (!(structure.Young is >= 0 and <= 10) || !(structure.YoungBase is >= 0 and <= 1) || !(structure.CrestPower is >= 1 and <= 64))
             throw new InvalidDataException($"{path}: galaxy.structure: young is 0 to 10, youngBase 0 to 1, crestPower 1 to 64");
         if (!(structure.KnotSectors is >= 1 and <= 100) || !(structure.KnotThreshold is >= 0 and < 1) || !(structure.KnotGain is >= 0 and <= 100))
@@ -108,6 +108,10 @@ internal sealed class SkyLook
             throw new InvalidDataException($"{path}: galaxy.dust: filamentSectors is 1 to 100, filaments 0 to 1, filamentPower 0.5 to 8");
         if (!(dust.Diffuse is >= 0 and <= 10) || !(dust.Clouds is >= 0 and <= 100) || !(dust.CloudSectors is >= 1 and <= 200) || !(dust.CloudThreshold is >= 0 and < 1))
             throw new InvalidDataException($"{path}: galaxy.dust: diffuse is 0 to 10, clouds 0 to 100, cloudSectors 1 to 200, cloudThreshold 0 to under 1");
+        if (!(dust.PuffSectors is >= 0.5f and <= 100) || !(dust.PuffLiftSectors is >= 0 and <= 20) || !(dust.PuffSpread is >= 0 and <= 3))
+            throw new InvalidDataException($"{path}: galaxy.dust: puffSectors is 0.5 to 100, puffLiftSectors 0 to 20, puffSpread 0 to 3");
+        if (!(dust.Reddening is >= 0 and <= 0.9f))
+            throw new InvalidDataException($"{path}: galaxy.dust: reddening is 0 to 0.9");
         if (!(dust.NearSectors >= galaxy.NearToSectors && dust.NearSectors <= 200))
             throw new InvalidDataException($"{path}: galaxy.dust: nearSectors is the galaxy's nearToSectors to 200");
 
@@ -122,6 +126,8 @@ internal sealed class SkyLook
             throw new InvalidDataException($"{path}: stars.sizePixels is 0.5 to 16, stars.sizeGainPixels 0 to 16, stars.maxSizePixels sizePixels to 32");
         if (!(stars.Light is > 0 and <= 100) || !(stars.LightPower is >= 0.2f and <= 1) || !(stars.CorePixels is >= 0.3f and <= 4) || !(stars.Halo is >= 0 and <= 1))
             throw new InvalidDataException($"{path}: stars.light is above 0 to 100, stars.lightPower 0.2 to 1, stars.corePixels 0.3 to 4, stars.halo 0 to 1");
+        if (!(stars.Saturation is >= 0 and <= 1))
+            throw new InvalidDataException($"{path}: stars.saturation is 0 to 1");
         if (!(stars.VoidShare is >= 0 and <= 1) || !(stars.FullMatter is > 0 and <= 2))
             throw new InvalidDataException($"{path}: stars.voidShare is 0 to 1, stars.fullMatter above 0 to 2");
         if (!(stars.LuminositySpread is >= 0 and <= 2) || !(stars.LuminosityMax is >= 1 and <= 100000))
@@ -143,6 +149,8 @@ internal sealed class SkyLook
             throw new InvalidDataException($"{path}: grain.cellDegrees is 0.02 to 2, grain.share 0 to 1, grain.sigmaPixels 0.3 to 4");
         if (!(grain.Spread is >= 0 and <= 0.9f))
             throw new InvalidDataException($"{path}: grain.spread is 0 to 0.9");
+        if (!(grain.FullLight is > 0 and <= 100) || !(grain.Least is > 0 and <= 1) || !(grain.Power is >= 0.1f and <= 1))
+            throw new InvalidDataException($"{path}: grain.fullLight is above 0 to 100, grain.least above 0 to 1, grain.power 0.1 to 1");
         return look;
     }
 
@@ -362,6 +370,29 @@ internal sealed class SkyDustLook
     /// across the whole band.
     /// </summary>
     public float NearSectors { get; init; } = 24;
+
+    /// <summary>
+    /// The size, in sector edges, of the puffs the thin layer is made of: over that length its middle rises and falls
+    /// by <see cref="PuffLiftSectors"/> and it swells and thins by <see cref="PuffSpread"/>, so a cloud of dust or of
+    /// young stars has a top and a bottom of its own rather than standing as a column of the layer's height.
+    /// </summary>
+    public float PuffSectors { get; init; } = 3;
+
+    /// <summary>How far the middle of the thin layer rises and falls from puff to puff, in sector edges.</summary>
+    public float PuffLiftSectors { get; init; }
+
+    /// <summary>
+    /// How much the thin layer swells and thins from puff to puff: its thickness is multiplied by a figure between
+    /// e to the minus this and e to this. The matter of a column is kept; a swollen puff is only more spread out.
+    /// </summary>
+    public float PuffSpread { get; init; }
+
+    /// <summary>
+    /// How much more the dust dims blue light than the mean, and red light less: 0 grey dust, 0.5 a third of the
+    /// red's depth again for the blue. Light seen through dust is redder, as starlight through real dust is, so the
+    /// edges of a dark lane are warm rather than grey.
+    /// </summary>
+    public float Reddening { get; init; }
 }
 
 /// <summary>
@@ -383,10 +414,17 @@ internal sealed class SkyStructureLook
     public float CloudSectors { get; init; } = 24;
 
     /// <summary>
-    /// The share of the stars' light (all but the young stars') that lies in the thin layer with the dust; the rest
+    /// The share of the stars' light (all but the young stars') that lies in the thin layer about the dust; the rest
     /// is the thick disc, which reaches as far from the plane as the shape's own layers do.
     /// </summary>
     public float ThinShare { get; init; } = 0.5f;
+
+    /// <summary>
+    /// The thickness of the thin layer's stars, as a share of the disc's. Thicker than the dust's layer, so that
+    /// along the plane the dust hides the far stars and leaves a dark lane down the middle of the band with their
+    /// light on either side, rather than a bright line where all of them crowd together.
+    /// </summary>
+    public float ThinThickness { get; init; } = 0.15f;
 
     /// <summary>How much the star clouds of the thin layer stand out from the gaps between them: 0 an even layer.</summary>
     public float CloudContrast { get; init; } = 1f;
@@ -467,6 +505,23 @@ internal sealed class SkyGrainLook
     /// </summary>
     public float Spread { get; init; } = 0.6f;
 
+    /// <summary>
+    /// The baked light (its luminance) at which every cell holds its point. Where the band is fainter, fewer cells
+    /// hold one, in proportion, and each of those as bright as at this light: a faint stretch of sky is fewer stars,
+    /// not dimmer ones, so the grain follows the band rather than lying over it as an even field of dots.
+    /// </summary>
+    public float FullLight { get; init; } = 1f;
+
+    /// <summary>The fewest cells that hold a point, as a share, however faint the light: it keeps a point from being a lone flash.</summary>
+    public float Least { get; init; } = 0.02f;
+
+    /// <summary>
+    /// The power of the light (over <see cref="FullLight"/>) that the share of cells holding a point follows: 1 every
+    /// point as bright wherever it is, under 1 the points of a faint stretch fainter too, so the dim sky beside the
+    /// band is not sprinkled with points as bright as the band's.
+    /// </summary>
+    public float Power { get; init; } = 1f;
+
     /// <summary>Cells of the lattice along a cube face's side, as the sky shader reads it.</summary>
     public float CellsPerFace => 90f / CellDegrees;
 }
@@ -516,8 +571,14 @@ internal sealed class SkyStarLook
     /// <summary>The sigma of a star's sharp core, in pixels: a point, whatever the star's size.</summary>
     public float CorePixels { get; init; } = 0.7f;
 
-    /// <summary>How bright a star's soft halo is beside its core; the halo fills the star's size.</summary>
+    /// <summary>How bright a star's soft halo is beside its core; the halo fills the star's size, brightest at its middle.</summary>
     public float Halo { get; init; } = 0.06f;
+
+    /// <summary>
+    /// How much of its class's colour a star is drawn with: 0 every star white, 1 the class's colour itself. The
+    /// colour stays the class's (what the map shows); a star of the sky only hints at it, as stars do to the eye.
+    /// </summary>
+    public float Saturation { get; init; } = 1f;
 
     /// <summary>The size of the faintest star, in pixels: half the side of the square it is drawn in.</summary>
     public float SizePixels { get; init; } = 2.5f;

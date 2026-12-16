@@ -59,7 +59,7 @@ internal static class SkyCube
 internal sealed class GalaxyDensityTable
 {
     private const int FalloffSteps = 512;
-    // A cell takes eight floats, one of them unused, so its corner of a lookup is one load of 256 bits.
+    // A cell takes eight floats, so its corner of a lookup is one load of 256 bits.
     private const int Values = 8;
 
     private readonly Grid _fine;
@@ -67,6 +67,7 @@ internal sealed class GalaxyDensityTable
     private readonly float[] _falloff = new float[FalloffSteps + 2];
     // The falloff added up from the plane to each entry's height, in sectors.
     private readonly float[] _thick = new float[FalloffSteps + 2];
+    private float _shortSpan;
     private float _reach;
     private float _falloffPerSector;
     private float _radius, _centerX, _centerY, _centerZ, _thickness, _winding;
@@ -169,6 +170,7 @@ internal sealed class GalaxyDensityTable
     public void Finish(GalaxyShape shape, ulong seed, SkyGalaxyLook look)
     {
         SlabHeight = shape.Thickness * look.SlabThicknesses;
+        _shortSpan = shape.Thickness * 0.25f;
         _falloffPerSector = FalloffSteps / SlabHeight;
         for (var i = 0; i <= FalloffSteps; i++)
             _falloff[i] = shape.LayerFalloff(shape.Center.Y + i / _falloffPerSector);
@@ -216,6 +218,7 @@ internal sealed class GalaxyDensityTable
         sum.Dust += cell.Dust * weight;
         sum.Lift += cell.Lift * weight;
         sum.Thin += cell.Thin * weight;
+        sum.Spread += cell.Spread * weight;
     }
 
     /// <summary>
@@ -231,6 +234,16 @@ internal sealed class GalaxyDensityTable
             return Falloff(MathF.Abs((from + to) * 0.5f));
         return MathF.Abs(Thick(to) - Thick(from)) / span;
     }
+
+    /// <summary>
+    /// <see cref="Between"/>, with a stretch shorter than a quarter of the disc's thickness read at its middle: there
+    /// the thinning is near enough straight that the two agree to a few parts in a thousand, at half the cost. Most
+    /// steps of a line of sight are that short in a layer's own heights. A call of its own, never inlined: a line of
+    /// sight reads three layers a step, and with all three inlined the walk ran out of registers and cost a third more.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public float Across(float from, float to) =>
+        MathF.Abs(to - from) < _shortSpan ? Falloff(MathF.Abs((from + to) * 0.5f)) : Between(from, to);
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private float Thick(float height)
@@ -291,6 +304,7 @@ internal sealed class GalaxyDensityTable
             cells[at + 4] = cell.Dust;
             cells[at + 5] = cell.Lift;
             cells[at + 6] = cell.Thin;
+            cells[at + 7] = cell.Spread;
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -309,7 +323,7 @@ internal sealed class GalaxyDensityTable
             var at = (nuint)((j * Size + i) * Values);
             var up = at + (nuint)(Size * Values);
             ref var cells = ref MemoryMarshal.GetArrayDataReference(_cells);
-            // The four corners a lookup is made of, all six values of each at once.
+            // The four corners a lookup is made of, all eight values of each at once.
             var a = Vector256.LoadUnsafe(ref cells, at);
             var b = Vector256.LoadUnsafe(ref cells, at + Values);
             var c = Vector256.LoadUnsafe(ref cells, up);
@@ -325,6 +339,7 @@ internal sealed class GalaxyDensityTable
             cell.Dust = mixed.GetElement(4);
             cell.Lift = mixed.GetElement(5);
             cell.Thin = mixed.GetElement(6);
+            cell.Spread = mixed.GetElement(7);
             return true;
         }
     }
@@ -336,13 +351,31 @@ internal struct SkyLight
     /// <summary>The thick disc's stars, the cool part and the warm part; the thin layer's; young stars; glowing gas; the bulge.</summary>
     public float Disc, Warm, Thin, Young, Glow, Core;
 
+    /// <summary>
+    /// The depth of the dust in front of each part, times that part's light, summed: over <see cref="Total"/>, the
+    /// depth of dust the light came through on the mean.
+    /// </summary>
+    public float Depth;
+
     /// <summary>All of it, whatever its colour: what the sky's brightness is measured in.</summary>
     public readonly float Total => Disc + Warm + Thin + Young + Glow + Core;
 
-    /// <summary>All of it in colour.</summary>
-    public readonly Vector3 Color(SkyGalaxyLook look) =>
-        Of(look.DiscColor) * Disc + Of(look.WarmColor) * Warm + Of(look.ThinColor) * Thin + Of(look.YoungColor) * Young + Of(look.GlowColor) * Glow
-        + Of(look.CoreColor) * Core;
+    /// <summary>
+    /// All of it in colour: light that came through dust is redder, since dust dims blue light more than red
+    /// (<see cref="SkyDustLook.Reddening"/>: red goes through that share less deep, blue that share deeper). Worked out
+    /// once from the mean depth rather than per step, so the bake pays no more for it than a sum a step.
+    /// </summary>
+    public readonly Vector3 Color(SkyGalaxyLook look)
+    {
+        var color = Of(look.DiscColor) * Disc + Of(look.WarmColor) * Warm + Of(look.ThinColor) * Thin + Of(look.YoungColor) * Young
+            + Of(look.GlowColor) * Glow + Of(look.CoreColor) * Core;
+        var total = Total;
+        var redden = look.Dust.Reddening;
+        if (!(total > 0f && Depth > 0f && redden > 0f))
+            return color;
+        var shift = MathF.Exp(redden * Depth / total);
+        return color * new Vector3(shift, 1f, 1f / shift);
+    }
 
     private static Vector3 Of(float[] color) => new(color[0], color[1], color[2]);
 }
@@ -562,6 +595,7 @@ internal static class GalaxySkyBake
 
         var dust = look.Dust;
         var dustHeight = 1f / dust.Thickness;
+        var thinHeight = 1f / look.Structure.ThinThickness;
         var coarseStride = look.CoarseStride;
         var nearFrom = look.NearFromSectors;
         var perNear = 1f / (look.NearToSectors - look.NearFromSectors);
@@ -570,7 +604,11 @@ internal static class GalaxySkyBake
         var step = look.FirstStepSectors;
         var done = 0f;
         var clear = 1f;
-        var light = default(SkyLight);
+        // How deep the dust in front of this step is, for the reddening.
+        var behind = 0f;
+        // Summed in locals, not in the struct's fields: the runtime keeps locals in registers through the loop, and a
+        // struct this wide in memory, which costs about half again as much a step.
+        var (disc, warm, thinLight, young, glow, core, reddened) = (0f, 0f, 0f, 0f, 0f, 0f, 0f);
         for (var i = 0; i < look.MaxSteps && done < length; i++)
         {
             // The last step allowed takes whatever is left, so the far end of a long line is never cut off.
@@ -581,31 +619,45 @@ internal static class GalaxySkyBake
             step *= look.StepGrowth;
             var high = low + direction.Y * stride;
             var seen = clear;
+            var deep = behind;
+            var given = 0f;
             // Near the eye the galaxy is the stars drawn as points and the sectors flown through, not a glow: what lies
             // there comes in over a stretch of distance, the dust with it.
             var away = from + done - stride * 0.5f - nearFrom;
             var far = Math.Clamp(away * perNear, 0f, 1f);
             if (far > 0f && table.Sample(at.X, at.Z, stride >= coarseStride, out var cell))
             {
-                // The dust and the young stars lie in a thin layer whose middle wanders off the plane; the old stars
-                // in the whole disc.
-                var thin = table.Between((low - cell.Lift) * dustHeight, (high - cell.Lift) * dustHeight) * stride * far;
+                // The dust and the young stars lie in a thin layer whose middle wanders off the plane and which swells
+                // and thins from puff to puff, keeping its matter; the old stars in the whole disc.
+                // A cell on the table's rim averages in nothing from outside it; it never thins the layer to nothing.
+                var spread = MathF.Max(cell.Spread, 0.1f);
+                var puff = dustHeight / spread;
+                var thin = table.Across((low - cell.Lift) * puff, (high - cell.Lift) * puff) * stride * far / spread;
                 var depth = dust.Opacity * cell.Dust * thin * Math.Clamp(away * perDustNear, 0f, 1f);
                 if (depth > 1e-4f)
                 {
                     // What this step glows with is behind half of its own dust.
-                    var half = MathF.Exp(-0.5f * depth);
+                    // Most steps cross little dust, where three terms of the series are exp to a float's precision
+                    // at a fraction of its cost.
+                    var h = 0.5f * depth;
+                    var half = h < 0.01f ? 1f - h * (1f - h * (0.5f - h * (1f / 6f))) : MathF.Exp(-h);
                     seen = clear * half;
                     clear = seen * half;
+                    deep = behind + 0.5f * depth;
+                    behind += depth;
                 }
 
-                var thick = table.Between(low, high) * stride * far * seen;
-                light.Disc += cell.Disc * thick;
-                light.Warm += cell.Warm * thick;
+                // What this step gives, before the dust in front of it.
+                var thick = table.Across(low, high) * stride * far;
+                var thinStars = cell.Thin * table.Across((low - cell.Lift) * thinHeight, (high - cell.Lift) * thinHeight) * stride * far;
+                given = (cell.Disc + cell.Warm) * thick + thinStars + (cell.Young + cell.Glow) * thin;
+                thick *= seen;
+                disc += cell.Disc * thick;
+                warm += cell.Warm * thick;
                 thin *= seen;
-                light.Thin += cell.Thin * thin;
-                light.Young += cell.Young * thin;
-                light.Glow += cell.Glow * thin;
+                thinLight += thinStars * seen;
+                young += cell.Young * thin;
+                glow += cell.Glow * thin;
             }
 
             if (hasBulge)
@@ -613,14 +665,20 @@ internal static class GalaxySkyBake
                 var y = at.Y * squash;
                 var r2 = (at.X * at.X + y * y + at.Z * at.Z) * perRadius2;
                 if (r2 < bulgeReach2)
-                    light.Core += bulge.Brightness * MathF.Exp(-r2) * stride * seen;
+                {
+                    var bright = bulge.Brightness * MathF.Exp(-r2) * stride;
+                    core += bright * seen;
+                    given += bright;
+                }
             }
+
+            reddened += given * seen * deep;
 
             if (clear < 0.002f)
                 break;
         }
 
-        return light;
+        return new SkyLight { Disc = disc, Warm = warm, Thin = thinLight, Young = young, Glow = glow, Core = core, Depth = reddened };
     }
 }
 
