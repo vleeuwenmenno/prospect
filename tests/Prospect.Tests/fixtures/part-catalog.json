@@ -1,0 +1,187 @@
+{
+  "limits": { "maxParts": 64, "maxDepth": 16, "maxBoxes": 80, "maxBoxesPerPart": 4, "maxBytes": 4096, "maxJsonBytes": 32768, "maxExtentMm": 50000 },
+  "ores": ["iron", "nickel"],
+  "sizes": {
+    "S": { "widthMm": 2000, "fits": { "S": 1 } },
+    "M": { "widthMm": 4000, "fits": { "M": 1, "S": 2 } },
+    "L": { "widthMm": 8000, "fits": { "L": 1, "M": 2, "S": 4 } }
+  },
+  "parts": [
+    {
+      "id": "cab", "role": "cockpit", "variant": "industrial", "size": "S",
+      "nodes": [
+        {"id": "tail", "size": "S", "kind": "stack", "at": {"z": 1000}},
+        {"id": "deck", "kind": "surface", "at": {"y": 1000}, "angles": {"x": 270}, "size": "S", "halfU": 1000, "halfV": 1000}
+      ],
+      "boxes": [
+        {"min": {"x": -1000, "y": -1000}, "max": {"x": 1000, "y": 1000, "z": 1000}, "massShare": 10000}
+      ],
+      "figures": {"mass": {"fixed": 2}},
+      "materials": {"iron": 8000, "nickel": 2000}
+    },
+    {
+      "id": "core", "role": "droneCore", "variant": "industrial", "size": "S",
+      "nodes": [
+        {"id": "tail", "size": "S", "kind": "stack", "at": {"z": 1000}}
+      ],
+      "boxes": [
+        {"min": {"x": -1000, "y": -1000}, "max": {"x": 1000, "y": 1000, "z": 1000}, "massShare": 10000}
+      ],
+      "figures": {"mass": {"fixed": 2}},
+      "materials": {"iron": 8000, "nickel": 2000}
+    },
+    {
+      "id": "core", "role": "droneCore", "variant": "industrial", "size": "M",
+      "nodes": [
+        {"id": "tail", "size": "M", "kind": "stack", "at": {"z": 1000}}
+      ],
+      "boxes": [
+        {"min": {"x": -1000, "y": -1000}, "max": {"x": 1000, "y": 1000, "z": 1000}, "massShare": 10000}
+      ],
+      "figures": {"mass": {"fixed": 2}},
+      "materials": {"iron": 8000, "nickel": 2000}
+    },
+    {
+      "id": "core", "role": "droneCore", "variant": "industrial", "size": "L",
+      "nodes": [
+        {"id": "tail", "size": "L", "kind": "stack", "at": {"z": 1000}}
+      ],
+      "boxes": [
+        {"min": {"x": -1000, "y": -1000}, "max": {"x": 1000, "y": 1000, "z": 1000}, "massShare": 10000}
+      ],
+      "figures": {"mass": {"fixed": 2}},
+      "materials": {"iron": 8000, "nickel": 2000}
+    },
+    {
+      "id": "tube", "role": "fuselage", "variant": "industrial", "size": "S",
+      "nodes": [
+        {"id": "nose", "size": "S", "kind": "stack", "angles": {"y": 180}, "at": {}},
+        {"id": "tail", "size": "S", "kind": "stack", "at": {"end": true}}
+      ],
+      "boxes": [
+        {"min": {"x": -1000, "y": -1000}, "max": {"x": 1000, "y": 1000, "end": true}, "massShare": 10000}
+      ],
+      "figures": {"mass": {"fixed": 2, "perStep": 1}, "capacity": {"perStep": 4}},
+      "materials": {"iron": 8000, "nickel": 2000},
+      "length": {"stepMm": 1000, "minSteps": 1, "maxSteps": 12}
+    },
+    {
+      "id": "tube", "role": "fuselage", "variant": "industrial", "size": "M",
+      "nodes": [
+        {"id": "nose", "size": "M", "kind": "stack", "angles": {"y": 180}, "at": {}},
+        {"id": "tail", "size": "M", "kind": "stack", "at": {"end": true}}
+      ],
+      "boxes": [
+        {"min": {"x": -2000, "y": -2000}, "max": {"x": 2000, "y": 2000, "end": true}, "massShare": 10000}
+      ],
+      "figures": {"mass": {"fixed": 6, "perStep": 1}, "capacity": {"perStep": 4}},
+      "materials": {"iron": 8000, "nickel": 2000},
+      "length": {"stepMm": 1000, "minSteps": 1, "maxSteps": 12}
+    },
+    {
+      "id": "adapter", "role": "adapter", "variant": "industrial", "size": "S",
+      "nodes": [
+        {"id": "nose", "size": "S", "kind": "stack", "angles": {"y": 180}, "at": {"z": -500}},
+        {"id": "tail", "size": "M", "kind": "stack", "at": {"z": 500}}
+      ],
+      "boxes": [
+        {"min": {"x": -1000, "y": -1000, "z": -500}, "max": {"x": 1000, "y": 1000}, "massShare": 3000},
+        {"min": {"x": -2000, "y": -2000}, "max": {"x": 2000, "y": 2000, "z": 500}, "massShare": 7000}
+      ],
+      "figures": {"mass": {"fixed": 2}},
+      "materials": {"iron": 8000, "nickel": 2000}
+    },
+    {
+      "id": "bay", "role": "serviceBay", "variant": "industrial", "size": "S",
+      "nodes": [
+        {"id": "nose", "size": "S", "kind": "stack", "angles": {"y": 180}, "at": {}},
+        {"id": "S1", "size": "S", "kind": "slot", "at": {"x": 0}}
+      ],
+      "boxes": [
+        {"min": {"x": -1000, "y": -1000}, "max": {"x": 1000, "y": 1000, "z": 1000}, "massShare": 10000}
+      ],
+      "figures": {"mass": {"fixed": 2}},
+      "materials": {"iron": 8000, "nickel": 2000}
+    },
+    {
+      "id": "cell", "role": "battery", "variant": "industrial", "size": "S",
+      "nodes": [
+        {"id": "nose", "size": "S", "kind": "stack", "angles": {"y": 180}, "at": {}, "onSurface": true}
+      ],
+      "boxes": [
+        {"min": {"x": -1000, "y": -1000}, "max": {"x": 1000, "y": 1000, "z": 1000}, "massShare": 10000}
+      ],
+      "figures": {"mass": {"fixed": 2}},
+      "materials": {"iron": 8000, "nickel": 2000},
+      "module": {"external": true}
+    },
+    {
+      "id": "bay", "role": "serviceBay", "variant": "industrial", "size": "M",
+      "nodes": [
+        {"id": "nose", "size": "M", "kind": "stack", "angles": {"y": 180}, "at": {}},
+        {"id": "S1", "size": "S", "kind": "slot", "at": {"x": -1000}},
+        {"id": "S2", "size": "S", "kind": "slot", "at": {"x": 1000}},
+        {"id": "M1", "size": "M", "kind": "slot", "at": {"x": 0}}
+      ],
+      "boxes": [
+        {"min": {"x": -2000, "y": -2000}, "max": {"x": 2000, "y": 2000, "z": 1000}, "massShare": 10000}
+      ],
+      "figures": {"mass": {"fixed": 2}},
+      "materials": {"iron": 8000, "nickel": 2000}
+    },
+    {
+      "id": "cell", "role": "battery", "variant": "industrial", "size": "M",
+      "nodes": [
+        {"id": "nose", "size": "M", "kind": "stack", "angles": {"y": 180}, "at": {}, "onSurface": true}
+      ],
+      "boxes": [
+        {"min": {"x": -2000, "y": -2000}, "max": {"x": 2000, "y": 2000, "z": 1000}, "massShare": 10000}
+      ],
+      "figures": {"mass": {"fixed": 2}},
+      "materials": {"iron": 8000, "nickel": 2000},
+      "module": {"external": true}
+    },
+    {
+      "id": "bay", "role": "serviceBay", "variant": "industrial", "size": "L",
+      "nodes": [
+        {"id": "nose", "size": "L", "kind": "stack", "angles": {"y": 180}, "at": {}},
+        {"id": "S1", "size": "S", "kind": "slot", "at": {"x": -3000}},
+        {"id": "S2", "size": "S", "kind": "slot", "at": {"x": -1000}},
+        {"id": "S3", "size": "S", "kind": "slot", "at": {"x": 1000}},
+        {"id": "S4", "size": "S", "kind": "slot", "at": {"x": 3000}},
+        {"id": "M1", "size": "M", "kind": "slot", "at": {"x": -2000}},
+        {"id": "M2", "size": "M", "kind": "slot", "at": {"x": 2000}},
+        {"id": "L1", "size": "L", "kind": "slot", "at": {"x": 0}}
+      ],
+      "boxes": [
+        {"min": {"x": -4000, "y": -4000}, "max": {"x": 4000, "y": 4000, "z": 1000}, "massShare": 10000}
+      ],
+      "figures": {"mass": {"fixed": 2}},
+      "materials": {"iron": 8000, "nickel": 2000}
+    },
+    {
+      "id": "cell", "role": "battery", "variant": "industrial", "size": "L",
+      "nodes": [
+        {"id": "nose", "size": "L", "kind": "stack", "angles": {"y": 180}, "at": {}, "onSurface": true}
+      ],
+      "boxes": [
+        {"min": {"x": -4000, "y": -4000}, "max": {"x": 4000, "y": 4000, "z": 1000}, "massShare": 10000}
+      ],
+      "figures": {"mass": {"fixed": 2}},
+      "materials": {"iron": 8000, "nickel": 2000},
+      "module": {"external": true}
+    },
+    {
+      "id": "gyro", "role": "gyro", "variant": "industrial", "size": "S",
+      "nodes": [
+        {"id": "nose", "size": "S", "kind": "stack", "angles": {"y": 180}, "at": {}}
+      ],
+      "boxes": [
+        {"min": {"x": -1000, "y": -1000}, "max": {"x": 1000, "y": 1000, "z": 1000}, "massShare": 10000}
+      ],
+      "figures": {"mass": {"fixed": 2}},
+      "materials": {"iron": 8000, "nickel": 2000},
+      "module": {"external": false}
+    }
+  ]
+}

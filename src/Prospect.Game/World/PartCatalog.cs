@@ -1,0 +1,216 @@
+using System.Collections.Immutable;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace Prospect.Game.World;
+
+/// <summary>Whole millimetres. An end anchor adds the procedural length along local +Z.</summary>
+public readonly record struct PartPoint(int X = 0, int Y = 0, int Z = 0, bool End = false)
+{
+    internal PartPoint Expand(int length) => End ? this with { Z = checked(Z + length), End = false } : this;
+    internal Double3 Metres => new(X / 1000d, Y / 1000d, Z / 1000d);
+}
+
+/// <summary>A local collision box carrying a share of the part's mass in ten-thousandths.</summary>
+[method: JsonConstructor]
+public readonly record struct PartCollider(PartPoint Min, PartPoint Max, int MassShare);
+
+/// <summary>The parent interface determines the degrees of freedom at a joint.</summary>
+public enum PartJoin
+{
+    /// <summary>Two matching faces meet flush.</summary>
+    Stack,
+    /// <summary>A child face lands at a point on a bounded plane.</summary>
+    Surface,
+    /// <summary>A bay supplies the complete module pose.</summary>
+    Slot
+}
+
+/// <summary>A joining face, surface patch or module pivot. Surface bounds are half extents in millimetres.</summary>
+[method: JsonConstructor]
+public readonly record struct PartNode(string Id, PartJoin Kind, string Size, PartPoint At,
+    PartAngles Angles = default, int HalfU = 0, int HalfV = 0, bool OnSurface = false)
+{
+    internal PartPose Frame(int u = 0, int v = 0)
+    {
+        var frame = PartPose.Frame(At.Metres, Angles);
+        return frame with { Origin = frame.Point(new(u / 1000d, v / 1000d, 0)) };
+    }
+}
+
+/// <summary>Fixed and per-step contributions to a figure such as mass, capacity or thrust.</summary>
+public readonly record struct PartFigure(double Fixed = 0, double PerStep = 0);
+
+/// <summary>A module may have an external interface as well as its bay mounting.</summary>
+public readonly record struct PartModule(bool External);
+
+/// <summary>A procedural part stretches in whole steps between inclusive limits.</summary>
+public readonly record struct PartLength(int StepMm, int MinSteps, int MaxSteps);
+
+/// <summary>One variant at one supported size. Each size has explicit geometry and figures.</summary>
+public sealed record PartDefinition(string Id, string Role, string Variant, string Size,
+    ImmutableArray<PartNode> Nodes, ImmutableArray<PartCollider> Boxes,
+    ImmutableDictionary<string, PartFigure> Figures, ImmutableDictionary<string, int> Materials,
+    PartLength? Length = null, PartModule? Module = null)
+{
+    internal bool Allows(int steps) => Length is { } l ? steps >= l.MinSteps && steps <= l.MaxSteps : steps == 0;
+
+    internal int Index(string? id)
+    {
+        for (int i = 0; i < Nodes.Length; i++)
+            if (Nodes[i].Id == id) return i;
+        return -1;
+    }
+
+    internal ResolvedPart Resolve(int steps) => new(this, steps, checked((Length?.StepMm ?? 0) * steps));
+}
+
+/// <summary>Validated geometry and figures evaluated from the same length, without temporary arrays.</summary>
+public readonly struct ResolvedPart
+{
+    internal ResolvedPart(PartDefinition definition, int steps, int length)
+        => (Definition, Steps, LengthMm) = (definition, steps, length);
+
+    /// <summary>The size-specific source of the part's geometry.</summary>
+    public PartDefinition Definition { get; }
+    /// <summary>Zero for an authored part.</summary>
+    public int Steps { get; }
+    /// <summary>The displacement of end anchors along Z.</summary>
+    public int LengthMm { get; }
+
+    /// <summary>Returns a joining frame's local data at this length.</summary>
+    public PartNode Node(int index)
+    {
+        var n = Definition.Nodes[index];
+        return n with { At = n.At.Expand(LengthMm) };
+    }
+
+    /// <summary>Returns an expanded local collision box.</summary>
+    public PartCollider Box(int index)
+    {
+        var b = Definition.Boxes[index];
+        return b with { Min = b.Min.Expand(LengthMm), Max = b.Max.Expand(LengthMm) };
+    }
+
+    /// <summary>Returns zero for a capability the part lacks.</summary>
+    public double Figure(string id) => Definition.Figures.TryGetValue(id, out var f) ? f.Fixed + Steps * f.PerStep : 0;
+}
+
+/// <summary>Admission budgets for a single design.</summary>
+public readonly record struct PartLimits(int MaxParts, int MaxDepth, int MaxBoxes, int MaxBoxesPerPart,
+    int MaxBytes, int MaxJsonBytes, int MaxExtentMm);
+
+/// <summary>A joining class and the number of slots in each alternative module layout.</summary>
+public sealed record PartSize(int WidthMm, ImmutableDictionary<string, int> Fits);
+
+/// <summary>Shared part data. Stable ordinals depend only on identifiers, never on file order.</summary>
+public sealed class PartCatalog
+{
+    internal static readonly JsonSerializerOptions Json = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        AllowDuplicateProperties = false,
+        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
+        RespectNullableAnnotations = true,
+        RespectRequiredConstructorParameters = true,
+        Converters = { new JsonStringEnumConverter<PartJoin>(JsonNamingPolicy.CamelCase, false) }
+    };
+
+    private sealed record FileData(PartLimits Limits, ImmutableDictionary<string, PartSize> Sizes,
+        ImmutableArray<string> Ores, ImmutableArray<PartDefinition> Parts);
+
+    /// <summary>Bounds checked before allocating or expanding a design.</summary>
+    public PartLimits Limits { get; }
+    /// <summary>Joining widths and bay capacities keyed by class name.</summary>
+    public ImmutableDictionary<string, PartSize> Sizes { get; }
+    /// <summary>Supported configurations ordered by type and size identifier.</summary>
+    public ReadOnlySpan<PartDefinition> Parts => _parts;
+
+    private readonly PartDefinition[] _parts;
+    private readonly Dictionary<(string, string), int> _indices = new();
+
+    internal int Index(string id, string size) => _indices.GetValueOrDefault((id, size), -1);
+
+    /// <summary>Reads and validates shared content before any design can refer to it.</summary>
+    public static PartCatalog Load(string json)
+    {
+        try
+        {
+            return new(JsonSerializer.Deserialize<FileData>(json, Json) ?? throw new InvalidDataException("Missing catalogue."));
+        }
+        catch (Exception e) when (e is JsonException or OverflowException)
+        {
+            throw new InvalidDataException("Invalid part catalogue.", e);
+        }
+    }
+
+    private PartCatalog(FileData file)
+    {
+        Limits = file.Limits;
+        Sizes = file.Sizes;
+        if (Limits.MaxParts is < 1 or > ushort.MaxValue || Limits.MaxDepth < 1 || Limits.MaxBoxes < 1 ||
+            Limits.MaxBoxesPerPart < 1 || Limits.MaxBytes < 1 || Limits.MaxJsonBytes < 1 || Limits.MaxExtentMm < 1 ||
+            file.Parts.Length is < 1 or > ushort.MaxValue || Sizes.Count == 0 ||
+            file.Ores.Any(string.IsNullOrWhiteSpace) || file.Ores.Distinct().Count() != file.Ores.Length)
+            throw new InvalidDataException("Invalid part limits, sizes or ores.");
+        foreach (var (id, size) in Sizes)
+            if (string.IsNullOrWhiteSpace(id) || size is null || size.WidthMm <= 0 ||
+                size.Fits.Any(f => !Sizes.TryGetValue(f.Key, out var module) || module is null ||
+                    module.WidthMm > size.WidthMm || f.Value <= 0))
+                throw new InvalidDataException("Invalid size or bay layout.");
+
+        if (file.Parts.Any(p => p is null)) throw new InvalidDataException("Missing part.");
+        _parts = file.Parts.OrderBy(p => p.Id, StringComparer.Ordinal).ThenBy(p => p.Size, StringComparer.Ordinal).ToArray();
+        for (int i = 0; i < Parts.Length; i++)
+        {
+            var p = Parts[i];
+            if (!_indices.TryAdd((p.Id, p.Size), i) || (i > 0 && Parts[i - 1].Id == p.Id &&
+                (Parts[i - 1].Role != p.Role || Parts[i - 1].Variant != p.Variant)))
+                throw new InvalidDataException($"Inconsistent or duplicate part {p.Id}.");
+            Check(p, file.Ores);
+            _parts[i] = p with { Nodes = p.Nodes.OrderBy(n => n.Id, StringComparer.Ordinal).ToImmutableArray() };
+        }
+    }
+
+    private void Check(PartDefinition p, ImmutableArray<string> ores)
+    {
+        if (string.IsNullOrWhiteSpace(p.Id) || string.IsNullOrWhiteSpace(p.Role) || string.IsNullOrWhiteSpace(p.Variant) ||
+            !Sizes.TryGetValue(p.Size, out var size) || p.Boxes.Length < 1 || p.Boxes.Length > Limits.MaxBoxesPerPart ||
+            p.Nodes.Length > ushort.MaxValue || p.Nodes.Select(n => n.Id).Distinct().Count() != p.Nodes.Length ||
+            p.Length is { } l && (l.MinSteps < 1 || l.MaxSteps < l.MinSteps || l.MaxSteps > ushort.MaxValue || l.StepMm <= 0))
+            throw new InvalidDataException($"Invalid definition for {p.Id}.");
+
+        if (p.Materials.Any(m => !ores.Contains(m.Key) || m.Value <= 0) || p.Materials.Values.Sum(v => (long)v) != 10000 ||
+            p.Boxes.Any(b => b.MassShare <= 0) || p.Boxes.Sum(b => (long)b.MassShare) != 10000)
+            throw new InvalidDataException($"Invalid mass shares for {p.Id}.");
+
+        foreach (var n in p.Nodes)
+            if (string.IsNullOrWhiteSpace(n.Id) || !Sizes.ContainsKey(n.Size) || !n.Angles.Valid ||
+                (p.Length is null && n.At.End) ||
+                (n.OnSurface && n.Kind != PartJoin.Stack) || (n.Kind == PartJoin.Surface
+                    ? n.HalfU <= 0 || n.HalfV <= 0 : n.HalfU != 0 || n.HalfV != 0) ||
+                (n.Kind == PartJoin.Slot && (p.Role != "serviceBay" || !size.Fits.ContainsKey(n.Size))))
+                throw new InvalidDataException($"Invalid node on {p.Id}.");
+        if (p.Role == "serviceBay" && (size.Fits.Count == 0 ||
+            size.Fits.Any(f => p.Nodes.Count(n => n.Kind == PartJoin.Slot && n.Size == f.Key) != f.Value)))
+            throw new InvalidDataException($"Wrong slot count for {p.Id}.");
+
+        // All anchors and figures are affine in length, so both endpoints bound every allowed expansion.
+        foreach (int steps in new[] { p.Length?.MinSteps ?? 0, p.Length?.MaxSteps ?? 0 })
+        {
+            var part = p.Resolve(steps);
+            if (part.Figure("mass") <= 0 || p.Figures.Any(f => string.IsNullOrWhiteSpace(f.Key) ||
+                !double.IsFinite(part.Figure(f.Key)) || (p.Length is null && f.Value.PerStep != 0)))
+                throw new InvalidDataException($"Invalid figures for {p.Id}.");
+            // Expanding every node here catches an overflowing offset even on an unused face.
+            for (int i = 0; i < p.Nodes.Length; i++) _ = part.Node(i);
+            for (int i = 0; i < p.Boxes.Length; i++)
+            {
+                var b = part.Box(i);
+                if (b.Min.X >= b.Max.X || b.Min.Y >= b.Max.Y || b.Min.Z >= b.Max.Z ||
+                    p.Length is null && (p.Boxes[i].Min.End || p.Boxes[i].Max.End))
+                    throw new InvalidDataException($"Invalid box on {p.Id}.");
+            }
+        }
+    }
+}
