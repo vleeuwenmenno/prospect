@@ -142,6 +142,32 @@ A step is seen working before the next starts, as [the mining rework](mining-rew
 - `PartRules` checks edits, JSON and hashed bytes. A branch occupies one range in the ordered tree.
 - Poses use whole degrees from 0 to 359. Local X tilt comes first, then Y tilt, then Z twist.
 
+## Models as built
+
+The industrial set, classes S and M, as code-built models. Capture-only: nothing in play draws them yet.
+
+- **Where.** Catalogue `content/parts/industrial.json`, example ship `content/parts/prospector.json`,
+  look `content/visuals/ship_parts.json` (`ShipPartLook`). Builders: `PropulsionModels.ShipParts.cs`, shared
+  pieces `PropulsionModels.ShipKit.cs`.
+- **Client only.** The catalogue is not in the content identity, nor simulated, sent or saved.
+- **Pure.** A model is a function of the resolved part (class, length, nodes, boxes) and the look. Built on workers.
+- **Bounds.** Structure stays inside the hidden boxes; details reach past them by at most `detailMargin` of half
+  the class width.
+- **Seen.** `--part-sheet [--part-class S|M]` and `--part-ship <file>`, with `--part-camera`. Tests: `ShipPartModelTests`.
+
+Choices made here, not by an earlier decision:
+
+- **Section.** Every hull part is a square with cut corners (`chamfer`), the same outline for a whole class.
+- **Joints.** A stack face is a flange: a rim of that outline in the joint's plane round a recessed port. Two parts of
+  one class meet rim to rim, flush.
+- **Surface nodes.** Each sits on a striped pad, so a part set there stands flush on it.
+- **Nodes.** The M truss carries two S tail nodes for twin engines. Fuselages have fore and aft side nodes,
+  0.6 m in from each end, and are at least two steps long.
+- **Interiors.** A tank is one vessel (S) or a cluster of four (M) in an open frame. A service bay's slots lie
+  along its length, on a deck under an open top.
+
+Left out: the modules (reactor, battery, gyro, shield emitter, FTL drive) and every class above M.
+
 ## Decided: the tree, bays and cost
 
 Agreed 2026-12-16.

@@ -553,6 +553,21 @@ internal static class Program
                 case "--ore-sheet":
                     options.OreSheet = true;
                     break;
+                case "--part-sheet":
+                    options.PartSheet = true;
+                    break;
+                case "--part-class" when hasValue:
+                    options.PartClass = args[i + 1];
+                    i++;
+                    break;
+                case "--part-ship" when hasValue:
+                    options.PartShip = args[i + 1];
+                    i++;
+                    break;
+                case "--part-camera" when hasValue && TryParseScanCamera(args[i + 1], out var partCamera, 0.5f, 89f):
+                    options.PartCamera = partCamera;
+                    i++;
+                    break;
                 case "--cargo-wide":
                     options.CargoWide = true;
                     break;
@@ -801,6 +816,14 @@ internal static class Program
 
         if (options.ContainerSheet is not null && options.CapturePath is null && options.BenchSeconds <= 0)
             return Fail("--container-sheet works only with --capture or --bench.");
+
+        if ((options.PartSheet || options.PartShip is not null || options.PartCamera is not null || options.PartClass is not null) && options.CapturePath is null && options.BenchSeconds <= 0)
+            return Fail("--part-sheet, --part-class, --part-ship and --part-camera work only with --capture or --bench.");
+        if (options.PartClass is not null && !options.PartSheet)
+            return Fail("--part-class needs --part-sheet.");
+
+        if (options.PartSheet && options.PartShip is not null)
+            return Fail("--part-sheet and --part-ship cannot be used together.");
 
         if ((options.CargoWide || options.HoverContainer is not null) && (options.CapturePath is null && options.BenchSeconds <= 0 || options.JoinHost is not null
             || options.Hosting.Visibility != ServerVisibility.Private || options.WorldsRoot is not null || options.OpenView is not ("cargo" or "edit-cargo")))

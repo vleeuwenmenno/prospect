@@ -135,7 +135,7 @@ internal sealed partial class ScreenHost
             return;
         }
 
-        if (_app.World.ExhaustRock is not null) return;
+        if (_app.World.ExhaustRock is not null || _app.World.Parts is not null) return;
         var world = _app.World;
         UpdateExploration(snapshot, world);
         UpdateModules(snapshot, world);

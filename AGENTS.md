@@ -1638,6 +1638,32 @@ shield and the server know the design's blocks.
 - In the command view the command plane's mark crosses a drone that sits on the plane; that is the view's rule for
   every hull, not the model.
 
+## Ship rework part models (capture only)
+
+The industrial parts of `docs/roadmap/ships-rework.md` as code-built models. Nothing in play draws them yet.
+
+- Data: catalogue `content/parts/industrial.json` (loaded with `PartCatalog.Load` by `PartShowcase.LoadCatalog`,
+  client only: never put it through `Shared(...)` in `GameContent.Load` until parts are simulated), example ship
+  `content/parts/prospector.json`, look `content/visuals/ship_parts.json` (`ShipPartLook`, validated; linear colours).
+- Models: `PropulsionModels.BuildShipPart` (`PropulsionModels.ShipParts.cs`, one builder a role; `ShipPartLook.Roles`
+  lists them), shared pieces in `PropulsionModels.ShipKit.cs` (outline, `Flange`/`JointFace`, `Panels`, `Plate`,
+  `Stripes`, `Pads`). A model is a pure function of the `ResolvedPart` and the look, built on a worker.
+- Rules the tests hold (`ShipPartModelTests`): structure inside the hidden boxes, details past them by at most
+  `detailMargin` times half the class width; a stack joint's plane holds only the class's outline, the same points for
+  every part of the class (so parts meet flush); no fighting faces (`ModelFaces.Fight`); a procedural part adds the
+  same geometry every step. A part's node frames are worked out by `PropulsionModels.NodeFrame` (the part format's
+  angle order), as `PartNode.Frame` is internal to `Prospect.Game`.
+- Drawing: `PartShowcase` (`World/PartShowcase.cs`, an `IJob`) builds every model once; `WorldView.DrawPartShowcase`
+  draws them through `AddTriangles`. It is a capture fixture (`WorldView.CaptureFixture`): no hulls, rocks, grid,
+  interface or top bar; the key light follows the camera, as for `--open rock-interior`.
+- Capture (scripted runs only): `--part-sheet` lays every part side on in a grid of three columns, one block a size
+  class (procedural parts at three steps); `--part-class S|M` keeps one class. `--part-ship <file>` draws a part design
+  assembled from `PartTree.Poses`. `--part-camera <metres>,<yaw>,<pitch>` holds the command camera on the middle of
+  it (yaw 0 looks along -z, the ship's forward; 145 looks back at the nose from the starboard bow, -35 from behind).
+  `--sector 290,0,100` gives a plain, neutral backdrop. Capture after 6 s. Sheet:
+  `--start local --sector 290,0,100 --part-sheet --part-class S --part-camera 14,-25,-30`; ship:
+  `--part-ship content/parts/prospector.json --part-camera 24,145,-20` (or `22,-35,-18`, and `110,130,-25` for 100 m).
+
 ## Free containers: cargo step 2
 
 - `FreeContainers` is a fixed 256-body pool, separate from hull records. `ContainerSimulation` drifts and uses

@@ -69,7 +69,8 @@ internal sealed partial class ScreenHost
                 // The social windows over the world but under the map and the menu, which close them first.
                 if (!_mapOpen && !_sessionMenuOpen)
                     DrawSocialWindows(snapshot);
-                if (!_sessionMenuOpen)
+                // The part capture fixture shows the models alone: no bar over them.
+                if (!_sessionMenuOpen && _app.World.Parts is null)
                     DrawTopBar(snapshot);
                 if (!_mapOpen && !_sessionMenuOpen)
                 {

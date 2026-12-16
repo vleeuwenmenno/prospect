@@ -368,6 +368,14 @@ internal sealed class AppOptions
     public bool OreSheet { get; set; }
     /// <summary>Capture only: <c>--container-sheet n</c> draws every resource's container of size n before the camera.</summary>
     public int? ContainerSheet { get; set; }
+    /// <summary>Capture only: <c>--part-sheet</c> draws every industrial ship part in a grid, one block a size class, instead of the world's hulls and rocks.</summary>
+    public bool PartSheet { get; set; }
+    /// <summary>Capture only: <c>--part-class S|M</c> keeps the part sheet to one size class.</summary>
+    public string? PartClass { get; set; }
+    /// <summary>Capture only: <c>--part-ship file</c> draws a part design assembled from its poses instead of the world's hulls and rocks.</summary>
+    public string? PartShip { get; set; }
+    /// <summary>Capture only: <c>--part-camera metres,yaw,pitch</c> holds the command camera on the part sheet or ship (degrees; pitch -90 to 89).</summary>
+    public System.Numerics.Vector3? PartCamera { get; set; }
     /// <summary>Capture only: <c>--hover-container stowed|free</c> puts the scripted pointer on such a container.</summary>
     public string? HoverContainer { get; set; }
 
@@ -478,6 +486,35 @@ internal sealed class App : IDisposable
     private readonly Texture2D _galaxyImage;
     private long _lastFrameTimestamp;
     private bool _viewOpened;
+    private bool _partsOpened;
+
+    // Capture only: lays out the part sheet or reads the part design, and shows it at the flown hull.
+    private void ShowParts()
+    {
+        try
+        {
+            var catalog = PartShowcase.LoadCatalog();
+            var look = ShipPartLook.Current;
+            PartShowcase showcase;
+            if (_options.PartShip is { } file)
+            {
+                if (!Prospect.Game.World.PartBytes.TryJson(catalog, File.ReadAllBytes(file), out var tree, out var error))
+                {
+                    Console.WriteLine($"part-ship: {file}: {error}");
+                    return;
+                }
+                showcase = PartShowcase.Ship(catalog, look, tree!, Path.GetFileName(file));
+            }
+            else
+                showcase = PartShowcase.Sheet(catalog, look, _options.PartClass);
+            World.ShowParts(showcase, World.OwnPosition);
+            Console.WriteLine($"{showcase.Description}; reach {showcase.Radius:F1} m");
+        }
+        catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException)
+        {
+            Console.WriteLine($"part showcase: {e.Message}");
+        }
+    }
     private bool _laserCameraOn;
 
     // A capture of the New ship dialog first leaves the pod in the drone, then opens the dialog once it flies it.
@@ -1537,6 +1574,13 @@ internal sealed class App : IDisposable
             _screens.PreviewNewShip(newShip, snapshot, Session.Client.Input);
         }
 
+        if ((_options.PartSheet || _options.PartShip is not null) && !_partsOpened && Session is not null && Devices.Muted && _sinceSplash > 0.6f)
+        {
+            // Render-only: the ship rework's parts, in rows or assembled into a design, in place of hulls and rocks.
+            _partsOpened = true;
+            ShowParts();
+        }
+
         if (_options.OpenView is { } view && !_viewOpened && Session is not null && _sinceSplash > 0.6f)
         {
             _viewOpened = true;
@@ -2041,6 +2085,12 @@ internal sealed class App : IDisposable
             if (_options.OpenView == "drone-scan" && _options.DroneScanCamera is { } scanCamera && _viewOpened && _sinceSplash >= _options.DroneScanCameraAt
                 && World.TargetRock is { } scanRock && World.TryGetRockPose(scanRock, out var scanFocus, out _, out _))
                 World.SetCommandCapturePose(scanFocus, scanCamera.X, scanCamera.Y * (MathF.PI / 180f), scanCamera.Z * (MathF.PI / 180f));
+            // The part sheet seen from the angle asked for, else from above and in front; a ship from ahead on its starboard bow.
+            if (World.Parts is { } parts)
+            {
+                var partCamera = _options.PartCamera ?? (_options.PartShip is null ? new System.Numerics.Vector3(parts.Radius * 1.7f, -20f, -38f) : new System.Numerics.Vector3(parts.Radius * 2.2f, 145f, -22f));
+                World.SetPartCapturePose(partCamera.X, partCamera.Y * (MathF.PI / 180f), partCamera.Z * (MathF.PI / 180f));
+            }
             // A work drone seen close, wherever it flies.
             if (_options.DroneCamera is { } droneCamera && _viewOpened)
                 World.SetDroneCapturePose(droneCamera.X, droneCamera.Y * (MathF.PI / 180f), droneCamera.Z * (MathF.PI / 180f));
@@ -2050,7 +2100,7 @@ internal sealed class App : IDisposable
                 World.SetLaserCapturePose(laserCamera.X, laserCamera.Y * (MathF.PI / 180f), laserCamera.Z * (MathF.PI / 180f));
             if (_capturesTaken < count && rtsReady && (_options.CaptureHitAge is not { } hitAge || World.Own.ShieldHit.Strength > 0 && World.Own.ShieldHitAge >= hitAge) && captureClock >= due && !_screenshotJob.Busy && !_renderer.ScreenshotPending)
             {
-                ShowPerformance |= Session is not null && _options.MountSize is null && _options.Snap is null && _options.OpenView is not ("controls" or "players" or "social" or "friends" or "chat" or "hud" or "interface" or "charts" or "pinned-charts" or "inventory" or "edit-tank-fuel" or "edit-laser-group");
+                ShowPerformance |= Session is not null && World.Parts is null && _options.MountSize is null && _options.Snap is null && _options.OpenView is not ("controls" or "players" or "social" or "friends" or "chat" or "hud" or "interface" or "charts" or "pinned-charts" or "inventory" or "edit-tank-fuel" or "edit-laser-group");
                 var file = Path.GetFullPath(path);
                 if (count > 1)
                 {
