@@ -207,6 +207,12 @@ internal interface IContactFrame
     /// <summary>The turn that does <paramref name="b"/> and then <paramref name="a"/>.</summary>
     static abstract Quaternion Compose(Quaternion a, Quaternion b);
 
+    /// <summary>The turn that does <paramref name="b"/> and then <paramref name="a"/>, brought back to unit length.</summary>
+    static abstract Quaternion Unit(Quaternion a, Quaternion b);
+
+    /// <summary>What <paramref name="q"/> turns the three axes into.</summary>
+    static abstract void Axes(Quaternion q, out Vector3 x, out Vector3 y, out Vector3 z);
+
     /// <summary>The half extents of the axis-aligned box that holds a box turned by <paramref name="q"/>.</summary>
     static abstract Vector3 Bounds(Vector3 half, Quaternion q);
 }
@@ -220,6 +226,15 @@ internal readonly struct GridFrame : IContactFrame
 {
     public static Vector3 Rotate(Vector3 v, Quaternion q) => Vector3.Transform(v, q);
     public static Quaternion Compose(Quaternion a, Quaternion b) => a * b;
+    public static Quaternion Unit(Quaternion a, Quaternion b) => Quaternion.Normalize(a * b);
+
+    public static void Axes(Quaternion q, out Vector3 x, out Vector3 y, out Vector3 z)
+    {
+        x = Vector3.Transform(Vector3.UnitX, q);
+        y = Vector3.Transform(Vector3.UnitY, q);
+        z = Vector3.Transform(Vector3.UnitZ, q);
+    }
+
     public static Vector3 Bounds(Vector3 half, Quaternion q) => BoxCollision.Bounds(half, q);
 }
 
@@ -231,5 +246,7 @@ internal readonly struct PartFrame : IContactFrame
 {
     public static Vector3 Rotate(Vector3 v, Quaternion q) => HullRotation.Rotate(v, q);
     public static Quaternion Compose(Quaternion a, Quaternion b) => HullCollider.Compose(a, b);
+    public static Quaternion Unit(Quaternion a, Quaternion b) => HullCollider.Compose(a, b);
+    public static void Axes(Quaternion q, out Vector3 x, out Vector3 y, out Vector3 z) => HullRotation.Axes(q, out x, out y, out z);
     public static Vector3 Bounds(Vector3 half, Quaternion q) => BoxCollision.OrientedBounds(half, q);
 }

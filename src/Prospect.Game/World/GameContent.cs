@@ -712,11 +712,12 @@ public static class HullSim
         var cursor = 0;
         var rockInHull = T.Rotate(-toHull, Quaternion.Conjugate(state.Orientation));
         var reach = new Vector3(rock.Radius);
-        while (tests > 0 && design.Collision.Next(ref cursor, rockInHull - reach, rockInHull + reach, body.Alive, ref visits, out var b, body.CollisionCounts))
+        while (tests > 0 && design.Collision.Next<T>(ref cursor, rockInHull - reach, rockInHull + reach, body.Alive, ref visits, out var b, body.CollisionCounts))
         {
-            tests--;
             ref readonly var box = ref design.Collision.Boxes[b];
             var arm = T.Rotate(box.Center, state.Orientation);
+            if (typeof(T) != typeof(GridFrame) && Clear(toHull + arm, box.Half, rock.Radius)) continue;
+            tests--;
             if (!BoxCollision.Rock<T>(toHull + arm, box.Half, Facing<T>(box, state.Orientation), rock, out var direction, out var depth, out var point, box.Shape, cut))
                 continue;
             deepest = Math.Max(deepest, depth);
@@ -751,19 +752,29 @@ public static class HullSim
         for (var pass = 0; pass < rules.CollisionStrides && tests > 0; pass++)
         {
             var corrected = false;
-            for (var b = 0; b < design.Collision.Boxes.Length && tests > 0; b++)
+            if (typeof(T) == typeof(GridFrame))
             {
-                if (!BlockSet.Has(body.Alive, design.Collision.Owner(b))) continue;
-                tests--;
-                ref readonly var box = ref design.Collision.Boxes[b];
-                var arm = T.Rotate(box.Center, state.Orientation);
-                if (!BoxCollision.Rock<T>(local - rock.LocalPosition - rockOffset + arm, box.Half, Facing<T>(box, state.Orientation),
-                    rock, out var outward, out var overlap, out _, box.Shape, cut) || overlap < 0.001f) continue;
-                var correction = outward * (overlap + 0.001f);
-                state.Position += correction;
-                local += correction;
-                corrected = true;
+                // A block ship looks at its blocks one after another, as it always has: a change of order here
+                // would change where it comes to rest.
+                for (var b = 0; b < design.Collision.Boxes.Length && tests > 0; b++)
+                {
+                    if (!BlockSet.Has(body.Alive, b)) continue;
+                    tests--;
+                    ref readonly var box = ref design.Collision.Boxes[b];
+                    var arm = T.Rotate(box.Center, state.Orientation);
+                    if (!BoxCollision.Rock<T>(local - rock.LocalPosition - rockOffset + arm, box.Half, state.Orientation,
+                        rock, out var outward, out var overlap, out _, box.Shape, cut) || overlap < 0.001f) continue;
+                    var correction = outward * (overlap + 0.001f);
+                    state.Position += correction;
+                    local += correction;
+                    corrected = true;
+                }
             }
+            else
+            {
+                corrected = Free(ref state, ref local, design, body, rock, rockOffset, cut, ref tests, ref visits);
+            }
+
             if (!corrected) break;
         }
 
@@ -778,7 +789,7 @@ public static class HullSim
 
         // One impulse along the contact normal; the asteroid takes its share without turning.
         var rockMass = rocks.Mass(rock.Radius);
-        var impulse = Bounce(ref state, design.Collision.Oriented, flight, contact, normal, rockVelocity, movable ? 1f / rockMass : 0f, 0f, out var closing);
+        var impulse = Bounce<T>(ref state, flight, contact, normal, rockVelocity, movable ? 1f / rockMass : 0f, 0f, out var closing);
         if (impulse <= 0)
             return false;
 
@@ -806,6 +817,71 @@ public static class HullSim
         return damage > 0 && Damage(ref state, flight, ref body, touching, owners, damage, shieldPoint);
     }
 
+    /// <summary>The most words of solids, sixty-four a word, that a pass of <see cref="Free"/> marks on the stack.</summary>
+    private const int NearWords = 512;
+
+    /// <summary>
+    /// One pass of a part ship's way out of a rock it is still in after the bounce: every solid near the rock, one
+    /// after another in the ship's own order, is moved clear of it, the next looked at where the last left the hull.
+    /// True if any was moved, and then another pass follows.
+    /// </summary>
+    /// <remarks>
+    /// The solids near the rock are found by walking the tree about it and marked, so the tests left go to them
+    /// wherever they stand in the ship's order: a ship of thousands of solids is freed whichever of them are in the
+    /// rock. They are then taken in the ship's order and not the tree's, because where a hull comes to rest in a pit
+    /// hangs on that order, and the tree's follows how the solids happen to lie and be turned. A ship of more solids
+    /// than the marks hold (<see cref="NearWords"/> words) looks at all of them, as a block ship does.
+    /// </remarks>
+    private static bool Free(ref HullState state, ref Vector3 local, HullDesign design, in HullBody body, in Asteroid rock, Vector3 rockOffset, RockEditing.RockCut cut, ref int tests, ref int visits)
+    {
+        var boxes = design.Collision.Boxes;
+        var words = BlockSet.WordCount(boxes.Length);
+        Span<ulong> near = words <= NearWords ? stackalloc ulong[words] : default;
+        if (!near.IsEmpty)
+        {
+            near.Clear();
+            var rockNow = PartFrame.Rotate(rock.LocalPosition + rockOffset - local, Quaternion.Conjugate(state.Orientation));
+            var reach = new Vector3(rock.Radius);
+            var walk = 0;
+            while (design.Collision.Next<PartFrame>(ref walk, rockNow - reach, rockNow + reach, body.Alive, ref visits, out var found, body.CollisionCounts))
+                BlockSet.Add(near, found);
+        }
+
+        var corrected = false;
+        for (var word = 0; word < words && tests > 0; word++)
+        {
+            var marks = near.IsEmpty ? ulong.MaxValue : near[word];
+            while (marks != 0 && tests > 0)
+            {
+                var b = word * 64 + BitOperations.TrailingZeroCount(marks);
+                marks &= marks - 1;
+                if (b >= boxes.Length) break;
+                if (near.IsEmpty && !BlockSet.Has(body.Alive, design.Collision.Owner(b))) continue;
+                ref readonly var box = ref boxes[b];
+                var at = local - rock.LocalPosition - rockOffset + PartFrame.Rotate(box.Center, state.Orientation);
+                if (Clear(at, box.Half, rock.Radius)) continue;
+                tests--;
+                if (!BoxCollision.Rock<PartFrame>(at, box.Half, box.In(state.Orientation), rock, out var outward, out var overlap, out _, box.Shape, cut) || overlap < 0.001f) continue;
+                var correction = outward * (overlap + 0.001f);
+                state.Position += correction;
+                local += correction;
+                corrected = true;
+            }
+        }
+
+        return corrected;
+    }
+
+    /// <summary>
+    /// Whether a solid lies wholly outside the sphere a rock fits in, so no point of it can touch the rock: its
+    /// middle further from the rock's than the radius and the solid's own reach, taken generously. Costs no test.
+    /// </summary>
+    private static bool Clear(Vector3 centre, Vector3 half, float radius)
+    {
+        var bound = radius + (half.X + half.Y + half.Z) + 1e-3f;
+        return BoxCollision.Dot(centre, centre) >= bound * bound;
+    }
+
     /// <summary>
     /// Resolves the hull running into other hulls, oriented box against oriented box. The rules are those of an asteroid impact: one impulse shared by mass and inertia,
     /// the hull pushed back out, and damage on the blocks that touched. The other hull's share of the impulse and
@@ -815,11 +891,7 @@ public static class HullSim
     private static bool Collide(ref HullState state, in FlightParams flight, ref HullBody body, HullField field, Vector3 travel)
     {
         var store = field.Hulls;
-        var design = body.Design;
-        var half = (design.Collision.Oriented ? design.Collision.MinimumSide : design.BlockSize) * 0.5f;
-        var scratch = Scratch(body);
-        var touchMine = scratch.Mine.AsSpan(0, body.Alive.Length);
-
+        var oriented = body.Design.Collision.Oriented;
         for (var candidate = 0; candidate < field.CandidateCount; candidate++)
         {
             var j = field.Candidate(candidate);
@@ -831,153 +903,193 @@ public static class HullSim
             if (field.IsFull)
                 break;
 
-            // A hull in the tunnel is not here, whatever its position says.
-            ref var other = ref store.State(j);
-            if (other.Jump == JumpPhase.Tunnel)
-                continue;
-
-            // Hulls step one after another, and two of them must be compared at the same moment whichever goes
-            // first. This hull is at the end of its tick. One that has stepped this round is at the end of its
-            // own, and how far it came is on record. One that has not is met where its tick will end, as near
-            // as its velocity tells.
-            var stepped = field.HasStepped(j);
-            var otherTravel = stepped ? store.Info(j).Flown : other.Velocity * Dt;
-            var apart = state.Position.RelativeTo(other.Position);
-            if (!stepped)
-                apart -= otherTravel;
-
-            // Both flew during the tick, so the path to search is the one between them: two hulls that keep
-            // station have none, however fast they go. In a further step of the same round the other has
-            // had its tick and stands where it ended.
-            var path = field.IsFirstStep ? travel - otherTravel : travel;
-            var pathLength = path.Length();
-
-            // Broad phase: the two spheres, with room for the distance flown this tick. Written so that a
-            // position that is not a number fails it.
-            ref var otherFlight = ref store.Flight(j);
-            var bound = flight.Radius + otherFlight.Radius + pathLength;
-            if (!(apart.LengthSquared() < bound * bound))
-                continue;
-
-            ref var otherInfo = ref store.Info(j);
-            var otherDesign = field.Designs[otherInfo.Design];
-            ReadOnlySpan<ulong> theirs = store.Blocks(j);
-            var touchTheirs = scratch.Theirs.AsSpan(0, theirs.Length);
-            var otherHalf = (otherDesign.Collision.Oriented ? otherDesign.Collision.MinimumSide : otherDesign.BlockSize) * 0.5f;
-            ReadOnlySpan<ulong> mine = body.Alive;
-
-            // The narrow phase runs in the other hull's frame, where its blocks are where its design puts them.
-            var toOtherFrame = Quaternion.Conjugate(other.Orientation);
-            var oriented = design.Collision.Oriented || otherDesign.Collision.Oriented;
-            var relativeRotation = oriented ? HullCollider.Compose(toOtherFrame, state.Orientation) : Quaternion.Normalize(toOtherFrame * state.Orientation);
-
-            // A fast hull covers more than a block in a tick. Walk the path in strides too short to step over
-            // a block, and stop at the first place it strikes.
-            var stride = (half + otherHalf) * 0.5f;
-            var strides = pathLength > stride ? Math.Min(design.CollisionRules.CollisionStrides, (int)MathF.Ceiling(pathLength / stride)) : 1;
-            var pushed = Vector3.Zero;
-            for (var k = 1; k <= strides; k++)
-            {
-                var remaining = 1f - (float)k / strides;
-                var back = path * remaining;
-                var centre = apart - back + pushed;
-                var centreInFrame = Rotate(oriented, centre, toOtherFrame);
-                if (!Touch(design, relativeRotation, mine, body.CollisionCounts, centreInFrame, otherDesign, theirs, store.BlockStates.CollisionCounts(otherInfo.BlockState), touchMine, touchTheirs, scratch, out var touch))
-                    continue;
-
-                // Where the blocks' own directions mostly cancel the hulls are inside each other, and the way
-                // out is along the line between their centres.
-                var normal =
-                    touch.NormalSum.LengthSquared() > 0.01f * touch.Weight * touch.Weight ? Vector3.Normalize(Rotate(oriented, touch.NormalSum, other.Orientation))
-                    : centre.LengthSquared() > 1e-6f ? Vector3.Normalize(centre)
-                    : Vector3.UnitY;
-                var clearance = 0f;
-                var localNormal = Rotate(oriented, normal, toOtherFrame);
-                var ownNormal = Rotate(oriented, localNormal, Quaternion.Conjugate(relativeRotation));
-                for (var pair = 0; pair < touch.Pairs; pair++)
-                {
-                    ref readonly var a = ref design.Collision.Boxes[scratch.PairA[pair]];
-                    ref readonly var b = ref otherDesign.Collision.Boxes[scratch.PairB[pair]];
-                    var between = centreInFrame + Rotate(oriented, a.Center, relativeRotation) - b.Center;
-                    var reachAlong = b.Support(localNormal) + a.Support(-ownNormal);
-                    clearance = Math.Max(clearance, reachAlong - Vector3.Dot(between, localNormal));
-                }
-                pushed += normal * clearance;
-                centre += normal * clearance;
-
-                // The point of contact as each hull sees it, and how freely the other gives way there.
-                var otherArm = Rotate(oriented, touch.PointSum / touch.Weight, other.Orientation);
-                var otherSpin = Rotate(oriented, other.AngularVelocity, other.Orientation);
-                var otherComArm = otherArm - HullRotation.Rotate(otherFlight.CenterOfMass, other.Orientation);
-                var otherLever = Lever(oriented, other.Orientation, otherComArm, normal);
-                var otherInverseMass = 1f / otherFlight.Mass + Vector3.Dot(otherLever / otherFlight.Inertia, otherLever);
-
-                // Hulls that only lean on each other do not bounce: at rest they would never settle.
-                var impulse = Bounce(
-                    ref state, oriented,
-                    flight,
-                    otherArm - centre,
-                    normal,
-                    other.Velocity + Vector3.Cross(otherSpin, otherComArm),
-                    otherInverseMass,
-                    flight.CollisionSafeSpeed,
-                    out var closing
-                );
-                if (impulse <= 0)
-                    continue;
-
-                // It struck here: the rest of this tick's flight is lost.
-                var lost = travel * remaining;
-                pushed -= lost;
-                travel -= lost;
-
-                // The mass that had to be stopped is the pair's reduced mass: all of a light hull that hits a
-                // far heavier one, half of each when they match. Both take the same damage from it, so a drone
-                // cannot wreck a freighter by flying into it. A hull just out of a jump does no harm and takes
-                // none: nobody could have avoided where it came out.
-                var harmless = state.Jump == JumpPhase.Arrive || other.Jump == JumpPhase.Arrive;
-                var involved = flight.Mass * otherFlight.Mass / (flight.Mass + otherFlight.Mass);
-
-                // The other hull is put where it was when they met. One that has flown its tick loses the
-                // rest of it too, unless this is a further step and it stood still throughout. One that has
-                // yet to fly will fly all of its tick at the velocity the impact leaves it with: up to the
-                // impact it had the one it came with, and that difference is made up now, so it leaves from
-                // where it was struck and not from a tick's flight short of there.
-                var shift =
-                    !stepped ? normal * (impulse / otherFlight.Mass * Dt * (field.IsFirstStep ? 1f - remaining : 1f))
-                    : field.IsFirstStep ? -otherTravel * remaining
-                    : Vector3.Zero;
-                field.Add(
-                    new HullImpulse
-                    {
-                        Hull = j,
-                        Shift = shift,
-                        Velocity = -normal * (impulse / otherFlight.Mass),
-                        AngularVelocity = -otherLever * impulse / otherFlight.Inertia,
-                        ContactSpeed = closing,
-                        ContactMass = involved,
-                        ShieldPoint = touch.ShieldTheirsSum / touch.Weight,
-                        Damage = harmless ? 0f : ImpactDamage(closing, involved, otherFlight),
-                    },
-                    touchTheirs
-                );
-
-                body.Contacts = Scratch(body).OwnContacts.AsSpan(0, Scratch(body).ContactCount);
-                var shieldPoint = touch.ShieldMineSum / touch.Weight;
-                ShieldContact(ref state, flight, body.Design, touchMine, closing, shieldPoint, involved);
-                var damage = harmless ? 0f : ImpactDamage(closing, involved, flight);
-                if (damage > 0 && Damage(ref state, flight, ref body, touchMine, BlockSet.Count(touchMine), damage, shieldPoint))
-                {
-                    state.Position += pushed;
-                    return true;
-                }
-
-                break;
-            }
-
-            state.Position += pushed;
+            // A contact with a part ship in it is worked out with plain arithmetic; two block ships' as it always was.
+            if (oriented || field.Designs[store.Info(j).Design].Collision.Oriented
+                ? Meet<PartFrame>(ref state, flight, ref body, field, j, ref travel)
+                : Meet<GridFrame>(ref state, flight, ref body, field, j, ref travel))
+                return true;
         }
 
+        return false;
+    }
+
+    /// <summary>
+    /// Resolves the hull against one other hull of the field, <paramref name="j"/>. <paramref name="travel"/> is
+    /// what is left of the hull's flight this tick and is cut short where it strikes. Returns true if the hull was
+    /// destroyed.
+    /// </summary>
+    private static bool Meet<T>(ref HullState state, in FlightParams flight, ref HullBody body, HullField field, int j, ref Vector3 travel) where T : struct, IContactFrame
+    {
+        var store = field.Hulls;
+        var design = body.Design;
+        var scratch = Scratch(body);
+        var touchMine = scratch.Mine.AsSpan(0, body.Alive.Length);
+
+        // A hull in the tunnel is not here, whatever its position says.
+        ref var other = ref store.State(j);
+        if (other.Jump == JumpPhase.Tunnel)
+            return false;
+
+        // Hulls step one after another, and two of them must be compared at the same moment whichever goes
+        // first. This hull is at the end of its tick. One that has stepped this round is at the end of its
+        // own, and how far it came is on record. One that has not is met where its tick will end, as near
+        // as its velocity tells.
+        var stepped = field.HasStepped(j);
+        var otherTravel = stepped ? store.Info(j).Flown : other.Velocity * Dt;
+        var apart = state.Position.RelativeTo(other.Position);
+        if (!stepped)
+            apart -= otherTravel;
+
+        // Both flew during the tick, so the path to search is the one between them: two hulls that keep
+        // station have none, however fast they go. In a further step of the same round the other has
+        // had its tick and stands where it ended.
+        var path = field.IsFirstStep ? travel - otherTravel : travel;
+        var pathLength = path.Length();
+
+        // Broad phase: the two spheres, with room for the distance flown this tick. Written so that a
+        // position that is not a number fails it.
+        ref var otherFlight = ref store.Flight(j);
+        var bound = flight.Radius + otherFlight.Radius + pathLength;
+        if (!(apart.LengthSquared() < bound * bound))
+            return false;
+
+        ref var otherInfo = ref store.Info(j);
+        var otherDesign = field.Designs[otherInfo.Design];
+        ReadOnlySpan<ulong> theirs = store.Blocks(j);
+        var theirCounts = store.BlockStates.CollisionCounts(otherInfo.BlockState);
+        var touchTheirs = scratch.Theirs.AsSpan(0, theirs.Length);
+        ReadOnlySpan<ulong> mine = body.Alive;
+
+        // The narrow phase runs in the other hull's frame, where its blocks are where its design puts them.
+        var toOtherFrame = Quaternion.Conjugate(other.Orientation);
+        var relativeRotation = T.Unit(toOtherFrame, state.Orientation);
+
+        // A fast hull covers more than a block in a tick. Walk the path in strides too short to step over
+        // a block, and stop at the first place it strikes.
+        float stride;
+        if (typeof(T) == typeof(GridFrame))
+        {
+            stride = (design.BlockSize * 0.5f + otherDesign.BlockSize * 0.5f) * 0.5f;
+        }
+        else
+        {
+            // Between solids a stride is a quarter of the two thinnest sides that can meet. The thinnest each
+            // hull has anywhere is the shortest it can come to; where that asks for more than one stride, the
+            // solids the flight brings together are looked up and only they count, so an aerial at the far end
+            // of a ship does not shorten every stride of it.
+            stride = (design.Collision.MinimumSide + otherDesign.Collision.MinimumSide) * 0.25f;
+            if (pathLength > stride)
+            {
+                var sides = Meeting(design, relativeRotation, mine, body.CollisionCounts, T.Rotate(apart - path * 0.5f, toOtherFrame), T.Rotate(path, toOtherFrame),
+                    otherDesign, theirs, theirCounts);
+                if (float.IsPositiveInfinity(sides))
+                    return false;
+                stride = sides * 0.25f;
+            }
+        }
+
+        var strides = pathLength > stride ? Math.Min(design.CollisionRules.CollisionStrides, (int)MathF.Ceiling(pathLength / stride)) : 1;
+        var pushed = Vector3.Zero;
+        for (var k = 1; k <= strides; k++)
+        {
+            var remaining = 1f - (float)k / strides;
+            var back = path * remaining;
+            var centre = apart - back + pushed;
+            var centreInFrame = T.Rotate(centre, toOtherFrame);
+            if (!Touch<T>(design, relativeRotation, mine, body.CollisionCounts, centreInFrame, otherDesign, theirs, theirCounts, touchMine, touchTheirs, scratch, out var touch))
+                continue;
+
+            // Where the blocks' own directions mostly cancel the hulls are inside each other, and the way
+            // out is along the line between their centres.
+            var normal =
+                touch.NormalSum.LengthSquared() > 0.01f * touch.Weight * touch.Weight ? Vector3.Normalize(T.Rotate(touch.NormalSum, other.Orientation))
+                : centre.LengthSquared() > 1e-6f ? Vector3.Normalize(centre)
+                : Vector3.UnitY;
+            var clearance = 0f;
+            var localNormal = T.Rotate(normal, toOtherFrame);
+            var ownNormal = T.Rotate(localNormal, Quaternion.Conjugate(relativeRotation));
+            for (var pair = 0; pair < touch.Pairs; pair++)
+            {
+                ref readonly var a = ref design.Collision.Boxes[scratch.PairA[pair]];
+                ref readonly var b = ref otherDesign.Collision.Boxes[scratch.PairB[pair]];
+                var between = centreInFrame + T.Rotate(a.Center, relativeRotation) - b.Center;
+                var reachAlong = Support<T>(b, localNormal) + Support<T>(a, -ownNormal);
+                clearance = Math.Max(clearance, reachAlong - Vector3.Dot(between, localNormal));
+            }
+            pushed += normal * clearance;
+            centre += normal * clearance;
+
+            // The point of contact as each hull sees it, and how freely the other gives way there.
+            var otherArm = T.Rotate(touch.PointSum / touch.Weight, other.Orientation);
+            var otherSpin = T.Rotate(other.AngularVelocity, other.Orientation);
+            var otherComArm = otherArm - HullRotation.Rotate(otherFlight.CenterOfMass, other.Orientation);
+            var otherLever = Lever<T>(other.Orientation, otherComArm, normal);
+            var otherInverseMass = 1f / otherFlight.Mass + Vector3.Dot(otherLever / otherFlight.Inertia, otherLever);
+
+            // Hulls that only lean on each other do not bounce: at rest they would never settle.
+            var impulse = Bounce<T>(
+                ref state,
+                flight,
+                otherArm - centre,
+                normal,
+                other.Velocity + Vector3.Cross(otherSpin, otherComArm),
+                otherInverseMass,
+                flight.CollisionSafeSpeed,
+                out var closing
+            );
+            if (impulse <= 0)
+                continue;
+
+            // It struck here: the rest of this tick's flight is lost.
+            var lost = travel * remaining;
+            pushed -= lost;
+            travel -= lost;
+
+            // The mass that had to be stopped is the pair's reduced mass: all of a light hull that hits a
+            // far heavier one, half of each when they match. Both take the same damage from it, so a drone
+            // cannot wreck a freighter by flying into it. A hull just out of a jump does no harm and takes
+            // none: nobody could have avoided where it came out.
+            var harmless = state.Jump == JumpPhase.Arrive || other.Jump == JumpPhase.Arrive;
+            var involved = flight.Mass * otherFlight.Mass / (flight.Mass + otherFlight.Mass);
+
+            // The other hull is put where it was when they met. One that has flown its tick loses the
+            // rest of it too, unless this is a further step and it stood still throughout. One that has
+            // yet to fly will fly all of its tick at the velocity the impact leaves it with: up to the
+            // impact it had the one it came with, and that difference is made up now, so it leaves from
+            // where it was struck and not from a tick's flight short of there.
+            var shift =
+                !stepped ? normal * (impulse / otherFlight.Mass * Dt * (field.IsFirstStep ? 1f - remaining : 1f))
+                : field.IsFirstStep ? -otherTravel * remaining
+                : Vector3.Zero;
+            field.Add(
+                new HullImpulse
+                {
+                    Hull = j,
+                    Shift = shift,
+                    Velocity = -normal * (impulse / otherFlight.Mass),
+                    AngularVelocity = -otherLever * impulse / otherFlight.Inertia,
+                    ContactSpeed = closing,
+                    ContactMass = involved,
+                    ShieldPoint = touch.ShieldTheirsSum / touch.Weight,
+                    Damage = harmless ? 0f : ImpactDamage(closing, involved, otherFlight),
+                },
+                touchTheirs
+            );
+
+            body.Contacts = Scratch(body).OwnContacts.AsSpan(0, Scratch(body).ContactCount);
+            var shieldPoint = touch.ShieldMineSum / touch.Weight;
+            ShieldContact(ref state, flight, body.Design, touchMine, closing, shieldPoint, involved);
+            var damage = harmless ? 0f : ImpactDamage(closing, involved, flight);
+            if (damage > 0 && Damage(ref state, flight, ref body, touchMine, BlockSet.Count(touchMine), damage, shieldPoint))
+            {
+                state.Position += pushed;
+                return true;
+            }
+
+            break;
+        }
+
+        state.Position += pushed;
         return false;
     }
 
@@ -1013,19 +1125,17 @@ public static class HullSim
     /// blocks of this hull and of the other that touch are written to <paramref name="touchMine"/> and
     /// <paramref name="touchTheirs"/>, each a <see cref="BlockSet"/> of its hull's design.
     /// </summary>
-    private static bool Touch(
-        HullDesign design, Quaternion rotation, ReadOnlySpan<ulong> mine, ReadOnlySpan<int> mineCounts, Vector3 centre,
-        HullDesign other, ReadOnlySpan<ulong> theirs, ReadOnlySpan<int> theirCounts, Span<ulong> touchMine, Span<ulong> touchTheirs, ContactScratch scratch,
-        out BlockTouch touch) =>
-        design.Collision.Oriented || other.Collision.Oriented
-            ? Touch<PartFrame>(design, rotation, mine, mineCounts, centre, other, theirs, theirCounts, touchMine, touchTheirs, scratch, out touch)
-            : Touch<GridFrame>(design, rotation, mine, mineCounts, centre, other, theirs, theirCounts, touchMine, touchTheirs, scratch, out touch);
-
     private static bool Touch<T>(
         HullDesign design, Quaternion rotation, ReadOnlySpan<ulong> mine, ReadOnlySpan<int> mineCounts, Vector3 centre,
         HullDesign other, ReadOnlySpan<ulong> theirs, ReadOnlySpan<int> theirCounts, Span<ulong> touchMine, Span<ulong> touchTheirs, ContactScratch scratch,
         out BlockTouch touch) where T : struct, IContactFrame
     {
+        if (typeof(T) != typeof(GridFrame))
+            return TouchSolids(design, rotation, mine, mineCounts, centre, other, theirs, theirCounts, touchMine, touchTheirs, scratch, out touch);
+
+        // Two block ships: every block of this hull near the other, against the other's blocks near it. A block is
+        // its own solid, and its place, size and shape are read from the design's own lists as they always were:
+        // they are smaller than the solids and a broad contact reads many of them.
         touch = default;
         touchMine.Clear(); touchTheirs.Clear();
         scratch.ContactCount = 0;
@@ -1036,66 +1146,193 @@ public static class HullSim
         var inverse = Quaternion.Conjugate(rotation);
         var query = T.Rotate(-centre, inverse);
         var reach = new Vector3(other.Flight.Radius);
-        while (tests > 0 && touch.Pairs < rules.CollisionContacts && design.Collision.Next(ref cursor, query - reach, query + reach, mine, ref visits, out var a, mineCounts))
+        while (tests > 0 && touch.Pairs < rules.CollisionContacts && design.Collision.Next<T>(ref cursor, query - reach, query + reach, mine, ref visits, out var a, mineCounts))
         {
-            ref readonly var first = ref design.Collision.Boxes[a];
-            var facing = Facing<T>(first, rotation);
-            var block = centre + T.Rotate(first.Center, rotation);
-            var bounds = T.Bounds(first.Half, facing);
+            var block = centre + T.Rotate(design.BlockOffsets[a], rotation);
+            var bounds = T.Bounds(design.BlockHalfExtents[a], rotation);
             var otherCursor = 0;
-            while (tests > 0 && touch.Pairs < rules.CollisionContacts && other.Collision.Next(ref otherCursor, block - bounds, block + bounds, theirs, ref visits, out var b, theirCounts))
+            while (tests > 0 && touch.Pairs < rules.CollisionContacts && other.Collision.Next<T>(ref otherCursor, block - bounds, block + bounds, theirs, ref visits, out var b, theirCounts))
             {
-                ref readonly var second = ref other.Collision.Boxes[b];
-                var cost = first.Shape == BlockShape.Box && second.Shape == BlockShape.Box ? 1 : 4;
+                var cost = design.Boxes[a].Shape == BlockShape.Box && other.Boxes[b].Shape == BlockShape.Box ? 1 : 4;
                 if (tests < cost) break;
                 tests -= cost;
-                var between = block - second.Center;
-                // The test runs in the second solid's own axes; a block's are the hull's, so a block ship's pair
-                // is tested exactly as it always was.
-                var turned = typeof(T) != typeof(GridFrame) && second.Orientation != Quaternion.Identity;
-                var relative = turned ? HullCollider.Compose(Quaternion.Conjugate(second.Orientation), facing) : facing;
-                if (!BoxCollision.Contact<T>(turned ? second.Local(between) : between, first.Half, relative, second.Half,
-                    first.Shape, second.Shape, out var normal, out var depth)) continue;
-                if (turned) normal = second.Turn(normal);
+                var between = block - other.BlockOffsets[b];
+                if (!BoxCollision.Contact<T>(between, design.BlockHalfExtents[a], rotation, other.BlockHalfExtents[b], design.Boxes[a].Shape, other.Boxes[b].Shape, out var normal, out var depth)) continue;
                 // Weight the manifold by penetration so grazing edges do not dominate a broad face contact.
                 touch.NormalSum += normal * depth;
                 touch.Weight += depth;
-                touch.PointSum += (block + second.Center) * (0.5f * depth);
+                touch.PointSum += (block + other.BlockOffsets[b]) * (0.5f * depth);
                 // The visual event uses each box's surface; the impulse keeps its existing manifold point.
-                var middle = (block + second.Center) * 0.5f;
-                var minePoint = T.Rotate(middle - centre, inverse) - first.Center;
+                var middle = (block + other.BlockOffsets[b]) * 0.5f;
+                var minePoint = T.Rotate(middle - centre, inverse) - design.BlockOffsets[a];
                 var ownNormal = T.Rotate(-normal, inverse);
-                var ownSurface = Surface<T>(first, minePoint, ownNormal);
-                var otherSurface = Surface<T>(second, middle - second.Center, normal);
+                var ownSurface = design.BlockOffsets[a] + BoxSurface(minePoint, design.BlockHalfExtents[a], ownNormal, design.Boxes[a].Shape);
+                var otherSurface = other.BlockOffsets[b] + BoxSurface(middle - other.BlockOffsets[b], other.BlockHalfExtents[b], normal, other.Boxes[b].Shape);
                 touch.ShieldMineSum += ownSurface * depth;
                 touch.ShieldTheirsSum += otherSurface * depth;
                 scratch.OwnContacts[touch.Pairs] = new VisualContact
                 {
-                    Block = first.Owner,
-                    Box = first.Box,
+                    Block = a,
                     Point = ownSurface,
                     Normal = ownNormal
                 };
                 scratch.OtherContacts[touch.Pairs] = new VisualContact
                 {
-                    Block = second.Owner,
-                    Box = second.Box,
+                    Block = b,
                     Point = otherSurface,
                     Normal = normal
                 };
                 scratch.ContactCount = touch.Pairs + 1;
                 scratch.PairA[touch.Pairs] = a; scratch.PairB[touch.Pairs] = b;
-                BlockSet.Add(touchMine, first.Owner); BlockSet.Add(touchTheirs, second.Owner); touch.Pairs++;
+                BlockSet.Add(touchMine, a); BlockSet.Add(touchTheirs, b); touch.Pairs++;
             }
         }
         return touch.Pairs > 0;
     }
 
-    /// <summary>A solid's surface point for a contact's effects, in its hull's frame, from a point and a way out given there.</summary>
-    private static Vector3 Surface<T>(in HullCollider box, Vector3 point, Vector3 normal) where T : struct, IContactFrame =>
-        box.Center + (typeof(T) == typeof(GridFrame)
-            ? BoxSurface(point, box.Half, normal, box.Shape)
-            : box.Turn(BoxSurface(box.Local(point), box.Half, box.Local(normal), box.Shape)));
+    /// <summary>
+    /// The pairs of a contact with a part ship in it. The two hulls' trees are walked together, so a hull's solids
+    /// far from the other cost nothing, and a pair is tested in the second solid's own axes from axes kept with the
+    /// trees: no turn is composed and no root taken before a pair's bounds have met. The point of a pair is where
+    /// the two solids overlap (<see cref="BoxCollision.Overlap"/>), not the middle between their centres, which for
+    /// a long box struck at its tip lies metres from the blow.
+    /// </summary>
+    private static bool TouchSolids(
+        HullDesign design, Quaternion rotation, ReadOnlySpan<ulong> mine, ReadOnlySpan<int> mineCounts, Vector3 centre,
+        HullDesign other, ReadOnlySpan<ulong> theirs, ReadOnlySpan<int> theirCounts, Span<ulong> touchMine, Span<ulong> touchTheirs, ContactScratch scratch,
+        out BlockTouch touch)
+    {
+        touch = default;
+        touchMine.Clear(); touchTheirs.Clear();
+        scratch.ContactCount = 0;
+        var rules = design.CollisionRules;
+        var visits = rules.CollisionTreeVisits;
+        var tests = rules.CollisionBoxTests;
+        var frame = new BoxCollision.PairFrame(rotation, centre, default, design.Collision, other.Collision);
+        var walk = new BoxCollision.PairWalk(stackalloc int[BoxCollision.PairWalk.Room(design.Collision, other.Collision)], other.Collision);
+        while (tests > 0 && touch.Pairs < rules.CollisionContacts
+            && walk.Next(design.Collision, other.Collision, frame, mine, mineCounts, theirs, theirCounts, ref visits, out var a, out var b))
+        {
+            ref readonly var first = ref design.Collision.Boxes[a];
+            ref readonly var second = ref other.Collision.Boxes[b];
+            var boxes = first.Shape == BlockShape.Box && second.Shape == BlockShape.Box;
+            var cost = boxes ? 1 : 4;
+            if (tests < cost) break;
+            tests -= cost;
+
+            // The first solid's axes and middle in the other hull's frame, then in the second solid's own axes.
+            SolidAxes(design.Collision, a, other.Collision, b, frame, centre, out var between, out var x, out var y, out var z, out var turned, out var bx, out var by, out var bz);
+
+            Vector3 normal;
+            float depth;
+            if (boxes)
+            {
+                if (!BoxCollision.Contact(between, first.Half, x, y, z, second.Half, out normal, out depth)) continue;
+            }
+            else
+            {
+                // A block's wedge, which only a block ship has: the test that knows slants takes a turn.
+                var facing = first.In(rotation);
+                var relative = turned ? HullCollider.Compose(Quaternion.Conjugate(second.Orientation), facing) : facing;
+                if (!BoxCollision.Contact<PartFrame>(between, first.Half, relative, second.Half, first.Shape, second.Shape, out normal, out depth)) continue;
+            }
+
+            var point = BoxCollision.Overlap(between, first.Half, x, y, z, second.Half, first.Shape, second.Shape);
+            if (turned)
+            {
+                normal = bx * normal.X + by * normal.Y + bz * normal.Z;
+                point = bx * point.X + by * point.Y + bz * point.Z;
+            }
+
+            // Weight the manifold by penetration so grazing edges do not dominate a broad face contact.
+            point += second.Center;
+            touch.NormalSum += normal * depth;
+            touch.Weight += depth;
+            touch.PointSum += point * depth;
+            var minePoint = frame.Back(point - centre) - first.Center;
+            var ownNormal = frame.Back(-normal);
+            var ownSurface = first.Center + first.Turn(BoxSurface(first.Local(minePoint), first.Half, first.Local(ownNormal), first.Shape));
+            var otherSurface = second.Center + second.Turn(BoxSurface(second.Local(point - second.Center), second.Half, second.Local(normal), second.Shape));
+            touch.ShieldMineSum += ownSurface * depth;
+            touch.ShieldTheirsSum += otherSurface * depth;
+            scratch.OwnContacts[touch.Pairs] = new VisualContact
+            {
+                Block = first.Owner,
+                Box = first.Box,
+                Point = ownSurface,
+                Normal = ownNormal
+            };
+            scratch.OtherContacts[touch.Pairs] = new VisualContact
+            {
+                Block = second.Owner,
+                Box = second.Box,
+                Point = otherSurface,
+                Normal = normal
+            };
+            scratch.ContactCount = touch.Pairs + 1;
+            scratch.PairA[touch.Pairs] = a; scratch.PairB[touch.Pairs] = b;
+            BlockSet.Add(touchMine, first.Owner); BlockSet.Add(touchTheirs, second.Owner); touch.Pairs++;
+        }
+
+        return touch.Pairs > 0;
+    }
+
+    /// <summary>
+    /// The two thinnest sides, added, of any pair of solids that the flight of one hull past the other brings
+    /// together: what the strides of that flight are sized by. The trees are walked together with every box drawn
+    /// out along the way flown, so a pair counts when its bounds meet anywhere on it. Infinite when no pair does,
+    /// and then nothing of the two hulls can touch this tick; the thinnest of each hull when the walk ran out of
+    /// visits, which is never too long a stride.
+    /// </summary>
+    private static float Meeting(
+        HullDesign design, Quaternion rotation, ReadOnlySpan<ulong> mine, ReadOnlySpan<int> mineCounts, Vector3 middle, Vector3 way,
+        HullDesign other, ReadOnlySpan<ulong> theirs, ReadOnlySpan<int> theirCounts)
+    {
+        var least = design.Collision.MinimumSide + other.Collision.MinimumSide;
+        var sides = float.PositiveInfinity;
+        var visits = design.CollisionRules.CollisionTreeVisits;
+        var frame = new BoxCollision.PairFrame(rotation, middle, way, design.Collision, other.Collision);
+        var walk = new BoxCollision.PairWalk(stackalloc int[BoxCollision.PairWalk.Room(design.Collision, other.Collision)], other.Collision);
+        var half = way * 0.5f;
+        while (walk.Next(design.Collision, other.Collision, frame, mine, mineCounts, theirs, theirCounts, ref visits, out var a, out var b))
+        {
+            // A pair that cannot shorten the stride is not looked at further.
+            var pair = design.Collision.Side(a) + other.Collision.Side(b);
+            if (pair >= sides) continue;
+
+            // The tree's boxes lie along the design's axes and are looser the more a solid is turned; the solids
+            // themselves decide, so the stride is the same however a ship's parts were turned when it was built.
+            SolidAxes(design.Collision, a, other.Collision, b, frame, middle, out var between, out var x, out var y, out var z, out var turned, out var bx, out var by, out var bz);
+            var sweep = turned ? Into(half, bx, by, bz) : half;
+            if (!BoxCollision.Meets(between, design.Collision.Boxes[a].Half, x, y, z, other.Collision.Boxes[b].Half, sweep)) continue;
+            sides = pair;
+            if (sides <= least) return least;
+        }
+
+        return walk.Done ? sides : least;
+    }
+
+    /// <summary>
+    /// A solid of one hull as a solid of another sees it: its axes and its middle in the second solid's own axes,
+    /// from the axes kept with the trees. <paramref name="turned"/> says the second solid is turned on its hull, and
+    /// then its axes there come back too, for taking a result out again.
+    /// </summary>
+    private static void SolidAxes(BoxCollision first, int a, BoxCollision second, int b, in BoxCollision.PairFrame frame, Vector3 centre,
+        out Vector3 between, out Vector3 x, out Vector3 y, out Vector3 z, out bool turned, out Vector3 bx, out Vector3 by, out Vector3 bz)
+    {
+        if (first.Turned(a, out var ax, out var ay, out var az))
+            (x, y, z) = (frame.Turn(ax), frame.Turn(ay), frame.Turn(az));
+        else
+            (x, y, z) = (frame.X, frame.Y, frame.Z);
+        between = centre + frame.Turn(first.Boxes[a].Center) - second.Boxes[b].Center;
+        turned = second.Turned(b, out bx, out by, out bz);
+        if (!turned) return;
+        between = Into(between, bx, by, bz);
+        (x, y, z) = (Into(x, bx, by, bz), Into(y, bx, by, bz), Into(z, bx, by, bz));
+    }
+
+    /// <summary>A vector in the frame whose axes are <paramref name="x"/>, <paramref name="y"/> and <paramref name="z"/>.</summary>
+    private static Vector3 Into(Vector3 v, Vector3 x, Vector3 y, Vector3 z) => new(BoxCollision.Dot(v, x), BoxCollision.Dot(v, y), BoxCollision.Dot(v, z));
 
     /// <summary>
     /// A solid's own axes in the space <paramref name="frame"/> turns its hull's design into. A block is never
@@ -1105,11 +1342,11 @@ public static class HullSim
         typeof(T) == typeof(GridFrame) ? frame : box.In(frame);
 
     /// <summary>
-    /// A turn by the arithmetic the contact is worked out with: <see cref="PartFrame"/>'s where a part ship is
-    /// involved (<paramref name="oriented"/>), <see cref="GridFrame"/>'s between block ships.
+    /// How far a solid reaches from its middle along a direction of its design's space. A block is never turned,
+    /// so between block ships the direction is its own.
     /// </summary>
-    private static Vector3 Rotate(bool oriented, Vector3 v, Quaternion q) =>
-        oriented ? PartFrame.Rotate(v, q) : GridFrame.Rotate(v, q);
+    private static float Support<T>(in HullCollider box, Vector3 direction) where T : struct, IContactFrame =>
+        typeof(T) == typeof(GridFrame) ? BlockShapes.Support(box.Shape, box.Half, direction) : box.Support(direction);
 
     // A bounded visual contact estimate on the box, without changing the physical contact manifold.
     private static Vector3 BoxSurface(Vector3 point, Vector3 half, Vector3 outward, BlockShape shape)
@@ -1135,8 +1372,8 @@ public static class HullSim
     /// how freely it gives way. A contact slower than <paramref name="restSpeed"/> does not bounce. Returns the
     /// impulse in tonne metres per second, or zero when the two are not closing.
     /// </summary>
-    private static float Bounce(
-        ref HullState state, bool oriented,
+    private static float Bounce<T>(
+        ref HullState state,
         in FlightParams flight,
         Vector3 contact,
         Vector3 normal,
@@ -1144,16 +1381,16 @@ public static class HullSim
         float otherInverseMass,
         float restSpeed,
         out float closing
-    )
+    ) where T : struct, IContactFrame
     {
         contact -= HullRotation.Rotate(flight.CenterOfMass, state.Orientation);
         // Closing speed at the point of contact, including the hull's spin.
-        var spin = Rotate(oriented, state.AngularVelocity, state.Orientation);
+        var spin = T.Rotate(state.AngularVelocity, state.Orientation);
         closing = -Vector3.Dot(state.Velocity + Vector3.Cross(spin, contact) - otherVelocity, normal);
         if (closing <= 0)
             return 0f;
 
-        var lever = Lever(oriented, state.Orientation, contact, normal);
+        var lever = Lever<T>(state.Orientation, contact, normal);
         var turning = Vector3.Dot(lever / flight.Inertia, lever);
         var bounce = closing > restSpeed ? flight.CollisionBounce : 0f;
         var impulse = closing * (1f + bounce) / (1f / flight.Mass + otherInverseMass + turning);
@@ -1166,10 +1403,10 @@ public static class HullSim
     /// The turning effect on a hull, about its own axes, of a unit push along <paramref name="normal"/> at
     /// <paramref name="arm"/> from its centre.
     /// </summary>
-    private static Vector3 Lever(bool oriented, Quaternion orientation, Vector3 arm, Vector3 normal)
+    private static Vector3 Lever<T>(Quaternion orientation, Vector3 arm, Vector3 normal) where T : struct, IContactFrame
     {
         var toHullFrame = Quaternion.Conjugate(orientation);
-        return Vector3.Cross(Rotate(oriented, arm, toHullFrame), Rotate(oriented, normal, toHullFrame));
+        return Vector3.Cross(T.Rotate(arm, toHullFrame), T.Rotate(normal, toHullFrame));
     }
 
     /// <summary>

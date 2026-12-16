@@ -178,13 +178,65 @@ Collision knows turned boxes. Nothing a player sees has changed.
 - Block ships keep their old arithmetic and collide the same to the bit. `CollisionRecordTests` holds hashes recorded before the change.
 - A contact with a part ship in it uses plain arithmetic in a fixed order. `ColliderTests` holds it.
 
+Part ship against part ship (`HullSim.TouchSolids`):
+
+- **Search.** The two collision trees are walked together (`BoxCollision.PairWalk`). Two long ships that touch at
+  their tips test the solids at the tips, not every solid against every other. A node of the first tree is
+  looked at once.
+- **Point.** The contact acts where the two solids overlap: the middle of each solid's edges inside the other
+  (`BoxCollision.Overlap`). A hit on the tip of a long box turns it; a hit through the middle does not.
+- **Block ships** keep the middle between the two block centres, to the bit.
+
+Fast ships (`HullSim.Meet`, `Meeting`):
+
+- **Stride.** A tick's flight is walked in strides of a quarter of the two thinnest sides, of the solids the
+  flight brings together. A thin aerial at the far end of a ship no longer shortens every stride.
+- **Limit.** At most 32 strides a tick (`collisionStrides`). Two solids are sure to be caught while the path
+  between the hulls in a tick is under eight times their two thinnest sides together.
+- **In figures.** Two plates 0.1 m thick: 1.6 m a tick, 96 m/s. Two 1 m boxes: 960 m/s. Faster than that, thin
+  solids can pass through each other.
+
+Rocks, for a part ship (`HullSim.Strike`):
+
+- **Search.** The push out of a rock walks the tree about the rock and marks the solids near it (`HullSim.Free`).
+  A ship of thousands of solids is freed whichever of them are in the rock.
+- **Order.** The marked solids are moved clear one after another in the ship's own order, as a block ship's
+  blocks are. The tree's order would hang on how the solids happen to lie.
+- **Limit.** The marks hold 32,768 solids. A ship of more looks at all of them, in order, until its tests run out.
+- **Block ships** look at their blocks one after another, as before, to the bit.
+
+Refused (`BoxCollision`, `ArgumentException`):
+
+- A solid with a half extent that is zero, negative or not a number.
+- A centre that is not finite, or a turn that is not a unit rotation.
+- Solids out of owner order. All of this is checked before anything is sized from it.
+
+Tests:
+
+- **Records.** `CollisionRecordTests` holds 19 hashes. The 8 new ones have a shield up or a scraped rock. They
+  were recorded by running the same scenario code on the commit before stage 2 (d9c7313), Release and Debug.
+- **Unturned oracle.** A part ship of unturned solids against the same block ship. Rock, cargo and ore: the whole
+  flight. Hull against hull: the first contact only, since the point of contact now differs on purpose.
+- **Rotation oracle.** The solids turned one way and the hull the other must fly the same. It holds the scraped
+  rock for part ships. Block and part ships round a turn into the rock's frame differently, and in a pit that
+  flips a corner between a wall and a facet.
+- **Scale.** `ColliderScaleTests`: two ships of 1,000 solids, 500 m long, pass close or touch at their tips.
+
+Cost, measured (Release, one core, microseconds a step):
+
+- **Two ships of 1,000 solids.** Passing close: 84 before, 0.3 now. Tips touching: 12.3 before, 5.5 now.
+- **Two part ships of 256 solids in broad contact.** 7 to 23 % slower than before: the price of the real point.
+- **Block ships.** Within 2 % of the commit before stage 2 in the game's own mode, which is the measurement's noise.
+- **How.** `CollisionCostProbe` (set `PROSPECT_COLLISION_COST`), several processes a build, medians compared.
+  The first case of a run is measured on code the runtime has not optimised yet; `DOTNET_TieredCompilation=0`
+  avoids that, and is how the part-ship figures above were taken.
+
 Not built yet:
 
 - Only tests make a part ship: `HullDesign.WithColliders` puts a tree's solids on a block design, one block a part.
   The blocks lend mass and hit points.
 - The shield shell, mass sums, inertia, wreck splitting and drone bays still read blocks.
 - A lost part takes its own boxes away. The parts below it stay.
-- Hull against hull still takes the middle between two boxes as the point of contact. That is coarse for a long box.
 - The wire, saves and the content identity are unchanged.
 
 ## Decided: the tree, bays and cost
