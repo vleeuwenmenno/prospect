@@ -134,6 +134,35 @@ Cargo racks, turrets, scanners, drone bays and mining parts return as parts in a
 
 A step is seen working before the next starts, as [the mining rework](mining-rework.md) already demands.
 
+## Decided: the tree, bays and cost
+
+Agreed 2026-12-16.
+
+- **Root.** Every ship grows from one command part: a cockpit, or a drone core for unmanned craft.
+- **Turning a part.** On a stack node: twist only. On a surface: twist and tilt. In a bay slot: none.
+- **Bays.** S holds 1 S module. M holds 1 M or 2 S. L holds 1 L, 2 M or 4 S. The table is content.
+- **Cost.** A part's materials are raw ores for now. Refined materials come with trading.
+
+## Decided: flight
+
+Agreed 2026-12-16.
+
+- **Fuel has mass.** A full tank is heavier and moves the centre of mass.
+- **Computer off.** Keys fire thruster groups directly: forward, strafe, rotate. No auto-stop, no balancing.
+  Off-centre thrust then turns the ship.
+
+## Decided: the gap
+
+- Block ships stay playable beside part ships until cargo, scanners, drone bays and mining exist as parts.
+- Then the block ship and the block editor are deleted.
+
+## Design studies
+
+Background, not decisions. Where a study and this page differ, this page wins.
+
+- [Ship parts](studies/ship-parts.md): the part format, tree, rotated boxes, consumers, stages.
+- [Physical thrust](studies/physical-thrust.md): thrust allocation, the flight computer, fuel mass, the wire.
+
 ## Proposed
 
 Technical recommendations. Each needs a yes before it is built.
@@ -147,8 +176,7 @@ Technical recommendations. Each needs a yes before it is built.
 
 Not decided. Ask; do not guess and build.
 
-1. The technical design of the part format, the tree and bays: under review, not yet agreed.
-2. The flight computer's rules: how it shares thrust out, and what "off" leaves the pilot with.
-3. Which bay sizes exist and how many modules each holds.
-4. The scale rule per role when a part steps a class (thrust, mass, power).
-5. How joints are rated, and which loads count (impact, thrust, turning).
+1. The flight computer's rules when on: heading or acceleration first, and what an order does on a ship that cannot fly it.
+2. The scale rule per role when a part steps a class (thrust, mass, power).
+3. How joints are rated, and which loads count (impact, thrust, turning).
+4. The largest thruster count a ship may have (the study proposes 128).
