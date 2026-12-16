@@ -422,41 +422,10 @@ public sealed class OreChunkSimulation
                 if (c.FetchHull != 0 && field.Hulls.Info(h).WorkDrone) continue;
                 ref var state = ref field.Hulls.State(h);
                 if (state.Jump == JumpPhase.Tunnel) continue;
-                var design = field.Designs[field.Hulls.Info(h).Design];
-                var inverse = Quaternion.Conjugate(state.Orientation);
-                var local = HullRotation.Rotate(c.Position.RelativeTo(state.Position), inverse);
                 // A part ship's solids may be turned on the hull, and its contacts use plain arithmetic.
-                var oriented = design.Collision.Oriented;
-                var extent = oriented ? PartFrame.Bounds(half, PartFrame.Compose(inverse, c.Orientation))
-                    : GridFrame.Bounds(half, GridFrame.Compose(inverse, c.Orientation));
-                var cursor = 0;
-                while (design.Collision.Next(ref cursor, local - extent, local + extent, field.Hulls.Blocks(h), ref budget, out var b))
-                {
-                    ref readonly var box = ref design.Collision.Boxes[b];
-                    var position = state.Position + HullRotation.Rotate(box.Center, state.Orientation);
-                    var orientation = oriented ? box.In(state.Orientation) : state.Orientation;
-                    var toBox = Quaternion.Conjugate(orientation);
-                    var between = HullRotation.Rotate(c.Position.RelativeTo(position), toBox);
-                    var hit = oriented
-                        ? BoxCollision.Contact<PartFrame>(between, half, PartFrame.Compose(toBox, c.Orientation), box.Half,
-                            BlockShape.Box, box.Shape, out var normalLocal, out var depth)
-                        : BoxCollision.Contact<GridFrame>(between, half, GridFrame.Compose(inverse, c.Orientation), box.Half,
-                            BlockShape.Box, box.Shape, out normalLocal, out depth);
-                    if (!hit) continue;
-                    var normal = HullRotation.Rotate(normalLocal, orientation);
-                    c.Position += normal * depth;
-                    var closing = -Vector3.Dot(c.Velocity - state.Velocity, normal);
-                    if (closing > 0)
-                    {
-                        ref var flight = ref field.Hulls.Flight(h);
-                        var tonnes = c.Mass / 1000f;
-                        var fraction = flight.Mass / (flight.Mass + tonnes);
-                        var change = normal * (closing * (1 + rules.ChunkRestitution) * fraction);
-                        c.Velocity += change;
-                        state.Velocity -= change * (tonnes / flight.Mass);
-                    }
-                    break;
-                }
+                var design = field.Designs[field.Hulls.Info(h).Design];
+                if (design.Collision.Oriented) Hull<PartFrame>(ref c, half, ref state, design, field, h, rules, ref budget);
+                else Hull<GridFrame>(ref c, half, ref state, design, field, h, rules, ref budget);
             }
 
             if (rocks.Galaxy.SectorOf(c.Position) != _coord) continue;
@@ -478,5 +447,55 @@ public sealed class OreChunkSimulation
         }
 
         chunks.EnforceCaps(content);
+    }
+
+    /// <summary>
+    /// One chunk against one hull: the first of the hull's solids it lies in pushes it out and bounces it. Written
+    /// once for both arithmetics, so a block ship's pass turns nothing it never turned.
+    /// </summary>
+    private static void Hull<T>(ref OreChunk c, Vector3 half, ref HullState state, HullDesign design, HullField field, int h, MiningRules rules, ref int budget)
+        where T : struct, IContactFrame
+    {
+        var inverse = Quaternion.Conjugate(state.Orientation);
+        var local = HullRotation.Rotate(c.Position.RelativeTo(state.Position), inverse);
+        var turn = T.Compose(inverse, c.Orientation);
+        var extent = T.Bounds(half, turn);
+        var cursor = 0;
+        while (design.Collision.Next<T>(ref cursor, local - extent, local + extent, field.Hulls.Blocks(h), ref budget, out var b))
+        {
+            ref readonly var box = ref design.Collision.Boxes[b];
+            var position = state.Position + HullRotation.Rotate(box.Center, state.Orientation);
+            Vector3 normal;
+            float depth;
+            if (typeof(T) == typeof(GridFrame))
+            {
+                // A block is never turned: its axes are the hull's.
+                var between = HullRotation.Rotate(c.Position.RelativeTo(position), inverse);
+                if (!BoxCollision.Contact<T>(between, half, turn, box.Half, BlockShape.Box, box.Shape, out var normalLocal, out depth)) continue;
+                normal = HullRotation.Rotate(normalLocal, state.Orientation);
+            }
+            else
+            {
+                var orientation = box.In(state.Orientation);
+                var toBox = Quaternion.Conjugate(orientation);
+                var between = HullRotation.Rotate(c.Position.RelativeTo(position), toBox);
+                if (!BoxCollision.Contact<T>(between, half, T.Compose(toBox, c.Orientation), box.Half, BlockShape.Box, box.Shape, out var normalLocal, out depth)) continue;
+                normal = HullRotation.Rotate(normalLocal, orientation);
+            }
+
+            c.Position += normal * depth;
+            var closing = -Vector3.Dot(c.Velocity - state.Velocity, normal);
+            if (closing > 0)
+            {
+                ref var flight = ref field.Hulls.Flight(h);
+                var tonnes = c.Mass / 1000f;
+                var fraction = flight.Mass / (flight.Mass + tonnes);
+                var change = normal * (closing * (1 + rules.ChunkRestitution) * fraction);
+                c.Velocity += change;
+                state.Velocity -= change * (tonnes / flight.Mass);
+            }
+
+            break;
+        }
     }
 }

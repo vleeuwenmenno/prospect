@@ -442,6 +442,27 @@ public static class HullRotation
 
     /// <summary><paramref name="v"/> turned back by <paramref name="q"/>: from the world into the frame <paramref name="q"/> turns to it.</summary>
     public static Vector3 Unrotate(Vector3 v, Quaternion q) => Rotate(v, new Quaternion(-q.X, -q.Y, -q.Z, q.W));
+
+    /// <summary>
+    /// What a unit quaternion turns the three axes into, written out: the columns of its matrix, in plain arithmetic
+    /// in a fixed order. A third of the work of turning each axis through <see cref="Rotate"/>, and within rounding
+    /// of it; a zero turn gives the axes exactly.
+    /// </summary>
+    public static void Axes(Quaternion q, out Vector3 x, out Vector3 y, out Vector3 z)
+    {
+        var xx = q.X * q.X;
+        var yy = q.Y * q.Y;
+        var zz = q.Z * q.Z;
+        var xy = q.X * q.Y;
+        var xz = q.X * q.Z;
+        var yz = q.Y * q.Z;
+        var wx = q.W * q.X;
+        var wy = q.W * q.Y;
+        var wz = q.W * q.Z;
+        x = new Vector3(1f - 2f * (yy + zz), 2f * (xy + wz), 2f * (xz - wy));
+        y = new Vector3(2f * (xy - wz), 1f - 2f * (xx + zz), 2f * (yz + wx));
+        z = new Vector3(2f * (xz + wy), 2f * (yz - wx), 1f - 2f * (xx + yy));
+    }
 }
 
 /// <summary>

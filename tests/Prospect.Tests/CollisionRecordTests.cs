@@ -1,6 +1,7 @@
 using System.Numerics;
 using System.Security.Cryptography;
 using Prospect.Game.World;
+using Prospect.Game.World.RockEditing;
 using Xunit;
 
 namespace Prospect.Tests;
@@ -11,6 +12,12 @@ namespace Prospect.Tests;
 /// that comes out is hashed and compared with the hash recorded from the code before the collision code learnt
 /// oriented boxes (commit d9c7313, Release and Debug alike). The server and a predicting client must get the same
 /// bits from this code, so a difference here is a desync.
+/// <para>
+/// The scenarios with a shield (emitters among the blocks, most hulls starting with it up) and with a scraped rock
+/// (a pit cut where the hull comes down) were added after that commit. Their hashes were recorded from it all the
+/// same: this file was copied into a checkout of d9c7313, which it builds against unchanged, and run there with
+/// <c>PROSPECT_COLLISION_RECORD</c> set, in Release and in Debug, which gave the same hashes.
+/// </para>
 /// <para>
 /// The records hang on the shipped collision rules and the galaxy's rocks as well as on the code. After a content
 /// retune, record again from a build whose collision code is unchanged: set <c>PROSPECT_COLLISION_RECORD</c> to a
@@ -24,9 +31,10 @@ public sealed class CollisionRecordTests
 
     /// <summary>
     /// A hull grown block by block from its core: boxes of one to three cells a side set against a face of a block
-    /// already there, between cells where asked, a share of them wedges of every slant.
+    /// already there, between cells where asked, a share of them wedges of every slant. With
+    /// <paramref name="shield"/> the core and every fourth block after it are shield emitters of that capacity.
     /// </summary>
-    internal static HullDesign Grow(ref CollisionDraws draws, int blocks, float blockSize, int wedgePercent, float hull, bool quarters)
+    internal static HullDesign Grow(ref CollisionDraws draws, int blocks, float blockSize, int wedgePercent, float hull, bool quarters, float shield = 0)
     {
         var boxes = new List<DesignBox>();
         Span<int> low = stackalloc int[3];
@@ -69,7 +77,7 @@ public sealed class CollisionRecordTests
 
             if (overlaps) continue;
             var shape = draws.Below(100) < wedgePercent ? (BlockShape)(1 + draws.Below(12)) : BlockShape.Box;
-            var type = new BlockType { Id = "test", Name = "Hull", Core = boxes.Count == 0, Mass = 10, Hull = hull };
+            var type = new BlockType { Id = "test", Name = "Hull", Core = boxes.Count == 0, Mass = 10, Hull = hull, Shield = boxes.Count % 4 == 0 ? shield : 0 };
             boxes.Add(new DesignBox(GridPoint.Quarters(low[0], low[1], low[2]), new GridSize(size[0], size[1], size[2]), type, shape));
         }
 
@@ -85,6 +93,9 @@ public sealed class CollisionRecordTests
 
         /// <summary>How many steps changed a hull's velocity by more than rounding: nothing here thrusts, so each is a contact.</summary>
         public int Contacts;
+
+        /// <summary>How many of those contacts a shield took charge for, and how many scrapes were cut into rocks.</summary>
+        public int Shielded, Cuts;
 
         public void Count(Vector3 before, Vector3 after)
         {
@@ -178,39 +189,75 @@ public sealed class CollisionRecordTests
         float[] sizes = [0.5f, 1f, 1f, 2f];
         // A worn hull's blocks are weak, so the sweep also loses blocks to the impacts themselves.
         var hull = scenario.Contains("worn") ? draws.Between(0.5f, 6f) : draws.Between(20f, 200f);
-        return Grow(ref draws, 2 + draws.Below(40), sizes[draws.Below(sizes.Length)], wedges, hull, draws.Below(2) == 0);
+        // A shield from one a light touch breaks to one that takes every hit of the sweep.
+        return Grow(ref draws, 2 + draws.Below(40), sizes[draws.Below(sizes.Length)], wedges, hull, draws.Below(2) == 0,
+            scenario.Contains("shield") ? draws.Between(30f, 3000f) : 0f);
     }
 
-    private static void Rock(ref CollisionDraws draws, Record record, string scenario)
+    /// <summary>Whether a hull starts with its shield up: half of them, and most of them where shields are the subject.</summary>
+    private static bool Up(ref CollisionDraws draws, string scenario) => scenario.Contains("shield") ? draws.Below(5) != 0 : draws.Below(2) == 0;
+
+    /// <summary>
+    /// Cuts a pit into a rock where a hull is about to come down: nine bores side by side, as a laser held there
+    /// would leave them, each asked of the rules and of the room left as a server asks.
+    /// </summary>
+    internal static int Cut(RockField rocks, int index, in Asteroid rock, Vector3 outward, float surface)
+    {
+        if (!RockEditRules.Scrapable(rock.Shape)) return 0;
+        var cuts = 0;
+        var edits = rocks.Edits!;
+        var name = new RockRef(default, index);
+        var axis = HullRotation.Unrotate(outward, rock.Rotation);
+        var side = Vector3.Normalize(Vector3.Cross(axis, MathF.Abs(axis.Y) < 0.9f ? Vector3.UnitY : Vector3.UnitX));
+        var up = Vector3.Cross(axis, side);
+        for (var i = 0; i < 9; i++)
+        {
+            var foot = axis * surface + side * ((i % 3 - 1) * 2.5f) + up * ((i / 3 - 1) * 2.5f);
+            var edit = RockScrape.From(foot + axis * 0.5f, foot - axis * 3f, 2f);
+            if (!Content.RockEdits.Valid(edit, rock.Radius) || edits.Log.Check(name) != RockEditRefusal.None) continue;
+            var slot = edits.Log.SlotOf(name);
+            if (edits.Bricks.Check(slot, edits.Bricks.MayAdd(slot, edit)) != RockEditRefusal.None) continue;
+            edits.Bricks.Apply(edits.Log.Append(name, edit));
+            cuts++;
+        }
+
+        return cuts;
+    }
+
+    private static void Rock(ref CollisionDraws draws, Record record, string scenario, RockField rocks)
     {
         var design = Design(ref draws, scenario);
-        var rocks = Rocks.Value;
         var sector = rocks.Sector(default);
         Asteroid rock = default;
+        var index = 0;
         for (var tries = 0; tries < 1000; tries++)
         {
-            rock = sector.Asteroids[draws.Below(sector.AsteroidCount)];
+            index = draws.Below(sector.AsteroidCount);
+            rock = sector.Asteroids[index];
             if (rock.Radius is >= 12 and <= 600) break;
         }
 
         var outward = draws.Direction();
         var surface = rock.Radius * AsteroidShape.RadiusAlong(rock.Shape, HullRotation.Unrotate(outward, rock.Rotation));
+        if (scenario.Contains("cut")) record.Cuts += Cut(rocks, index, rock, outward, surface);
         var authoritative = draws.Below(4) != 0;
         using var hulls = new HullStore(1);
         var field = new HullField(hulls, [design], authoritative);
         hulls.Create(1, 0, design, default);
         var speed = draws.Below(3) == 0 ? draws.Between(60, 240) : draws.Between(1, 40);
         hulls.State(0) = Place(ref draws, design, rocks.Galaxy.CenterOf(default) + rock.LocalPosition + outward * (surface + draws.Between(-0.2f, 1f) * design.Flight.Radius),
-            outward * -speed + draws.Vector(4), draws.Below(2) == 0);
+            outward * -speed + draws.Vector(4), Up(ref draws, scenario));
         if (scenario.Contains("worn")) Wear(ref draws, hulls, field, 0, design);
         var impulses = new RockImpulses();
         for (var tick = 0; tick < 8; tick++)
         {
             impulses.Count = 0;
             var before = hulls.State(0).Velocity;
+            var charge = hulls.State(0).Shield;
             field.BeginRound();
             var destroyed = field.Step(0, default, rocks, tick, authoritative ? impulses : null);
             record.Count(before, hulls.State(0).Velocity);
+            if (hulls.State(0).Shield < charge) record.Shielded++;
             record.Add(destroyed);
             record.Add(hulls, field);
             record.Add(impulses.Count); record.Add(impulses.Refused);
@@ -237,7 +284,7 @@ public sealed class CollisionRecordTests
             var away = draws.Direction();
             var reach = i == 0 ? 0 : (designs[0].Flight.Radius + designs[i].Flight.Radius) * draws.Between(0.25f, 0.95f);
             var speed = draws.Below(3) == 0 ? draws.Between(60, 300) : draws.Between(0, 30);
-            hulls.State(i) = Place(ref draws, designs[i], origin + away * reach, i == 0 ? draws.Vector(3) : away * -speed + draws.Vector(3), draws.Below(2) == 0);
+            hulls.State(i) = Place(ref draws, designs[i], origin + away * reach, i == 0 ? draws.Vector(3) : away * -speed + draws.Vector(3), Up(ref draws, scenario));
             if (scenario.Contains("worn")) Wear(ref draws, hulls, field, i, designs[i]);
         }
 
@@ -248,8 +295,10 @@ public sealed class CollisionRecordTests
             for (var i = 0; i < count && !over; i++)
             {
                 var before = hulls.State(i).Velocity;
+                var charge = hulls.State(i).Shield;
                 over = field.Step(i, default, null, tick);
                 record.Count(before, hulls.State(i).Velocity);
+                if (hulls.State(i).Shield < charge) record.Shielded++;
                 record.Add(over);
                 record.Add(field.Lost.Length);
                 foreach (var lost in field.Lost) record.Add(lost);
@@ -266,7 +315,7 @@ public sealed class CollisionRecordTests
         var field = new HullField(hulls, [design]);
         var origin = Content.Galaxy.CenterOf(new(0, 100, 0));
         hulls.Create(1, 0, design, default);
-        hulls.State(0) = Place(ref draws, design, origin, draws.Vector(5), draws.Below(2) == 0);
+        hulls.State(0) = Place(ref draws, design, origin, draws.Vector(5), Up(ref draws, scenario));
         if (scenario.Contains("worn")) Wear(ref draws, hulls, field, 0, design);
         var rocks = new RockField(Content.Galaxy);
         var cargo = new FreeContainers();
@@ -317,8 +366,10 @@ public sealed class CollisionRecordTests
             // A loose body only drifts, so a change of its velocity is a contact.
             for (var i = 0; i < bodies; i++)
                 before[i] = i < cargo.Items.Length ? cargo.Items[i].Velocity : i < chunks.Items.Length ? chunks.Items[i].Velocity : default;
+            var charge = hulls.State(0).Shield;
             if (scenario.Contains("ore")) ore.Step(chunks, Content, field, rocks, tick);
             else containers.Step(cargo, Content, field, rocks, tick);
+            if (hulls.State(0).Shield < charge) record.Shielded++;
             for (var i = 0; i < bodies; i++)
                 record.Count(before[i], i < cargo.Items.Length ? cargo.Items[i].Velocity : i < chunks.Items.Length ? chunks.Items[i].Velocity : before[i]);
             record.Add(hulls, field);
@@ -336,26 +387,29 @@ public sealed class CollisionRecordTests
         }
     }
 
-    private static (string Hash, int Contacts) Run(string scenario)
+    private static (string Hash, int Contacts, int Shielded, int Cuts) Run(string scenario)
     {
         using var record = new Record();
+        // A scraped rock is a rock field of the scenario's own: the cuts stay with it from seed to seed.
+        var rocks = scenario.Contains("cut") ? new RockField(Content.Galaxy.WithSeed(11)) { Edits = new RockEdits(Content.RockEdits) } : Rocks.Value;
         for (var seed = 0; seed < 48; seed++)
         {
             ulong salt = 0;
             foreach (var letter in scenario) salt = salt * 131 + letter;
             var draws = new CollisionDraws(salt * 1000003UL + (ulong)seed);
-            if (scenario.StartsWith("rock", StringComparison.Ordinal)) Rock(ref draws, record, scenario);
+            if (scenario.StartsWith("rock", StringComparison.Ordinal)) Rock(ref draws, record, scenario, rocks);
             else if (scenario.StartsWith("pair", StringComparison.Ordinal)) Pair(ref draws, record, scenario);
             else Loose(ref draws, record, scenario);
         }
 
-        return (record.Hash(), record.Contacts);
+        return (record.Hash(), record.Contacts, record.Shielded, record.Cuts);
     }
 
     /// <summary>
     /// A block ship's collisions come out as they did before the collision code learnt oriented boxes: ramming a
     /// rock, hulls running into each other, wedge hulls, loose containers and ore chunks against a hull, and all of
-    /// those with a worn hull that has lost blocks and loses more.
+    /// those with a worn hull that has lost blocks and loses more; then the same with a shield up, which takes
+    /// charge for a hit and records where it landed, and against a rock with a pit scraped into it.
     /// </summary>
     [Theory]
     [InlineData("rock", "787A080241E2E87E990CEDFD956D4003F022A901A8B53D4B8046DF39A31919FD", 67)]
@@ -369,17 +423,27 @@ public sealed class CollisionRecordTests
     [InlineData("cargo worn", "380B8F389B30A6430258E64C2983848B3894ADFCD823FEDF1011FF0E7A1C2CF5", 236)]
     [InlineData("ore", "8402AD5D19554D3ED47050E56714FA9DA28DA114391BCDC3A8143EE8FF4B6082", 287)]
     [InlineData("ore wedge worn", "5B04ADD50046CB9F191496E5B46283F12C8830D2F1D595B7131C5DE3FED55A74", 169)]
+    [InlineData("rock shield", "49D476B0A963929EB6F86C6CB93F47E947B1B4E5893C147CB41811BED72EF3BB", 55)]
+    [InlineData("rock shield worn", "D936D3B13A256E8D7B001423D43A23F8CABB7DFB5B1337207101EB9BD73E04C6", 65)]
+    [InlineData("pair shield", "596C9E3E40F0DAC78D16D1D22E61FDE49E96B90E9D679016B41E1C5B5CCB4296", 143)]
+    [InlineData("pair shield wedge worn", "D884A495EC089460D88DD6E5158A59A96A1641CF6D55E55B392B9338B33E735F", 129)]
+    [InlineData("cargo shield", "0A93001F93D634D4B656193C3E8DC55F8CA11114B122EA2ADF1DD2E610D2AB18", 312)]
+    [InlineData("rock cut", "B2B9B1046377820E0BE538D650B37202C8175EAC194E5792AC86C7F45CC06CA9", 64)]
+    [InlineData("rock cut wedge", "D923FDD1CA7826AD3187E67C902DA796E9F2EF2AB6460DC1CD79CE0D6F91B07C", 76)]
+    [InlineData("rock cut shield worn", "B777DBA9388C32D65F6673FA4074317A0CF2BFBE8CB789B54AA200DF1E5D4BCD", 66)]
     public void ABlockShipCollidesToTheBitAsItDidBeforeOrientedBoxes(string scenario, string expected, int contacts)
     {
-        var (hash, seen) = Run(scenario);
+        var (hash, seen, shielded, cuts) = Run(scenario);
         if (Environment.GetEnvironmentVariable("PROSPECT_COLLISION_RECORD") is { Length: > 0 } file)
         {
-            lock (Content) File.AppendAllText(file, $"    [InlineData(\"{scenario}\", \"{hash}\", {seen})]\n");
+            lock (Content) File.AppendAllText(file, $"    [InlineData(\"{scenario}\", \"{hash}\", {seen})] // shielded {shielded}, cuts {cuts}\n");
             return;
         }
 
         Assert.Equal(contacts, seen);
         Assert.True(seen >= 20, $"Only {seen} contacts: the record proves little.");
+        if (scenario.Contains("shield")) Assert.True(shielded >= 20, $"Only {shielded} contacts took a shield's charge.");
+        if (scenario.Contains("cut")) Assert.True(cuts >= 200, $"Only {cuts} scrapes were cut.");
         Assert.Equal(expected, hash);
     }
 }

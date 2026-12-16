@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Numerics;
 using Prospect.Client.World;
 using Prospect.Game.World;
+using Prospect.Game.World.RockEditing;
 using Xunit;
 
 namespace Prospect.Tests;
@@ -39,12 +40,12 @@ public sealed class ColliderTests(ITestOutputHelper output)
     /// Eight cubes about the pivot, by default too strong to lose one: a carrier that turns as easily about every axis, so a
     /// hull of it answers a push the same way however its solids are turned on it.
     /// </summary>
-    private static HullDesign Even(float hull = 1e6f)
+    private static HullDesign Even(float hull = 1e6f, float shield = 0)
     {
         var boxes = new DesignBox[8];
         for (var i = 0; i < 8; i++)
             boxes[i] = new(GridPoint.Quarters((i & 1) * 4 - 2, (i >> 1 & 1) * 4 - 2, (i >> 2 & 1) * 4 - 2), new(1, 1, 1),
-                new BlockType { Id = "test", Name = "Hull", Core = i == 0, Mass = 10, Hull = hull });
+                new BlockType { Id = "test", Name = "Hull", Core = i == 0, Mass = 10, Hull = hull, Shield = i == 0 ? shield : 0 });
         var design = HullDesign.Of(new BoxDesign("Even", 2, boxes, Content.Blocks.Limits, "test"), Content.Rules);
         Assert.True(design.Flight.CenterOfMass.Length() < 1e-6f);
         Assert.Equal(design.Flight.Inertia.X, design.Flight.Inertia.Y);
@@ -96,13 +97,40 @@ public sealed class ColliderTests(ITestOutputHelper output)
         return turned;
     }
 
-    private static Double3 Surface(RockField rocks, Vector3 outward, out Asteroid rock)
+    private static Double3 Surface(RockField rocks, Vector3 outward, out Asteroid rock) => Surface(rocks, outward, out rock, -1);
+
+    /// <summary>
+    /// The point of a rock's surface in a direction. With a <paramref name="pick"/> the rock is one of the sector's
+    /// middling ones, another for each pick, and a field with edits gets a pit cut there: a scraped rock.
+    /// </summary>
+    private static Double3 Surface(RockField rocks, Vector3 outward, out Asteroid rock, int pick)
     {
         var sector = rocks.Sector(default);
-        rock = sector.Asteroids.Take(sector.AsteroidCount).First(a => a.Radius >= 80);
+        var index = -1;
+        for (var round = 0; round < 2 && index < 0; round++)
+        {
+            // The first round counts the rocks to choose from, the second takes the one the pick falls on.
+            var seen = 0;
+            for (var i = 0; i < sector.AsteroidCount && index < 0; i++)
+            {
+                ref readonly var candidate = ref sector.Asteroids[i];
+                if (pick < 0 ? candidate.Radius < 80 : candidate.Radius is < 30 or > 400 || !RockEditRules.Scrapable(candidate.Shape)) continue;
+                if (pick < 0 || (round == 1 && seen == pick)) index = i;
+                seen++;
+            }
+
+            Assert.True(seen > 0, "The sector has no such rock.");
+            pick %= seen;
+        }
+
+        rock = sector.Asteroids[index];
         var radius = rock.Radius * AsteroidShape.RadiusAlong(rock.Shape, HullRotation.Unrotate(outward, rock.Rotation));
+        if (pick >= 0 && rocks.Edits is not null) Assert.True(CollisionRecordTests.Cut(rocks, index, rock, outward, radius) > 0, "No pit was cut.");
         return rocks.Galaxy.CenterOf(default) + rock.LocalPosition + outward * radius;
     }
+
+    /// <summary>A rock field of a test's own to cut pits into: the cuts stay with it.</summary>
+    private static RockField Scraped() => new(Content.Galaxy.WithSeed(11)) { Edits = new RockEdits(Content.RockEdits) };
 
     /// <summary>Hulls, loose bodies and the simulations that step them, as a server's tick has them.</summary>
     private sealed class World : IDisposable
@@ -126,10 +154,23 @@ public sealed class ColliderTests(ITestOutputHelper output)
 
         public void Tick(long tick, RockField? rocks = null)
         {
+            Begin();
+            for (var i = 0; i < Hulls.Slots; i++)
+                Step(i, tick, rocks);
+            Finish(tick);
+        }
+
+        /// <summary>Starts a tick; <see cref="Step"/> for every hull and <see cref="Finish"/> make up the rest of it.</summary>
+        public void Begin()
+        {
             Field.BeginRound();
             Impulses.Count = 0;
-            for (var i = 0; i < Hulls.Slots; i++)
-                Field.Step(i, default, rocks, tick, Impulses);
+        }
+
+        public void Step(int hull, long tick, RockField? rocks = null) => Field.Step(hull, default, rocks, tick, Impulses);
+
+        public void Finish(long tick)
+        {
             _containers.Step(Cargo, Content, Field, _empty, tick);
             _ore.Step(Chunks, Content, Field, _empty, tick);
         }
@@ -137,15 +178,45 @@ public sealed class ColliderTests(ITestOutputHelper output)
         public void Dispose() => Hulls.Dispose();
     }
 
-    private static void Set(World world, int hull, Double3 position, Quaternion orientation, Vector3 velocity, Vector3 spin)
+    private static void Set(World world, int hull, Double3 position, Quaternion orientation, Vector3 velocity, Vector3 spin, bool shield = false)
     {
         ref var state = ref world.Hulls.State(hull);
         state.Position = position;
         state.Orientation = orientation;
         state.Velocity = velocity;
         state.AngularVelocity = spin;
-        state.Shield = 0;
-        state.ShieldOffline = true;
+        state.Shield = shield ? world.Hulls.Flight(hull).ShieldCapacity : 0;
+        state.ShieldOffline = !shield;
+        state.ShieldHit = default;
+    }
+
+    /// <summary>What a comparison saw happen: the most hit points a block lost and the most charge a shield gave.</summary>
+    private struct Tally
+    {
+        public float Damage, Charge;
+    }
+
+    /// <summary>
+    /// Two hulls' shields after the same hits: the same charge to a five-hundredth of what was taken, down or up
+    /// alike, as many hits recorded and as strong to a step. Where a hit landed is kept an eighth-bit a hull radius
+    /// fine, in the hull's own frame, so the two points are compared in metres, the second hull's solids being
+    /// turned by <paramref name="turn"/>; a null turn leaves the place out.
+    /// </summary>
+    private static void SameShield(World a, World b, int i, Quaternion? turn, ref Tally tally)
+    {
+        ref readonly var x = ref a.Hulls.State(i);
+        ref readonly var y = ref b.Hulls.State(i);
+        var capacity = a.Hulls.Flight(i).ShieldCapacity;
+        var taken = x.ShieldOffline ? capacity : capacity - x.Shield;
+        Assert.Equal(x.ShieldOffline, y.ShieldOffline);
+        Assert.True(MathF.Abs(x.Shield - y.Shield) <= capacity * 2.5e-7f + taken * 2e-3f, $"hull {i} has {x.Shield} of shield, the other {y.Shield}");
+        Assert.Equal(x.ShieldHit.Serial, y.ShieldHit.Serial);
+        Assert.True(Math.Abs(x.ShieldHit.Strength - y.ShieldHit.Strength) <= 1, $"hull {i}'s shield was hit {x.ShieldHit.Strength} hard, the other {y.ShieldHit.Strength}");
+        tally.Charge = Math.Max(tally.Charge, taken);
+        if (turn is not { } turned || x.ShieldHit.Strength == 0) return;
+        float radius = a.Hulls.Flight(i).Radius, other = b.Hulls.Flight(i).Radius;
+        var apart = (HullRotation.Rotate(x.ShieldHit.Point(radius), turned) - y.ShieldHit.Point(other)).Length();
+        Assert.True(apart <= (radius + other) / 127f + 0.02f, $"hull {i}'s shield was hit {apart} m from where the other's was");
     }
 
     /// <summary>
@@ -153,7 +224,7 @@ public sealed class ColliderTests(ITestOutputHelper output)
     /// solids of <paramref name="a"/>'s turned by <c>turns[i]</c> and is itself turned back by it. The same blocks
     /// must be left, and each must have lost the same hit points, to a five-hundredth of the loss.
     /// </summary>
-    private static float Apart(World a, World b, ReadOnlySpan<Quaternion> turns, ref float damage)
+    private static float Apart(World a, World b, ReadOnlySpan<Quaternion> turns, ref Tally tally)
     {
         var worst = 0f;
         for (var i = 0; i < a.Hulls.Slots; i++)
@@ -174,8 +245,10 @@ public sealed class ColliderTests(ITestOutputHelper output)
                 var lost = full - a.Hulls.BlockHp(i)[block];
                 var differs = MathF.Abs(a.Hulls.BlockHp(i)[block] - b.Hulls.BlockHp(i)[block]);
                 Assert.True(differs <= full * 2.5e-7f + lost * 2e-3f, $"hull {i} block {block} lost {lost}, the other {differs} more or less");
-                damage = Math.Max(damage, lost);
+                tally.Damage = Math.Max(tally.Damage, lost);
             }
+
+            SameShield(a, b, i, turns[i], ref tally);
         }
 
         Assert.Equal(a.Cargo.Items.Length, b.Cargo.Items.Length);
@@ -200,12 +273,17 @@ public sealed class ColliderTests(ITestOutputHelper output)
     /// Sets two worlds up alike, hull for hull, and flies both: against a rock, or hull into hull. Returns how far
     /// apart they ever came, how many ticks changed a velocity by a contact and the most hit points a block lost.
     /// </summary>
-    private static (float Apart, int Contacts, float Damage) Fly(ref CollisionDraws draws, bool rock, World a, World b, ReadOnlySpan<Quaternion> turns, float reach)
+    /// <remarks>
+    /// With <paramref name="firstTouch"/> the hulls start without spin and the flight ends at the first step of a
+    /// hull with a contact, which is compared by <see cref="Struck"/>: for two worlds that put the point of a contact at
+    /// different places, and so agree only on what does not hang on it.
+    /// </remarks>
+    private static (float Apart, int Contacts, Tally Seen) Fly(ref CollisionDraws draws, RockField? rocks, World a, World b, ReadOnlySpan<Quaternion> turns, float reach,
+        bool firstTouch = false, bool shield = false, int pick = -1)
     {
-        var rocks = rock ? Rocks.Value : null;
         var origin = Content.Galaxy.CenterOf(new(0, 100, 0));
         var outward = draws.Direction();
-        if (rocks is not null) origin = Surface(rocks, outward, out _) + outward * (draws.Between(0.1f, 0.8f) * reach);
+        if (rocks is not null) origin = Surface(rocks, outward, out _, pick) + outward * (draws.Between(0.1f, 0.8f) * reach);
         for (var i = 0; i < a.Hulls.Slots; i++)
         {
             var away = draws.Direction();
@@ -213,25 +291,84 @@ public sealed class ColliderTests(ITestOutputHelper output)
             var velocity = i == 0 ? (rocks is null ? draws.Vector(2) : outward * -draws.Between(4, 30)) : away * -draws.Between(4, 30);
             var orientation = draws.Turn();
             var spin = draws.Vector(0.3f);
-            Set(a, i, position, orientation, velocity, spin);
-            Set(b, i, position, HullCollider.Compose(orientation, Quaternion.Conjugate(turns[i])), velocity, HullRotation.Rotate(spin, turns[i]));
+            if (firstTouch) spin = Vector3.Zero;
+            Set(a, i, position, orientation, velocity, spin, shield);
+            Set(b, i, position, HullCollider.Compose(orientation, Quaternion.Conjugate(turns[i])), velocity, HullRotation.Rotate(spin, turns[i]), shield);
         }
 
         var worst = 0f;
         var contacts = 0;
-        var damage = 0f;
+        var damage = new Tally();
         Span<Vector3> before = stackalloc Vector3[a.Hulls.Slots];
+        Span<Vector3> beforeOther = stackalloc Vector3[a.Hulls.Slots];
         for (var tick = 0; tick < 10; tick++)
         {
-            for (var i = 0; i < before.Length; i++) before[i] = a.Hulls.State(i).Velocity;
-            a.Tick(tick, rocks);
-            b.Tick(tick, rocks);
-            for (var i = 0; i < before.Length; i++)
-                if ((a.Hulls.State(i).Velocity - before[i]).LengthSquared() > 1e-4f) contacts++;
+            if (firstTouch)
+            {
+                // Hull by hull, so that the first contact is seen before a second one can follow from it.
+                a.Begin();
+                b.Begin();
+                for (var hull = 0; hull < before.Length; hull++)
+                {
+                    for (var i = 0; i < before.Length; i++) (before[i], beforeOther[i]) = (a.Hulls.State(i).Velocity, b.Hulls.State(i).Velocity);
+                    a.Step(hull, tick, rocks);
+                    b.Step(hull, tick, rocks);
+                    var struck = 0;
+                    for (var i = 0; i < before.Length; i++)
+                        if ((a.Hulls.State(i).Velocity - before[i]).LengthSquared() > 1e-4f) struck++;
+                    if (struck == 0) continue;
+                    Struck(a, b, hull, before, beforeOther, ref damage);
+                    return (worst, contacts + struck, damage);
+                }
+
+                a.Finish(tick);
+                b.Finish(tick);
+            }
+            else
+            {
+                for (var i = 0; i < before.Length; i++) before[i] = a.Hulls.State(i).Velocity;
+                a.Tick(tick, rocks);
+                b.Tick(tick, rocks);
+                for (var i = 0; i < before.Length; i++)
+                    if ((a.Hulls.State(i).Velocity - before[i]).LengthSquared() > 1e-4f) contacts++;
+            }
+
             worst = Math.Max(worst, Apart(a, b, turns, ref damage));
         }
 
         return (worst, contacts, damage);
+    }
+
+    /// <summary>
+    /// The step of a first contact in two worlds that agree on everything but the point the hulls touched at: hulls
+    /// without spin close at the same speed wherever they touch, so the same blocks are left, each lost the same hit
+    /// points, every hull was pushed the same way and the hull that stepped stands in the same place. How hard they
+    /// were pushed and how they turn hangs on the point, and is not compared.
+    /// </summary>
+    private static void Struck(World a, World b, int stepped, ReadOnlySpan<Vector3> before, ReadOnlySpan<Vector3> beforeOther, ref Tally tally)
+    {
+        Assert.True(a.Hulls.State(stepped).Position.RelativeTo(b.Hulls.State(stepped).Position).Length() < 2e-3f, "The hull that stepped stands elsewhere.");
+        for (var i = 0; i < a.Hulls.Slots; i++)
+        {
+            var pushed = a.Hulls.State(i).Velocity - before[i];
+            var other = b.Hulls.State(i).Velocity - beforeOther[i];
+            Assert.True(pushed.LengthSquared() > 1e-4f == other.LengthSquared() > 1e-4f, $"hull {i} was struck in one world only");
+            if (pushed.LengthSquared() > 1e-4f)
+                Assert.True(Vector3.Dot(Vector3.Normalize(pushed), Vector3.Normalize(other)) > 0.9999f, $"hull {i} was pushed along {pushed} and along {other}");
+            Assert.Equal(a.Hulls.Blocks(i).ToArray(), b.Hulls.Blocks(i).ToArray());
+            var design = a.Field.Designs[a.Hulls.Info(i).Design];
+            for (var block = 0; block < a.Hulls.BlockHp(i).Length; block++)
+            {
+                var full = design.BlockHitPoints(block);
+                var lost = full - a.Hulls.BlockHp(i)[block];
+                var differs = MathF.Abs(a.Hulls.BlockHp(i)[block] - b.Hulls.BlockHp(i)[block]);
+                Assert.True(differs <= full * 2.5e-7f + lost * 2e-3f, $"hull {i} block {block} lost {lost}, the other {differs} more or less");
+                tally.Damage = Math.Max(tally.Damage, lost);
+            }
+
+            // Where the shield was hit hangs on the point too.
+            SameShield(a, b, i, null, ref tally);
+        }
     }
 
     /// <summary>
@@ -242,13 +379,13 @@ public sealed class ColliderTests(ITestOutputHelper output)
     /// tick is left out. Returns how far apart the worlds came, how many bodies were compared, how many of those
     /// were bounced and the most hit points a block lost.
     /// </summary>
-    private static (float Apart, int Compared, int Contacts, float Damage) Loose(ref CollisionDraws draws, bool ore, World a, World b, Quaternion turn, int trials)
+    private static (float Apart, int Compared, int Contacts, Tally Seen) Loose(ref CollisionDraws draws, bool ore, World a, World b, Quaternion turn, int trials, bool shield = false)
     {
         var design = a.Field.Designs[0];
         var solids = design.Colliders.Span;
         var origin = Content.Galaxy.CenterOf(new(0, 100, 0));
         var worst = 0f;
-        var damage = 0f;
+        var damage = new Tally();
         int compared = 0, contacts = 0;
         Quaternion[] turns = [turn];
         for (var trial = 0; trial < trials; trial++)
@@ -256,8 +393,8 @@ public sealed class ColliderTests(ITestOutputHelper output)
             var orientation = draws.Turn();
             var velocity = draws.Vector(1);
             var spin = draws.Vector(0.05f);
-            Set(a, 0, origin, orientation, velocity, spin);
-            Set(b, 0, origin, HullCollider.Compose(orientation, Quaternion.Conjugate(turn)), velocity, HullRotation.Rotate(spin, turn));
+            Set(a, 0, origin, orientation, velocity, spin, shield);
+            Set(b, 0, origin, HullCollider.Compose(orientation, Quaternion.Conjugate(turn)), velocity, HullRotation.Rotate(spin, turn), shield);
             ref readonly var solid = ref solids[draws.Below(solids.Length)];
             var size = draws.Below(Content.Cargo.Sizes.Length);
             var mass = draws.Between(120, 533);
@@ -547,8 +684,17 @@ public sealed class ColliderTests(ITestOutputHelper output)
 
     /// <summary>
     /// A part ship whose solids are a block ship's own boxes, none turned, collides as that block ship does: against
-    /// a rock, another hull of either kind, loose containers and ore chunks. Only the arithmetic of the turns differs,
-    /// so the two stay within rounding of each other, damage included.
+    /// a rock, loose containers and ore chunks. Only the arithmetic of the turns differs, so the two stay within
+    /// rounding of each other, damage included. Against another hull the two differ on purpose: block ships put the
+    /// point of a contact midway between two boxes' middles, part ships on the overlap. There the same pairs touch,
+    /// push the same way and do the same damage at the first contact, and nothing after it is compared.
+    /// <para>
+    /// A scraped rock is left to <see cref="TurningTheSolidsOneWayAndTheHullTheOtherChangesNothing"/>. The two
+    /// kinds turn a point into the rock's frame with different arithmetic, whose rounding grows with the rock's
+    /// size, and in a pit that is enough for a corner to take a wall in one world and the facet above it in the
+    /// other. Tried here, 38 flights of 40 stayed within rounding and two parted by metres
+    /// after six contacts; with one arithmetic for both kinds they agreed again. Two part ships share theirs.
+    /// </para>
     /// </summary>
     [Theory]
     [InlineData("rock")]
@@ -556,49 +702,62 @@ public sealed class ColliderTests(ITestOutputHelper output)
     [InlineData("mixed")]
     [InlineData("cargo")]
     [InlineData("ore")]
+    [InlineData("rock shield")]
+    [InlineData("pair shield")]
+    [InlineData("mixed shield")]
+    [InlineData("cargo shield")]
     public void AnUnturnedPartShipCollidesAsTheBlockShipOfTheSameBoxes(string scenario)
     {
+        // The first word is what the ship runs into; "shield" gives the hulls emitters and starts them with the
+        // shield up.
+        var kind = scenario.Split(' ')[0];
+        var shield = scenario.Contains("shield");
         Quaternion[] same = [Quaternion.Identity, Quaternion.Identity];
         var worst = 0f;
-        var damage = 0f;
+        var tally = new Tally();
         int contacts = 0, compared = 0;
         for (var seed = 0; seed < 40; seed++)
         {
             var draws = new CollisionDraws(1000 + (ulong)seed);
-            var hulls = scenario is "pair" or "mixed" ? 2 : 1;
+            var hulls = kind is "pair" or "mixed" ? 2 : 1;
             var blocks = new HullDesign[hulls];
             var parts = new HullDesign[hulls];
             var reach = 0f;
+            var loose = kind is "cargo" or "ore";
             for (var i = 0; i < hulls; i++)
             {
                 // Loose bodies are compared where they can reach one box only, so their hulls are small; and they hit
                 // too softly to show in the hit points of a block that cannot be lost.
-                var loose = scenario is "cargo" or "ore";
-                blocks[i] = CollisionRecordTests.Grow(ref draws, loose ? 1 + draws.Below(4) : 3 + draws.Below(24), loose ? 2 : 1, seed % 3 == 0 ? 30 : 0, loose ? 2000 : 1e6f, seed % 2 == 0);
+                blocks[i] = CollisionRecordTests.Grow(ref draws, loose ? 1 + draws.Below(4) : 3 + draws.Below(24), loose ? 2 : 1, seed % 3 == 0 ? 30 : 0, loose ? 2000 : 1e6f, seed % 2 == 0,
+                    shield ? loose ? 40 : 300 : 0);
                 // In "mixed" the second hull stays a block ship in both worlds: a part ship against a block ship.
-                parts[i] = scenario == "mixed" && i == 1 ? blocks[i] : blocks[i].WithColliders(blocks[i].Colliders.ToArray());
+                parts[i] = kind == "mixed" && i == 1 ? blocks[i] : blocks[i].WithColliders(blocks[i].Colliders.ToArray());
                 reach = Math.Max(reach, blocks[i].Flight.Radius);
             }
 
             using var a = new World(blocks);
             using var b = new World(parts);
-            if (scenario is "cargo" or "ore")
+            if (loose)
             {
-                var (apart, bodies, seen, lost) = Loose(ref draws, scenario == "ore", a, b, Quaternion.Identity, 150);
-                (worst, compared, contacts, damage) = (Math.Max(worst, apart), compared + bodies, contacts + seen, Math.Max(damage, lost));
+                var (apart, bodies, seen, lost) = Loose(ref draws, kind == "ore", a, b, Quaternion.Identity, 150, shield);
+                (worst, compared, contacts) = (Math.Max(worst, apart), compared + bodies, contacts + seen);
+                (tally.Damage, tally.Charge) = (Math.Max(tally.Damage, lost.Damage), Math.Max(tally.Charge, lost.Charge));
             }
             else
             {
-                var (apart, seen, lost) = Fly(ref draws, scenario == "rock", a, b, same, reach);
+                var (apart, seen, lost) = Fly(ref draws, kind == "rock" ? Rocks.Value : null, a, b, same, reach, kind != "rock", shield);
                 Assert.True(apart < 2e-3f, $"seed {seed}: {apart} apart");
-                (worst, contacts, damage) = (Math.Max(worst, apart), contacts + seen, Math.Max(damage, lost));
+                (worst, contacts) = (Math.Max(worst, apart), contacts + seen);
+                (tally.Damage, tally.Charge) = (Math.Max(tally.Damage, lost.Damage), Math.Max(tally.Charge, lost.Charge));
             }
         }
 
-        output.WriteLine($"{scenario}: {contacts} contacts{(compared > 0 ? $" of {compared} bodies" : "")}, at most {worst:E2} apart, a block lost up to {damage:F1} hit points");
+        output.WriteLine($"{scenario}: {contacts} contacts{(compared > 0 ? $" of {compared} bodies" : "")}, at most {worst:E2} apart, a block lost up to {tally.Damage:F1} hit points, a shield up to {tally.Charge:F1}");
         Assert.True(contacts >= 20, $"Only {contacts} contacts.");
-        // A loose body hurts a hull little, an ore chunk not at all: what it does to hit points is compared, not asked for.
-        Assert.True(compared > 0 || damage > 50, "Nothing was damaged.");
+        // A loose body hurts a hull little, an ore chunk not at all, and a shield may take every hit: what they do to
+        // hit points is compared, not asked for.
+        Assert.True(compared > 0 || shield || tally.Damage > 50, "Nothing was damaged.");
+        Assert.True(!shield || tally.Charge > 0.1f, "No shield took a hit.");
     }
 
     /// <summary>
@@ -617,23 +776,35 @@ public sealed class ColliderTests(ITestOutputHelper output)
     [InlineData("cargo", 17, 11, 343, 85)]
     [InlineData("ore", 105, 0, 0, 45)]
     [InlineData("ore", 233, 91, 7, 131)]
+    [InlineData("rock shield", 15, 0, 0, 90)]
+    [InlineData("rock cut", 233, 91, 7, 131)]
+    [InlineData("rock cut shield", 17, 11, 343, 85)]
+    [InlineData("block shield", 17, 11, 343, 85)]
+    [InlineData("part shield", 101, 59, 277, 3)]
+    [InlineData("cargo shield", 30, 15, 15, 270)]
     public void TurningTheSolidsOneWayAndTheHullTheOtherChangesNothing(string scenario, int twist, int tiltX, int tiltY, int tiltZ)
     {
-        var carrier = Even(scenario is "cargo" or "ore" ? 5000 : 1e6f);
+        // As in the unturned comparison: what the ship runs into, then "shield" for a shield that is up and "cut" for
+        // a rock with a pit scraped into it where the ship comes down.
+        var kind = scenario.Split(' ')[0];
+        var shield = scenario.Contains("shield");
+        var scraped = scenario.Contains("cut") ? Scraped() : null;
+        var loose = kind is "cargo" or "ore";
+        var carrier = Even(loose ? 5000 : 1e6f, shield ? loose ? 60 : 1500 : 0);
         var solids = HullCollider.Expand(Ship(twist, new(tiltX, tiltY, tiltZ)));
         var worst = 0f;
-        var damage = 0f;
+        var tally = new Tally();
         int contacts = 0, compared = 0;
         for (var seed = 0; seed < 30; seed++)
         {
             var draws = new CollisionDraws(2000 + (ulong)seed);
             var turn = draws.Turn();
-            var otherTurn = scenario == "part" ? draws.Turn() : Quaternion.Identity;
+            var otherTurn = kind == "part" ? draws.Turn() : Quaternion.Identity;
             var ship = carrier.WithColliders(solids);
-            var block = CollisionRecordTests.Grow(ref draws, 12, 2, 20, 1e6f, true);
+            var block = CollisionRecordTests.Grow(ref draws, 12, 2, 20, 1e6f, true, shield ? 500 : 0);
             var other = HullCollider.Expand(Ship((twist + 40) % 360, new(tiltY, tiltZ, tiltX)));
-            HullDesign[] first = scenario switch { "block" => [ship, block], "part" => [ship, carrier.WithColliders(other)], _ => [ship] };
-            HullDesign[] second = scenario switch
+            HullDesign[] first = kind switch { "block" => [ship, block], "part" => [ship, carrier.WithColliders(other)], _ => [ship] };
+            HullDesign[] second = kind switch
             {
                 "block" => [carrier.WithColliders(Turned(solids, turn)), block],
                 "part" => [carrier.WithColliders(Turned(solids, turn)), carrier.WithColliders(Turned(other, otherTurn))],
@@ -641,23 +812,27 @@ public sealed class ColliderTests(ITestOutputHelper output)
             };
             using var a = new World(first);
             using var b = new World(second);
-            if (scenario is "cargo" or "ore")
+            if (loose)
             {
-                var (apart, bodies, seen, lost) = Loose(ref draws, scenario == "ore", a, b, turn, 200);
-                (worst, compared, contacts, damage) = (Math.Max(worst, apart), compared + bodies, contacts + seen, Math.Max(damage, lost));
+                var (apart, bodies, seen, lost) = Loose(ref draws, kind == "ore", a, b, turn, 200, shield);
+                (worst, compared, contacts) = (Math.Max(worst, apart), compared + bodies, contacts + seen);
+                (tally.Damage, tally.Charge) = (Math.Max(tally.Damage, lost.Damage), Math.Max(tally.Charge, lost.Charge));
             }
             else
             {
-                var (apart, seen, lost) = Fly(ref draws, scenario == "rock", a, b, [turn, otherTurn], ship.Flight.Radius);
+                var (apart, seen, lost) = Fly(ref draws, kind == "rock" ? scraped ?? Rocks.Value : null, a, b, [turn, otherTurn], ship.Flight.Radius, false, shield, scraped is null ? -1 : seed);
                 Assert.True(apart < 2e-3f, $"seed {seed}: {apart} apart");
-                (worst, contacts, damage) = (Math.Max(worst, apart), contacts + seen, Math.Max(damage, lost));
+                (worst, contacts) = (Math.Max(worst, apart), contacts + seen);
+                (tally.Damage, tally.Charge) = (Math.Max(tally.Damage, lost.Damage), Math.Max(tally.Charge, lost.Charge));
             }
         }
 
-        output.WriteLine($"{scenario} {twist}: {contacts} contacts{(compared > 0 ? $" of {compared} bodies" : "")}, at most {worst:E2} apart, a part lost up to {damage:F1} hit points");
+        output.WriteLine($"{scenario} {twist}: {contacts} contacts{(compared > 0 ? $" of {compared} bodies" : "")}, at most {worst:E2} apart, a part lost up to {tally.Damage:F1} hit points, a shield up to {tally.Charge:F1}");
         Assert.True(contacts >= 15, $"Only {contacts} contacts.");
-        // A loose body hurts a hull little, an ore chunk not at all: what it does to hit points is compared, not asked for.
-        Assert.True(compared > 0 || damage > 50, "Nothing was damaged.");
+        // A loose body hurts a hull little, an ore chunk not at all, and a shield may take every hit: what they do to
+        // hit points is compared, not asked for.
+        Assert.True(compared > 0 || shield || tally.Damage > 50, "Nothing was damaged.");
+        Assert.True(!shield || tally.Charge > 0.1f, "No shield took a hit.");
     }
 
     /// <summary>
@@ -764,6 +939,262 @@ public sealed class ColliderTests(ITestOutputHelper output)
     }
 
     /// <summary>
+    /// A part ship of more solids than a contact may test is pushed clear of a rock by the solids that are in it,
+    /// wherever they stand in the ship's order: two pads, the last two solids of three thousand, set into a rock
+    /// some fifty degrees apart. The push that follows the averaged direction leaves a pad a little inside; the
+    /// pass that corrects what is left must find it, and it went through the solids in order until its tests ran out.
+    /// </summary>
+    [Fact]
+    public void AShipOfThousandsOfSolidsIsPushedClearOfTheRockItsLastSolidsAreIn()
+    {
+        const int count = 3000;
+        var rocks = Rocks.Value;
+        var up = Vector3.Normalize(new Vector3(0.2f, 1, 0.1f));
+        var side = Vector3.Normalize(Vector3.Cross(up, Vector3.UnitZ));
+        Surface(rocks, up, out var rock, 0);
+        var centre = rocks.Galaxy.CenterOf(default) + rock.LocalPosition;
+        var origin = centre + up * (rock.Radius * 1.5f);
+        var solids = new HullCollider[count];
+        // A block of small solids well clear of the rock, then the two pads, each half in the rock.
+        for (var i = 0; i < count - 2; i++)
+            solids[i] = new(i, 0, new Vector3(i % 15 - 7, i / 15 % 15 - 7, i / 225 - 7), new(0.5f), Quaternion.Identity, BlockShape.Box);
+        for (var i = 0; i < 2; i++)
+        {
+            var outward = Vector3.Normalize(up * 0.9f + side * (i == 0 ? 0.43f : -0.43f));
+            var draws = new CollisionDraws(40 + (ulong)i);
+            solids[count - 2 + i] = new(count - 2 + i, 0, Surface(rocks, outward, out _, 0).RelativeTo(origin), new(1), draws.Turn(), BlockShape.Box);
+        }
+
+        var design = Carrier(count, 1e6f).WithColliders(solids);
+        Assert.True(count > design.CollisionRules.CollisionBoxTests);
+        using var world = new World(design);
+        Set(world, 0, origin, Quaternion.Identity, up * -3, default);
+        var pads = design.Colliders.Span[(count - 2)..];
+        Span<Vector3> normals = stackalloc Vector3[2];
+        for (var i = 0; i < 2; i++)
+        {
+            Assert.True(BoxCollision.Rock<PartFrame>(origin.RelativeTo(centre) + pads[i].Center, pads[i].Half, pads[i].Orientation, rock, out normals[i], out var depth, out _));
+            Assert.True(depth > 0.3f, $"Pad {i} starts only {depth} m in.");
+        }
+
+        // The two are pushed out different ways, so one push along the average cannot clear both; and not against
+        // each other, where a hull is clamped on the rock and comes free only slowly.
+        Assert.True(Vector3.Dot(normals[0], normals[1]) is < 0.9f and > 0, $"The pads are pushed along {normals[0]} and {normals[1]}.");
+        world.Tick(0, rocks);
+        ref readonly var state = ref world.Hulls.State(0);
+        // A push that far from the middle mostly turns the hull.
+        Assert.True(state.AngularVelocity.LengthSquared() > 0 && state.Velocity != up * -3, "The rock was not struck.");
+        for (var i = 0; i < 2; i++)
+            if (BoxCollision.Rock<PartFrame>(state.Position.RelativeTo(centre) + pads[i].Center, pads[i].Half, pads[i].Orientation, rock, out _, out var depth, out _))
+                Assert.True(depth < 0.02f, $"Pad {i} is left {depth} m inside.");
+    }
+
+    /// <summary>
+    /// The point two turned boxes touch at lies in both of them: within each one's faces, grown by no more than
+    /// the depth of the contact and a rounding.
+    /// </summary>
+    [Fact]
+    public void ThePointTwoBoxesTouchAtLiesInBoth()
+    {
+        var draws = new CollisionDraws(91);
+        var touching = 0;
+        for (var i = 0; i < 4000; i++)
+        {
+            var a = new Vector3(draws.Between(0.05f, 3), draws.Between(0.05f, 3), draws.Between(0.05f, 3));
+            var b = new Vector3(draws.Between(0.05f, 3), draws.Between(0.05f, 3), draws.Between(0.05f, 3));
+            var turn = draws.Turn();
+            var between = draws.Vector(1) * (a + b);
+            HullRotation.Axes(turn, out var x, out var y, out var z);
+            if (!BoxCollision.Contact(between, a, x, y, z, b, out _, out var depth)) continue;
+            touching++;
+            var point = BoxCollision.Overlap(between, a, x, y, z, b);
+            var slack = depth + 1e-4f;
+            Assert.True(MathF.Abs(point.X) <= b.X + slack && MathF.Abs(point.Y) <= b.Y + slack && MathF.Abs(point.Z) <= b.Z + slack, $"pair {i}: {point} is outside the second box {b}");
+            var own = point - between;
+            Assert.True(MathF.Abs(Vector3.Dot(own, x)) <= a.X + slack && MathF.Abs(Vector3.Dot(own, y)) <= a.Y + slack && MathF.Abs(Vector3.Dot(own, z)) <= a.Z + slack,
+                $"pair {i}: {point} is outside the first box");
+        }
+
+        Assert.True(touching > 500, $"Only {touching} pairs touched.");
+
+        // Face on, a small box a quarter of a metre into a large one's side: in the slab they share, at the middle of
+        // the small one's face. And as good as there when the two end flush on one side, where a face lies on a
+        // face, whichever of the two is given first: the short edges across the slab count on one side only.
+        var middle = BoxCollision.Overlap(new(2.75f, 0.5f, -1), new(1), Vector3.UnitX, Vector3.UnitY, Vector3.UnitZ, new(2, 4, 4));
+        Assert.True(middle.X is >= 1.75f and <= 2 && MathF.Abs(middle.Y - 0.5f) < 1e-4f && MathF.Abs(middle.Z + 1) < 1e-4f, $"{middle}");
+        var flush = BoxCollision.Overlap(new(2.75f, 0.5f, 3), new(1), Vector3.UnitX, Vector3.UnitY, Vector3.UnitZ, new(2, 4, 4));
+        Assert.True(flush.X is >= 1.75f and <= 2 && MathF.Abs(flush.Y - 0.5f) < 1e-4f && MathF.Abs(flush.Z - 3) < 0.1f, $"{flush}");
+        var back = BoxCollision.Overlap(new(-2.75f, -0.5f, -3), new(2, 4, 4), Vector3.UnitX, Vector3.UnitY, Vector3.UnitZ, new(1));
+        Assert.True(back.X is >= -1 and <= -0.75f && MathF.Abs(back.Y) < 1e-4f && MathF.Abs(back.Z) < 0.1f, $"{back}");
+    }
+
+    /// <summary>
+    /// A contact between part ships acts where the solids overlap, not midway between their middles: a small hull
+    /// that strikes the tip of a long box squarely, through its own centre of mass, is not set spinning, and the
+    /// long box is turned about its middle by a push nine metres out, whichever of the two steps and however they
+    /// lie in space.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AHitAtTheTipOfALongBoxActsThereAndNotMidwayBetweenTheMiddles(bool reverse)
+    {
+        var carrier = Carrier(1, 1e6f);
+        var middle = carrier.Flight.CenterOfMass;
+        var bar = carrier.WithColliders([new HullCollider(0, 0, middle, new(1, 1, 10), Quaternion.Identity, BlockShape.Box)]);
+        var cube = carrier.WithColliders([new HullCollider(0, 0, middle, new(1), Quaternion.Identity, BlockShape.Box)]);
+        var origin = Content.Galaxy.CenterOf(new(0, 100, 0));
+        for (var seed = 0; seed < 8; seed++)
+        {
+            var draws = new CollisionDraws(600 + (ulong)seed);
+            var turn = seed == 0 ? Quaternion.Identity : draws.Turn();
+            using var hulls = new HullStore(2);
+            var field = new HullField(hulls, [bar, cube]);
+            hulls.Create(1, 0, bar, origin);
+            // Beside the bar's tip, a fifth of a metre off its side, closing at 20 m/s: a third of a metre a tick.
+            hulls.Create(2, 1, cube, origin + HullRotation.Rotate(new(2.2f, 0, 9), turn));
+            for (var i = 0; i < 2; i++)
+            {
+                ref var state = ref hulls.State(i);
+                (state.Orientation, state.Shield, state.ShieldOffline) = (turn, 0, true);
+            }
+
+            var mine = reverse ? 0 : 1;
+            hulls.State(mine).Velocity = HullRotation.Rotate(new(reverse ? 20 : -20, 0, 0), turn);
+            Span<Vector3> before = [hulls.State(0).Velocity, hulls.State(1).Velocity];
+            field.BeginRound();
+            field.Step(mine, default);
+
+            // What each was pushed by, from how its velocity changed; the two are one push and its answer.
+            var onBar = HullRotation.Unrotate(hulls.State(0).Velocity - before[0], turn) * bar.Flight.Mass;
+            var onCube = HullRotation.Unrotate(hulls.State(1).Velocity - before[1], turn) * cube.Flight.Mass;
+            Assert.True(onBar.X < -1 && MathF.Abs(onBar.Y) + MathF.Abs(onBar.Z) < 1e-3f * -onBar.X, $"seed {seed}: the bar was pushed by {onBar}");
+            Assert.True((onBar + onCube).Length() < 1e-3f * -onBar.X, $"seed {seed}: {onBar} and {onCube}");
+
+            // The cube was struck through its middle. Midway between the middles would be four and a half metres
+            // from it, and would spin it by that arm.
+            var spun = hulls.State(1).AngularVelocity * cube.Flight.Inertia;
+            Assert.True(spun.Length() < 0.01f * 4.5f * -onBar.X, $"seed {seed}: the cube was turned by {spun}");
+
+            // The bar was struck nine metres from its middle, on its side.
+            var turned = hulls.State(0).AngularVelocity * bar.Flight.Inertia;
+            var expected = Vector3.Cross(new(1, 0, 9), onBar);
+            Assert.True((turned - expected).Length() < 0.01f * expected.Length(), $"seed {seed}: the bar was turned by {turned}, not {expected}");
+
+            // And the contact is named on both, at the tip.
+            var scratch = field.Body(mine).Scratch!;
+            Assert.Equal(1, scratch.ContactCount);
+            var onTheBar = (reverse ? scratch.OwnContacts : scratch.OtherContacts)[0].Point - middle;
+            var onTheCube = (reverse ? scratch.OtherContacts : scratch.OwnContacts)[0].Point - middle;
+            Assert.True(MathF.Abs(onTheBar.X - 1) < 0.35f && MathF.Abs(onTheBar.Y) <= 1.001f && MathF.Abs(onTheBar.Z - 9) <= 1.001f, $"seed {seed}: on the bar at {onTheBar}");
+            Assert.True(MathF.Abs(onTheCube.X + 1) < 0.35f && MathF.Abs(onTheCube.Y) <= 1.001f && MathF.Abs(onTheCube.Z) <= 1.001f, $"seed {seed}: on the cube at {onTheCube}");
+        }
+    }
+
+    /// <summary>A solid without thickness, with a size that is not a number, or out of its owner's order is refused before anything is built from it.</summary>
+    [Theory]
+    [InlineData("zero")]
+    [InlineData("negative")]
+    [InlineData("not a number")]
+    [InlineData("endless")]
+    [InlineData("owner out of order")]
+    [InlineData("owner skipped")]
+    [InlineData("box out of order")]
+    [InlineData("no place")]
+    [InlineData("no turn")]
+    public void ASolidWithoutThicknessOrOutOfOrderIsRefused(string fault)
+    {
+        HullCollider Solid(int owner, int box) => new(owner, box, new(owner * 3, box * 3, 0), new(1), Quaternion.Identity, BlockShape.Box);
+        HullCollider[] solids = [Solid(0, 0), Solid(1, 0), Solid(1, 1), Solid(2, 0)];
+        _ = new BoxCollision([.. solids], oriented: true);
+        solids[2] = fault switch
+        {
+            "zero" => solids[2] with { Half = new(1, 0, 1) },
+            "negative" => solids[2] with { Half = new(1, 1, -0.5f) },
+            "not a number" => solids[2] with { Half = new(float.NaN, 1, 1) },
+            "endless" => solids[2] with { Half = new(1, float.PositiveInfinity, 1) },
+            "owner out of order" => solids[2] with { Owner = 0 },
+            "owner skipped" => solids[2] with { Owner = 1_000_000, Box = 0 },
+            "box out of order" => solids[2] with { Box = 2 },
+            "no place" => solids[2] with { Center = new(0, float.NaN, 0) },
+            _ => solids[2] with { Orientation = default },
+        };
+        Assert.Throws<ArgumentException>(() => new BoxCollision(solids, oriented: true));
+        // A block ship's solids are held to the same.
+        if (fault is "zero" or "negative" or "not a number")
+            Assert.Throws<ArgumentException>(() => new BoxCollision([Solid(0, 0), Solid(1, 0) with { Half = solids[2].Half }]));
+    }
+
+    /// <summary>
+    /// A stride is as short as the solids the flight brings together need, not as the thinnest solid the ship has
+    /// anywhere: a ship whose far end carries an aerial a tenth of a metre thick strikes exactly as it does with a
+    /// thick box there, to the bit, at a speed where the aerial's thickness would have asked for twice the strides.
+    /// </summary>
+    [Fact]
+    public void AThinSolidFarFromTheContactDoesNotShortenTheStride()
+    {
+        var carrier = Carrier(2, 1e6f);
+        var single = Carrier(1, 1e6f);
+        var cube = single.WithColliders([new HullCollider(0, 0, default, new(1), Quaternion.Identity, BlockShape.Box)]);
+        var origin = Content.Galaxy.CenterOf(new(0, 100, 0));
+        Span<HullState> ends = stackalloc HullState[4];
+        for (var thin = 0; thin < 2; thin++)
+        {
+            var far = new HullCollider(1, 0, new(0, 0, 60), thin == 1 ? new(0.05f, 0.05f, 2) : new(1, 1, 2), Quaternion.Identity, BlockShape.Box);
+            var ship = carrier.WithColliders([new HullCollider(0, 0, default, new(1), Quaternion.Identity, BlockShape.Box), far]);
+            Assert.Equal(thin == 1 ? 0.1f : 2f, ship.Collision.MinimumSide);
+            using var hulls = new HullStore(2);
+            var field = new HullField(hulls, [ship, cube]);
+            hulls.Create(1, 0, ship, origin);
+            // 100 m/s is 1.67 m a tick: two strides for two-metre solids, four if the aerial counted.
+            hulls.Create(2, 1, cube, origin + new Vector3(3.1f, 0.3f, 0.2f));
+            hulls.State(1).Velocity = new(-100, 0, 0);
+            for (var i = 0; i < 2; i++) (hulls.State(i).Shield, hulls.State(i).ShieldOffline) = (0, true);
+            field.BeginRound();
+            field.Step(1, default);
+            Assert.True(hulls.State(1).Velocity.X > -99, "Nothing was struck.");
+            (ends[thin * 2], ends[thin * 2 + 1]) = (hulls.State(0), hulls.State(1));
+        }
+
+        for (var i = 0; i < 2; i++)
+        {
+            Assert.Equal(ends[i].Position, ends[2 + i].Position);
+            Assert.Equal(ends[i].Velocity, ends[2 + i].Velocity);
+            Assert.Equal(ends[i].AngularVelocity, ends[2 + i].AngularVelocity);
+        }
+    }
+
+    /// <summary>
+    /// Thin solids are not stepped over up to the speed the strides allow: two plates a tenth of a metre thick,
+    /// closing at 60 m/s, pass a metre in a tick, five times what the two are thick together, and still strike. The
+    /// limit is thirty-two strides of a quarter of the two thicknesses: 1.6 m a tick here, 96 m/s.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ThinPlatesThatCloseFastStillStrike(bool turned)
+    {
+        var carrier = Carrier(2, 1e6f);
+        var tilt = turned ? HullCollider.TurnOf(PartPose.Frame(default, new(0, 0, 37))) : Quaternion.Identity;
+        // A plate each, and a thick solid a long way off that must not hide it: on opposite sides, so they never meet.
+        HullDesign Plated(float far) => carrier.WithColliders([new HullCollider(0, 0, default, new(0.05f, 2, 2), tilt, BlockShape.Box), new HullCollider(1, 0, new(0, far, 0), new(1), Quaternion.Identity, BlockShape.Box)]);
+        var origin = Content.Galaxy.CenterOf(new(0, 100, 0));
+        using var hulls = new HullStore(2);
+        var field = new HullField(hulls, [Plated(40), Plated(-40)]);
+        hulls.Create(1, 0, field.Designs[0], origin);
+        hulls.Create(2, 1, field.Designs[1], origin + new Vector3(0.6f, 0.4f, -0.3f));
+        hulls.State(1).Velocity = new(-60, 0, 0);
+        for (var i = 0; i < 2; i++) (hulls.State(i).Shield, hulls.State(i).ShieldOffline) = (0, true);
+        field.BeginRound();
+        field.Step(1, default);
+        Assert.True(hulls.State(1).Velocity.X > -59, "The plates passed through each other.");
+        // The struck plate flies on at what the impact left it with; the round over, neither has passed the other.
+        field.Step(0, default);
+        Assert.True(hulls.State(1).Position.RelativeTo(hulls.State(0).Position).X > 0, "The plate ended beyond the other.");
+        Assert.Equal(0, field.Body(1).Scratch!.OwnContacts[0].Block);
+    }
+
+    /// <summary>
     /// The tip of a long twisted chain is where its pose says, to well under a millimetre, and collides there: a
     /// block ship set against the far end touches the last part and no other.
     /// </summary>
@@ -866,7 +1297,8 @@ public sealed class ColliderTests(ITestOutputHelper output)
     /// What a contact of a ship of 256 solids costs and that it takes no memory, hull against hull and hull against
     /// rock. A plate of blocks, the same boxes as part solids, and those turned on a hull turned back lie in the
     /// same places, so their costs compare; a chain of tubes, straight and each twisted 17 degrees on the one
-    /// before, is what a part ship looks like.
+    /// before, is what a part ship looks like. For figures to compare, run with <c>DOTNET_TieredCompilation=0</c>:
+    /// the run is too short for the runtime to have optimised the code otherwise.
     /// </summary>
     [Theory]
     [InlineData(false, "plate of blocks")]
