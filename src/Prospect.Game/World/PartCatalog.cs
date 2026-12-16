@@ -199,7 +199,11 @@ public sealed class PartCatalog
         foreach (int steps in new[] { p.Length?.MinSteps ?? 0, p.Length?.MaxSteps ?? 0 })
         {
             var part = p.Resolve(steps);
-            if (part.Figure("mass") <= 0 || p.Figures.Any(f => string.IsNullOrWhiteSpace(f.Key) ||
+            // Individual masses must fit flight's range. This also leaves room for the full
+            // tree's moments and the torque solve in double precision at any admitted extent.
+            if (part.Figure("mass") is < float.Epsilon or > float.MaxValue ||
+                p.Role == "tank" && part.Figure("capacity") is < float.Epsilon or > float.MaxValue ||
+                p.Figures.Any(f => string.IsNullOrWhiteSpace(f.Key) ||
                 !double.IsFinite(part.Figure(f.Key)) || (p.Length is null && f.Value.PerStep != 0)))
                 throw new InvalidDataException($"Invalid figures for {p.Id}.");
             // Expanding every node here catches an overflowing offset even on an unused face.

@@ -272,9 +272,29 @@ Not built yet:
 
 - Only tests make a part ship: `HullDesign.WithColliders` puts a tree's solids on a block design, one block a part.
   The blocks lend mass and hit points.
-- The shield shell, mass sums, inertia, wreck splitting and drone bays still read blocks.
+- The shield shell, flight, wreck splitting and drone bays still read blocks.
 - A lost part takes its own boxes away. The parts below it stay.
 - The wire, saves and the content identity are unchanged.
+
+## Stage 2b as built (mass)
+
+`PartMassSums.Refresh` gives live tonnes, centre from the command pivot and all six inertia entries.
+Only tests use it. Flight still uses block figures.
+
+- Each hidden box carries its catalogue mass share. Its pose turns its inertia into design axes.
+- A changed owner bit rebuilds one group of 64 parts and its ancestors. Fuel is added in tank order.
+- Each sum keeps inertia about its own centre. Losing parts gives the same bits as rebuilding from scratch.
+- `InertiaTensor.Solve` turns torque into angular acceleration. An empty hull gives zero.
+
+Working assumptions for review:
+
+- `mass` is dry tonnes. A tank's `capacity` is tonnes of fuel at full fill.
+- Fuel follows the tank's mass shares at every fill. Other roles' capacities add no mass.
+
+Release timings from `PartMassTests.RefreshCost` with `PROSPECT_MASS_COST` set to a file, one core:
+
+- 1,000 parts, 8 tanks. Full rebuild 19.01 µs, one owner change with drain 1.63 µs, drain alone 0.20 µs.
+- 5,000 parts, 40 tanks. Full rebuild 95.20 µs, one owner change with drain 2.24 µs, drain alone 0.95 µs.
 
 ## Decided: the tree, bays and cost
 
