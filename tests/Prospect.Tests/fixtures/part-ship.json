@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "parts": [
+    { "type": "cab", "size": "S" },
+    { "type": "tube", "size": "S", "steps": 3, "parent": 0, "join": { "on": "tail", "using": "nose", "angles": { "z": 17 } } },
+    { "type": "adapter", "size": "S", "parent": 1, "join": { "on": "tail", "using": "nose" } },
+    { "type": "bay", "size": "M", "parent": 2, "join": { "on": "tail", "using": "nose" } },
+    { "type": "cell", "size": "S", "parent": 3, "join": { "on": "S1" } },
+    { "type": "gyro", "size": "S", "parent": 3, "join": { "on": "S2" } },
+    { "type": "cell", "size": "S", "parent": 0, "join": { "on": "deck", "using": "nose", "u": 150, "v": -400, "angles": { "x": 11, "y": 343, "z": 85 } } }
+  ]
+}

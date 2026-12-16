@@ -134,6 +134,14 @@ Cargo racks, turrets, scanners, drone bays and mining parts return as parts in a
 
 A step is seen working before the next starts, as [the mining rework](mining-rework.md) already demands.
 
+## Stage 1 as built
+
+- Only tests load the [example parts](../../tests/Prospect.Tests/fixtures/part-catalog.json) and [ship](../../tests/Prospect.Tests/fixtures/part-ship.json).
+- Each supported size has its own figures and boxes. Length steps move end anchors along local +Z.
+- A bay uses one slot layout at a time. The first module selects the layout by size.
+- `PartRules` checks edits, JSON and hashed bytes. A branch occupies one range in the ordered tree.
+- Poses use whole degrees from 0 to 359. Local X tilt comes first, then Y tilt, then Z twist.
+
 ## Decided: the tree, bays and cost
 
 Agreed 2026-12-16.
