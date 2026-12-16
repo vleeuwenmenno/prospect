@@ -2,50 +2,89 @@ using System.Numerics;
 
 namespace Prospect.Game.World;
 
-/// <summary>Immutable median tree in metres about the original pivot; leaves retain file-order ids.</summary>
+/// <summary>
+/// A hull's solids and the immutable median tree over them, in metres about the design's pivot. A solid is a
+/// <see cref="HullCollider"/>: a block of a block ship (never turned, a wedge keeping its slant) or a hidden box of a
+/// part (turned any way, several to a part). What a hull still has is kept per owner, the block or the part, so
+/// a walk reports a solid only while its owner lives, and a lost owner takes every solid it has out of the counts.
+/// </summary>
 internal sealed class BoxCollision
 {
-    internal readonly record struct Node(Vector3 Min, Vector3 Max, int Id, int End, int Owner);
+    internal readonly record struct Node(Vector3 Min, Vector3 Max, int Id, int End);
     private readonly Node[] _nodes;
     private readonly int[] _parents;
     private readonly int[] _leaves;
+    private readonly int[] _owners;
+    private readonly int[] _first;
     internal int[] IntactCounts { get; }
 
     /// <summary>How many nodes the tree has: a walk is done when its cursor reaches this.</summary>
     internal int NodeCount => _nodes.Length;
+
+    /// <summary>The solids, owner by owner and in each owner's own order. A walk's id is a place here.</summary>
     internal readonly HullCollider[] Boxes;
-    private readonly int[] _first;
-    internal bool Parts { get; }
+
+    /// <summary>How many owners the solids have: the blocks of a block ship, the parts of a part ship.</summary>
+    internal int Owners => _first.Length - 1;
+
+    /// <summary>
+    /// True for a part ship's solids. A contact with one is worked out with <see cref="PartFrame"/>, plain arithmetic
+    /// in a fixed order; two block ships keep <see cref="GridFrame"/>, the arithmetic they have always had, to the bit.
+    /// </summary>
+    internal bool Oriented { get; }
+
+    /// <summary>The sphere about the pivot that holds every solid of an oriented set, rounded outward.</summary>
     internal float Radius { get; }
+
+    /// <summary>The thinnest solid's thickness in an oriented set: a sweep's stride may not step over it.</summary>
     internal float MinimumSide { get; }
 
+    /// <summary>The owner of a solid.</summary>
+    internal int Owner(int box) => _owners[box];
+
+    /// <summary>The solids of an owner: <see cref="Boxes"/> from the first of these to the second.</summary>
+    internal (int Start, int End) Of(int owner) => (_first[owner], _first[owner + 1]);
+
+    /// <summary>Takes every solid of a lost owner out of the counts a walk prunes by.</summary>
     internal void Lose(Span<int> counts, int owner)
     {
-        for (int i = _first[owner]; i < _first[owner + 1]; i++)
-            for (var node = _leaves[i]; node >= 0; node = _parents[node]) counts[node]--;
+        for (var box = _first[owner]; box < _first[owner + 1]; box++)
+            for (var node = _leaves[box]; node >= 0; node = _parents[node]) counts[node]--;
     }
 
-    internal BoxCollision(HullCollider[] boxes, bool parts = false)
+    /// <summary>
+    /// Builds the tree. The solids must come owner by owner from owner zero, every owner with at least one and each
+    /// owner's numbered from zero, as <see cref="HullCollider.Grid"/> and <see cref="HullCollider.Expand"/> give them.
+    /// </summary>
+    internal BoxCollision(HullCollider[] boxes, bool oriented = false)
     {
+        if (boxes.Length == 0) throw new ArgumentException("A hull needs a solid.", nameof(boxes));
         Boxes = boxes;
-        Parts = parts;
+        Oriented = oriented;
         _nodes = new Node[checked(boxes.Length * 2 - 1)];
         _parents = new int[_nodes.Length];
         _leaves = new int[boxes.Length];
+        _owners = new int[boxes.Length];
         _first = new int[boxes[^1].Owner + 2];
-        _first[^1] = boxes.Length;
         var bounds = new Vector3[boxes.Length];
         MinimumSide = float.PositiveInfinity;
-        for (int i = 0; i < boxes.Length; i++)
+        for (var i = 0; i < boxes.Length; i++)
         {
             ref readonly var box = ref boxes[i];
-            if (box.Box == 0) _first[box.Owner] = i;
+            var previous = i == 0 ? -1 : boxes[i - 1].Owner;
+            if (box.Box == 0 ? box.Owner != previous + 1 : box.Owner != previous || box.Box != boxes[i - 1].Box + 1)
+                throw new ArgumentException("Solids must come owner by owner, each owner's numbered from zero.", nameof(boxes));
+            if (!oriented && (box.Box != 0 || box.Orientation != Quaternion.Identity))
+                throw new ArgumentException("A block ship has one unturned solid a block.", nameof(boxes));
+            _owners[i] = box.Owner;
+            _first[box.Owner + 1] = i + 1;
             bounds[i] = box.Half;
-            if (!parts) continue;
+            if (!oriented) continue;
             bounds[i] = OrientedBounds(box.Half, box.Orientation);
             Radius = Math.Max(Radius, MathF.BitIncrement((Vector3.Abs(box.Center) + bounds[i]).Length()));
             MinimumSide = Math.Min(MinimumSide, 2 * Math.Min(box.Half.X, Math.Min(box.Half.Y, box.Half.Z)));
         }
+
         IntactCounts = new int[_nodes.Length];
         var ids = Enumerable.Range(0, boxes.Length).ToArray();
         var next = 0;
@@ -62,12 +101,15 @@ internal sealed class BoxCollision
                 low = Vector3.Min(low, boxes[id].Center - bounds[id]);
                 high = Vector3.Max(high, boxes[id].Center + bounds[id]);
             }
-            if (parts)
-                for (int axis = 0; axis < 3; axis++)
+
+            // A turned solid's bounds are rounded figures: one step outward, so no rounding puts a corner outside.
+            if (oriented)
+                for (var axis = 0; axis < 3; axis++)
                 {
                     low[axis] = MathF.BitDecrement(low[axis]);
                     high[axis] = MathF.BitIncrement(high[axis]);
                 }
+
             if (count > 1)
             {
                 var extent = high - low;
@@ -75,10 +117,15 @@ internal sealed class BoxCollision
                 Array.Sort(ids, start, count, Comparer<int>.Create((a, b) => { var c = boxes[a].Center[axis].CompareTo(boxes[b].Center[axis]); return c == 0 ? a.CompareTo(b) : c; }));
                 Build(start, count / 2, slot); Build(start + count / 2, count - count / 2, slot);
             }
-            _nodes[slot] = new Node(low, high, count == 1 ? ids[start] : -1, next, count == 1 ? boxes[ids[start]].Owner : -1);
+
+            _nodes[slot] = new Node(low, high, count == 1 ? ids[start] : -1, next);
         }
     }
 
+    /// <summary>
+    /// The next solid of a living owner whose bounds reach into the query, as a place in <see cref="Boxes"/>, in the
+    /// tree's fixed order.
+    /// </summary>
     internal bool Next(ref int cursor, Vector3 low, Vector3 high, ReadOnlySpan<ulong> alive, ref int visits, out int id, ReadOnlySpan<int> counts = default)
     {
         while (cursor < _nodes.Length && visits > 0)
@@ -89,12 +136,15 @@ internal sealed class BoxCollision
             if (!counts.IsEmpty && counts[index] == 0) { cursor = n.End; continue; }
             if (low.X > n.Max.X || low.Y > n.Max.Y || low.Z > n.Max.Z || high.X < n.Min.X || high.Y < n.Min.Y || high.Z < n.Min.Z)
             { cursor = n.End; continue; }
-            if (n.Id >= 0 && BlockSet.Has(alive, n.Owner)) { id = n.Id; return true; }
+            if (n.Id >= 0 && BlockSet.Has(alive, _owners[n.Id])) { id = n.Id; return true; }
         }
         id = -1; return false;
     }
 
-    // Leave room for rounding in the three rotated axes and their weighted sum, even on a thin diagonal.
+    /// <summary>
+    /// The half extents of the axis-aligned box that holds a turned one, with room for the rounding of the three
+    /// turned axes and of their weighted sum, even on a thin diagonal: never smaller than the true bounds.
+    /// </summary>
     internal static Vector3 OrientedBounds(Vector3 half, Quaternion q) =>
         Vector3.Abs(HullRotation.Rotate(Vector3.UnitX, q)) * half.X +
         Vector3.Abs(HullRotation.Rotate(Vector3.UnitY, q)) * half.Y +

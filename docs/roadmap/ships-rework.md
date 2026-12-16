@@ -142,6 +142,25 @@ A step is seen working before the next starts, as [the mining rework](mining-rew
 - `PartRules` checks edits, JSON and hashed bytes. A branch occupies one range in the ordered tree.
 - Poses use whole degrees from 0 to 359. Local X tilt comes first, then Y tilt, then Z twist.
 
+## Stage 2 as built
+
+Collision knows turned boxes. Nothing a player sees has changed.
+
+- One solid for both kinds of ship: `HullCollider`. A block is one unturned solid. A part's hidden boxes are solids at its pose.
+- The collision tree, hull against hull, rocks, loose containers, ore chunks and picking all read solids.
+- A contact names an owner and a box: the block and 0 on a block ship, the part and its box on a part ship.
+- Block ships keep their old arithmetic and collide the same to the bit. `CollisionRecordTests` holds hashes recorded before the change.
+- A contact with a part ship in it uses plain arithmetic in a fixed order. `ColliderTests` holds it.
+
+Not built yet:
+
+- Only tests make a part ship: `HullDesign.WithColliders` puts a tree's solids on a block design, one block a part.
+  The blocks lend mass and hit points.
+- The shield shell, mass sums, inertia, wreck splitting and drone bays still read blocks.
+- A lost part takes its own boxes away. The parts below it stay.
+- Hull against hull still takes the middle between two boxes as the point of contact. That is coarse for a long box.
+- The wire, saves and the content identity are unchanged.
+
 ## Decided: the tree, bays and cost
 
 Agreed 2026-12-16.

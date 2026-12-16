@@ -48,9 +48,10 @@ public sealed class ContainerSimulation
                 var design = field.Designs[field.Hulls.Info(h).Design];
                 var inverse = Quaternion.Conjugate(state.Orientation);
                 var local = HullRotation.Rotate(c.Position.RelativeTo(state.Position), inverse);
-                var parts = design.Collision.Parts;
-                var extent = parts ? BoxCollision.OrientedBounds(half, HullCollider.Compose(inverse, c.Orientation))
-                    : BoxCollision.Bounds(half, inverse * c.Orientation);
+                // A part ship's solids may be turned on the hull, and its contacts use plain arithmetic.
+                var oriented = design.Collision.Oriented;
+                var extent = oriented ? PartFrame.Bounds(half, PartFrame.Compose(inverse, c.Orientation))
+                    : GridFrame.Bounds(half, GridFrame.Compose(inverse, c.Orientation));
                 var cursor = 0;
                 while (design.Collision.Next(ref cursor, local - extent, local + extent, field.Hulls.Blocks(h), ref budget, out var b))
                 {
@@ -59,7 +60,7 @@ public sealed class ContainerSimulation
                     var before = c.Velocity;
                     var hp = c.Hull;
                     ref var flight = ref field.Hulls.Flight(h);
-                    var hit = parts
+                    var hit = oriented
                         ? FreeContainers.BoxContact<PartFrame>(ref c, content.Cargo, position, box.In(state.Orientation), box.Half,
                             box.Shape, state.Velocity, flight.CollisionSafeSpeed, flight.CollisionDamagePerTonneSpeedSquared, out var normal)
                         : FreeContainers.BoxContact(ref c, content.Cargo, position, state.Orientation, box.Half,

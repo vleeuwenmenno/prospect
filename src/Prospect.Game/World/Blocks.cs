@@ -608,15 +608,34 @@ public sealed class HullDesign
     private FlightRules _rules = null!;
     internal BoxCollision Collision { get; private set; }
 
-    /// <summary>The physical solids in owner order, independent of the drawn model.</summary>
+    /// <summary>
+    /// The hull's solids, owner by owner: what collides and is picked, whatever is drawn. A block ship has one a
+    /// block, in block order.
+    /// </summary>
     public ReadOnlyMemory<HullCollider> Colliders => Collision.Boxes;
 
-    // Until parts have their own sums, isolated simulations supply one set of flight and HP figures per owner.
-    internal HullDesign WithColliders(PartTree tree)
+    /// <summary>
+    /// Whether the solids are a part ship's, which may be turned on the hull and are no longer the blocks: picking
+    /// then reads <see cref="Colliders"/>, where a block ship is picked from its blocks as it always was.
+    /// </summary>
+    public bool HasPartSolids => Collision.Oriented;
+
+    /// <summary>
+    /// This design with a part ship's solids in place of its blocks' boxes, for running part colliders through the
+    /// shared contact code before parts have sums, hit points and a shield of their own (stage 2 of the ships
+    /// rework). The tree needs as many parts as the design has blocks: part <c>i</c> lives, takes damage and weighs
+    /// as block <c>i</c> does. Only contact and picking read the solids; the shield shell, wreck splitting and every
+    /// rule of blocks still read the blocks, so such a design is for tests and never reaches a session.
+    /// </summary>
+    internal HullDesign WithColliders(PartTree tree) => WithColliders(HullCollider.Expand(tree));
+
+    /// <summary>As the other form, from solids already laid out: one owner a block, in owner order.</summary>
+    internal HullDesign WithColliders(HullCollider[] solids)
     {
-        if (tree.Parts.Length != BlockCount) throw new ArgumentException("Expected one state per part.", nameof(tree));
+        var collision = new BoxCollision(solids, oriented: true);
+        if (collision.Owners != BlockCount) throw new ArgumentException("A design needs one owner of solids a block.", nameof(solids));
         var design = (HullDesign)MemberwiseClone();
-        design.Collision = new BoxCollision(HullCollider.Expand(tree), true);
+        design.Collision = collision;
         design.Apply(_rules);
         return design;
     }
@@ -995,7 +1014,9 @@ public sealed class HullDesign
     public void Figures(ReadOnlySpan<HullSum> sums, out FlightParams flight, out HullStats stats, ReadOnlySpan<HoldContainer> cargo = default, ReadOnlySpan<OreBin> ore = default)
     {
         Sums.Evaluate(sums, _rules, out flight, out stats, cargo, ore);
-        if (Collision.Parts) flight.Radius = Collision.Radius;
+
+        // The sphere every contact starts from must hold the solids, which for parts are not the blocks.
+        if (Collision.Oriented) flight.Radius = Collision.Radius;
     }
 
     private void Apply(FlightRules rules)

@@ -332,16 +332,9 @@ public static class DroneBayRules
         var cursor = 0;
         while (design.Collision.Next(ref cursor, low, high, alive, ref visits, out var other))
         {
-            ref readonly var box = ref design.Collision.Boxes[other];
-            if (box.Owner == block) continue;
-            var c = box.Center;
-            var h = box.Half;
-            if (design.Collision.Parts)
-            {
-                if (BoxCollision.Contact<PartFrame>(c - (low + high) * 0.5f, h, box.Orientation, (high - low) * 0.5f, out _, out _))
-                    return false;
-                continue;
-            }
+            if (other == block) continue;
+            var c = design.BlockOffsets[other];
+            var h = design.BlockHalfExtents[other];
             if (c.X - h.X < high.X && c.X + h.X > low.X && c.Y - h.Y < high.Y && c.Y + h.Y > low.Y && c.Z - h.Z < high.Z && c.Z + h.Z > low.Z)
                 return false;
         }

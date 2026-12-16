@@ -73,6 +73,11 @@ public sealed unsafe partial class BlockStateStore : IDisposable
         /// <summary>How many ore bins the design has: what they hold follows the cargo records.</summary>
         public int Bins;
         public uint OreRevision;
+
+        /// <summary>
+        /// How many nodes the design's collision tree has, each with a count here: twice its solids less one. A block
+        /// ship has a solid a block; a part may have several, so this is not worked out from <see cref="Blocks"/>.
+        /// </summary>
         public int CollisionNodes;
     }
 
