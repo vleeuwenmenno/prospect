@@ -140,74 +140,27 @@ internal static class EditorGeometry
     /// </summary>
     public static bool Enter(in DesignBox box, Vector3 origin, Vector3 direction, out float distance, out int side)
     {
-        distance = 0f;
-        side = -1;
-        var near = float.NegativeInfinity;
-        var far = float.PositiveInfinity;
-        for (var axis = 0; axis < 3; axis++)
+        var solid = new HullCollider(0, 0, Middle(box), new Vector3(box.Size.X, box.Size.Y, box.Size.Z) * 0.5f,
+            Quaternion.Identity, box.Shape);
+        return solid.Enter(origin, direction, out distance, out side);
+    }
+
+    /// <summary>Returns the nearest solid index. The solid names the part and the box on that part.</summary>
+    public static bool Pick(ReadOnlySpan<HullCollider> boxes, Vector3 origin, Vector3 direction, ReadOnlySpan<ulong> skip,
+        out int index, out int side, out float distance)
+    {
+        index = side = -1;
+        distance = float.PositiveInfinity;
+        for (int i = 0; i < boxes.Length; i++)
         {
-            var low = box.At.Of(axis) * (1f / GridPoint.PerCell) - 0.5f;
-            var high = low + Of(box.Size, axis);
-            var o = origin[axis];
-            var d = direction[axis];
-            if (MathF.Abs(d) < 1e-9f)
-            {
-                if (o < low || o > high)
-                    return false;
-                continue;
-            }
-
-            var a = (low - o) / d;
-            var b = (high - o) / d;
-            // Entering through the low face means coming in from the negative side, which is that axis's minus side.
-            var enterSide = 2 * axis + (d > 0 ? 1 : 0);
-            if (a > b)
-                (a, b) = (b, a);
-            if (a > near)
-            {
-                near = a;
-                side = enterSide;
-            }
-
-            far = Math.Min(far, b);
-            if (near > far)
-                return false;
+            ref readonly var box = ref boxes[i];
+            if (!skip.IsEmpty && BlockSet.Has(skip, box.Owner)) continue;
+            if (!box.Enter(origin, direction, out var t, out var face) || t >= distance) continue;
+            distance = t;
+            side = face;
+            index = i;
         }
-
-        if (box.Shape != BlockShape.Box)
-        {
-            // The solid half: dot(slant, p - middle) <= 0, with the slant normal of the block's own half extents.
-            var half = new Vector3(box.Size.X, box.Size.Y, box.Size.Z) * 0.5f;
-            var slant = BlockShapes.Slant(box.Shape, half);
-            var o = Vector3.Dot(slant, origin - Middle(box));
-            var d = Vector3.Dot(slant, direction);
-            if (MathF.Abs(d) < 1e-9f)
-            {
-                if (o > 0f)
-                    return false;
-            }
-            else if (d < 0f)
-            {
-                var t = -o / d;
-                if (t > near)
-                {
-                    near = t;
-                    side = SlantEntry(box);
-                }
-            }
-            else
-            {
-                far = Math.Min(far, -o / d);
-            }
-
-            if (near > far)
-                return false;
-        }
-
-        if (near < 0f || side < 0)
-            return false;
-        distance = near;
-        return true;
+        return index >= 0;
     }
 
     /// <summary>

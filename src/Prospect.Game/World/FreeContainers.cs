@@ -202,11 +202,15 @@ public sealed class FreeContainers
 
     /// <summary>Shared oriented box contact against one live hull block, including wedge geometry.</summary>
     public static bool BoxContact(ref FreeContainer c, CargoCatalog cargo, Double3 position, Quaternion orientation,
-        Vector3 half, BlockShape shape, Vector3 velocity, float safeSpeed, float damagePerTonne, out Vector3 normal)
+        Vector3 half, BlockShape shape, Vector3 velocity, float safeSpeed, float damagePerTonne, out Vector3 normal) =>
+        BoxContact<GridFrame>(ref c, cargo, position, orientation, half, shape, velocity, safeSpeed, damagePerTonne, out normal);
+
+    internal static bool BoxContact<T>(ref FreeContainer c, CargoCatalog cargo, Double3 position, Quaternion orientation,
+        Vector3 half, BlockShape shape, Vector3 velocity, float safeSpeed, float damagePerTonne, out Vector3 normal) where T : struct, IContactFrame
     {
         var inverse = Quaternion.Conjugate(orientation);
         var between = HullRotation.Rotate(c.Position.RelativeTo(position), inverse);
-        if (!BoxCollision.Contact(between, Half(cargo, c.Size), inverse * c.Orientation, half,
+        if (!BoxCollision.Contact<T>(between, Half(cargo, c.Size), typeof(T) == typeof(GridFrame) ? inverse * c.Orientation : HullCollider.Compose(inverse, c.Orientation), half,
             BlockShape.Box, shape, out var local, out var depth)) { normal = default; return false; }
         normal = HullRotation.Rotate(local, orientation);
         c.Position += normal * depth;

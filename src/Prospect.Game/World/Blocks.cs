@@ -606,7 +606,21 @@ public sealed class HullDesign
     internal readonly int[] ChartingBlocks;
     private readonly BoxDesign _boxes;
     private FlightRules _rules = null!;
-    internal BoxCollision Collision { get; }
+    internal BoxCollision Collision { get; private set; }
+
+    /// <summary>The physical solids in owner order, independent of the drawn model.</summary>
+    public ReadOnlyMemory<HullCollider> Colliders => Collision.Boxes;
+
+    // Until parts have their own sums, isolated simulations supply one set of flight and HP figures per owner.
+    internal HullDesign WithColliders(PartTree tree)
+    {
+        if (tree.Parts.Length != BlockCount) throw new ArgumentException("Expected one state per part.", nameof(tree));
+        var design = (HullDesign)MemberwiseClone();
+        design.Collision = new BoxCollision(HullCollider.Expand(tree), true);
+        design.Apply(_rules);
+        return design;
+    }
+
     internal FlightRules CollisionRules => _rules;
     private float[] _hitPoints = [];
     private readonly ulong[] _fullSet;
@@ -662,7 +676,7 @@ public sealed class HullDesign
         UsesRoundedUnitShell = true;
         foreach (var box in blocks) UsesRoundedUnitShell &= box.Shape == BlockShape.Box && box.Size == new GridSize(1, 1, 1) && box.At.IsWhole;
 
-        Collision = new BoxCollision(BlockOffsets, BlockHalfExtents);
+        Collision = new BoxCollision(HullCollider.Grid(BlockOffsets, BlockHalfExtents, Shapes));
         // Partial adjacency retains a whole face, shared with picking. Adjacent boxes never overlap in area. Edges
         // and areas are in quarter cells, the unit a block's place is whole in, so a block set half a cell over
         // touches, and covers part of a face, exactly.
@@ -978,13 +992,16 @@ public sealed class HullDesign
     /// A hull's flight figures and data sheet read off its sums, in the world the design was evaluated for.
     /// Constant time: this is what a hull is refitted with when it loses blocks.
     /// </summary>
-    public void Figures(ReadOnlySpan<HullSum> sums, out FlightParams flight, out HullStats stats, ReadOnlySpan<HoldContainer> cargo = default, ReadOnlySpan<OreBin> ore = default) =>
+    public void Figures(ReadOnlySpan<HullSum> sums, out FlightParams flight, out HullStats stats, ReadOnlySpan<HoldContainer> cargo = default, ReadOnlySpan<OreBin> ore = default)
+    {
         Sums.Evaluate(sums, _rules, out flight, out stats, cargo, ore);
+        if (Collision.Parts) flight.Radius = Collision.Radius;
+    }
 
     private void Apply(FlightRules rules)
     {
         _rules = rules;
-        Sums.Evaluate(Sums.Intact, rules, out var flight, out var stats);
+        Figures(Sums.Intact, out var flight, out var stats);
         Flight = flight;
         Stats = stats;
 

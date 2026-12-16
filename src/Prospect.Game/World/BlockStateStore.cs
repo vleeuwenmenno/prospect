@@ -73,6 +73,7 @@ public sealed unsafe partial class BlockStateStore : IDisposable
         /// <summary>How many ore bins the design has: what they hold follows the cargo records.</summary>
         public int Bins;
         public uint OreRevision;
+        public int CollisionNodes;
     }
 
     private struct Slot
@@ -117,12 +118,12 @@ public sealed unsafe partial class BlockStateStore : IDisposable
     /// <summary>The bytes the state of one hull of a design takes, before the store rounds it up to a piece it hands out.</summary>
     public static long BytesFor(HullDesign design, bool hitPoints) =>
         sizeof(Header) + (long)BlockSet.WordCount(design.BlockCount) * sizeof(ulong) + design.Sums.StorageBytes + (hitPoints ? (long)design.BlockCount * sizeof(float) : 0) + (long)design.BlockCount * sizeof(int) + (long)design.Collision.IntactCounts.Length * sizeof(int)
-        + TankPadding(design.BlockCount, hitPoints) + (long)design.Tanks.Length * sizeof(double)
+        + TankPadding(design.BlockCount, design.Collision.NodeCount, hitPoints) + (long)design.Tanks.Length * sizeof(double)
         + (long)CargoCapacityFor(design) * sizeof(HoldContainer) + (long)design.Bins.Length * sizeof(OreBin);
 
     // Before the tanks come four bytes for each block's hit points, if kept, four for each loss and four for each
-    // of the 2n - 1 collision counts; everything before those is a multiple of eight.
-    private static int TankPadding(int blocks, bool hitPoints) => (int)(((hitPoints ? 4L : 3L) * blocks - 1) * sizeof(int) & 7) == 0 ? 0 : 4;
+    // of the collision counts; everything before those is a multiple of eight.
+    private static int TankPadding(int blocks, int nodes, bool hitPoints) => ((hitPoints ? 0 : blocks) + nodes & 1) * sizeof(int);
 
     /// <summary>
     /// Takes the block state of an intact hull of a design: every block alive, none lost, every tank full, every
@@ -160,7 +161,7 @@ public sealed unsafe partial class BlockStateStore : IDisposable
 
         var header = (Header*)slot.Memory;
         var tanks = design.Tanks;
-        *header = new Header { Blocks = blocks, Nodes = design.Sums.NodeCount, HasHitPoints = hitPoints ? 1 : 0, Tanks = tanks.Length, CargoCapacity = CargoCapacityFor(design), Bins = design.Bins.Length };
+        *header = new Header { Blocks = blocks, CollisionNodes = design.Collision.NodeCount, Nodes = design.Sums.NodeCount, HasHitPoints = hitPoints ? 1 : 0, Tanks = tanks.Length, CargoCapacity = CargoCapacityFor(design), Bins = design.Bins.Length };
         BlockSet.Fill(new Span<ulong>(header + 1, words), blocks);
         design.Sums.Intact.CopyTo(SumsOf(header));
         design.Collision.IntactCounts.CopyTo(CollisionCountsOf(header));
@@ -495,12 +496,12 @@ public sealed unsafe partial class BlockStateStore : IDisposable
 
     private static Span<int> CollisionCountsOf(Header* header) => new(
         (byte*)(header + 1) + BlockSet.WordCount(header->Blocks) * sizeof(ulong) + (nint)header->Nodes * sizeof(HullSum)
-        + (header->HasHitPoints != 0 ? (nint)header->Blocks * sizeof(float) : 0) + (nint)header->Blocks * sizeof(int), header->Blocks * 2 - 1);
+        + (header->HasHitPoints != 0 ? (nint)header->Blocks * sizeof(float) : 0) + (nint)header->Blocks * sizeof(int), header->CollisionNodes);
 
     private static Span<double> TanksOf(Header* header) => new(
         (byte*)(header + 1) + BlockSet.WordCount(header->Blocks) * sizeof(ulong) + (nint)header->Nodes * sizeof(HullSum)
-        + (header->HasHitPoints != 0 ? (nint)header->Blocks * sizeof(float) : 0) + (nint)header->Blocks * sizeof(int) + (nint)(header->Blocks * 2 - 1) * sizeof(int)
-        + TankPadding(header->Blocks, header->HasHitPoints != 0), header->Tanks);
+        + (header->HasHitPoints != 0 ? (nint)header->Blocks * sizeof(float) : 0) + (nint)header->Blocks * sizeof(int) + (nint)(header->CollisionNodes) * sizeof(int)
+        + TankPadding(header->Blocks, header->CollisionNodes, header->HasHitPoints != 0), header->Tanks);
 
     private static Span<ulong> AliveOf(Header* header) => new(header + 1, BlockSet.WordCount(header->Blocks));
 
