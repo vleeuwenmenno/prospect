@@ -503,9 +503,9 @@
       "name": "Ordinary cloud diameter",
       "description": "Longest box diameter; sampled uniformly, capped to one sector width to preserve neighbour queries.",
       "kind": "multiplier",
-      "default": 32,
+      "default": 64,
       "minimum": 1,
-      "maximum": 80,
+      "maximum": 90,
       "step": 0.2,
       "unit": "km",
       "rangeMax": "gasSizeMax"
@@ -515,9 +515,9 @@
       "name": "Ordinary cloud diameter maximum",
       "description": "Longest box diameter; sampled uniformly, capped to one sector width to preserve neighbour queries.",
       "kind": "multiplier",
-      "default": 45,
+      "default": 90,
       "minimum": 1,
-      "maximum": 80,
+      "maximum": 90,
       "step": 0.2,
       "unit": "km"
     },

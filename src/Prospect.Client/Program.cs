@@ -85,7 +85,7 @@ internal static class Program
           --workers <n>           With --capture or --bench: the job system has this many workers (1 to 16) in place of the
                                   machine's own count, as on a processor with few threads
           --cold-cloud           Unsaved private scripted run: own hull set at rest in the middle of the nearest cold gas cloud at 2.5 s
-                                  (within 4 sectors of the start: use --sector 43,0,38 with the default seed)
+                                  (within 4 sectors of the start: use --sector -57,-1,-74 with the default seed)
           --map-cell <pixels>     With --capture or --bench and a map view: open the map at this many pixels per sector (1.4 to 190)
           --close-map-at <sec>    With --capture or --bench and a map view: close the map at this time after the splash (captures of the first frames back in the world)
           --cancel-scan-at <sec>  With --capture or --bench and a scan view (scan, scan-pilot): cancel the scan at this time after the splash, as the scan key pressed again would

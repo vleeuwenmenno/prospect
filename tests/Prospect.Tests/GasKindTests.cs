@@ -26,7 +26,7 @@ public sealed class GasKindTests
     public void IndependentColdAndNormalEnvelopesActuallyMix()
     {
         using var copy = new ContentCopy();
-        copy.Replace("galaxy/galaxy.json", "\"chance\": 0.04", "\"chance\": 0.4");
+        copy.Replace("galaxy/galaxy.json", "\"chance\": 0.06", "\"chance\": 0.4");
         var content = copy.Load();
         var world = content.WithSettings(content.SettingCatalog.Build(null, ["gasColdChance=0.5", "gasLightningChance=0", "gasHugeChance=1", "gasHugeSizeMin=80", "gasHugeSizeMax=80"]));
         var galaxy = world.Galaxy.WithSeed(42);

@@ -234,7 +234,7 @@ How it is built: [world generation](world-generation.md).
 - **Density is noise in world space:** from very few rocks, through some, up to a field's full density. A field
   sits where it falls, not around a sector's centre, and fades in and out at its edge.
 - **Rocks in gas.** Some gas clouds hold asteroids. How often and how dense is content.
-- **Gas clouds are mostly the size they were, and now and then huge:** up to a sector across, about 40 km.
+- **Gas clouds** span 64–80 km at the default sector size. Huge clouds span the full 80 km.
 - **A sector is still generated alone,** the same on every machine, and an asteroid is still named by its index
   in its sector.
 

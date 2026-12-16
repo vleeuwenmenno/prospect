@@ -240,7 +240,7 @@ scenario run with `Run`, `Start` and `Stop`. `TEST_ENV` in the Makefile keeps co
   - Capture: `--open laser` (each capture prints the hottest laser, how many are shut down, boost heat and whether
     the hull is in a cold cloud; overheats about 23 s in, fires again about 34 s in). `--heat-tip boost|<digit>`
     shows the boost heat tooltip or that group's tooltip. `--cold-cloud` (unsaved private local game) sets the hull
-    in the middle of the nearest cold cloud at 2.5 s: `--sector 43,0,38 --cold-cloud --fire-group 1 --heat-tip 1`,
+    in the middle of the nearest cold cloud at 2.5 s: `--sector -57,-1,-74 --cold-cloud --fire-group 1 --heat-tip 1`,
     or `--thrust forward,boost --thrust-at 4 --heat-tip boost`.
 - **Lasers wait for power:** lasers that run the battery empty shut off and fire again once it has refilled to a floor.
   - Decided by the user: as boost waits. Without it, fire held on a flat battery flickered on the generator's trickle.
@@ -1363,12 +1363,12 @@ The client opens a real window on the developer's desktop, and they are usually 
 - Joining (`--join`) and hosting unlisted or public (`--host`) need a real Discord sign-in, which a capture
   cannot make: such a capture stops on Join Server or New Game with the sign-in shown. `--account-sample
   signed-in` never counts as one. Private local games are unaffected.
-- Cloud kinds, default seed (80 km sectors): `-15,-1,3` anchors a lightning cloud (`--gas-view outside|inside`, add
-  `--gas-flash 0 --gas-flash-to 1.3 --capture-count 27 --capture-every 0.6` to step through a burst); `43,0,38` a cold
+- Cloud kinds, default seed (80 km sectors): `-64,1,-60` anchors a lightning cloud (`--gas-view outside|inside`, add
+  `--gas-flash 0 --gas-flash-to 1.3 --capture-count 27 --capture-every 0.6` to step through a burst); `-57,-1,-74` a cold
   cloud with an ice-shard field (`--gas-view inside|outside|ice`); `--set gasLightningChance=1 --sector 133,0,-77`
   makes the huge cloud there lightning (`inside`, `outside --gas-distance 0.6` for its surface, `1.1` just outside).
-  Cold/normal overlaps need small sectors: `--set sectorSize=20 --sector -21,2,35 --gas-view pair` (deep overlap) or
-  `-7,2,4` (fringes touching); `--gas-view inside` there is inside the cold cloud with shards.
+  Cold/normal overlaps: `--sector -105,0,25 --gas-view pair` at 80 km, or `--set sectorSize=20 --sector -21,2,35 --gas-view pair` (deep overlap) or
+  `-7,2,4` (fringes touching); `--gas-view inside` at the first 20 km pair is inside the cold cloud with shards.
 - `--sector x,y,z` starts the local game in that sector instead of the home sector; it works with `--capture`
   and `--bench`. With the default seed: `-40,0,-29` is dense (about 6,800 rocks of five fields), `8,0,-8`
   is very rich with five resources, a large field lies across the wall between `2,0,1` and `3,0,1`, and `3,0,1`
@@ -1413,7 +1413,7 @@ The client opens a real window on the developer's desktop, and they are usually 
 - Gas uses its RGB-only pass without portals or shields; frames with either defer bounded gas segments to HDR composition. Preserve the gas-free shield copies, frame.glsl layout, and per-sample own-passage checks. The fixed 1 MiB noise lattice is renderer-owned, immutable, and independent of resize.
 - The primary cloud (any kind: normal, lightning, cold, or a cold/normal pair) is marched at half resolution (`gas_half.frag`, `gas_half.glsl`, `SceneRenderer.MarchHalf`) and read back per pixel by `gas.frag` and by composition's plain interval only; anything else marches itself. The fixtures never take it. Ice glints, dots a pixel across, are never blurred into the half target: each texel keeps its strongest glint (screen place, depth, brightness weighted by the chance a full-resolution ray would have caught it) in a second target (depth in kilometres: half floats end at 65,504), and a pixel draws the glints of the three by three texels around it with the full march's own dot (`gasGlintSeen`). A kept glint's brightness carries the transmission of every stretch in front of it, a pair's earlier stretches included (`gasGlintFront`). Shield refraction marches without glints (`gasGlintsOn`): composition draws them unbent. `--gas-compare` captures High and Medium in turn in one process with the gas clock held. Rules in "Half-resolution march" in `docs/gas-clouds.md`; check visual parity with in-process captures, as frames of separate runs differ.
 - Gas quality (`ClientSettings.GasQuality`, Low/Medium/High/Ultra): per-preset figures are `quality` in `content/visuals/gas.json`, sent to the shaders in `frame.gasQuality` (resolution of the march, step scale, noise fade), so it changes live with no rebuild or allocation. Medium's figures are the pre-setting behaviour and are fixed. Fixtures always get `GasQualityFigures.Exact`. Rules in "Graphics quality" in `docs/gas-clouds.md`; check with `--gas-quality` and `make bench-gas ARGS="--gas-quality high --bench-no-fps-target"`.
-- Far gas: three levels of detail by distance in cloud radii, figures in `content/visuals/gas.json` (`GasTiers`). Which clouds exist comes from `IGasCloudSource` only (today `GeneratedGasClouds`: `GasCloudQuery.Collect` over `GasCloudModule.TryGetCloud`, by anchor sector); never read clouds from sector slots. Composition takes one cloud, the primary (`GasQueue`); every other draw is in the scene or, at the far level, in the sky. A new level or draw order needs a case in `GasLevelsTests` and a `--gas-distance` sweep capture. Large clouds (x half-extent over 7 km) gain strands, bent steps and clearing near the camera (`closeUp` in the same file, `gasStrands` in `gas.glsl`); an ordinary cloud must keep taking the unbent expressions exactly, so check fixtures 1–13 after touching the march.
+- Far gas: three levels of detail by distance in cloud radii, figures in `content/visuals/gas.json` (`GasTiers`). Which clouds exist comes from `IGasCloudSource` only (today `GeneratedGasClouds`: `GasCloudQuery.Collect` over `GasCloudModule.TryGetCloud`, by anchor sector); never read clouds from sector slots. Composition takes one cloud, the primary (`GasQueue`); every other draw is in the scene or, at the far level, in the sky. A new level or draw order needs a case in `GasLevelsTests` and a `--gas-distance` sweep capture. Large clouds (x half-extent over 7 km) gain strands, bent steps and clearing near the camera (`closeUp` in the same file, `gasStrands` in `gas.glsl`); a cloud below 7 km must keep taking the unbent expressions exactly, so check fixtures 1–13 after touching the march.
 
 ## Known limits to design around
 

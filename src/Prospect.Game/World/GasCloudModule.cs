@@ -17,7 +17,7 @@ public enum GasCloudKind : byte { Normal, Cold, Lightning }
 public readonly record struct GasCloudPlacement(SectorCoord Anchor, GasCloud Cloud);
 
 /// <summary>
-/// Rare gas volumes in world space. A sector anchors at most one, anywhere in it; most are a few kilometres
+/// Rare gas volumes in world space. A sector anchors at most one, anywhere in it; most are tens of kilometres
 /// across and a few are huge, up to a sector wide, so a cloud can lie across sector walls. Which sector anchors
 /// a cloud is drawn from that sector's own stream, so any sector's clouds are known without generating it.
 /// </summary>
@@ -29,7 +29,7 @@ public sealed class GasCloudModule : SectorModule
     public const int MaxPerSector = 27;
     /// <summary>
     /// The clear space generation keeps around a cloud beyond its x half-extent, as a share of the sector edge.
-    /// Two clouds' centres are never closer than both half-extents and both margins together.
+    /// Except for cold/normal pairs, centres stay apart by both half-extents plus both margins.
     /// </summary>
     public const float SeparationMargin = 0.28f;
     /// <summary>The x half-extent, as a share of the sector edge, that <see cref="Extinction"/> is tuned for.</summary>
@@ -193,9 +193,21 @@ public sealed class GasCloudModule : SectorModule
         // turn: the rule never has to look further than this, and only ever removes a cloud too many.
         var edge = (float)galaxy.SectorSize;
         var reach = cloud.HalfSize.X + SeparationMargin * edge;
-        for (var dz = -_rivalReach; dz <= _rivalReach; dz++)
-            for (var dy = -_rivalReach; dy <= _rivalReach; dy++)
-                for (var dx = -_rivalReach; dx <= _rivalReach; dx++)
+
+        // Skip an outer layer when even a sector-wide rival centred on its nearest face
+        // cannot displace this cloud. Keep the same arithmetic order as the test below.
+        var nearest = _rivalReach * edge - edge * 0.5f;
+        var maxApart = reach + edge * 0.5f + SeparationMargin * edge;
+        int Last(float toward) => nearest - toward < maxApart ? _rivalReach : _rivalReach - 1;
+        var minX = -Last(-cloud.Center.X);
+        var maxX = Last(cloud.Center.X);
+        var minY = -Last(-cloud.Center.Y);
+        var maxY = Last(cloud.Center.Y);
+        var minZ = -Last(-cloud.Center.Z);
+        var maxZ = Last(cloud.Center.Z);
+        for (var dz = minZ; dz <= maxZ; dz++)
+            for (var dy = minY; dy <= maxY; dy++)
+                for (var dx = minX; dx <= maxX; dx++)
                 {
                     if ((dx | dy | dz) == 0)
                         continue;

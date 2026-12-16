@@ -35,7 +35,7 @@ What exists. Figures are client data in `content/visuals/sky.json`.
   - A warm bulge round the core that rises above the disc.
   - Noise keyed by the seed in the galaxy's plane: the same for every player, fixed as you fly (half a sector
     changes under 2 % of the light).
-- **Pink is not where the gas clouds are.** Clouds are 4 % of sectors everywhere, whatever the matter. The glow
+- **Pink is not where the gas clouds are.** Cloud candidates occur in 6% of sectors everywhere, whatever the matter. The glow
   follows the young knots instead.
 - **Near the eye** the glow and the dust fade out: the stars drawn as points are the galaxy there.
 - **Grain.** The background pass sprinkles unresolved stars over the band, a fixed pattern on the sky. Its mean is
@@ -72,12 +72,12 @@ Not built, and not decided:
   3. Ice belts: fields of ice outside cold clouds.
 - Stations and wrecks come after the [ship rework](ships-rework.md) has a parts list.
 
-## Decided: gas clouds
+## Built: gas clouds
 
-- Ordinary clouds become twice as large.
-- Clouds become 1.5 times as common: 6% of sectors anchor one, up from 4%.
-- First the cost of drawing a cold cloud and an overlapping pair from inside comes down. Size goes up after that.
-- This changes what a seed generates. Saved worlds break; the ship rework breaks them anyway.
+- Ordinary diameters doubled to 64–90 km. Normal, cold and lightning clouds all use the same size draw.
+- Both endpoints still clamp to one sector width. The default 80 km sectors give 64–80 km.
+- Each sector now proposes a cloud with 6% probability, up from 4%. Separation still removes some.
+- Generation 11 requires new worlds. See [world generation](../world-generation.md#decided-gas-clouds).
 
 ## Deferred
 
@@ -90,7 +90,7 @@ Not decided. Ask; do not guess and build.
 
 1. Planets: none, sky only (seen at real positions, never reached), or real places with gravity.
 2. How large a huge cloud may get: today a cloud must stay within one sector of its anchor.
-3. The cap on rocks in gas (6,000 today) once clouds have eight times the volume.
+3. Whether to change the cap on rocks in gas (6,000 today).
 4. What dust lanes do to sensors, if anything.
 5. What a comet carries, and whether it moves.
 

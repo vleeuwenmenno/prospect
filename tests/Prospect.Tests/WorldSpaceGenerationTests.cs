@@ -330,36 +330,46 @@ public sealed class WorldSpaceGenerationTests
     }
 
     [Fact]
-    public void CloudsAreMostlySmallAndOnlyColdNormalPairsMayOverlap()
+    public void DefaultCloudsStayInReachAndOnlyColdNormalPairsMayOverlap()
     {
-        var galaxy = Content.Galaxy.WithSeed(DefaultSeed);
+        for (var km = 20; km <= 160; km += 10)
+        {
+            var galaxy = Content.Galaxy.Under(Content.SettingCatalog, Content.SettingCatalog.Build(null, [$"sectorSize={km}"])).WithSeed(DefaultSeed);
+            CheckClouds(galaxy, km == 80 ? 40 : 10);
+        }
+    }
+
+    private static void CheckClouds(Galaxy galaxy, int radius)
+    {
         var gas = galaxy.GasClouds!;
         var edge = (float)galaxy.SectorSize;
         var clouds = new List<(Double3 Center, float Reach, GasCloudKind Kind)>();
         var huge = 0;
-        var largest = 0f;
-        for (var x = -40; x <= 40; x++)
+        for (var x = -radius; x <= radius; x++)
             for (var y = -2; y <= 2; y++)
-                for (var z = -40; z <= 40; z++)
+                for (var z = -radius; z <= radius; z++)
                 {
                     var anchor = new SectorCoord(x, y, z);
                     if (!gas.TryGetCloud(galaxy, anchor, out var cloud))
                         continue;
                     clouds.Add((galaxy.CenterOf(anchor) + cloud.Center, cloud.HalfSize.X, cloud.Kind));
-                    largest = Math.Max(largest, cloud.HalfSize.X);
-                    // The defaults make an ordinary cloud 0.2 to 0.28125 of a sector in half-width and every huge
-                    // one a full sector across (its range is capped at one sector width).
-                    if (cloud.HalfSize.X >= edge * 0.45f)
-                        huge++;
-                    else
-                        Assert.InRange(cloud.HalfSize.X, edge * 0.199f, edge * 0.2813f);
+                    Assert.Equal(anchor, galaxy.SectorOf(galaxy.CenterOf(anchor) + cloud.Center));
                     Assert.Equal(GasCloudModule.Proportions * cloud.HalfSize.X, cloud.HalfSize);
+                    var reach = Vector3.Abs(cloud.Center) + cloud.HalfSize;
+                    Assert.True(reach.X <= edge && reach.Y <= edge && reach.Z <= edge);
+
+                    // Both diameter endpoints clamp before sampling. At 80 km only huge draws hit the ceiling.
+                    Assert.InRange(cloud.HalfSize.X, Math.Min(32000, edge / 2), Math.Min(60100, edge / 2));
+                    if (edge == 80000 && cloud.HalfSize.X == edge / 2)
+                        huge++;
                 }
 
-        // Most as they were, a few of them huge, up to a sector across.
-        Assert.True(clouds.Count > 800, $"only {clouds.Count} clouds in the sample");
-        Assert.InRange(huge / (float)clouds.Count, 0.03f, 0.2f);
-        Assert.True(largest > edge * 0.45f, $"the largest cloud is {largest * 2:0} m across");
+        Assert.True(clouds.Count > 50);
+        if (edge == 80000)
+        {
+            Assert.InRange(clouds.Count, 1300, 1800);
+            Assert.InRange(huge / (float)clouds.Count, 0.03f, 0.2f);
+        }
 
         // Every pair except cold/normal retains the separation margin.
         for (var i = 0; i < clouds.Count; i++)

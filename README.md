@@ -169,7 +169,12 @@ with the scan control, layer navigation and a tilted view. The card and the cour
 against the drive's range and a blind jump's risk. Seed secrecy remains unfinished. The map's galaxy edge is drawn, not enforced.
 See [exploration contract](docs/hosting.md#exploration-foundation-protocol-37) for the map API and disclosure limits.
 
-Rare decorative volumetric gas clouds are generated: lopsided, self-shadowed, with billowy edges and wisps. Most are 8 to 11 km long; a few are huge, up to a sector across, and any of them can lie across sector borders. Some hold asteroids. They are seen from up to five sectors away, at three levels of detail that hand over without a step. A huge cloud seen from inside or close by is broken into strands with depth. Settings, Video, has a **Gas cloud quality** choice kept per client (`settings.json`, `GasQuality`) and applied at once: Low marches a sixteenth of the pixels with fewer steps and less fine noise at a distance, Medium (the default) a quarter, High every pixel, Ultra every pixel with half as many steps again. Inside a cloud at 5096x1390 on an RTX 5070 Ti, Low and Medium reach 144 FPS (about 340 and 210 FPS); High (about 80 to 95) and Ultra (about 55 to 65) do not, and are for stronger setups or smaller windows. Cold clouds and cold/normal pairs always march every pixel, so only their step count follows the choice. The figures per preset are in `content/visuals/gas.json` (`quality`). Visual acceptance is pending. See [gas clouds](docs/gas-clouds.md).
+Each sector has a 6% chance to propose a gas cloud. Separation removes some candidates.
+Ordinary clouds span 64–90 km and huge clouds 90–120.2 km, capped at one sector width.
+At the default 80 km this gives 64–80 km and 80 km respectively.
+Clouds can cross sector borders and hold asteroids. Generation 11 requires new worlds.
+
+Gas clouds are lopsided and self-shadowed, with billowy edges and wisps. They are seen from up to five sectors away, at three levels of detail that hand over without a step. All default clouds show extra strands close up. Settings, Video, has a **Gas cloud quality** choice kept per client (`settings.json`, `GasQuality`) and applied at once: Low marches a sixteenth of the pixels with fewer steps and less fine noise at a distance, Medium (the default) a quarter, High every pixel, Ultra every pixel with half as many steps again. Inside a cloud at 5096x1390 on an RTX 5070 Ti, Low and Medium reach 144 FPS (about 340 and 210 FPS); High (about 80 to 95) and Ultra (about 55 to 65) do not, and are for stronger setups or smaller windows. The figures per preset are in `content/visuals/gas.json` (`quality`). Visual acceptance is pending. See [gas clouds](docs/gas-clouds.md).
 
 Explicit private local claims have a nonvisual API backed by account-service tickets and an exact durable save commit. No player-facing claim UI exists; remote saved-world admission remains missing. Linked local owners still play offline. Save layout 3 refuses older layouts without migration.
 
@@ -939,8 +944,8 @@ the generation cap does not mean every rock in every visible sector draws simult
 | `<material>Abundance` | 0 to 4 | 1 | Relative share among already available materials. Zero removes that material from the sector character and rocks. |
 | `<material>GradeMin`, `<material>GradeMax` | 0 to 1 | 0, 1 | Per-material clamp for rocks with that main ore, applied after the global grade range. |
 | `sectorSize` | 20 to 160 km | 80 | Sector edge length. Drive range and the blind-safe band scale with it; minimum jump distance stays fixed. |
-| `gasSizeMin` | 1 to 80 km | 32 | Longest box diameter; sampled uniformly, capped to one sector width to preserve neighbour queries. |
-| `gasSizeMax` | 1 to 80 km | 45 | Longest box diameter; sampled uniformly, capped to one sector width to preserve neighbour queries. |
+| `gasSizeMin` | 1 to 90 km | 64 | Longest box diameter; sampled uniformly, capped to one sector width to preserve neighbour queries. |
+| `gasSizeMax` | 1 to 90 km | 90 | Longest box diameter; sampled uniformly, capped to one sector width to preserve neighbour queries. |
 | `gasHugeSizeMin` | 1 to 160 km | 90 | Longest box diameter; sampled uniformly, capped to one sector width to preserve neighbour queries. |
 | `gasHugeSizeMax` | 1 to 160 km | 120.2 | Longest box diameter; sampled uniformly, capped to one sector width to preserve neighbour queries. |
 | `gasHugeChance` | 0 to 1 0–1 | 0.12 | Chance a candidate cloud uses the huge size range; separation can remove candidates. |

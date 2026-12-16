@@ -373,9 +373,9 @@ bench-gas: need-dotnet ## Release benchmark inside gas clouds: fails under 144 f
 	$(call step,Inside a huge cloud)
 	$(Q)$(GAS_BENCH) --sector 133,0,-77 --gas-view inside
 	$(call step,Inside a lightning cloud)
-	$(Q)$(GAS_BENCH) --sector -15,-1,3 --gas-view inside
+	$(Q)$(GAS_BENCH) --sector -64,1,-60 --gas-view inside
 	$(call step,Inside a cold cloud)
-	$(Q)$(GAS_BENCH) --sector 43,0,38 --gas-view inside
+	$(Q)$(GAS_BENCH) --sector -57,-1,-74 --gas-view inside
 	$(call step,Inside a cold and normal pair)
 	$(Q)$(GAS_BENCH) --set sectorSize=20 --sector -21,2,35 --gas-view inside
 
