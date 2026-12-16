@@ -8,7 +8,7 @@ namespace Prospect.Client.World;
 
 /// <summary>
 /// The render-only capture fixture of the ship rework's parts (<c>--part-sheet</c>, <c>--part-ship</c>): every part of the
-/// industrial set laid out in rows, one row a size class, or a part design assembled from its poses. Its models are built
+/// industrial set laid out in rows, one grid per size class, or a part design assembled from its poses. Its models are built
 /// on a worker (<see cref="PropulsionModels.BuildShipPart"/>) and drawn through <see cref="SceneRenderer.AddTriangles"/>
 /// in place of the world's hulls and rocks. Nothing here is simulated, sent or saved; the catalogue is read for this alone.
 /// </summary>
@@ -72,12 +72,12 @@ internal sealed class PartShowcase : IJob
 
     /// <summary>
     /// Every part of the catalogue that has a model, procedural parts at <paramref name="steps"/> steps (within their
-    /// limits), lying side on with their axes along x (noses toward -x). Each size class is a grid of three columns,
+    /// limits), modules upright and hulls side on (noses toward -x). Each size class is a grid of five columns,
     /// its rows going back along -z; the classes stand side by side, smallest first. <paramref name="only"/> keeps one class.
     /// </summary>
-    public static PartShowcase Sheet(PartCatalog catalog, ShipPartLook look, string? only = null, int steps = 3)
+    public static PartShowcase Sheet(PartCatalog catalog, ShipPartLook look, string? only = null, int steps = 3, string? roleFilter = null)
     {
-        const int Columns = 3;
+        const int Columns = 5;
         var items = new List<Item>();
         var classes = catalog.Sizes.OrderBy(s => s.Value.WidthMm).Select(s => s.Key).Where(s => only is null || s == only).ToArray();
         // A quarter turn about y takes a part's +z (nose to tail) to +x.
@@ -90,7 +90,7 @@ internal sealed class PartShowcase : IJob
             var parts = new List<ResolvedPart>();
             foreach (var role in ShipPartLook.Roles)
                 foreach (var definition in catalog.Parts)
-                    if (definition.Role == role && definition.Size == size)
+                    if (definition.Role == role && definition.Size == size && (roleFilter is null || role == roleFilter))
                         parts.Add(Resolve(catalog, definition, steps));
             if (parts.Count == 0)
                 continue;
@@ -102,21 +102,29 @@ internal sealed class PartShowcase : IJob
                 Extent(part, out var near, out var far);
                 column = MathF.Max(column, far - near);
             }
-            column += width;
+            column += .58f * width;
+            // Face the module heads up and give them the near row.
+            var upright = Quaternion.CreateFromAxisAngle(Vector3.UnitX, -MathF.PI / 2f);
+            if (parts.Count > 1)
+                upright = Quaternion.CreateFromAxisAngle(Vector3.UnitY, .39f) * upright;
             for (var i = 0; i < parts.Count; i++)
             {
                 var part = parts[i];
                 Extent(part, out var near, out var far);
                 // Each part is centred in its cell along its axis, so long and short parts line up.
-                var x = blockX + (i % Columns + 0.5f) * column - 0.5f * (near + far);
-                var z = -(i / Columns) * 2.6f * width;
-                items.Add(new Item { Part = part, Position = new Vector3(x, 0f, z), Rotation = turn });
+                var rowCount = Math.Min(Columns, parts.Count - i / Columns * Columns);
+                var x = blockX + (i % Columns + .5f * (Columns - rowCount + 1)) * column;
+                var middle = .5f * (near + far);
+                var z = -(i / Columns) * 1.9f * width;
+                items.Add(part.Definition.Module is null
+                    ? new Item { Part = part, Position = new Vector3(x - middle, 0f, z), Rotation = turn }
+                    : new Item { Part = part, Position = new Vector3(x, -middle, z), Rotation = upright });
                 count++;
             }
             blockX += Columns * column + width;
         }
         if (count == 0)
-            throw new InvalidDataException($"part-sheet: no part of class {only}.");
+            throw new InvalidDataException($"part-sheet: no matching part for class {only}, role {roleFilter}.");
         return new PartShowcase(catalog, look, items.ToArray(), $"part-sheet: {count} parts in {used} size classes, procedural parts at {steps} steps");
     }
 

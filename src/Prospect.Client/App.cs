@@ -372,6 +372,7 @@ internal sealed class AppOptions
     public bool PartSheet { get; set; }
     /// <summary>Capture only: <c>--part-class S|M</c> keeps the part sheet to one size class.</summary>
     public string? PartClass { get; set; }
+    public string? PartRole { get; set; }
     /// <summary>Capture only: <c>--part-ship file</c> draws a part design assembled from its poses instead of the world's hulls and rocks.</summary>
     public string? PartShip { get; set; }
     /// <summary>Capture only: <c>--part-camera metres,yaw,pitch</c> holds the command camera on the part sheet or ship (degrees; pitch -90 to 89).</summary>
@@ -506,7 +507,7 @@ internal sealed class App : IDisposable
                 showcase = PartShowcase.Ship(catalog, look, tree!, Path.GetFileName(file));
             }
             else
-                showcase = PartShowcase.Sheet(catalog, look, _options.PartClass);
+                showcase = PartShowcase.Sheet(catalog, look, _options.PartClass, roleFilter: _options.PartRole);
             World.ShowParts(showcase, World.OwnPosition);
             Console.WriteLine($"{showcase.Description}; reach {showcase.Radius:F1} m");
         }

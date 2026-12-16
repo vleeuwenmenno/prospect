@@ -30,6 +30,11 @@ internal static partial class PropulsionModels
             case "thruster": BuildThrusterBlock(kit, part); break;
             case "tank": BuildShipTank(kit, part, look.TankAcross.GetValueOrDefault(definition.Size, 1)); break;
             case "serviceBay": BuildServiceBay(kit, part); break;
+            case "reactor": BuildReactor(kit); break;
+            case "battery": BuildBattery(kit); break;
+            case "gyro": BuildGyro(kit); break;
+            case "shield": BuildShieldEmitter(kit); break;
+            case "ftl": BuildFtlDrive(kit); break;
             default: return false;
         }
         kit.Pads(part);
@@ -503,10 +508,11 @@ internal static partial class PropulsionModels
             if (slot.Kind != PartJoin.Slot) continue;
             deck = slot.At.Y / 1000f;
             var z = slot.At.Z / 1000f;
-            Case(k, 0, deck - .019f * h, .42f * h, .019f * h, z - .222f * h, z + .222f * h, k.Frame);
-            Case(k, 0, deck - .01f * h, .34f * h, .018f * h, z - .168f * h, z + .168f * h, k.Dark);
+            var centre = slot.At.X / 1000f;
+            // All sockets finish at the same plane, so the large cradle can span both small sockets.
+            Case(k, centre, deck - .032f * h, .15f * h, .03f * h, z - .222f * h, z + .222f * h, k.Frame);
             for (int pin = -2; pin <= 2; pin++)
-                Case(k, .125f * pin * h, deck, .032f * h, .022f * h, z - .085f * h, z + .085f * h, k.TankBand);
+                Case(k, centre + .052f * pin * h, deck - .01f * h, .016f * h, .01f * h, z - .085f * h, z + .085f * h, k.TankBand);
         }
         Case(k, 0, deck - .188f * h, .857f * h, .16f * h, f, end - f, k.Alt, .14f * h, caps: false);
         for (int i = -1; i <= 1; i += 2)
@@ -515,7 +521,7 @@ internal static partial class PropulsionModels
             var inner = k.Body - wall;
             Case(k, i * (k.Body - wall / 2), -.082f * h, wall / 2, .694f * h, f, end - f, k.Dark, caps: false);
             Case(k, i * (k.Body - wall), .608f * h, .115f * h, .084f * h, f, end - f, k.Hull, .04f * h, caps: false);
-            Case(k, .562f * x, deck, .039f * h, .052f * h, f, end - f, k.Frame, caps: false);
+            Case(k, .562f * x, deck - .052f * h, .039f * h, .052f * h, f, end - f, k.Frame, caps: false);
             Case(k, i * inner, .45f * h, .03f * h, .029f * h, .19f * end, .81f * end, k.Lamp);
             Case(k, .86f * x, -.56f * h, .11f * h, .14f * h, f, end - f, k.Hull, .065f * h, caps: false);
             for (int j = 0; j < 4; j++)

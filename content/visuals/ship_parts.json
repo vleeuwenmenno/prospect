@@ -50,5 +50,11 @@
   "thrusterBody": 0.61,
   "thrusterNozzle": 0.3,
 
-  "bayWall": 0.12
+  "bayWall": 0.12,
+
+  "reactorFins": 8,
+  "batteryCells": 3,
+  "wheelSpokes": 6,
+  "shieldPetals": 8,
+  "driveCoils": 3
 }
