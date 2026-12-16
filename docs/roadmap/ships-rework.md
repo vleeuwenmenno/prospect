@@ -286,10 +286,11 @@ Only tests use it. Flight still uses block figures.
 - Each sum keeps inertia about its own centre. Losing parts gives the same bits as rebuilding from scratch.
 - `InertiaTensor.Solve` turns torque into angular acceleration. An empty hull gives zero.
 
-Working assumptions for review:
+Decided 2026-12-17:
 
 - `mass` is dry tonnes. A tank's `capacity` is tonnes of fuel at full fill.
-- Fuel follows the tank's mass shares at every fill. Other roles' capacities add no mass.
+- Fuel sits where the tank's own mass sits, at every fill. No sloshing.
+- Only a tank gains mass from what it holds. Other roles' capacities add none for now.
 
 Release timings from `PartMassTests.RefreshCost` with `PROSPECT_MASS_COST` set to a file, one core:
 
