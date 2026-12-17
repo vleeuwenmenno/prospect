@@ -2,100 +2,160 @@ namespace Prospect.Game.World;
 
 public sealed partial class PartDraft
 {
-    /// <summary>Change the number of procedural steps, moving all end anchors and their branches.</summary>
-    public PartEdit Resize(int i, int steps) => Modify(i, steps, null);
+    /// <summary>Delete a branch and its symmetry peers.</summary>
+    public PartEdit Delete(int i) => !Has(i) ? PartEdit.UnknownPart : DeleteParts(Members(i));
+    /// <summary>Delete the selection, including descendants and peers, once each.</summary>
+    public PartEdit DeleteSelected() => DeleteParts(Selected());
 
-    /// <summary>Change the joint angles of an attached branch and its symmetry peers.</summary>
-    public PartEdit Rotate(int i, PartAngles angles) => Modify(i, null, angles);
-
-    private PartEdit Modify(int i, int? steps, PartAngles? angles)
+    private PartEdit DeleteParts(int[] indices)
     {
-        if (Holding) return PartEdit.Holding;
-        if (!Has(i)) return PartEdit.UnknownPart;
-        if (angles != null && i == 0) return PartEdit.Root;
-        if (steps is int length && (Tree.Resolved[i].Definition.Length == null ||
-            !Tree.Resolved[i].Definition.Allows(length))) return PartEdit.BadLength;
-        var link = _current.Links[i];
-        var updated = Tree;
+        if (Busy) return PartEdit.Holding;
+        if (indices.Length == 0) return PartEdit.Empty;
+        if (indices.Contains(0)) return PartEdit.Root;
+        var cut = new bool[Count];
+        foreach (int i in indices) cut[i] = true;
         Skipped = 0;
-        foreach (int index in Members(i))
-        {
-            var result = ChangeMember(i, index, link, steps, angles, ref updated);
-            if (result == PartEdit.Done || result == PartEdit.Unchanged) continue;
-            if (index == i) return result;
-            Skipped++;
-        }
-        return Commit(_current with { Tree = updated });
+        return Commit(Without(cut));
     }
 
-    private PartEdit ChangeMember(int leader, int i, Link link, int? steps, PartAngles? angles, ref PartTree updated)
+    /// <summary>Change the number of procedural steps, moving all end anchors and their branches.</summary>
+    public PartEdit Resize(int i, int steps) => Once(i, null, steps);
+
+    /// <summary>Change the joint angles of an attached branch and its symmetry peers.</summary>
+    public PartEdit Rotate(int i, PartAngles angles) => Once(i, angles, null);
+
+    private PartEdit Once(int i, PartAngles? angles, int? steps)
     {
-        var p = updated.Parts[i];
-        var changed = p;
-        if (angles is PartAngles turn)
-        {
-            var parent = updated.Resolved[p.Parent];
-            var node = parent.Node(parent.Definition.Index(p.Join.On));
-            if (i != leader)
-            {
-                var from = updated.Parts[leader];
-                int ordinal = (_current.Links[i].Ordinal - link.Ordinal + link.Mode.Count) % link.Mode.Count;
-                var transform = new Transform(link.Mode, updated.Poses[from.Parent], ordinal);
-                var joint = updated.Poses[p.Parent].Compose(node.Frame(p.Join.U, p.Join.V));
-                var child = updated.Resolved[i];
-                if (p.Join.Using == null || !Angles(joint, transform.Pose(updated.Poses[leader]),
-                    child.Node(child.Definition.Index(p.Join.Using)).Frame(), out turn)) return PartEdit.BadRotation;
-            }
-            changed = p with { Join = p.Join with { Angles = turn } };
-            var reason = PartRules.Fit(node, changed.Join, updated.Resolved[i], null, false, updated.Poses[p.Parent], out _);
-            if (reason != PartEdit.Done) return reason;
-        }
-        else changed = p with { Steps = steps!.Value };
-        if (changed == p) return PartEdit.Unchanged;
-        var parts = updated.Parts.ToArray();
-        parts[i] = changed;
-        if (!PartRules.TryCreate(Catalog, parts, out var tree, out _)) return PartEdit.Limit;
-        if (Intersects(tree!, i)) return PartEdit.Collides;
-        updated = tree!;
+        if (Busy) return PartEdit.Holding;
+        var result = Changed(i, angles, steps, null, null, out var next, out int skipped);
+        if (result is not (PartEdit.Done or PartEdit.Unchanged)) return result;
+        Skipped = skipped;
+        return Commit(next);
+    }
+
+    /// <summary>Start turning, stretching or sliding a placed part under the pointer. End with EndAdjust or Cancel.</summary>
+    public PartEdit BeginAdjust(int i)
+    {
+        if (Busy) return PartEdit.Holding;
+        if (!Has(i)) return PartEdit.UnknownPart;
+        _before = _current;
+        _adjusted = _current.Links[i].Id;
         return PartEdit.Done;
     }
 
-    private static bool Intersects(PartTree tree, int start)
+    /// <summary>
+    /// Show the part and its peers with these figures, the rest as they were when the gesture began: nothing adds up
+    /// between calls. Tree and everything read from it follow, with no history until the end. U and V are millimetres
+    /// along the pad. A refused step leaves the last one that fitted.
+    /// </summary>
+    public PartEdit Adjust(PartAngles? angles = null, int? steps = null, int? u = null, int? v = null)
     {
-        var site = new Site(tree);
-        int end = start + tree.Branch(start).Length;
-        for (int i = start; i < end; i++)
+        if (_adjusted == 0) return PartEdit.Empty;
+        var shown = _current;
+        _current = _before!;
+        var result = Changed(Adjusting, angles, steps, u, v, out var next, out int skipped);
+        _current = shown;
+        if (result is not (PartEdit.Done or PartEdit.Unchanged)) return result;
+        Skipped = skipped;
+        Show(next);
+        return result;
+    }
+
+    /// <summary>Keep what is shown, as one undo step. Unchanged when the part is back where it was.</summary>
+    public PartEdit EndAdjust() => _adjusted == 0 ? PartEdit.Empty : Commit(_current);
+
+    // The change on the leader and every peer at once, checked as the finished ship. A peer in the way stays behind;
+    // the leader in the way refuses everything.
+    private PartEdit Changed(int i, PartAngles? angles, int? steps, int? u, int? v, out Revision next, out int skipped)
+    {
+        next = _current;
+        skipped = 0;
+        if (!Has(i)) return PartEdit.UnknownPart;
+        bool moves = angles != null || u != null || v != null;
+        if (moves && i == 0) return PartEdit.Root;
+        var definition = Tree.Resolved[i].Definition;
+        if (steps is int length && (definition.Length == null || !definition.Allows(length))) return PartEdit.BadLength;
+
+        var lead = Tree.Parts[i] with { Steps = steps ?? Tree.Parts[i].Steps };
+        PartPose pose = default, joint = default;
+        if (moves)
         {
-            var p = tree.Parts[i];
-            var node = default(PartNode);
-            var joint = default(PartPose);
-            if (i != 0)
-            {
-                var parent = tree.Resolved[p.Parent];
-                node = parent.Node(parent.Definition.Index(p.Join.On));
-                joint = tree.Poses[p.Parent].Compose(node.Frame(p.Join.U, p.Join.V));
-            }
-            var (first, last) = site.Collision.Of(i);
-            for (int j = first; j < last; j++)
-                if (site.Blocked(site.Collision.Boxes[j], i, p.Parent, node.Kind, joint, p.Join.Angles)) return true;
+            var old = lead.Join;
+            lead = lead with { Join = old with { Angles = angles ?? old.Angles, U = u ?? old.U, V = v ?? old.V } };
+            var parent = Tree.Resolved[lead.Parent];
+            var node = parent.Node(parent.Definition.Index(old.On));
+            var reason = PartRules.Fit(node, lead.Join, definition.Resolve(lead.Steps), null, false, Tree.Poses[lead.Parent], out pose);
+            if (reason != PartEdit.Done) return reason;
+            joint = Tree.Poses[lead.Parent].Compose(node.Frame(lead.Join.U, lead.Join.V));
         }
-        return false;
+        var link = _current.Links[i];
+        List<(int Index, PartInstance Part)> changes = [];
+        foreach (int peer in Members(i))
+        {
+            if (peer == i) continue;
+            var p = Tree.Parts[peer];
+            var part = Tree.Resolved[peer].Definition;
+            bool follows = part.Allows(steps ?? p.Steps);
+            if (follows) p = p with { Steps = steps ?? p.Steps };
+            if (follows && moves)
+            {
+                Transform transform = new(link.Mode, Tree.Poses[Ancestor(i, link.Up)],
+                    (_current.Links[peer].Ordinal - link.Ordinal + link.Mode.Count) % link.Mode.Count);
+                var parent = Tree.Resolved[p.Parent];
+                var node = parent.Node(parent.Definition.Index(p.Join.On));
+                follows = Match(node, Tree.Poses[p.Parent].Compose(node.Frame()), transform.Pose(joint), transform.Pose(pose),
+                    part.Resolve(p.Steps), p.Join.Using, out var join);
+                p = p with { Join = join };
+            }
+            if (follows) changes.Add((peer, p));
+            else skipped++;
+        }
+        changes.Add((i, lead));
+        while (true)
+        {
+            var parts = new List<PartInstance>(Tree.Parts.ToArray());
+            foreach (var (index, part) in changes) parts[index] = part;
+            if (parts.SequenceEqual(Tree.Parts.ToArray())) return PartEdit.Unchanged;
+            if (moves && parts.Count(p => p.Parent == lead.Parent && p.Join.On == lead.Join.On && p.Join.U == lead.Join.U &&
+                p.Join.V == lead.Join.V) > 1) return PartEdit.Taken;
+            if (Build(parts, [.. _current.Links], _current.Loose) is not { } built) return PartEdit.Limit;
+            int blocked = -1;
+            bool clash = false;
+            for (int k = 0; k < changes.Count && !clash; k++)
+            {
+                int at = built.Index(_current.Links[changes[k].Index].Id);
+                clash = built.Site.Clash(at, out int self, out int other);
+                if (!clash) continue;
+                // Whichever peer of the two branches it is, never the leader.
+                blocked = changes.FindIndex(c =>
+                {
+                    int start = built.Index(_current.Links[c.Index].Id), end = start + built.Tree.Branch(start).Length;
+                    return c.Index != i && (self >= start && self < end || other >= start && other < end);
+                });
+            }
+            if (!clash)
+            {
+                next = built;
+                return PartEdit.Done;
+            }
+            if (blocked < 0) return PartEdit.Collides;
+            changes.RemoveAt(blocked);
+            skipped++;
+        }
     }
 
     /// <summary>Swap variants of a role at the same size. Branches losing their interface are parked.</summary>
     public PartEdit Replace(int i, string type) => !Has(i) ? PartEdit.UnknownPart : ReplaceParts(Members(i), type);
 
-    /// <summary>Replace the selection atomically, at each part's current size.</summary>
+    /// <summary>Replace the whole selection or nothing, at each part's current size, in branches that get parked too.</summary>
     public PartEdit ReplaceSelected(string type) => ReplaceParts(Selected(), type);
 
     private PartEdit ReplaceParts(int[] indices, string type)
     {
-        if (Holding) return PartEdit.Holding;
+        if (Busy) return PartEdit.Holding;
         if (indices.Length == 0) return PartEdit.Empty;
         var parts = Tree.Parts.ToArray();
-        var remove = new bool[parts.Length];
-        var loose = new List<Loose>(_current.Loose);
-        Skipped = 0;
+        var cut = new bool[parts.Length];
         foreach (int i in indices)
         {
             int id = Catalog.Index(type, parts[i].Size);
@@ -107,27 +167,22 @@ public sealed partial class PartDraft
             parts[i] = parts[i] with { Type = type };
             int end = i + Tree.Branch(i).Length;
             for (int j = i + 1; j < end; j += Tree.Branch(j).Length)
-                if (def.Index(parts[j].Join.On) < 0) remove[j] = true;
+                if (def.Index(parts[j].Join.On) < 0) cut[j] = true;
         }
+        var loose = new List<Bundle>(_current.Loose);
         for (int i = 1; i < parts.Length; i++)
         {
-            if (!remove[i]) continue;
-            loose.Add(new(new([Extract(i)], default), Tree.Poses[i]));
-            i += Tree.Branch(i).Length - 1;
+            if (!cut[i]) continue;
+            var branch = Extract(parts, i, cut);
+            var reason = Sound(branch, Tree.Poses[i]);
+            if (reason != PartEdit.Done) return reason;
+            loose.Add(new(Settled([branch]), default, 1, PartPose.Frame(default, default), parts[i].Join.Angles, parts[i].Join.Using));
         }
-        var kept = Without(remove);
-        int next = 0;
-        for (int i = 0; i < parts.Length;)
-        {
-            if (remove[i]) { i += Tree.Branch(i).Length; continue; }
-            parts[next] = parts[i] with { Parent = kept.Tree.Parts[next].Parent };
-            next++;
-            i++;
-        }
-        if (!PartRules.TryCreate(Catalog, parts.AsSpan(0, next), out var tree, out _)) return PartEdit.InvalidBranch;
-        // A variant that changes the kind of a retained node could reorder siblings and invalidate group links.
-        if (!tree!.Parts.SequenceEqual(parts.AsSpan(0, next))) return PartEdit.InvalidBranch;
-        if (Intersects(tree, 0)) return PartEdit.Collides;
-        return Commit(kept with { Tree = tree, Loose = loose.Count == LooseCount ? _current.Loose : loose.ToArray() });
+        var (kept, links) = Cut(parts, 0, cut);
+        if (Build(kept, links, loose.Count == LooseCount ? _current.Loose : loose.ToArray()) is not { } next) return PartEdit.InvalidBranch;
+        foreach (int i in indices)
+            if (next.Index(_current.Links[i].Id) is >= 0 and var at && next.Site.Clash(at, out _, out _)) return PartEdit.Collides;
+        Skipped = 0;
+        return Commit(next);
     }
 }

@@ -1,3 +1,5 @@
+using System.Runtime.InteropServices;
+
 namespace Prospect.Game.World;
 
 /// <summary>Outcome of an edit or a preview. Refusals leave the draft and its history intact.</summary>
@@ -7,9 +9,9 @@ public enum PartEdit
     Done,
     /// <summary>Nothing would change.</summary>
     Unchanged,
-    /// <summary>Finish the current drag first.</summary>
+    /// <summary>Finish the current drag or gesture first.</summary>
     Holding,
-    /// <summary>No part is held or selected.</summary>
+    /// <summary>No part is held, selected or being adjusted.</summary>
     Empty,
     /// <summary>The command part cannot be detached.</summary>
     Root,
@@ -47,75 +49,89 @@ public enum PartEdit
     BadSymmetry
 }
 
-/// <summary>A validated ship and an optional drag. Indices always name the current Tree, even during a drag.</summary>
+/// <summary>
+/// A validated ship, and what is held or being adjusted. Indices always name the current Tree, even during a drag.
+/// The calls for a held branch are in PartDraft.Held.cs, for a placed part in PartDraft.Edits.cs.
+/// </summary>
 public sealed partial class PartDraft
 {
-    private readonly record struct Link(int Group, PartSymmetry Mode, int Ordinal);
-    private sealed record Revision(PartTree Tree, Link[] Links, Loose[] Loose);
-    private sealed record Loose(Bundle Parts, PartPose Pose);
-    private sealed record Bundle(Branch[] Members, PartSymmetry Mode);
-    private sealed record Slice(PartInstance[] Parts, Link[] Links, Loose[] Loose);
+    // What the session knows of a part beyond the design. The id follows it through reordering, drags and history.
+    // Up counts the steps from a group's member to the part a radial group turns about: one is its own parent.
+    internal readonly record struct Link(int Id, int Group = 0, PartSymmetry Mode = default, int Ordinal = 0, int Up = 1);
+    private sealed record Revision(Site Site, Link[] Links, Bundle[] Loose)
+    {
+        internal PartTree Tree => Site.Tree;
+        internal int Index(int id) => id == 0 ? -1 : Array.FindIndex(Links, l => l.Id == id);
+    }
+    private sealed record Slice(PartInstance[] Parts, Link[] Links, Bundle[] Loose);
     private sealed record Change(int At, Slice Before, Slice After);
 
     private readonly int _limit;
     private readonly List<Change> _undo = [], _redo = [];
+    private readonly HashSet<int> _chosen = [];
     private Revision _current;
-    private Revision? _beforeGrab;
-    private Branch? _copy;
-    private Bundle? _held;
+    // The ship as it was before what is held was taken off it, or before the gesture began. Cancel goes back to it.
+    private Revision? _before;
     private bool _trimmed;
-    private int _nextGroup;
-    private bool[] _selected = [];
-    private Site _site = null!;
+    private int _next, _placed, _adjusted;
+    private bool[] _selected;
     private PartCatalog Catalog => Tree.Catalog;
+    private bool Busy => _held != null || _adjusted != 0;
 
     /// <summary>Start at a frozen blueprint, including one loaded by PartBytes.TryDecode or PartBytes.TryJson.</summary>
     public PartDraft(PartTree tree, int historyLimit = 128)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(historyLimit, 1);
         _limit = historyLimit;
-        _current = new(tree, new Link[tree.Parts.Length], []);
-        Show(_current);
+        _current = new(new(tree), Fresh(tree.Parts.Length), []);
+        _selected = new bool[tree.Parts.Length];
     }
 
-    /// <summary>The attached ship. Only this goes to PartBytes.Encode or PartBytes.ToJson.</summary>
+    /// <summary>The attached ship, with a gesture's change in it. Only this goes to PartBytes.Encode or PartBytes.ToJson.</summary>
     public PartTree Tree => _current.Tree;
-    /// <summary>True while a branch or a group is detached.</summary>
+    /// <summary>True while a branch or a group is in the player's hand.</summary>
     public bool Holding => _held != null;
+    /// <summary>The part a gesture is changing, or -1.</summary>
+    public int Adjusting => _current.Index(_adjusted);
     /// <summary>Committed changes since load, including any beyond the undo limit.</summary>
     public bool Dirty => _trimmed || _undo.Count != 0;
     /// <summary>Number of edits still reversible.</summary>
     public int UndoDepth => _undo.Count;
     /// <summary>Number of changes that can be replayed.</summary>
     public int RedoDepth => _redo.Count;
-    /// <summary>Members that did not fit on the last symmetry edit.</summary>
+    /// <summary>Symmetry members that could not follow the last edit. A copy that lands on its original is none.</summary>
     public int Skipped { get; private set; }
-    /// <summary>Parts selected in the current revision.</summary>
+    /// <summary>Parts selected in the current revision. A part keeps its selection for as long as it is on the ship.</summary>
     public ReadOnlySpan<bool> Selection => _selected;
-    /// <summary>Number of parked groups. Draw these translucent.</summary>
-    public int LooseCount => _current.Loose.Length;
-    /// <summary>Where the parked group's leading pivot was left.</summary>
-    public PartPose LoosePose(int index) => _current.Loose[index].Pose;
-    /// <summary>Number of branches parked together.</summary>
-    public int LooseMembers(int index) => _current.Loose[index].Parts.Members.Length;
-    /// <summary>Parts relative to a parked branch pivot, in preorder.</summary>
-    public ReadOnlySpan<PartInstance> LooseParts(int index, int member = 0) => _current.Loose[index].Parts.Members[member].Parts;
-    /// <summary>The dragged branch in preorder, with the root detached.</summary>
-    public ReadOnlySpan<PartInstance> Held => _held?.Members[0].Parts;
-    /// <summary>Number of detached branches moving together.</summary>
-    public int HeldCount => _held?.Members.Length ?? 0;
+    /// <summary>The leading part of the last Drop or Attach, or -1 when it is no longer on the ship.</summary>
+    public int Placed => _current.Index(_placed);
 
-    /// <summary>Each new frozen ship for the screen's flight evaluator, including a detached branch's remainder.</summary>
+    /// <summary>
+    /// Each new frozen ship for the screen's flight evaluator, including a detached branch's remainder. It is the last
+    /// thing any call does, so a listener reads the finished draft and one that throws leaves it whole.
+    /// </summary>
     public event Action<PartTree>? TreeChanged;
+
+    private Link[] Fresh(int count)
+    {
+        var links = new Link[count];
+        for (int i = 0; i < count; i++) links[i] = new(++_next);
+        return links;
+    }
 
     private void Show(Revision revision)
     {
+        bool changed = revision.Site != _current.Site;
         _current = revision;
-        _selected = new bool[Tree.Parts.Length];
-        _site = new(Tree);
-        _previous = default;
-        RefreshFigures();
-        TreeChanged?.Invoke(Tree);
+        _selected = Array.ConvertAll(revision.Links, l => _chosen.Contains(l.Id));
+        if (changed) TreeChanged?.Invoke(Tree);
+    }
+
+    // The one way to a new ship. Parts need only follow their parents; the links go where canonical order puts them.
+    private Revision? Build(List<PartInstance> parts, List<Link> links, Bundle[] loose)
+    {
+        if (!PartRules.TryCreate(Catalog, CollectionsMarshal.AsSpan(parts), false, out var tree, out var order, out _)) return null;
+        return new(new(tree!), Array.ConvertAll(order, i => links[i]), loose);
     }
 
     // Only the changed run is kept. A suffix can shift when a branch is inserted before it.
@@ -124,9 +140,10 @@ public sealed partial class PartDraft
 
     private PartEdit Commit(Revision next)
     {
-        var old = _beforeGrab ?? _current;
+        var old = _before ?? _current;
         var a = old.Tree.Parts;
         var b = next.Tree.Parts;
+        next = next with { Links = Settle(Array.ConvertAll(b.ToArray(), p => p.Parent), next.Links) };
         int first = 0, end = a.Length, last = b.Length;
         while (first < Math.Min(end, last) && a[first] == b[first] && old.Links[first] == next.Links[first]) first++;
         // Parents before the splice keep their indices. A reference into the changed run must be stored.
@@ -138,7 +155,8 @@ public sealed partial class PartDraft
             last--;
         }
         _held = null;
-        _beforeGrab = null;
+        _before = null;
+        _adjusted = 0;
         if (end == first && last == first && old.Loose == next.Loose)
         {
             Show(old);
@@ -152,18 +170,22 @@ public sealed partial class PartDraft
         }
         _undo.Add(new(first, new(a[first..end].ToArray(), old.Links[first..end], old.Loose),
             new(b[first..last].ToArray(), next.Links[first..last], next.Loose)));
+        Forget(next);
         Show(next);
         return PartEdit.Done;
     }
 
-    /// <summary>Undo a committed edit. Cancel a drag separately.</summary>
+    // A part that has left the ship is not selected when a later undo brings it back.
+    private void Forget(Revision next) => _chosen.IntersectWith(next.Links.Select(l => l.Id));
+
+    /// <summary>Undo a committed edit. Cancel a drag or a gesture separately.</summary>
     public bool Undo() => Replay(_undo, _redo, false);
     /// <summary>Restore an undone edit.</summary>
     public bool Redo() => Replay(_redo, _undo, true);
 
     private bool Replay(List<Change> from, List<Change> to, bool forward)
     {
-        if (Holding || from.Count == 0) return false;
+        if (Busy || from.Count == 0) return false;
         var step = from[^1];
         var (remove, add) = forward ? (step.Before, step.After) : (step.After, step.Before);
         int start = step.At, end = start + remove.Parts.Length;
@@ -171,184 +193,106 @@ public sealed partial class PartDraft
         for (int i = start + add.Parts.Length; i < parts.Length; i++)
             parts[i] = Shift(parts[i], start, add.Parts.Length - remove.Parts.Length);
         if (!PartRules.TryCreate(Catalog, parts, out var tree, out var error)) throw new InvalidOperationException(error);
-        Show(new(tree!, [.. _current.Links.AsSpan(0, start), .. add.Links, .. _current.Links.AsSpan(end)], add.Loose));
+        Revision next = new(new(tree!), [.. _current.Links.AsSpan(0, start), .. add.Links, .. _current.Links.AsSpan(end)], add.Loose);
         from.RemoveAt(from.Count - 1);
         to.Add(step);
+        Forget(next);
+        Show(next);
         return true;
     }
+
+    /// <summary>
+    /// Put a saved design in this draft as one undo step. Parked assemblies and the clipboard stay. The design must be
+    /// legal under this draft's catalogue.
+    /// </summary>
+    public PartEdit Load(PartTree tree)
+    {
+        if (Busy) return PartEdit.Holding;
+        if (tree.Catalog != Catalog && !PartRules.TryCreate(Catalog, tree.Parts, out tree!, out _)) return PartEdit.InvalidBranch;
+        if (tree.Parts.SequenceEqual(Tree.Parts)) return PartEdit.Unchanged;
+        Skipped = 0;
+        return Commit(new(new(tree), Fresh(tree.Parts.Length), _current.Loose));
+    }
+
+    // For the tests, which follow every part of a session by its id.
+    internal ReadOnlySpan<Link> Links => _current.Links;
+    internal ReadOnlySpan<PartInstance> LooseInstances(int index, int member) => _current.Loose[index].Members[member].Parts;
+    internal ReadOnlySpan<Link> LooseLinks(int index, int member) => _current.Loose[index].Members[member].Links;
+    internal ReadOnlySpan<Link> GhostLinks(int copy) => Ghost(copy).Branch.Links;
 
     private bool Has(int i) => (uint)i < Tree.Parts.Length;
 
     /// <summary>Clear the selection without an edit.</summary>
-    public void ClearSelection() => Array.Clear(_selected);
+    public void ClearSelection()
+    {
+        _chosen.Clear();
+        Array.Clear(_selected);
+    }
+
     /// <summary>Add or remove one part from the selection.</summary>
     public bool Select(int i, bool value = true)
     {
         if (!Has(i)) return false;
         _selected[i] = value;
+        if (value) _chosen.Add(_current.Links[i].Id);
+        else _chosen.Remove(_current.Links[i].Id);
         return true;
     }
+
     /// <summary>Add a complete subtree.</summary>
     public bool SelectBranch(int i)
     {
         if (!Has(i)) return false;
-        _selected.AsSpan(i, Tree.Branch(i).Length).Fill(true);
+        for (int end = i + Tree.Branch(i).Length; i < end; i++) Select(i);
         return true;
     }
+
     /// <summary>Add all sizes of the indicated type.</summary>
     public bool SelectType(int i)
     {
         if (!Has(i)) return false;
-        for (int j = 0; j < _selected.Length; j++)
-            if (Tree.Parts[j].Type == Tree.Parts[i].Type) _selected[j] = true;
+        for (int j = 0; j < Count; j++)
+            if (Tree.Parts[j].Type == Tree.Parts[i].Type) Select(j);
         return true;
     }
 
     private int[] Members(int i)
     {
-        var link = _current.Links[i];
-        if (link.Group == 0) return [i];
-        List<int> result = [i];
-        for (int j = 0; j < _current.Links.Length; j++)
-            if (j != i && _current.Links[j].Group == link.Group) result.Add(j);
-        return result.ToArray();
+        int group = _current.Links[i].Group;
+        return group == 0 ? [i] : [i, .. Enumerable.Range(0, Count).Where(j => j != i && _current.Links[j].Group == group)];
     }
 
-    private Revision Without(bool[] remove)
+    private int[] Selected() => Enumerable.Range(0, Count).Where(i => _selected[i]).SelectMany(Members).Distinct().ToArray();
+
+    // The parts from start on, less every branch cut out of it. The topology is the current ship's; the parts may
+    // already be changed. Parents become places in the new list, and the root of the piece stands alone.
+    private (List<PartInstance> Parts, List<Link> Links) Cut(ReadOnlySpan<PartInstance> parts, int start, bool[] cut)
     {
-        var parts = new List<PartInstance>();
-        var links = new List<Link>();
-        var map = new int[remove.Length];
-        for (int i = 0; i < remove.Length;)
+        var map = new int[parts.Length];
+        List<PartInstance> kept = [];
+        List<Link> links = [];
+        for (int i = start, end = start + Tree.Branch(start).Length; i < end;)
         {
-            if (remove[i]) { i += Tree.Branch(i).Length; continue; }
-            var p = Tree.Parts[i];
-            map[i] = parts.Count;
-            parts.Add(i == 0 ? p : p with { Parent = map[p.Parent] });
+            if (i != start && cut[i]) { i += Tree.Branch(i).Length; continue; }
+            map[i] = kept.Count;
+            kept.Add(i == start ? parts[i] with { Parent = -1, Join = default } : parts[i] with { Parent = map[parts[i].Parent] });
             links.Add(_current.Links[i++]);
         }
-        if (!PartRules.TryCreate(Catalog, parts.ToArray(), out var tree, out var error)) throw new InvalidOperationException(error);
-        return new(tree!, links.ToArray(), _current.Loose);
+        return (kept, links);
     }
 
-    /// <summary>Delete a branch and its symmetry peers.</summary>
-    public PartEdit Delete(int i) => !Has(i) ? PartEdit.UnknownPart : DeleteParts(Members(i));
-    /// <summary>Delete the selection, including descendants and peers, once each.</summary>
-    public PartEdit DeleteSelected() => DeleteParts(Selected());
-
-    private int[] Selected()
+    private Branch Extract(ReadOnlySpan<PartInstance> parts, int start, bool[] cut)
     {
-        HashSet<int> indices = [];
-        HashSet<int> groups = [];
-        for (int i = 0; i < _selected.Length; i++)
-            if (_selected[i] && _current.Links[i].Group != 0) groups.Add(_current.Links[i].Group);
-        for (int i = 0; i < _selected.Length; i++)
-            if (_selected[i] || groups.Contains(_current.Links[i].Group)) indices.Add(i);
-        return indices.ToArray();
+        var (kept, links) = Cut(parts, start, cut);
+        var branch = new Branch(Catalog, kept.ToArray(), links.ToArray());
+        branch.Place(Tree.Poses[start]);
+        return branch;
     }
 
-    private PartEdit DeleteParts(int[] indices)
+    // Taking branches away cannot break a rule.
+    private Revision Without(bool[] cut)
     {
-        if (Holding) return PartEdit.Holding;
-        if (indices.Length == 0) return PartEdit.Empty;
-        if (indices.Contains(0)) return PartEdit.Root;
-        var remove = new bool[_selected.Length];
-        foreach (int i in indices) remove[i] = true;
-        Skipped = 0;
-        return Commit(Without(remove));
-    }
-
-    /// <summary>Detach the selected branch and its linked copies until Drop, Park or Cancel.</summary>
-    public PartEdit Grab(int i)
-    {
-        if (Holding) return PartEdit.Holding;
-        if (!Has(i)) return PartEdit.UnknownPart;
-        if (i == 0) return PartEdit.Root;
-        var members = Members(i);
-        var remove = new bool[_selected.Length];
-        var branches = new Branch[members.Length];
-        for (int j = 0; j < members.Length; j++)
-        {
-            int index = members[j];
-            remove[index] = true;
-            branches[j] = Extract(index);
-        }
-        _held = new(branches, _current.Links[i].Mode);
-        _beforeGrab = _current;
-        Show(Without(remove));
-        return PartEdit.Done;
-    }
-
-    private Branch Extract(int i)
-    {
-        var parts = Tree.Branch(i).ToArray();
-        parts[0] = parts[0] with { Parent = -1, Join = default };
-        for (int j = 1; j < parts.Length; j++) parts[j] = parts[j] with { Parent = parts[j].Parent - i };
-        return new(Catalog, parts, _current.Links[i..(i + parts.Length)]);
-    }
-
-    /// <summary>Put the held branches back exactly as they were, including sibling order.</summary>
-    public void Cancel()
-    {
-        var before = _beforeGrab;
-        _held = null;
-        _beforeGrab = null;
-        if (before != null) Show(before);
-        _previous = default;
-    }
-
-    /// <summary>Set aside an assembly in the workspace, outside the exported ship.</summary>
-    public PartEdit Park(PartPose pose) => _held == null ? PartEdit.Empty :
-        Commit(_current with { Loose = [.. _current.Loose, new(_held, pose)] });
-
-    /// <summary>Resume dragging a loose assembly.</summary>
-    public PartEdit TakeLoose(int index)
-    {
-        if (Holding) return PartEdit.Holding;
-        if ((uint)index >= LooseCount) return PartEdit.UnknownPart;
-        _beforeGrab = _current;
-        _held = _current.Loose[index].Parts;
-        _current = _current with { Loose = [.. _current.Loose[..index], .. _current.Loose[(index + 1)..]] };
-        return PartEdit.Done;
-    }
-
-    /// <summary>Copy a branch without removing it. Pasted copies start independent of the originals.</summary>
-    public PartEdit Copy(int i)
-    {
-        if (!Has(i)) return PartEdit.UnknownPart;
-        if (i == 0) return PartEdit.Root;
-        _copy = Extract(i);
-        Array.Clear(_copy.Links);
-        return PartEdit.Done;
-    }
-
-    /// <summary>Start a drag from the clipboard.</summary>
-    public PartEdit Paste()
-    {
-        if (Holding) return PartEdit.Holding;
-        if (_copy == null) return PartEdit.Empty;
-        _held = new([_copy], default);
-        return PartEdit.Done;
-    }
-
-    /// <summary>Start a drag from the palette.</summary>
-    public PartEdit Hold(string type, string size, int steps = 0)
-    {
-        if (Holding) return PartEdit.Holding;
-        int id = Catalog.Index(type, size);
-        if (id < 0) return PartEdit.UnknownPart;
-        if (!Catalog.Parts[id].Allows(steps)) return PartEdit.BadLength;
-        _held = new([new(Catalog, [new(type, size, steps)], [default])], default);
-        return PartEdit.Done;
-    }
-
-    /// <summary>Place one palette item without a drag. A slot takes a join with no child face.</summary>
-    public PartEdit Attach(int parent, PartAttachment join, string type, string size, int steps = 0, PartSymmetry symmetry = default)
-    {
-        var result = Hold(type, size, steps);
-        if (result != PartEdit.Done) return result;
-        result = Drop(parent, join, symmetry);
-        if (Holding) Cancel();
-        return result;
+        var (parts, links) = Cut(Tree.Parts, 0, cut);
+        return Build(parts, links, _current.Loose) ?? throw new InvalidOperationException("A remainder was refused.");
     }
 }

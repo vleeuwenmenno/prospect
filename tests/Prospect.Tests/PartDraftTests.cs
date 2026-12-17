@@ -86,17 +86,18 @@ public sealed class PartDraftTests
         Done(d.Attach(2, Tail, "tube", "S", 2));
         var bytes = Bytes(d);
         Done(d.Grab(2));
-        Assert.Equal(2, d.Held.Length);
+        Assert.Equal(2, d.GhostParts().Length);
         Assert.False(d.Undo());
         Assert.Equal(PartEdit.Holding, d.Delete(1));
         Assert.Equal(PartEdit.Taken, d.Drop(1, new("tail", "tail")));
         d.Cancel();
         Assert.Equal(bytes, Bytes(d));
         Done(d.Grab(2));
-        Done(d.Park(d.Tree.Poses[1]));
+        d.Snap(default, default, 0, new(5, 6, 7));
+        Done(d.Park());
         Assert.Equal(2, d.Count);
         Assert.Equal(2, d.LooseParts(0).Length);
-        Assert.Equal(d.Tree.Poses[1], d.LoosePose(0));
+        Assert.Equal(new Double3(5, 6, 7), d.LoosePoses(0)[0].Origin);
         Assert.True(d.Undo());
         Assert.Equal(bytes, Bytes(d));
         Assert.True(d.Redo());
@@ -153,12 +154,12 @@ public sealed class PartDraftTests
     {
         var d = Draft();
         Done(d.Hold("tube", "S", 1));
-        Assert.Equal(PartEdit.Miss, d.Snap(new(2, 0, 5), -Vector3.UnitZ, 0.1f).Result);
-        var end = d.Snap(new(0, 0, 5), -Vector3.UnitZ, 0.1f);
+        Assert.Equal(PartEdit.Miss, d.Snap(new(2, 0, 5), -Vector3.UnitZ, 0.02f, default).Result);
+        var end = d.Snap(new(0, 0, 5), -Vector3.UnitZ, 0.02f, default);
         Done(end.Result);
         Assert.Equal(Tail, end.Join);
         Assert.Equal(new Double3(0, 0, 1), end.Pose.Origin);
-        Assert.Equal(end.Pose, d.Ghost[0]);
+        Assert.Equal(end.Pose, d.GhostPoses()[0]);
         Done(d.Drop(end.Parent, end.Join));
         Assert.Equal(end.Pose, d.Tree.Poses[1]);
         Done(d.Delete(1));
@@ -167,7 +168,8 @@ public sealed class PartDraftTests
         Assert.True(d.Pick(top, -Vector3.UnitY, out var hit));
         Assert.Equal(Vector3.UnitY, hit.Normal);
         Assert.Equal(0, hit.Part);
-        var deck = d.Snap(top, -Vector3.UnitY, 0.1f, new(15, 5, 20));
+        d.HeldAngles = new(15, 5, 20);
+        var deck = d.Snap(top, -Vector3.UnitY, 0.02f, default);
         Done(deck.Result);
         Assert.Equal(Deck with { U = 333, V = -400, Angles = new(15, 5, 20) }, deck.Join);
         Assert.Equal(new Double3(0, 1, 0), deck.Joint.Z);
@@ -178,7 +180,7 @@ public sealed class PartDraftTests
         Assert.Equal(PartEdit.NeedsBay, d.Attach(0, Tail, "gyro", "S"));
         Done(d.Attach(0, Tail, "bay", "S"));
         Done(d.Hold("gyro", "S"));
-        var slot = d.Snap(new(0, 3, 1), -Vector3.UnitY, 0.1f);
+        var slot = d.Snap(new(0, 3, 1), -Vector3.UnitY, 0.02f, default);
         Done(slot.Result);
         Assert.Equal(new PartAttachment("S1"), slot.Join);
     }
@@ -199,7 +201,7 @@ public sealed class PartDraftTests
         Assert.Equal(new PartAngles(15, 355, 330), d.Tree.Parts[2].Join.Angles);
         var before = Bytes(d);
         Done(d.Grab(3));
-        Assert.Equal(2, d.HeldCount);
+        Assert.Equal(2, d.GhostCount);
         Assert.Equal(2, d.Count);
         d.Cancel();
         Assert.Equal(before, Bytes(d));
@@ -219,9 +221,9 @@ public sealed class PartDraftTests
 
     private static JsonArray Parts(JsonNode data) => data["parts"]!.AsArray();
 
-    private static PartCatalog Ring()
+    private static PartCatalog Ring(bool handed = false)
     {
-        var data = JsonNode.Parse(Fixture)!;
+        var data = JsonNode.Parse(handed ? Fixture.Replace("\"handed\": false", "\"handed\": true") : Fixture)!;
         var nodes = Parts(data)[0]!["nodes"]!.AsArray();
         nodes.Clear();
         foreach (var (name, x, y) in new[] { ("east", 3000, 0), ("north", 0, 3000), ("west", -3000, 0), ("south", 0, -3000) })
@@ -251,7 +253,7 @@ public sealed class PartDraftTests
         Assert.Equal(285, d.Tree.Parts[2].Join.Angles.Z);
         Assert.All(d.Tree.Parts[1..].ToArray(), p => Assert.Equal(2, p.Steps));
         Done(d.Grab(2));
-        Assert.Equal(4, d.HeldCount);
+        Assert.Equal(4, d.GhostCount);
         d.Cancel();
         Done(d.Delete(1));
         Assert.Equal(1, d.Count);
@@ -272,7 +274,7 @@ public sealed class PartDraftTests
     {
         var d = Draft(Ring());
         Done(d.Hold("tube", "S", 1));
-        PartSnap Aim(float x) => d.Snap(new(x, 1.5f, 5), -Vector3.UnitZ, 3);
+        PartSnap Aim(float x) => d.Snap(new(x, 1.5f, 5), -Vector3.UnitZ, 0.75f, default);
         Assert.Equal("east", Aim(1.52f).Join.On);
         Assert.Equal("east", Aim(1.48f).Join.On);
         Assert.Equal("north", Aim(1).Join.On);
@@ -438,7 +440,7 @@ public sealed class PartDraftTests
         bool Frame()
         {
             Vector3 origin = new(4, 0, count);
-            var snap = draft.Snap(origin, -Vector3.UnitX, 0.2f);
+            var snap = draft.Snap(origin, -Vector3.UnitX, 0.05f, default);
             return draft.Pick(origin, -Vector3.UnitX, out var hit) && hit.Part == count - 1 &&
                 snap.Result == PartEdit.Done && snap.Parent == count - 1 && draft.Check(snap.Parent, snap.Join).Result == PartEdit.Done;
         }
@@ -507,9 +509,8 @@ public sealed class PartDraftTests
         Done(d.Delete(1));
         Done(d.Attach(0, new("east", "nose"), "tube", "S", 1, PartSymmetry.Mirror(MirrorAxes.Z)));
         Assert.Equal(1, d.Skipped);
-        var catalog = PartCatalog.Load(Fixture.Replace("\"handed\": false", "\"handed\": true"));
-        d = Draft(catalog);
-        Done(d.Attach(0, Tail, "tube", "S", 1, PartSymmetry.Mirror()));
+        d = Draft(Ring(true));
+        Done(d.Attach(0, new("east", "nose"), "tube", "S", 1, PartSymmetry.Mirror()));
         Assert.Equal(1, d.Skipped);
         Assert.Equal(2, d.Count);
     }
@@ -526,7 +527,7 @@ public sealed class PartDraftTests
         d = Draft(PartCatalog.Load(data.ToJsonString()));
         Done(d.Hold("tube", "S", 1));
         Assert.Equal(PartEdit.Collides, d.Check(0, Tail with { Angles = new(Z: 37) }).Result);
-        Assert.Equal(PartEdit.Collides, d.Snap(new(0, 0, 3), -Vector3.UnitZ, 0.1f).Result);
+        Assert.Equal(PartEdit.Collides, d.Snap(new(0, 0, 3), -Vector3.UnitZ, 0.02f, default).Result);
         Assert.Equal(PartEdit.Collides, d.Drop(0, Tail));
         Assert.True(d.Holding);
         Assert.False(d.Dirty);
@@ -542,12 +543,12 @@ public sealed class PartDraftTests
         Done(d.Copy(1));
         Done(d.Paste());
         var ray = new Vector3(-3, 0, 6);
-        var snap = d.Snap(ray, -Vector3.UnitZ, 0.1f);
+        var snap = d.Snap(ray, -Vector3.UnitZ, 0.02f, default);
         Done(snap.Result);
         Assert.Equal("nose", snap.Join.Using);
-        Assert.Equal(new Double3(-3, 0, 2), d.Ghost[1].Origin);
+        Assert.Equal(new Double3(-3, 0, 2), d.GhostPoses()[1].Origin);
         var probe = new AllocationProbe();
-        while (probe.Measuring()) snap = d.Snap(ray, -Vector3.UnitZ, 0.1f);
+        while (probe.Measuring()) snap = d.Snap(ray, -Vector3.UnitZ, 0.02f, default);
         Assert.Equal(0, probe.Bytes);
         Done(d.Drop(snap.Parent, snap.Join));
         Assert.Equal(5, d.Count);

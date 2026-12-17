@@ -4,6 +4,16 @@ namespace Prospect.Game.World;
 public readonly record struct PartAngles(int X = 0, int Y = 0, int Z = 0)
 {
     internal bool Valid => (uint)X < 360 && (uint)Y < 360 && (uint)Z < 360;
+
+    /// <summary>
+    /// These angles with a step added to any of a joint's three freedoms, for a turn key on a held or a placed part.
+    /// Each is a whole degree of its own, so steps never drift and the opposite step always goes back.
+    /// </summary>
+    public PartAngles Turned(int x = 0, int y = 0, int z = 0)
+    {
+        static int Wrap(int from, int by) => ((from % 360 + by % 360) % 360 + 360) % 360;
+        return new(Wrap(X, x), Wrap(Y, y), Wrap(Z, z));
+    }
 }
 
 /// <summary>A rigid frame in metres. Columns X and Y are surface tangents and Z points out of a joint.</summary>
@@ -54,6 +64,14 @@ public readonly record struct PartPose(Double3 Origin, Double3 X, Double3 Y, Dou
         z *= 1 / z.Length;
         var pose = new PartPose(aligned.Origin, x, Cross(z, x), z);
         return pose with { Origin = aligned.Origin - pose.Turn(child.Origin) };
+    }
+
+    // The attitude of the joint at which Mate gives this pose: what a part keeps when it is taken off its joint.
+    internal PartPose Unmate(PartAngles angles, in PartPose child)
+    {
+        var turn = Frame(default, default).Mate(angles, child);
+        return new(default, Turn(new(turn.X.X, turn.Y.X, turn.Z.X)), Turn(new(turn.X.Y, turn.Y.Y, turn.Z.Y)),
+            Turn(new(turn.X.Z, turn.Y.Z, turn.Z.Z)));
     }
 
     internal static Double3 Cross(Double3 a, Double3 b) =>
