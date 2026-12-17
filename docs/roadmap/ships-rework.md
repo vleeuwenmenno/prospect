@@ -314,6 +314,13 @@ Agreed 2026-12-16.
 - **Computer off.** Keys fire thruster groups directly: forward, strafe, rotate. No auto-stop, no balancing.
   Off-centre thrust then turns the ship.
 
+Agreed 2026-12-17.
+
+- **Computer on: acceleration first.** The ship thrusts the way the pilot asks at once, with the thrusters that
+  face that way. It does not turn first.
+- **An order the ship cannot fly is tried.** The ship gives what its thrusters can; nothing is refused.
+  The editor warns about a direction a ship cannot push or turn in.
+
 ## Decided: the gap
 
 - Block ships stay playable beside part ships until cargo, scanners, drone bays and mining exist as parts.
@@ -339,7 +346,7 @@ Technical recommendations. Each needs a yes before it is built.
 
 Not decided. Ask; do not guess and build.
 
-1. The flight computer's rules when on: heading or acceleration first, and what an order does on a ship that cannot fly it.
-2. The scale rule per role when a part steps a class (thrust, mass, power).
-3. How joints are rated, and which loads count (impact, thrust, turning).
-4. The largest thruster count a ship may have (the study proposes 128).
+1. The scale rule per role when a part steps a class (thrust, mass, power).
+2. How joints are rated, and which loads count (impact, thrust, turning).
+3. The largest thruster count a ship may have (the study proposes 128).
+4. When the computer cannot give both the push and the turn asked: which gives way.
