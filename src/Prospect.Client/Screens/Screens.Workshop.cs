@@ -23,6 +23,7 @@ internal sealed partial class ScreenHost
     private Task<DesignSaveResult>? _writingParts;
     private string[] _files = [];
     private string? _overwrite;
+    private string _readingName = "";
     private bool _palettePress;
 
     internal void OpenWorkshop(string? sample = null)
@@ -32,7 +33,7 @@ internal sealed partial class ScreenHost
         if (_app.Designs.Store is { } store) _partStore = new(Path.Combine(store.Root, "parts"), w.Catalog);
         if (sample != null) w.Setup(sample);
         _workSearch.SetValue(w.Search);
-        _workName.SetValue("Prospector");
+        if (_workName.ToString().Length == 0) _workName.SetValue("Prospector");
         for (int i = 0; i < _workKeys.Length; i++)
         {
             var keys = _app.Actions.Bindings((InputAction)i);
@@ -47,18 +48,19 @@ internal sealed partial class ScreenHost
         var screen = _ui.DisplaySize;
         float savedScale = Kit.Scale;
         // Keep enough logical width for the two rails and the ship even in a small 2x window.
-        w.Scale = Math.Min(savedScale, Math.Min(screen.X / 920, screen.Y / 500));
+        w.Scale = w.Look.PanelScale(screen.X, screen.Y, savedScale);
         _ui.SetPanelScale(w.Scale);
         var world = _app.World;
         var draw = ImGui.GetBackgroundDrawList();
         w.Measure();
-        DrawPartMarks(draw, world, world.OwnDrawnPosition, Quaternion.Identity, w.Marks(), w.Draft.Dry.Center.RelativeTo(default), ShipPartLook.Current,w.Look.MarkScale);
+        DrawPartMarks(draw, world, world.OwnDrawnPosition, Quaternion.Identity, w.Marks(), w.Draft.Dry.Center.RelativeTo(default), ShipPartLook.Current, w.Look.MarkScale);
         DrawHandles(w, draw);
         float gap = Kit.Px(8), bar = Kit.Px(w.Look.BarHeight);
         bool dialog = w.Dialog != default;
         if (dialog) ImGui.BeginDisabled();
         WorkshopBar(w, new(gap, gap, screen.X - gap, gap + bar));
-        WorkshopPalette(w, new(gap, bar + 2 * gap, gap + Kit.Px(w.Look.PaletteWidth), screen.Y - gap));
+        w.Palette = new(gap, bar + 2 * gap, gap + Kit.Px(w.Look.PaletteWidth), screen.Y - gap);
+        WorkshopPalette(w, w.Palette);
         WorkshopFigures(w, new(screen.X - gap - Kit.Px(w.Look.StatsWidth), bar + 2 * gap, screen.X - gap, screen.Y - gap));
         if (dialog) ImGui.EndDisabled();
         if (w.Dialog != default) WorkshopFiles(w);
@@ -143,8 +145,21 @@ internal sealed partial class ScreenHost
             PartEdit.Empty => "Select a branch first",
             _ => "Incompatible joint"
         };
-        Kit.Text(ImGui.GetWindowDrawList(), _ui.Sans, Theme.FontSmall, at + new float2(0, Kit.Px(16)),
-            w.Result is PartEdit.Done or PartEdit.Unchanged ? d.Holding ? Theme.Good : Theme.TextDim : Theme.Bad, Kit.F($"{reason}"));
+        var tint = w.Result is PartEdit.Done or PartEdit.Unchanged ? d.Holding ? Theme.Good : Theme.TextDim : Theme.Bad;
+        var info = Kit.F($"{reason}");
+        if (d.Holding && w.Result == PartEdit.Done && w.RefusedCopies > 0)
+        {
+            tint = Theme.Accent;
+            info = Kit.F($"Fits   /   {w.RefusedCopies} symmetry copies blocked");
+        }
+        else if (!d.Holding && w.Selected >= 0 && w.Handles == 0 && w.Tool is WorkshopTool.Length or WorkshopTool.Slide or WorkshopTool.Rotate)
+            info = w.Tool switch
+            {
+                WorkshopTool.Length => "Choose a part with adjustable length"u8,
+                WorkshopTool.Slide => "Choose a surface attachment"u8,
+                _ => "Choose a stack or surface attachment"u8
+            };
+        Kit.Text(ImGui.GetWindowDrawList(), _ui.Sans, Theme.FontSmall, at + new float2(0, Kit.Px(16)), tint, info);
         EndEditorPanel();
     }
 
@@ -181,7 +196,7 @@ internal sealed partial class ScreenHost
         for (int i = 0; i < parts.Length; i++)
         {
             var p = parts[i];
-            if (p.Role=="cockpit" || !groups[w.Group].Matches(p, w.Search)) continue;
+            if (p.Role == "cockpit" || !groups[w.Group].Matches(p, w.Search)) continue;
             bool seen = false;
             for (int j = 0; j < i; j++) if (parts[j].Id == p.Id) seen = true;
             if (seen) continue;
@@ -189,7 +204,7 @@ internal sealed partial class ScreenHost
             var start = ImGui.GetCursorScreenPos();
             var size = new float2(width, Kit.Px(w.Look.CardHeight));
             var end = start + size;
-            draw=ImGui.GetWindowDrawList();
+            draw = ImGui.GetWindowDrawList();
             Kit.ChamferFill(draw, start, end, Kit.Color(Theme.PanelRaised), Kit.Px(5));
             float x = end.X - gap;
             for (int j = parts.Length - 1; j >= i; j--)
@@ -213,9 +228,21 @@ internal sealed partial class ScreenHost
             Kit.ChamferOutline(draw, start, end, Kit.Color(ImGui.IsItemHovered() ? Theme.Accent : Theme.Line), Kit.Px(5));
             var title = p.Id switch
             {
-                "tailCap" => "Tail cap", "serviceBay" => "Service bay", "ftl" => "FTL drive",
-                "cockpit"=>"Cockpit","thruster"=>"Thruster","tank"=>"Tank","shield"=>"Shield","fuselage"=>"Fuselage",
-                "adapter"=>"Adapter","engine"=>"Engine","gyro"=>"Gyro","truss"=>"Truss","battery"=>"Battery","reactor"=>"Reactor",_=>p.Id
+                "tailCap" => "Tail cap",
+                "serviceBay" => "Service bay",
+                "ftl" => "FTL drive",
+                "cockpit" => "Cockpit",
+                "thruster" => "Thruster",
+                "tank" => "Tank",
+                "shield" => "Shield",
+                "fuselage" => "Fuselage",
+                "adapter" => "Adapter",
+                "engine" => "Engine",
+                "gyro" => "Gyro",
+                "truss" => "Truss",
+                "battery" => "Battery",
+                "reactor" => "Reactor",
+                _ => p.Id
             };
             Kit.Text(draw, _ui.SansBold, Theme.FontBody, start + new float2(Kit.Px(8), Kit.Px(7)), Theme.Text, Kit.F($"{title}"));
             var mass = p.Figures["mass"];
@@ -230,18 +257,19 @@ internal sealed partial class ScreenHost
         ImGui.Dummy(default);
         if (!any) Kit.Body("No matching parts"u8);
         ImGui.EndChild();
+        if (w.Dialog != default) _palettePress = false;
         if (_palettePress && !_app.Devices.RawMouseDown(GlfwMouseButton.Left))
         {
             if (rect.Contains(_app.Devices.MousePosition) && d.Holding) d.Discard();
             _palettePress = false;
         }
-        if (d.Holding && !w.CardDrag && rect.Contains(_app.Devices.MousePosition) && ImGui.IsMouseClicked(ImGuiMouseButton.Left)) _palettePress = true;
+        if (w.Dialog == default && d.Holding && !w.CardDrag && rect.Contains(_app.Devices.MousePosition) && ImGui.IsMouseClicked(ImGuiMouseButton.Left)) _palettePress = true;
         EndEditorPanel();
     }
 
     private void Card(PartWorkshop w, PartDefinition part, bool clicked, bool shift)
     {
-        if (w.Draft.Holding || w.Dialog!=default || w.Dragging) return;
+        if (w.Draft.Holding || w.Dialog != default || w.Dragging) return;
         if (ImGui.IsItemActive() && ImGui.IsMouseDragging(ImGuiMouseButton.Left, Kit.Px(w.Look.DragPixels)))
         { w.Hold(part, shift); w.CardDrag = true; }
         else if (EditorPalette.HandBack(clicked)) w.Hold(part, shift);
@@ -318,7 +346,7 @@ internal sealed partial class ScreenHost
         if (_readingParts is { IsCompleted: true } read)
         {
             _readingParts = null;
-            if (read.IsCompletedSuccessfully && read.Result is { } tree) w.Load(tree);
+            if (read.IsCompletedSuccessfully && read.Result is { } tree) { w.Load(tree); _workName.SetValue(_readingName); }
             else _workMessage = "Cannot read this design.";
         }
         if (_writingParts != null || _readingParts != null) Kit.Body("Working…"u8);
@@ -363,21 +391,22 @@ internal sealed partial class ScreenHost
                     Kit.Heading("Load design"u8);
                     Kit.Caption("Ctrl+Z restores the previous ship"u8, Theme.TextDim);
                     Kit.Space(8);
-                    if (WorkButton("Prospector   /   example"u8, width)) w.Load(w.Example);
-                    foreach(var root in w.Catalog.Parts)
-                        if(root.Role=="cockpit" && WorkButton(Kit.F($"New ship   /   {root.Size} cockpit"),width)
-                          && PartRules.TryCreate(w.Catalog,[new(root.Id,root.Size)],out var fresh,out _))
+                    if (WorkButton("Prospector   /   example"u8, width)) { w.Load(w.Example); _workName.SetValue("Prospector"); }
+                    foreach (var root in w.Catalog.Parts)
+                        if (root.Role == "cockpit" && WorkButton(Kit.F($"New ship   /   {root.Size} cockpit"), width)
+                          && PartRules.TryCreate(w.Catalog, [new(root.Id, root.Size)], out var fresh, out _))
                         {
-                            w.Result=w.Draft.Load(fresh!);
-                            w.Dialog=default;
+                            w.Result = w.Draft.Load(fresh!);
+                            _workName.SetValue("Untitled");
+                            w.Dialog = default;
                             w.Select(-1);
-                            w.Camera.Frame=true;
+                            w.Camera.Frame = true;
                         }
                     if (_listingParts != null) Kit.Body("Reading folder…"u8);
                     else for (int i = 0; i < _files.Length; i++)
                     {
                         ImGui.PushID(i);
-                        if (WorkButton(Kit.F($"{_files[i]}"), width)) { string file = _files[i]; _readingParts = Task.Run(() => _partStore!.Read(file)); }
+                        if (WorkButton(Kit.F($"{_files[i]}"), width)) { string file = _files[i]; _readingName = Path.GetFileNameWithoutExtension(file); _readingParts = Task.Run(() => _partStore!.Read(file)); }
                         ImGui.PopID();
                     }
                     break;

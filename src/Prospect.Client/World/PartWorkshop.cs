@@ -28,6 +28,7 @@ internal sealed partial class PartWorkshop
     internal string Search = "";
     internal int Group;
     internal float Scale = 1;
+    internal Screens.HudRect Palette;
     private readonly PartFreeNode[] _nodes;
     private readonly PartMark[] _marks;
     private readonly ShipPartDraw[] _batch;
@@ -37,6 +38,15 @@ internal sealed partial class PartWorkshop
     private bool _right, _pan;
     private float2 _press;
     internal int Selected => Draft.Selection.IndexOf(true);
+    internal int RefusedCopies
+    {
+        get
+        {
+            int count = 0;
+            for (int i = 1; i < Draft.GhostCount; i++) if (Draft.GhostResult(i) != PartEdit.Done) count++;
+            return count;
+        }
+    }
     internal bool Dirty => Draft.Holding || Dragging || Draft.LooseCount > 0 || !Saved.Parts.SequenceEqual(Draft.Tree.Parts);
     internal PartSymmetry Mode => Copies == 1 ? default : Radial ? new(Radial: Copies) : PartSymmetry.Mirror();
 
@@ -85,7 +95,7 @@ internal sealed partial class PartWorkshop
     internal void Back()
     {
         if (Dialog != default) { Dialog = default; Quit = false; }
-        else if (Dragging || Draft.Holding) { Draft.Cancel(); Dragging = CardDrag = false; }
+        else if (Dragging || Draft.Holding) { Draft.Cancel(); Dragging = CardDrag = false; Result = default; }
         else if (Dirty) Dialog = WorkshopDialog.Leave;
         else Shown = false;
     }
@@ -202,7 +212,7 @@ internal sealed partial class PartWorkshop
         bool active = enabled && Dialog == default;
         bool shift = d.KeyDown(GlfwKey.LeftShift) || d.KeyDown(GlfwKey.RightShift);
         if (active) Keys(actions, d, shift);
-        if (CardDrag && !enabled && !d.RawMouseDown(GlfwMouseButton.Left)) CardDrag=false;
+        if (Dragging && actions.Pressed(d, InputAction.Pause, true)) return;
         var pointer = d.MousePosition;
         if (active && !over && d.MousePressed(GlfwMouseButton.Right)) { _press = pointer; _right = true; }
         if (active && !over && d.MousePressed(GlfwMouseButton.Middle)) _pan = true;
@@ -227,7 +237,11 @@ internal sealed partial class PartWorkshop
         }
         if (Dragging) { Adjust(pointer, active && d.RawMouseDown(GlfwMouseButton.Left), shift); return; }
         bool released = CardDrag && !d.RawMouseDown(GlfwMouseButton.Left);
-        if (released) CardDrag = false;
+        if (released)
+        {
+            CardDrag = false;
+            if (world.PointerOverPanel && Palette.Contains(pointer)) { Result = Draft.Discard(); return; }
+        }
         if (!active || (released ? world.PointerOverPanel : over) || Dialog != default) return;
         if (released || d.MousePressed(GlfwMouseButton.Left))
         {

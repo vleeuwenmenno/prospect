@@ -17,7 +17,7 @@ internal sealed record WorkshopGroup(string Title, string Icon, string[] Roles)
 
 internal sealed record WorkshopLook(float Yaw, float Pitch, float Orbit, float Zoom, float Response, float Framing, float Clearance, float FarScale,
     float SnapPixels, float DragPixels, float RingPixels, float HandlePixels, int Turn, int Fine, float StepPixels, int SlideMm,
-    float PaletteWidth, float StatsWidth, float BarHeight, float CardHeight, float MarkScale,float[] LooseTint, WorkshopGroup[] Groups)
+    float MinimumWidth, float MinimumHeight, float PaletteWidth, float StatsWidth, float BarHeight, float CardHeight, float MarkScale, float[] LooseTint, WorkshopGroup[] Groups)
 {
     internal static WorkshopLook Load()
     {
@@ -27,19 +27,21 @@ internal sealed record WorkshopLook(float Yaw, float Pitch, float Orbit, float Z
         return t;
     }
 
+    internal float PanelScale(float width, float height, float scale) => Math.Min(scale, Math.Min(width / MinimumWidth, height / MinimumHeight));
+
     internal bool Valid()
     {
-        if (Groups is not { Length: > 0 } || LooseTint is not { Length: 3 } || !LooseTint.All(x => x is >= 0 and <= 1)) return false;
+        if (Groups is not { Length: > 0 and <= 8 } || LooseTint is not { Length: 3 } || !LooseTint.All(x => x is >= 0 and <= 1)) return false;
         foreach (var g in Groups)
         {
             if (g == null || string.IsNullOrWhiteSpace(g.Title) || g.Roles == null || g.Roles.Any(string.IsNullOrWhiteSpace) || !EditorIcons.TryParse(g.Icon, out var icon)) return false;
             g.Symbol = icon;
         }
-        return MarkScale is >=.25f and <=2 && Yaw is >= -360 and <= 360 && Pitch is >= -89 and <= 89 && Orbit is > 0 and <= 1 && Zoom is > 0 and < 1 &&
+        return MarkScale is >= .25f and <= 2 && Yaw is >= -360 and <= 360 && Pitch is >= -89 and <= 89 && Orbit is > 0 and <= 1 && Zoom is > 0 and < 1 &&
             Response is > 0 and <= 100 && Framing is >= 1 and <= 4 && Clearance is > 0 and <= 10 && FarScale is >= 4 and <= 100 &&
             SnapPixels is > 0 and <= 200 && DragPixels is > 0 and <= 50 && RingPixels is >= 20 and <= 200 && HandlePixels is > 0 and <= 20 &&
             Turn is > 0 and <= 180 && Fine > 0 && Fine <= Turn && StepPixels is >= 1 and <= 200 && SlideMm is > 0 and <= 1000 &&
-            PaletteWidth is >= 180 and <= 400 && StatsWidth is >= 160 and <= 400 && BarHeight is >= 80 and <= 150 && CardHeight is >= 50 and <= 150;
+            MinimumWidth is >= 800 and <= 1600 && MinimumHeight is >= 400 and <= 1000 && PaletteWidth + StatsWidth < MinimumWidth * .6f && PaletteWidth is >= 180 and <= 400 && StatsWidth is >= 160 and <= 400 && BarHeight is >= 80 and <= 150 && CardHeight is >= 50 and <= 150;
     }
 }
 

@@ -25,6 +25,13 @@ How the two Controls screens and the remap work. Rules for changing them are in 
 - Actions marked `required` (Menu / back) keep their last control.
 - An action holds up to four controls. An axis half holds one.
 
+## Part workshop
+
+The Ship editor tab includes the workshop controls. Their scope is `Workshop`.
+Flight keys are idle here. The search and name fields keep their own typing.
+Mouse gestures, Shift for fine turns or repeated placement, Alt for a copy and Ctrl chords are fixed.
+See the [workshop controls](../README.md#controls).
+
 ## Limits
 
 - Fixed: mouse gestures (the right drag over space in interface mode turns the camera, listed on the Interface tab), Ctrl chords, the editor's `S` and `R`, Enter and Escape in text fields.

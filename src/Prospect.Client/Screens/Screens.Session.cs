@@ -322,7 +322,7 @@ internal sealed partial class ScreenHost
 
         if (Kit.MenuItem("Resume"u8, 360))
             _sessionMenuOpen = false;
-        if (_app.Session is { IsLocal: true } && snapshot.Visibility == ServerVisibility.Private && !_app.World.Editor.Shown &&
+        if (_app.Session is { IsLocal: true } && snapshot.Visibility == ServerVisibility.Private && _app.World.Editor.Stage == World.EditorStage.Closed &&
             Kit.MenuItem("Part workshop"u8, 360)) OpenWorkshop();
         if (Kit.MenuItem("World Settings"u8, 360))
             OpenWorldSettings(snapshot);

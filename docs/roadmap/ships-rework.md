@@ -152,7 +152,7 @@ A step is seen working before the next starts, as [the mining rework](mining-rew
 
 ## Models as built
 
-The industrial set, classes S and M, as code-built models. Capture-only: nothing in play draws them yet.
+The workshop draws the industrial set, classes S and M, as code-built models.
 
 - **Where.** Catalogue `content/parts/industrial.json`, example ship `content/parts/prospector.json`,
   look `content/visuals/ship_parts.json` (`ShipPartLook`). Builders: `PropulsionModels.ShipParts.cs`, shared
@@ -359,14 +359,24 @@ Known limits:
   Of 400 random ships, 48 still moved after a minute. None of them had a gyro.
 - A jet a million times weaker than the ship's strongest gets too little throttle. No catalogue part comes near that.
 
-## Stage 4 as built (editor core)
+## Stage 4 as built (part workshop)
 
-`PartDraft` edits a part ship without a screen. Only tests use it so far.
+Open **Part workshop** in a private local game. The draft floats where the flown ship is.
+The player starts with the Prospector. Load also offers a single S or M cockpit.
+There is no Apply. Flight, the server and saved worlds still use block ships.
+
+- Pick a card or branch. A green copy fits, a red one does not. Click empty space to park.
+- Use Select, Rotate, Slide or Length on attached parts. Each drag is one undo step.
+- The right panel shows figures and warnings. A warning about a part selects and frames it.
+- Designs in `designs/parts` use `PartBytes` JSON. Loading is one undo step. Loose branches stay out of files.
+- See the [controls](../controls.md#part-workshop). Only the industrial variant ships.
+
+The screen sends gestures to `PartDraft`.
 
 - Start with a `PartTree`. Every committed ship goes through `PartRules`. Indices belong to one revision.
 - Start a drag with `Hold`, `Grab`, `Paste` or `TakeLoose`. A grab removes whole branches until `Drop`, `Park` or `Cancel`.
-- `Pick` hits hidden boxes. `Snap` takes a ray and radius in ship metres. `Check` tests a particular join.
-- `PartSnap` gives the result, both interfaces, joint and pivot. `Ghost` gives the leading branch's poses.
+- `Pick` hits hidden boxes. `Snap` takes a ray, a radius per metre of depth and a floating pivot. `Check` tests a particular join.
+- `PartSnap` gives the result, both interfaces, joint and pivot. `GhostPoses` and `GhostResult` describe each copy.
 - `Tree` is the attached ship. `PartBytes` already reads and writes it as bounded version 1 JSON or hashed bytes.
 
 Editing:
@@ -383,7 +393,7 @@ Readouts:
 - `Warnings` names missing engines, reactors and matching tanks, empty bays and bare modules that cannot run.
 - Optional catalogue fields are `fuel`, `handed` and `module.requiresBayToRun`. `module.external` still controls physical attachment.
 - `TreeChanged` supplies a frozen input for the flight evaluator. Centre of thrust and direction warnings await that connection.
-- No screen, shelf, flight, server, wire, world save or content identity change.
+- `PartMassSums` supplies full mass too. The gold marker shows dry centre of mass.
 
 Checks in `PartDraftTests`:
 
@@ -460,6 +470,13 @@ Working assumptions for stage 3 only
   Boost covers every firing jet during a commanded push. Speed and turn ratings use the block rules and live directional limits.
 
 ### Open editor choices
+
+Workshop defaults to confirm:
+
+- Keep `G` for the joining face and `F` for framing?
+- Keep 15° turns, 5° fine turns and 1° with snap off?
+- Keep new cockpits under Load and remember the last design only while the client runs?
+- Keep Move as the initial tool and right-click for the variant menu?
 
 These are working assumptions in the core. Each is a yes or no for the owner.
 

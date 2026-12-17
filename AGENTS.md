@@ -692,6 +692,13 @@ scenario run with `Run`, `Start` and `Stop`. `TEST_ENV` in the Makefile keeps co
   a tank only in the draft is "Apply first") and answers come back as `EditorReason.FillDone`/`FillOff`/`FillRefused`,
   kept out of the edit's own refusals (`ShipEditor.FillResult`) and posted as notices. Remove the button, request,
   reasons, flag, notices and setting together when it is no longer needed.
+- **Part workshop:** private local game menu, `--start local --open part-edit` with a muted capture.
+  Append `-fit`, `-refused`, `-mirror`, `-radial`, `-loose`, `-rotate`, `-length`, `-bay`, `-search` or `-load`.
+  Set `UiScale` to 2 in scratch settings for the large interface. `make bench` includes `part-edit-full` (128 parts, mirror).
+  `PartWorkshop` drives `PartDraft` and emits poses for `ShipPartRenderer`. `JointOf` supplies the frame for handles.
+  `Screens.Workshop.cs` uses `content/visuals/part_editor.json`. Keep the workshop out of flight, wire and world saves.
+  `PartStore` uses the design folder's `parts` subfolder and `PartBytes`. Tests: `PartWorkshopTests`, `FrameOrderTests`.
+
 - **The ship editor:** the limits are in `EditorRules`, `content/net/editor.json` and `docs/hosting.md`;
   change all three. A design reaches the catalogue only through `DesignBytes.Decode` on a worker, the catalogue
   only grows (`DesignCatalogue.Append`, `GameContent.WithDesign`), and a hull never changes design: it is

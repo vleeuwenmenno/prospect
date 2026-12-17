@@ -915,6 +915,7 @@ internal sealed partial class WorldView
         var galaxy = snapshot.Galaxy!;
         if (!ReferenceEquals(galaxy, _galaxy))
         {
+            if (_galaxy != null && Workshop != null) Workshop.Shown = false;
             _galaxy = galaxy;
             // Each admitted session creates its own galaxy, even when its seed and hull IDs match the last one.
             _visuals.Clear();

@@ -219,20 +219,20 @@ public sealed class FrameOrderTests : IDisposable
     [Fact]
     public void WorkshopOwnsFlightKeysAndCanParkAndRetrieveACard()
     {
-        var w=_world.OpenWorkshop();
-        Frame(()=>Move(new(400,120)));
+        var w = _world.OpenWorkshop();
+        Frame(() => Move(new(400, 120)));
         Assert.False(_router.Captured);
-        w.Hold(w.Catalog.Parts.ToArray().First(p=>p.Id=="thruster"),false);
-        Frame(()=>Key(GlfwKey.W,true));
-        Assert.Equal(w.Look.Turn,w.Draft.HeldAngles.X);
-        Frame(()=>Key(GlfwKey.W,false));
-        Frame(()=>Click());
+        w.Hold(w.Catalog.Parts.ToArray().First(p => p.Id == "thruster"), false);
+        Frame(() => Key(GlfwKey.W, true));
+        Assert.Equal(w.Look.Turn, w.Draft.HeldAngles.X);
+        Frame(() => Key(GlfwKey.W, false));
+        Frame(() => Click());
         Assert.False(w.Draft.Holding);
-        Assert.Equal(1,w.Draft.LooseCount);
-        Frame(()=>Click());
+        Assert.Equal(1, w.Draft.LooseCount);
+        Frame(() => Click());
         Assert.True(w.Draft.Holding);
         w.Back();
-        Assert.Equal(1,w.Draft.LooseCount);
+        Assert.Equal(1, w.Draft.LooseCount);
     }
 
     public void Dispose()

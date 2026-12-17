@@ -11,6 +11,8 @@
     "Interface"
   ],
   "rows": [
+    { "tab": "Ship editor", "label": "Workshop: move / copy / repeat", "binding": "Click / Alt + click / Shift + click. Click in space to park. Right click for variants." },
+    { "tab": "Ship editor", "label": "Workshop: type / copy / paste / undo / redo", "binding": "Ctrl + A / C / V / Z / Y" },
     { "tab": "Ship editor", "action": "WorkshopPitchUp", "label": "Workshop: Tilt up", "scope": ["Workshop"] },
     { "tab": "Ship editor", "action": "WorkshopPitchDown", "label": "Workshop: Tilt down", "scope": ["Workshop"] },
     { "tab": "Ship editor", "action": "WorkshopYawLeft", "label": "Workshop: Tilt left", "scope": ["Workshop"] },
