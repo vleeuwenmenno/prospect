@@ -2245,6 +2245,8 @@ internal sealed class App : IDisposable
                 "edit-dump" => World.Editor.ConfirmDump,
                 "edit-discard" => World.Editor.ConfirmDiscard,
                 "edit-mirror" => World.Editor.HasGhost && World.Editor.Mirror == (MirrorAxes.X | MirrorAxes.Z),
+                "part-edit-full" => World.Workshop is { Shown: true, Draft.Count: 128, Draft.GhostCount: 2, Snap.Result: PartEdit.Limit } workshop
+                    && workshop.Draft.HeldSymmetry == PartSymmetry.Mirror(),
                 // Launch, hold and recall all happen inside the measurement: drones were seen out and every one is home.
                 "drones" => _benchmarkSawDrones && _dronesOut == 0 && _dronesHome,
                 // The scan was asked for, ordered once the drones held their places, and its result came back for the rock.
