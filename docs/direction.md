@@ -194,7 +194,7 @@ Agreed 2026-12-17. The game has no sound yet; this is the direction for when it 
 - **Laser weapons:** Star Wars.
 - **Atmospherics, engines and everything else:** Elite Dangerous.
 
-These are references for feel, never sources: no sound is taken from them.
+These are inspiration only. We make every sound ourselves; none is taken or copied from those games and films.
 
 ## Decided: accounts and friends
 
