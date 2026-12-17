@@ -10,8 +10,10 @@ namespace Prospect.Client.Screens;
 
 internal sealed partial class ScreenHost
 {
-    // The overlay follows the same projection as block outlines. Reserve space for the target first, then
-    // suppress overlapping marks. The centre of mass must remain visible even inside a closed hull.
+    // The overlay follows the same projection as block outlines. Reserve space for the target first; a mark that would
+    // crowd another, or comes after the table is full, is drawn as a dot alone, so every free node can be found.
+    // An open stack end is marked from every side, as in KSP; a surface or a slot only from the side it faces.
+    // The centre of mass must remain visible even inside a closed hull.
     internal static void DrawPartMarks(ImDrawListPtr draw, WorldView world, Double3 origin, Quaternion turn,
         ReadOnlySpan<PartMark> compatible, Vector3? centre, ShipPartLook look)
     {
@@ -25,22 +27,27 @@ internal sealed partial class ScreenHost
         for (int pass = 0; pass < 2; pass++)
             foreach (ref readonly var mark in compatible)
             {
-                if (mark.Target != (pass == 0) || count == occupied.Length) continue;
+                if (mark.Target != (pass == 0)) continue;
                 var at = origin + Vector3.Transform(mark.Position, turn);
                 if (!world.Project(at, out var p) || p.X < 0 || p.Y < 0 || p.X > screen.X || p.Y > screen.Y) continue;
                 var x = Vector3.Transform(mark.X, turn);
                 var y = Vector3.Transform(mark.Y, turn);
-                if (!mark.Target && Vector3.Dot(Vector3.Cross(x, y), world.CameraPosition.RelativeTo(at)) < 0) continue;
+                if (!mark.Target && mark.Kind != PartJoin.Stack && Vector3.Dot(Vector3.Cross(x, y), world.CameraPosition.RelativeTo(at)) < 0) continue;
                 float radius = Kit.Px(mark.Target ? look.SnapRadius : look.MarkRadius);
-                bool crowded = false;
-                for (int i = 0; i < count; i++)
+                bool crowded = count == occupied.Length;
+                for (int i = 0; i < count && !crowded; i++)
                 {
                     var delta = occupied[i] - p;
-                    if (delta.X * delta.X + delta.Y * delta.Y < 9 * radius * radius) { crowded = true; break; }
+                    if (delta.X * delta.X + delta.Y * delta.Y < 9 * radius * radius) crowded = true;
                 }
-                if (crowded) continue;
-                occupied[count++] = p;
                 var color = MarkColour(mark.Target ? look.Snap : mark.Kind == PartJoin.Stack ? look.Node : mark.Kind == PartJoin.Slot ? look.Slot : look.Surface);
+                if (crowded)
+                {
+                    draw.AddCircleFilled(p, stroke * 3, ink);
+                    draw.AddCircleFilled(p, stroke * 2, color);
+                    continue;
+                }
+                occupied[count++] = p;
                 var u = new float2(Vector3.Dot(x, world.CameraRight), -Vector3.Dot(x, world.CameraUp));
                 var v = new float2(Vector3.Dot(y, world.CameraRight), -Vector3.Dot(y, world.CameraUp));
                 int sides = mark.Kind == PartJoin.Stack ? ring.Length : 4;

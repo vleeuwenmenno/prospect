@@ -63,6 +63,9 @@ internal sealed unsafe class ShipPartRenderer : IDisposable
     {
         _frame = frame;
         _count = 0;
+        // A frame that was drawn but never recorded must not leave counts behind: they would push the next frame's
+        // instances past the end of the mapped buffer.
+        Array.Clear(_ends);
         _cache.Begin(frame);
     }
 
@@ -75,7 +78,12 @@ internal sealed unsafe class ShipPartRenderer : IDisposable
         {
             ref readonly var part = ref parts[i];
             int slot = _cache.Find(part.Part);
-            if (slot < 0) { complete = false; continue; }
+            if (slot < 0)
+            {
+                complete = false;
+                slot = _cache.Nearest(part.Part);
+                if (slot < 0) continue;
+            }
             var color = ghost ? (refused ? _look.Refused : _look.Ghost) : selected == i ? _look.Selected : hovered == i ? _look.Hovered : null;
             var tint = color is null ? new Vector3(.5f) : new Vector3(color) * _look.TintGain;
             complete &= Add(slot, at + Vector3.Transform(part.Position, turn), turn * part.Rotation, tint);

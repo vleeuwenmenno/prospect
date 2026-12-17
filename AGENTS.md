@@ -1655,12 +1655,13 @@ The industrial parts of `docs/roadmap/ships-rework.md` as code-built models. Not
   same geometry every step. A part's node frames are worked out by `PropulsionModels.NodeFrame` (the part format's
   angle order), as `PartNode.Frame` is internal to `Prospect.Game`.
 - Drawing: call `SceneRenderer.PrepareShipParts` at setup. Each catalogue and look revision gets a new cache.
-  `ShipPartMeshes` builds by definition (id and size) and steps on workers. Pending parts stay hidden.
+  `ShipPartMeshes` builds by definition (id and size) and steps on workers. While a new length is
+  built the nearest finished length of that part is drawn (`Nearest`); a part with none stays hidden.
   Each of 128 slots waits for all frame fences that used it before eviction. Tests: `ShipPartRendererTests`.
   `ShipPartRenderer.Draw` takes a span of `ShipPartDraw` (or fill it with `ShipPartDraw.From(tree, index)`),
   hull origin, turn and camera. Up to 8,192 instances per frame share one indexed draw per model.
   `WorldView.DrawPartShowcase` submits the ship and tinted ghosts. `ScreenHost.DrawPartMarks` takes free
-  compatible node frames in ship space and optional centre of mass. Only the capture fixture calls these today.
+  compatible node frames in ship space and optional centre of mass; a crowded mark shrinks to a dot, never vanishes. Only the capture fixture calls these today.
 - Modules: local +Z points out of the socket. The bay supplies the whole pose, with no `using` node.
   S1 in S and M1 in M sit in the middle. S1 and S2 in M sit side by side across X.
   Socket pins and rails stop at the deck plane. Tests keep every bay triangle clear of the slot volume.

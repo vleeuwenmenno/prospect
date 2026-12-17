@@ -86,6 +86,26 @@ internal sealed class ShipPartMeshes(JobSystem jobs, PartCatalog catalog, ShipPa
         return -1;
     }
 
+    /// <summary>
+    /// The finished model of the same part whose length is nearest, or -1. Drawn while the right length is still being
+    /// built, so that a part whose length is dragged never blinks out.
+    /// </summary>
+    internal int Nearest(in ResolvedPart part)
+    {
+        int best = -1;
+        for (int i = 0; i < _entries.Length; i++)
+        {
+            ref readonly var entry = ref _entries[i];
+            if (entry.Ready && ReferenceEquals(entry.Part.Definition, part.Definition)
+                && (best < 0 || Math.Abs(entry.Part.Steps - part.Steps) < Math.Abs(_entries[best].Part.Steps - part.Steps)))
+                best = i;
+        }
+        if (best < 0) return -1;
+        _entries[best].Last = _time;
+        _entries[best].Frames |= _bit;
+        return best;
+    }
+
     internal void Flush()
     {
         if (_busy || _build.Count == 0) return;

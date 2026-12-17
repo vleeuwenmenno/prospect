@@ -80,6 +80,29 @@ public sealed class ShipPartRendererTests
     }
 
     [Fact]
+    public void ANewLengthShowsTheNearestFinishedOneUntilItIsBuilt()
+    {
+        using var jobs = new JobSystem(1, "PartNearest");
+        var cache = new ShipPartMeshes(jobs, Catalog, Look, (_, _) => { }, 4);
+        ResolvedPart two = Truss(2), five = Truss(5), four = Truss(4);
+        cache.Begin(0);
+        Assert.Equal(-1, cache.Nearest(two));
+        cache.Find(two);
+        cache.Find(five);
+        cache.Flush();
+        jobs.CompleteAll();
+        cache.Begin(1);
+        Assert.Equal(-1, cache.Find(four));
+        Assert.Equal(cache.Find(five), cache.Nearest(four));
+        cache.Flush();
+        jobs.CompleteAll();
+        cache.Begin(0);
+        int built = cache.Find(four);
+        Assert.True(built >= 0);
+        Assert.Equal(built, cache.Nearest(four));
+    }
+
+    [Fact]
     public void CaptureUsesRealSocketsAndDryMass()
     {
         PartInstance[] parts = [new("cockpit", "M"), new("serviceBay", "M", 0, 0, new("tail", "nose"))];

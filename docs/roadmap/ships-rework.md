@@ -164,7 +164,7 @@ The industrial set, classes S and M, as code-built models. Capture-only: nothing
 - **Seen.** `--part-sheet [--part-class S|M]` and `--part-ship <file>`, with `--part-camera`. Tests: `ShipPartModelTests`.
 
 The renderer takes part poses from a tree or draft and groups instances by model.
-Workers build each size and length once per cache entry. Missing models stay hidden until ready.
+Workers build each size and length once per cache entry. A new length shows the nearest finished one until it is ready.
 Captures show selection, hover, accepted and refused branches, symmetry and dry centre of mass.
 Free compatible nodes show as rings for stack joints, diamonds for surfaces and squares for slots.
 
