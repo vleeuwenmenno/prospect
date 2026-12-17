@@ -465,6 +465,12 @@ public sealed class PartDraftRandomTests
             for (int i = 0; i < d.GhostCount; i++)
                 foreach (var pose in d.GhostPoses(i))
                     Assert.True(Math.Abs(pose.X.Length - 1) < 1e-6 && Math.Abs(pose.Z.Length - 1) < 1e-6, "A ghost without a pose.");
+            for (int i = 1; i < d.GhostCount; i++)
+            {
+                // Two that meet back to back on the plane are two.
+                var (copy, lead) = (d.GhostPoses(i)[0], d.GhostPoses()[0]);
+                Assert.True((copy.Origin - lead.Origin).Length > 0.001 || (copy.Z - lead.Z).Length > 0.001, "A copy in its original's place.");
+            }
         }
     }
 }

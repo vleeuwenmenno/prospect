@@ -106,6 +106,9 @@ public sealed partial class PartDraft
                 follows = Match(node, Tree.Poses[p.Parent].Compose(node.Frame()), transform.Pose(joint), transform.Pose(pose),
                     part.Resolve(p.Steps), p.Join.Using, out var join);
                 p = p with { Join = join };
+                // To the millimetre where a part stands that does not move along.
+                for (int k = 1; k < Count && follows; k++)
+                    follows = !Joint(Tree.Parts[k], p) || _current.Links[k].Group == link.Group;
             }
             if (follows) changes.Add((peer, p));
             else skipped++;
@@ -116,8 +119,7 @@ public sealed partial class PartDraft
             var parts = new List<PartInstance>(Tree.Parts.ToArray());
             foreach (var (index, part) in changes) parts[index] = part;
             if (parts.SequenceEqual(Tree.Parts.ToArray())) return PartEdit.Unchanged;
-            if (moves && parts.Count(p => p.Parent == lead.Parent && p.Join.On == lead.Join.On && p.Join.U == lead.Join.U &&
-                p.Join.V == lead.Join.V) > 1) return PartEdit.Taken;
+            if (moves && parts.Count(p => Joint(p, lead)) > 1) return PartEdit.Taken;
             if (Build(parts, [.. _current.Links], _current.Loose) is not { } built) return PartEdit.Limit;
             int blocked = -1;
             bool clash = false;
@@ -143,6 +145,9 @@ public sealed partial class PartDraft
             skipped++;
         }
     }
+
+    private static bool Joint(in PartInstance a, in PartInstance b) =>
+        a.Parent == b.Parent && a.Join.On == b.Join.On && a.Join.U == b.Join.U && a.Join.V == b.Join.V;
 
     /// <summary>Swap variants of a role at the same size. Branches losing their interface are parked.</summary>
     public PartEdit Replace(int i, string type) => !Has(i) ? PartEdit.UnknownPart : ReplaceParts(Members(i), type);
