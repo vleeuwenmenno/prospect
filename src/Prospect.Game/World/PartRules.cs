@@ -27,14 +27,23 @@ public static class PartRules
         for (int i = 0; i < count; i++)
         {
             var p = parts[i];
-            error = $"Part {i}: unknown type or unsupported size.";
             int type = catalog.Index(p.Type, p.Size);
-            if (type < 0) return false;
+            if (type < 0)
+            {
+                error = $"Part {i}: unknown type or unsupported size.";
+                return false;
+            }
             var definition = catalog.Parts[type];
-            error = $"Part {i}: invalid length.";
-            if (!definition.Allows(p.Steps)) return false;
-            error = $"Part {i}: too many collision boxes.";
-            if (definition.Boxes.Length > limits.MaxBoxes - boxes) return false;
+            if (!definition.Allows(p.Steps))
+            {
+                error = $"Part {i}: invalid length.";
+                return false;
+            }
+            if (definition.Boxes.Length > limits.MaxBoxes - boxes)
+            {
+                error = $"Part {i}: too many collision boxes.";
+                return false;
+            }
             boxes += definition.Boxes.Length;
             resolved[i] = definition.Resolve(p.Steps);
 
@@ -49,8 +58,11 @@ public static class PartRules
             {
                 // An ancestor popped from this path has closed its subtree and cannot gain another child.
                 while (depth > 0 && path[depth - 1] != p.Parent) depth--;
-                error = $"Part {i}: missing parent, cycle or invalid preorder.";
-                if (depth == 0) return false;
+                if (depth == 0)
+                {
+                    error = $"Part {i}: missing parent, cycle or invalid preorder.";
+                    return false;
+                }
                 (children[p.Parent] ??= []).Add(i);
                 if (!TryJoin(i, p, resolved, poses, occupied, layouts, out var reason))
                 {
@@ -58,11 +70,17 @@ public static class PartRules
                     return false;
                 }
             }
-            error = $"Part {i}: tree too deep.";
-            if (depth >= limits.MaxDepth) return false;
+            if (depth >= limits.MaxDepth)
+            {
+                error = $"Part {i}: tree too deep.";
+                return false;
+            }
             path[depth++] = i;
-            error = $"Part {i}: collision box beyond design extent.";
-            if (!Within(resolved[i], poses[i], limits.MaxExtentMm / 1000d)) return false;
+            if (!Within(resolved[i], poses[i], limits.MaxExtentMm / 1000d))
+            {
+                error = $"Part {i}: collision box beyond design extent.";
+                return false;
+            }
         }
 
         // Iterative traversal keeps hostile chains off the call stack. Occupancy makes the sort key unique.
@@ -113,40 +131,55 @@ public static class PartRules
         error = "unknown parent interface.";
         if (on < 0) return false;
         var node = parent.Node(on);
-        error = "rotation not allowed.";
-        if (!join.Angles.Valid || node.Kind == PartJoin.Slot && join.Angles != default ||
-            node.Kind == PartJoin.Stack && (join.Angles.X != 0 || join.Angles.Y != 0)) return false;
-        error = "coordinates outside attachment.";
-        if (join.U < -node.HalfU || join.U > node.HalfU || join.V < -node.HalfV || join.V > node.HalfV) return false;
-        error = "attachment already occupied.";
-        if (!occupied.Add(new(p.Parent, node.Id, join.U, join.V))) return false;
-
-        var frame = poses[p.Parent].Compose(node.Frame(join.U, join.V));
-        if (node.Kind == PartJoin.Slot)
+        var result = Fit(node, join, child, layouts[p.Parent], !occupied.Add(new(p.Parent, node.Id, join.U, join.V)),
+            poses[p.Parent], out poses[i]);
+        error = result switch
         {
-            error = "slot requires a matching module with no child face.";
-            if (child.Definition.Module == null || p.Size != node.Size || join.Using != null) return false;
-            error = "conflicting bay layouts.";
-            if ((layouts[p.Parent] ??= p.Size) != p.Size) return false;
-            poses[i] = frame;
-            return true;
-        }
-
-        error = "module requires a bay.";
-        if (child.Definition.Module is { External: false }) return false;
-        error = "unknown child face.";
-        int face = child.Definition.Index(join.Using);
-        if (face < 0) return false;
-        var socket = child.Node(face);
-        error = "incompatible joining faces.";
-        if (socket.Kind != PartJoin.Stack || socket.Size != node.Size ||
-            node.Kind == PartJoin.Surface && !socket.OnSurface) return false;
-        occupied.Add(new(i, socket.Id, 0, 0));
-        poses[i] = frame.Mate(join.Angles, socket.Frame());
+            PartEdit.Done => "",
+            PartEdit.BadRotation => "rotation not allowed.",
+            PartEdit.Outside => "coordinates outside attachment.",
+            PartEdit.Taken => "attachment already occupied.",
+            PartEdit.BayFull => "conflicting bay layouts.",
+            PartEdit.NeedsBay => "module requires a bay.",
+            PartEdit.UnknownNode => "unknown child face.",
+            _ when node.Kind == PartJoin.Slot => "slot requires a matching module with no child face.",
+            _ => "incompatible joining faces."
+        };
+        if (result != PartEdit.Done) return false;
+        if (node.Kind == PartJoin.Slot) layouts[p.Parent] = p.Size;
+        else occupied.Add(new(i, join.Using!, 0, 0));
         return true;
     }
 
-    private static bool Within(ResolvedPart part, in PartPose pose, double limit)
+    // The pointer and final admission must agree on both the refusal and the resulting pose.
+    internal static PartEdit Fit(in PartNode node, in PartAttachment join, in ResolvedPart child,
+        string? layout, bool taken, in PartPose parent, out PartPose pose)
+    {
+        pose = default;
+        if (!join.Angles.Valid || node.Kind == PartJoin.Slot && join.Angles != default ||
+            node.Kind == PartJoin.Stack && (join.Angles.X != 0 || join.Angles.Y != 0)) return PartEdit.BadRotation;
+        if (join.U < -node.HalfU || join.U > node.HalfU || join.V < -node.HalfV || join.V > node.HalfV)
+            return PartEdit.Outside;
+        if (taken) return PartEdit.Taken;
+        if (node.Kind == PartJoin.Slot)
+        {
+            if (child.Definition.Module == null || join.Using != null) return PartEdit.WrongKind;
+            if (child.Definition.Size != node.Size) return PartEdit.WrongClass;
+            if (layout != null && layout != node.Size) return PartEdit.BayFull;
+            pose = parent.Compose(node.Frame());
+            return PartEdit.Done;
+        }
+        if (child.Definition.Module is { External: false }) return PartEdit.NeedsBay;
+        int face = child.Definition.Index(join.Using);
+        if (face < 0) return PartEdit.UnknownNode;
+        var socket = child.Node(face);
+        if (socket.Kind != PartJoin.Stack || node.Kind == PartJoin.Surface && !socket.OnSurface) return PartEdit.WrongKind;
+        if (socket.Size != node.Size) return PartEdit.WrongClass;
+        pose = parent.Compose(node.Frame(join.U, join.V)).Mate(join.Angles, socket.Frame());
+        return PartEdit.Done;
+    }
+
+    internal static bool Within(ResolvedPart part, in PartPose pose, double limit)
     {
         for (int i = 0; i < part.Definition.Boxes.Length; i++)
         {

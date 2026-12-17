@@ -42,7 +42,7 @@ public readonly record struct PartNode(string Id, PartJoin Kind, string Size, Pa
 public readonly record struct PartFigure(double Fixed = 0, double PerStep = 0);
 
 /// <summary>A module may have an external interface as well as its bay mounting.</summary>
-public readonly record struct PartModule(bool External);
+public readonly record struct PartModule(bool External, bool RequiresBayToRun = false);
 
 /// <summary>A procedural part stretches in whole steps between inclusive limits.</summary>
 public readonly record struct PartLength(int StepMm, int MinSteps, int MaxSteps);
@@ -51,7 +51,7 @@ public readonly record struct PartLength(int StepMm, int MinSteps, int MaxSteps)
 public sealed record PartDefinition(string Id, string Role, string Variant, string Size,
     ImmutableArray<PartNode> Nodes, ImmutableArray<PartCollider> Boxes,
     ImmutableDictionary<string, PartFigure> Figures, ImmutableDictionary<string, int> Materials,
-    PartLength? Length = null, PartModule? Module = null)
+    PartLength? Length = null, PartModule? Module = null, string? Fuel = null, bool Handed = false)
 {
     internal bool Allows(int steps) => Length is { } l ? steps >= l.MinSteps && steps <= l.MaxSteps : steps == 0;
 
@@ -174,7 +174,7 @@ public sealed class PartCatalog
 
     private void Check(PartDefinition p, ImmutableArray<string> ores)
     {
-        if (string.IsNullOrWhiteSpace(p.Id) || string.IsNullOrWhiteSpace(p.Role) || string.IsNullOrWhiteSpace(p.Variant) ||
+        if (p.Fuel != null && string.IsNullOrWhiteSpace(p.Fuel) || string.IsNullOrWhiteSpace(p.Id) || string.IsNullOrWhiteSpace(p.Role) || string.IsNullOrWhiteSpace(p.Variant) ||
             !Sizes.TryGetValue(p.Size, out var size) || p.Boxes.Length < 1 || p.Boxes.Length > Limits.MaxBoxesPerPart ||
             p.Nodes.Length > ushort.MaxValue || p.Nodes.Select(n => n.Id).Distinct().Count() != p.Nodes.Length ||
             p.Length is { } l && (l.MinSteps < 1 || l.MaxSteps < l.MinSteps || l.MaxSteps > ushort.MaxValue || l.StepMm <= 0))

@@ -1,0 +1,557 @@
+using System.Diagnostics;
+using System.Numerics;
+using System.Text.Json.Nodes;
+using Prospect.Engine.IO;
+using Prospect.Game.World;
+using Xunit;
+
+namespace Prospect.Tests;
+
+/// <summary>Part editing without a client, a live catalogue or a server.</summary>
+public sealed class PartDraftTests
+{
+    private static readonly string Fixture = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "fixtures/part-catalog.json"));
+    private static readonly PartCatalog Catalog = PartCatalog.Load(Fixture);
+    private static readonly PartCatalog Industrial = PartCatalog.Load(File.ReadAllText(AppPaths.Content("parts", "industrial.json")));
+    private static readonly PartAttachment Tail = new("tail", "nose");
+    private static readonly PartAttachment Deck = new("deck", "nose");
+
+    private static PartDraft Draft(PartCatalog? catalog = null, string type = "cab", string size = "S", int history = 128)
+    {
+        Assert.True(PartRules.TryCreate(catalog ?? Catalog, [new(type, size)], out var tree, out var error), error);
+        return new(tree!, history);
+    }
+
+    private static void Done(PartEdit result) => Assert.Equal(PartEdit.Done, result);
+    private static byte[] Bytes(PartDraft d) => PartBytes.Encode(d.Tree, out _);
+
+    /// <summary>Dry figures, branch motion, rejected edits and history all read the same tree.</summary>
+    [Fact]
+    public void Edit()
+    {
+        var d = Draft();
+        Assert.Equal(PartEdit.Root, d.Delete(0));
+        Assert.Equal(PartEdit.Root, d.Grab(0));
+        Assert.Equal(PartEdit.Root, d.Rotate(0, default));
+        Assert.Equal(PartEdit.UnknownPart, d.Delete(-1));
+        Assert.Equal(PartEdit.UnknownPart, d.Hold("bad", "S"));
+        Assert.Equal(PartEdit.UnknownNode, d.Attach(0, new("bad"), "tube", "S", 2));
+        Assert.Equal(PartEdit.WrongClass, d.Attach(0, Tail, "tube", "M", 2));
+        Assert.Equal(PartEdit.BadLength, d.Attach(0, Tail, "tube", "S"));
+        Assert.Equal(PartEdit.WrongKind, d.Attach(0, Deck, "tube", "S", 1));
+        Assert.Equal(PartEdit.Outside, d.Attach(0, Deck with { V = 1001 }, "cell", "S"));
+        Assert.False(d.Dirty);
+        Done(d.Attach(0, Tail, "tube", "S", 2));
+        Done(d.Attach(1, Tail, "cell", "S"));
+        Assert.Equal(PartEdit.Taken, d.Attach(1, new("nose", "nose"), "cell", "S"));
+        Assert.Equal(PartEdit.BadLength, d.Resize(1, 13));
+        Assert.Equal(PartEdit.BadRotation, d.Rotate(1, new(1)));
+        Assert.Equal(PartEdit.BadRotation, d.Rotate(1, new(Z: 360)));
+        Assert.Equal(PartEdit.Unchanged, d.Rotate(1, default));
+        Assert.Equal(PartEdit.WrongRole, d.Replace(1, "cell"));
+        Assert.Equal(PartEdit.UnknownPart, d.Replace(1, "missing"));
+        Assert.Equal(2, d.UndoDepth);
+        Done(d.Resize(1, 3));
+        Done(d.Rotate(1, new(Z: 45)));
+        Assert.Equal(4, d.Tree.Poses[2].Origin.Z);
+        Assert.Equal(9, d.Dry.Mass, 10);
+        Assert.Equal(new PartMassSums(d.Tree).Refresh([7]), d.Dry);
+        Assert.Equal(7.2, d.Ores["iron"], 9);
+        Assert.Equal(5, d.Bounds.Max.Z, 4);
+        Assert.True(d.Bounds.Max.X > 1.4f);
+        Assert.Contains(new PartWarning(PartWarningKind.NoPower), d.Warnings.ToArray());
+        Assert.Contains(new PartWarning(PartWarningKind.NoEngine), d.Warnings.ToArray());
+        var bytes = Bytes(d);
+        Done(d.Delete(1));
+        Assert.Equal(1, d.Count);
+        Assert.True(d.Undo());
+        Assert.Equal(bytes, Bytes(d));
+        Assert.True(d.Redo());
+        Assert.Equal(1, d.Count);
+        while (d.Undo()) { }
+        Assert.False(d.Dirty);
+        Done(d.Attach(0, Deck, "cell", "S"));
+        Assert.False(d.Redo());
+    }
+
+    /// <summary>Put back, move, copy and park the entire subtree. Parking is never in the design file.</summary>
+    [Fact]
+    public void Branch()
+    {
+        var d = Draft();
+        Assert.Equal(PartEdit.Empty, d.Paste());
+        Assert.Equal(PartEdit.Root, d.Copy(0));
+        Done(d.Attach(0, Tail, "tube", "S", 1));
+        Done(d.Attach(1, Tail, "tube", "S", 1));
+        Done(d.Attach(2, Tail, "tube", "S", 2));
+        var bytes = Bytes(d);
+        Done(d.Grab(2));
+        Assert.Equal(2, d.Held.Length);
+        Assert.False(d.Undo());
+        Assert.Equal(PartEdit.Holding, d.Delete(1));
+        Assert.Equal(PartEdit.Taken, d.Drop(1, new("tail", "tail")));
+        d.Cancel();
+        Assert.Equal(bytes, Bytes(d));
+        Done(d.Grab(2));
+        Done(d.Park(d.Tree.Poses[1]));
+        Assert.Equal(2, d.Count);
+        Assert.Equal(2, d.LooseParts(0).Length);
+        Assert.Equal(d.Tree.Poses[1], d.LoosePose(0));
+        Assert.True(d.Undo());
+        Assert.Equal(bytes, Bytes(d));
+        Assert.True(d.Redo());
+        Done(d.TakeLoose(0));
+        d.Cancel();
+        Assert.Equal(1, d.LooseCount);
+        Done(d.TakeLoose(0));
+        Done(d.Drop(1, Tail));
+        Assert.Equal(bytes, Bytes(d));
+        Done(d.Copy(2));
+        Done(d.Paste());
+        Done(d.Drop(3, Tail));
+        Assert.Equal(6, d.Count);
+        Done(d.Grab(4));
+        Assert.Equal(PartEdit.Taken, d.Drop(1, Tail));
+        Done(d.Drop(3, Tail with { Angles = new(Z: 180) }));
+        Assert.Equal(180, d.Tree.Parts[4].Join.Angles.Z);
+        Assert.True(d.SelectBranch(3));
+        Assert.True(d.Select(1));
+        Assert.True(d.Select(1, false));
+        Assert.Equal(3, d.Selection.ToArray().Count(x => x));
+        Done(d.DeleteSelected());
+        Assert.Equal(3, d.Count);
+        Assert.True(d.SelectType(1));
+        Assert.Equal(2, d.Selection.ToArray().Count(x => x));
+        Done(d.DeleteSelected());
+        Assert.Equal(1, d.Count);
+        Assert.Equal(PartEdit.Empty, d.DeleteSelected());
+    }
+
+    /// <summary>Each alternative layout works. A physically internal slot can use the enclosing bay's volume.</summary>
+    [Theory]
+    [InlineData("S", "S", 1)]
+    [InlineData("M", "M", 1)]
+    [InlineData("M", "S", 2)]
+    [InlineData("L", "L", 1)]
+    [InlineData("L", "M", 2)]
+    [InlineData("L", "S", 4)]
+    public void Slots(string size, string module, int count)
+    {
+        var d = Draft(Catalog, "core", size);
+        Done(d.Attach(0, Tail, "bay", size));
+        Assert.Contains(new PartWarning(PartWarningKind.EmptyBay, 1), d.Warnings.ToArray());
+        for (int i = 1; i <= count; i++) Done(d.Attach(1, new(module + i), "cell", module));
+        Assert.DoesNotContain(new PartWarning(PartWarningKind.EmptyBay, 1), d.Warnings.ToArray());
+        Assert.Equal(PartEdit.BadRotation, d.Rotate(2, new(Z: 1)));
+        Assert.Equal(PartEdit.BayFull, d.Attach(1, new(module + 1), "cell", module));
+        if (size != module) Assert.Equal(PartEdit.BayFull, d.Attach(1, new(size + 1), "cell", size));
+    }
+
+    /// <summary>The ray chooses the front face, snaps to whole millimetres and respects occupied child faces.</summary>
+    [Fact]
+    public void Pointer()
+    {
+        var d = Draft();
+        Done(d.Hold("tube", "S", 1));
+        Assert.Equal(PartEdit.Miss, d.Snap(new(2, 0, 5), -Vector3.UnitZ, 0.1f).Result);
+        var end = d.Snap(new(0, 0, 5), -Vector3.UnitZ, 0.1f);
+        Done(end.Result);
+        Assert.Equal(Tail, end.Join);
+        Assert.Equal(new Double3(0, 0, 1), end.Pose.Origin);
+        Assert.Equal(end.Pose, d.Ghost[0]);
+        Done(d.Drop(end.Parent, end.Join));
+        Assert.Equal(end.Pose, d.Tree.Poses[1]);
+        Done(d.Delete(1));
+        Done(d.Hold("cell", "S"));
+        var top = new Vector3(0.3332f, 4, 0.4f);
+        Assert.True(d.Pick(top, -Vector3.UnitY, out var hit));
+        Assert.Equal(Vector3.UnitY, hit.Normal);
+        Assert.Equal(0, hit.Part);
+        var deck = d.Snap(top, -Vector3.UnitY, 0.1f, new(15, 5, 20));
+        Done(deck.Result);
+        Assert.Equal(Deck with { U = 333, V = -400, Angles = new(15, 5, 20) }, deck.Join);
+        Assert.Equal(new Double3(0, 1, 0), deck.Joint.Z);
+        Done(d.Drop(0, deck.Join));
+        Assert.Equal(PartEdit.Collides, d.Attach(0, Deck, "cell", "S"));
+        Assert.Equal(PartEdit.Taken, d.Attach(0, deck.Join, "cell", "S"));
+        d = Draft();
+        Assert.Equal(PartEdit.NeedsBay, d.Attach(0, Tail, "gyro", "S"));
+        Done(d.Attach(0, Tail, "bay", "S"));
+        Done(d.Hold("gyro", "S"));
+        var slot = d.Snap(new(0, 3, 1), -Vector3.UnitY, 0.1f);
+        Done(slot.Result);
+        Assert.Equal(new PartAttachment("S1"), slot.Join);
+    }
+
+    /// <summary>Mirror the industrial pads, including tilt, and move the pair from the fore to the aft pads.</summary>
+    [Fact]
+    public void Mirror()
+    {
+        var d = Draft(Industrial, "cockpit");
+        Done(d.Attach(0, Tail, "fuselage", "S", 4));
+        Done(d.Attach(1, new("portFore", "base", new(10, 5, 20), 120), "thruster", "S", symmetry: PartSymmetry.Mirror()));
+        Assert.Equal(0, d.Skipped);
+        Assert.Equal(4, d.Count);
+        Assert.Equal("starboardFore", d.Tree.Parts[3].Join.On);
+        Assert.Equal(-120, d.Tree.Parts[3].Join.U);
+        Assert.Equal(new PartAngles(10, 355, 340), d.Tree.Parts[3].Join.Angles);
+        Done(d.Rotate(3, new(15, 5, 30)));
+        Assert.Equal(new PartAngles(15, 355, 330), d.Tree.Parts[2].Join.Angles);
+        var before = Bytes(d);
+        Done(d.Grab(3));
+        Assert.Equal(2, d.HeldCount);
+        Assert.Equal(2, d.Count);
+        d.Cancel();
+        Assert.Equal(before, Bytes(d));
+        Done(d.Grab(2));
+        Done(d.Drop(1, new("portAft", "base")));
+        Assert.Equal(4, d.Count);
+        Assert.Equal("starboardAft", d.Tree.Parts[3].Join.On);
+        Assert.True(d.Undo());
+        Assert.Equal(before, Bytes(d));
+        Done(d.Delete(3));
+        Assert.Equal(2, d.Count);
+        Assert.True(d.Undo());
+        Assert.True(d.Undo());
+        Assert.True(d.Undo());
+        Assert.Equal(2, d.Count);
+    }
+
+    private static JsonArray Parts(JsonNode data) => data["parts"]!.AsArray();
+
+    private static PartCatalog Ring()
+    {
+        var data = JsonNode.Parse(Fixture)!;
+        var nodes = Parts(data)[0]!["nodes"]!.AsArray();
+        nodes.Clear();
+        foreach (var (name, x, y) in new[] { ("east", 3000, 0), ("north", 0, 3000), ("west", -3000, 0), ("south", 0, -3000) })
+            nodes.Add(new JsonObject
+            {
+                ["id"] = name,
+                ["kind"] = "stack",
+                ["size"] = "S",
+                ["at"] = new JsonObject { ["x"] = x, ["y"] = y, ["z"] = 1000 }
+            });
+        return PartCatalog.Load(data.ToJsonString());
+    }
+
+    /// <summary>Four poses around the parent's axis. A blocked copy is skipped and stays independent.</summary>
+    [Fact]
+    public void Radial()
+    {
+        var d = Draft(Ring());
+        var east = new PartAttachment("east", "nose");
+        Assert.Equal(PartEdit.BadSymmetry, d.Attach(0, east, "tube", "S", 1, new(Radial: 5)));
+        Done(d.Attach(0, east, "tube", "S", 1, new(Radial: 4)));
+        Assert.Equal(5, d.Count);
+        Assert.Equal(1, d.UndoDepth);
+        Assert.Equal(270, d.Tree.Parts[2].Join.Angles.Z);
+        Done(d.Resize(2, 2));
+        Done(d.Rotate(1, new(Z: 15)));
+        Assert.Equal(285, d.Tree.Parts[2].Join.Angles.Z);
+        Assert.All(d.Tree.Parts[1..].ToArray(), p => Assert.Equal(2, p.Steps));
+        Done(d.Grab(2));
+        Assert.Equal(4, d.HeldCount);
+        d.Cancel();
+        Done(d.Delete(1));
+        Assert.Equal(1, d.Count);
+        Done(d.Attach(0, new("north", "nose"), "tube", "S", 1));
+        Done(d.Attach(0, east, "tube", "S", 2, new(Radial: 4)));
+        Assert.Equal(1, d.Skipped);
+        Done(d.Delete(1));
+        Assert.Equal(2, d.Count);
+        Assert.Equal("north", d.Tree.Parts[1].Join.On);
+        Assert.True(d.Undo());
+        Assert.True(d.Undo());
+        Assert.Equal(2, d.Count);
+    }
+
+    /// <summary>Small pointer jitter does not alternate between two otherwise equal candidates.</summary>
+    [Fact]
+    public void Hysteresis()
+    {
+        var d = Draft(Ring());
+        Done(d.Hold("tube", "S", 1));
+        PartSnap Aim(float x) => d.Snap(new(x, 1.5f, 5), -Vector3.UnitZ, 3);
+        Assert.Equal("east", Aim(1.52f).Join.On);
+        Assert.Equal("east", Aim(1.48f).Join.On);
+        Assert.Equal("north", Aim(1).Join.On);
+        Assert.Equal("north", Aim(1.52f).Join.On);
+        Assert.Equal(PartEdit.Miss, Aim(20).Result);
+        Assert.Equal("east", Aim(1.52f).Join.On);
+    }
+
+    /// <summary>Swap variants without losing a branch when the new part lacks its node.</summary>
+    [Fact]
+    public void Variants()
+    {
+        var data = JsonNode.Parse(Fixture)!;
+        var parts = Parts(data);
+        var variant = parts[4]!.DeepClone();
+        variant["id"] = "smooth";
+        variant["variant"] = "smooth";
+        parts.Add(variant);
+        var cap = variant.DeepClone();
+        cap["id"] = "closed";
+        cap["nodes"]!.AsArray().RemoveAt(1);
+        parts.Add(cap);
+        var d = Draft(PartCatalog.Load(data.ToJsonString()));
+        Done(d.Attach(0, Tail, "tube", "S", 2));
+        Done(d.Attach(1, Tail, "tube", "S", 1));
+        Done(d.Attach(2, Tail, "cell", "S"));
+        var before = Bytes(d);
+        Assert.True(d.SelectType(1));
+        Done(d.ReplaceSelected("smooth"));
+        Assert.Equal("smooth", d.Tree.Parts[2].Type);
+        Assert.Equal(4, d.Count);
+        Assert.True(d.Undo());
+        Assert.Equal(before, Bytes(d));
+        Done(d.Replace(1, "closed"));
+        Assert.Equal(2, d.Count);
+        Assert.Equal(2, d.LooseParts(0).Length);
+        Assert.True(d.Undo());
+        Assert.Equal(before, Bytes(d));
+        Assert.Equal(0, d.LooseCount);
+    }
+
+    /// <summary>Advisory fuel and operating requirements do not forbid an external mounting.</summary>
+    [Fact]
+    public void Warnings()
+    {
+        var data = JsonNode.Parse(File.ReadAllText(AppPaths.Content("parts", "industrial.json")))!;
+        foreach (var p in Parts(data))
+        {
+            var role = p!["role"]!.GetValue<string>();
+            if (role is "engine" or "tank") p["fuel"] = "test";
+            if (role == "reactor") p["module"]!["requiresBayToRun"] = true;
+        }
+        var d = Draft(PartCatalog.Load(data.ToJsonString()), "cockpit");
+        Done(d.Attach(0, Tail, "engine", "S"));
+        Assert.Contains(new PartWarning(PartWarningKind.NoTank, 1, "test"), d.Warnings.ToArray());
+        Done(d.Delete(1));
+        Done(d.Attach(0, Tail, "tank", "S", 3));
+        Done(d.Attach(1, Tail, "engine", "S"));
+        Done(d.Attach(0, new("top", "base"), "reactor", "S"));
+        Assert.Equal(new PartWarning[] { new(PartWarningKind.BareModule, 3), new(PartWarningKind.NoPower) }, d.Warnings.ToArray());
+    }
+
+    /// <summary>Files have a strict version and budget. Trees loaded through them are editable.</summary>
+    [Fact]
+    public void DesignFile()
+    {
+        var d = Draft();
+        Done(d.Attach(0, Tail, "tube", "S", 2));
+        Done(d.Attach(0, Deck, "cell", "S"));
+        var file = PartBytes.ToJson(d.Tree);
+        Assert.True(PartBytes.TryJson(Catalog, file, out var tree, out var error), error);
+        var loaded = new PartDraft(tree!);
+        Assert.False(loaded.Dirty);
+        Assert.Equal(Bytes(d), Bytes(loaded));
+        Assert.False(PartBytes.TryJson(Catalog, new byte[Catalog.Limits.MaxJsonBytes + 1], out _, out _));
+        Assert.False(PartBytes.TryJson(Catalog, file[..^1], out _, out _));
+        Assert.False(PartBytes.TryJson(Catalog, "{\"version\":2,\"parts\":[{\"type\":\"cab\",\"size\":\"S\"}]}"u8, out _, out _));
+        Assert.False(PartBytes.TryJson(Catalog, "{\"version\":1,\"parts\":[{\"type\":\"cab\",\"size\":\"S\",\"parent\":0}]}"u8, out _, out _));
+        Assert.False(PartBytes.TryJson(Catalog, "{\"version\":1,\"version\":1,\"parts\":[]}"u8, out _, out _));
+    }
+
+    /// <summary>After history eviction, undoing all reachable steps still leaves a changed design.</summary>
+    [Fact]
+    public void Bounded()
+    {
+        var d = Draft(history: 2);
+        Done(d.Attach(0, Tail, "tube", "S", 1));
+        Done(d.Resize(1, 2));
+        Done(d.Resize(1, 3));
+        Assert.True(d.Undo());
+        Assert.True(d.Undo());
+        Assert.False(d.Undo());
+        Assert.True(d.Dirty);
+    }
+
+    /// <summary>Canonical bytes are the oracle for every history position, through mixed edits and forks.</summary>
+    [Fact]
+    public void RandomScript()
+    {
+        var catalog = Ring();
+        var d = Draft(catalog, history: 4096);
+        var random = new Random(1234);
+        var initial = Bytes(d);
+        List<byte[]> states = [initial];
+        string[] nodes = ["east", "north", "west", "south"];
+        int edits = 0;
+        for (int n = 0; n < 3000; n++)
+        {
+            int i = random.Next(d.Count), depth = d.UndoDepth;
+            string name = nodes[random.Next(nodes.Length)];
+            var on = new PartAttachment(name, "nose");
+            int action = random.Next(12);
+            switch (action)
+            {
+                case 0: d.Undo(); break;
+                case 1: d.Redo(); break;
+                case 2: d.Rotate(i, new(Z: random.Next(360))); break;
+                case 3: d.Resize(i, random.Next(1, 6)); break;
+                case 4: case 5: d.Delete(i); break;
+                case 6: d.Attach(0, on, "tube", "S", 1, new(Radial: 4)); break;
+                case 7:
+                    if (d.Grab(i) == PartEdit.Done) { d.Drop(0, on); d.Cancel(); }
+                    break;
+                case 8:
+                    if (d.Copy(i) == PartEdit.Done) { d.Paste(); d.Drop(0, on); d.Cancel(); }
+                    break;
+                case 9: d.Attach(i, Tail, "tube", "S", 1); break;
+                default: d.Attach(0, on, "tube", "S", 1); break;
+            }
+            var bytes = PartBytes.Encode(d.Tree, out var hash);
+            if (action > 1 && d.UndoDepth > depth)
+            {
+                states.RemoveRange(depth + 1, states.Count - depth - 1);
+                states.Add(bytes);
+                edits++;
+            }
+            Assert.Equal(states[d.UndoDepth], bytes);
+            Assert.True(PartBytes.TryDecode(catalog, bytes, hash, out var copy, out var error), error);
+            Assert.Equal(bytes, Bytes(new PartDraft(copy!)));
+        }
+        Assert.True(edits > 500);
+        while (d.Undo()) Assert.Equal(states[d.UndoDepth], Bytes(d));
+        Assert.Equal(initial, Bytes(d));
+        Assert.False(d.Dirty);
+    }
+
+    /// <summary>A deep chain has two nodes per part. Time the complete pick, snap and ghost check together.</summary>
+    [Theory]
+    [InlineData(100)]
+    [InlineData(2000)]
+    public void PointerCost(int count)
+    {
+        var data = JsonNode.Parse(Fixture)!;
+        var limits = data["limits"]!;
+        foreach (string key in new[] { "maxParts", "maxBoxes", "maxDepth" }) limits[key] = 3000;
+        foreach (string key in new[] { "maxBytes", "maxJsonBytes", "maxExtentMm" }) limits[key] = 3000000;
+        var catalog = PartCatalog.Load(data.ToJsonString());
+        var parts = new PartInstance[count];
+        parts[0] = new("cab", "S");
+        for (int i = 1; i < count; i++) parts[i] = new("tube", "S", 1, i - 1, Tail);
+        Assert.True(PartRules.TryCreate(catalog, parts, out var tree, out var error), error);
+        var draft = new PartDraft(tree!);
+        Done(draft.Hold("tube", "S", 1));
+        bool Frame()
+        {
+            Vector3 origin = new(4, 0, count);
+            var snap = draft.Snap(origin, -Vector3.UnitX, 0.2f);
+            return draft.Pick(origin, -Vector3.UnitX, out var hit) && hit.Part == count - 1 &&
+                snap.Result == PartEdit.Done && snap.Parent == count - 1 && draft.Check(snap.Parent, snap.Join).Result == PartEdit.Done;
+        }
+        for (int i = 0; i < 30; i++) Assert.True(Frame());
+        var probe = new AllocationProbe();
+        bool ok = true;
+        const int runs = 500;
+        var start = Stopwatch.GetTimestamp();
+        for (int i = 0; i < runs; i++)
+            while (probe.Measuring()) ok &= Frame();
+        double us = Stopwatch.GetElapsedTime(start).TotalMicroseconds / runs;
+        Assert.True(ok);
+        Assert.Equal(0, probe.Bytes);
+        if (Environment.GetEnvironmentVariable("PROSPECT_DRAFT_COST") is { } path)
+            File.AppendAllText(path, $"{count} parts: {us:F2} us/frame, {probe.Bytes} bytes\n");
+    }
+
+    /// <summary>Radial copies round their points to the nearest millimetre, retaining exact whole degrees.</summary>
+    [Theory]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(4)]
+    [InlineData(6)]
+    [InlineData(8)]
+    public void RingSizes(int count)
+    {
+        var data = JsonNode.Parse(Fixture)!;
+        var nodes = Parts(data)[0]!["nodes"]!.AsArray();
+        nodes.Clear();
+        for (int i = 0; i < count; i++)
+        {
+            var a = i * Math.Tau / count;
+            nodes.Add(new JsonObject
+            {
+                ["id"] = $"n{i}",
+                ["kind"] = "stack",
+                ["size"] = "S",
+                ["at"] = new JsonObject
+                {
+                    ["x"] = (int)Math.Round(5000 * Math.Cos(a)),
+                    ["y"] = (int)Math.Round(5000 * Math.Sin(a)),
+                    ["z"] = 1000
+                }
+            });
+        }
+        var d = Draft(PartCatalog.Load(data.ToJsonString()));
+        Done(d.Attach(0, new("n0", "nose"), "tube", "S", 1, new(Radial: count)));
+        Assert.Equal(count + 1, d.Count);
+        Assert.Equal(0, d.Skipped);
+        Done(d.Rotate(1, new(Z: 47)));
+        Assert.Equal(0, d.Skipped);
+        for (int i = 0; i < count; i++) Assert.Equal((407 - i * 360 / count) % 360, d.Tree.Parts[i + 1].Join.Angles.Z);
+    }
+
+    /// <summary>Only the model's local X symmetry can be assumed. A handed model has no twin yet.</summary>
+    [Fact]
+    public void HandedAndPlanes()
+    {
+        var d = Draft(Ring());
+        Done(d.Attach(0, new("north", "nose"), "tube", "S", 1, PartSymmetry.Mirror(MirrorAxes.Y)));
+        Assert.Equal("south", d.Tree.Parts[2].Join.On);
+        Assert.Equal(180, d.Tree.Parts[2].Join.Angles.Z);
+        Done(d.Grab(1));
+        Assert.Equal(PartEdit.Unchanged, d.Drop(0, new("north", "nose")));
+        Assert.Equal(1, d.UndoDepth);
+        Done(d.Delete(1));
+        Done(d.Attach(0, new("east", "nose"), "tube", "S", 1, PartSymmetry.Mirror(MirrorAxes.Z)));
+        Assert.Equal(1, d.Skipped);
+        var catalog = PartCatalog.Load(Fixture.Replace("\"handed\": false", "\"handed\": true"));
+        d = Draft(catalog);
+        Done(d.Attach(0, Tail, "tube", "S", 1, PartSymmetry.Mirror()));
+        Assert.Equal(1, d.Skipped);
+        Assert.Equal(2, d.Count);
+    }
+
+    /// <summary>Contact at a face is free. One millimetre of penetration is refused, including at a turned joint.</summary>
+    [Fact]
+    public void Overlap()
+    {
+        var d = Draft();
+        Done(d.Hold("tube", "S", 1));
+        Done(d.Check(0, Tail with { Angles = new(Z: 37) }).Result);
+        var data = JsonNode.Parse(Fixture)!;
+        Parts(data)[0]!["nodes"]![0]!["at"]!["z"] = 999;
+        d = Draft(PartCatalog.Load(data.ToJsonString()));
+        Done(d.Hold("tube", "S", 1));
+        Assert.Equal(PartEdit.Collides, d.Check(0, Tail with { Angles = new(Z: 37) }).Result);
+        Assert.Equal(PartEdit.Collides, d.Snap(new(0, 0, 3), -Vector3.UnitZ, 0.1f).Result);
+        Assert.Equal(PartEdit.Collides, d.Drop(0, Tail));
+        Assert.True(d.Holding);
+        Assert.False(d.Dirty);
+    }
+
+    /// <summary>A copied branch is checked all the way to its tip. Its occupied socket is not available.</summary>
+    [Fact]
+    public void GhostBranch()
+    {
+        var d = Draft(Ring());
+        Done(d.Attach(0, new("east", "nose"), "tube", "S", 1));
+        Done(d.Attach(1, Tail, "tube", "S", 2));
+        Done(d.Copy(1));
+        Done(d.Paste());
+        var ray = new Vector3(-3, 0, 6);
+        var snap = d.Snap(ray, -Vector3.UnitZ, 0.1f);
+        Done(snap.Result);
+        Assert.Equal("nose", snap.Join.Using);
+        Assert.Equal(new Double3(-3, 0, 2), d.Ghost[1].Origin);
+        var probe = new AllocationProbe();
+        while (probe.Measuring()) snap = d.Snap(ray, -Vector3.UnitZ, 0.1f);
+        Assert.Equal(0, probe.Bytes);
+        Done(d.Drop(snap.Parent, snap.Join));
+        Assert.Equal(5, d.Count);
+        Assert.Equal(new Double3(-3, 0, 2), d.Tree.Poses[4].Origin);
+    }
+}

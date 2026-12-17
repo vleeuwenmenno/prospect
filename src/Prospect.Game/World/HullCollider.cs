@@ -155,21 +155,26 @@ public readonly record struct HullCollider(int Owner, int Box, Vector3 Center, V
         var next = 0;
         for (var i = 0; i < tree.Parts.Length; i++)
         {
-            var part = tree.Resolved[i];
-            var pose = tree.Poses[i];
-            var orientation = TurnOf(pose);
-            for (var j = 0; j < part.Definition.Boxes.Length; j++)
-            {
-                var box = part.Box(j);
-                var low = box.Min.Metres;
-                var high = box.Max.Metres;
-                var center = pose.Point((low + high) * 0.5);
-                var half = (high - low) * 0.5;
-                boxes[next++] = new(i, j, new((float)center.X, (float)center.Y, (float)center.Z), new((float)half.X, (float)half.Y, (float)half.Z), orientation, BlockShape.Box);
-            }
+            next += Expand(tree.Resolved[i], tree.Poses[i], i, boxes.AsSpan(next));
         }
 
         return boxes;
+    }
+
+    internal static int Expand(in ResolvedPart part, in PartPose pose, int owner, Span<HullCollider> boxes)
+    {
+        var next = 0;
+        var orientation = TurnOf(pose);
+        for (var j = 0; j < part.Definition.Boxes.Length; j++)
+        {
+            var box = part.Box(j);
+            var low = box.Min.Metres;
+            var high = box.Max.Metres;
+            var center = pose.Point((low + high) * 0.5);
+            var half = (high - low) * 0.5;
+            boxes[next++] = new(owner, j, new((float)center.X, (float)center.Y, (float)center.Z), new((float)half.X, (float)half.Y, (float)half.Z), orientation, BlockShape.Box);
+        }
+        return next;
     }
 
     /// <summary>
