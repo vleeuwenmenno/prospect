@@ -186,6 +186,16 @@ exists.
 - **No calls.** No voice, video or phone controls.
 - **Show only what the services say.** No presence, avatars, activity or join buttons until an API gives them.
 
+## Decided: sound references
+
+Agreed 2026-12-17. The game has no sound yet; this is the direction for when it comes.
+
+- **Kinetic weapons:** Star Citizen.
+- **Laser weapons:** Star Wars.
+- **Atmospherics, engines and everything else:** Elite Dangerous.
+
+These are references for feel, never sources: no sound is taken from them.
+
 ## Decided: accounts and friends
 
 - **Persistent accounts use Discord sign-in.** Discord handles credentials and account recovery; PROSPECT
