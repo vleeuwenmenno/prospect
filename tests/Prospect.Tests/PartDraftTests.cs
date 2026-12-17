@@ -221,9 +221,9 @@ public sealed class PartDraftTests
 
     private static JsonArray Parts(JsonNode data) => data["parts"]!.AsArray();
 
-    private static PartCatalog Ring()
+    private static PartCatalog Ring(bool handed = false)
     {
-        var data = JsonNode.Parse(Fixture)!;
+        var data = JsonNode.Parse(handed ? Fixture.Replace("\"handed\": false", "\"handed\": true") : Fixture)!;
         var nodes = Parts(data)[0]!["nodes"]!.AsArray();
         nodes.Clear();
         foreach (var (name, x, y) in new[] { ("east", 3000, 0), ("north", 0, 3000), ("west", -3000, 0), ("south", 0, -3000) })
@@ -509,9 +509,8 @@ public sealed class PartDraftTests
         Done(d.Delete(1));
         Done(d.Attach(0, new("east", "nose"), "tube", "S", 1, PartSymmetry.Mirror(MirrorAxes.Z)));
         Assert.Equal(1, d.Skipped);
-        var catalog = PartCatalog.Load(Fixture.Replace("\"handed\": false", "\"handed\": true"));
-        d = Draft(catalog);
-        Done(d.Attach(0, Tail, "tube", "S", 1, PartSymmetry.Mirror()));
+        d = Draft(Ring(true));
+        Done(d.Attach(0, new("east", "nose"), "tube", "S", 1, PartSymmetry.Mirror()));
         Assert.Equal(1, d.Skipped);
         Assert.Equal(2, d.Count);
     }
