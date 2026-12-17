@@ -311,6 +311,27 @@ public sealed class PartDraftHeldTests
         Assert.Equal(PartEdit.Root, d.BeginAdjust(0) == PartEdit.Done ? d.Adjust(angles: new(Z: 5)) : PartEdit.Done);
     }
 
+    /// <summary>A peer whose new place is taken to the millimetre stays behind, as one that would run into something does.</summary>
+    [Fact]
+    public void PeerStaysBehind()
+    {
+        var d = Draft();
+        Done(d.Attach(0, Tail, "fuselage", "S", 4));
+        Done(d.Attach(1, PortFore with { U = -400 }, "thruster", "S", symmetry: PartSymmetry.Mirror()));
+        Assert.Equal(400, d.Tree.Parts[3].Join.U);
+        Done(d.Attach(1, new("starboardFore", "base", U: -400), "thruster", "S"));
+        Assert.Equal(5, d.Count);
+        Done(d.BeginAdjust(2));
+        Done(d.Adjust(u: 400));
+        Assert.Equal((400, 1), (d.Tree.Parts[2].Join.U, d.Skipped));
+        Done(d.Adjust(u: 300));
+        Assert.Equal((300, 1), (d.Tree.Parts[2].Join.U, d.Skipped));
+        Done(d.Adjust(u: -300));
+        Assert.Equal((-300, 0), (d.Tree.Parts[2].Join.U, d.Skipped));
+        Done(d.EndAdjust());
+        Assert.Contains(d.Tree.Parts.ToArray(), p => p.Join.On == "starboardFore" && p.Join.U == 300);
+    }
+
     /// <summary>The joints to mark, for what is held or in general, and the ghost stays where it is.</summary>
     [Fact]
     public void FreeNodes()
