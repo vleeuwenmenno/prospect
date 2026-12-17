@@ -316,15 +316,48 @@ Release timings from `PartMassTests.RefreshCost` with `PROSPECT_MASS_COST` set t
 
 - `PartDrives` compiles each nozzle from its part pose. Local +Z is exhaust. The engine has one outlet and the thruster block five.
 - Each tick uses the surviving parts and tank levels. The lever runs from the live centre to the nozzle.
-- `PartAllocator` fits force and torque together in eight alternating passes. No previous throttle is needed for replay.
 - Actual throttles set the push, turn, power and proportional tank drain. Rotation carries angular momentum into the new axes.
-- `PartFlightTests` checks two 10,000-tick records, losses, steady orders, conservation and zero tick allocations.
+- `PartCatalog` refuses an outlet outside its part's boxes, and a tank too large for a whole tree of them to fit the totals.
 
-Release, one core, 8 / 32 / 128 jets. Median microseconds per tick across two runs of `FlightCost`.
+How the throttles are found (`PartAllocator`):
+
+- It is the best answer to force and torque together, not an approach to it in passes.
+- It solves six prices, one per force and torque axis. A jet's throttle is the price along its push, cut to 0 and 1.
+- Newton steps with an exact line search find the prices: 11 in the median, 40 at most in 150,000 random orders, 48 allowed.
+- A wheel is free up to its limit. Opposed jets stay shut.
+- Nothing is kept from the tick before.
+
+Coming to rest:
+
+- The dampeners brake each axis as hard as it can. If that would add speed, they brake straight against the drift.
+- If that adds speed too, the jets only brake and the wheels alone take the spin.
+- A turn key comes first: while one is held, turning may add to a drift.
+- So with a working gyro and no turn key they never add speed. Without one they may, below 1 cm/s, to end a spin.
+- Spin under 1e-5 rad/s goes to exactly zero, only with power, a jet or wheel against it, and no key held.
+
+Power, loss and replay:
+
+- A flat battery cuts only the jets. The wheels keep their share and answer what the jets really give.
+- `PartFlight.Lose` takes parts away and moves the mass centre and its velocity at once. Nothing else may remove a part.
+- `PartFlight.Restore` takes `Motion`, the live parts and the tank levels, and gives the same bits from there on.
+
+Tests run on frozen rules and parts in `tests/Prospect.Tests/fixtures` (`part-flight-*.json`).
+
+- `PartFlightTests`: two 10,000-tick records with replays from new hulls, losses, power, rest, catalogue limits.
+- `PartSteeringTests`: long haulers and lopsided ships against a slow reference solve, within 2 %.
+
+Release, one core, 8 / 32 / 128 jets, microseconds. Medians of `FlightCost`.
 Set `PROSPECT_FLIGHT_COST` to a file and `DOTNET_TieredCompilation` to 0.
 
-- Allocation alone took 1.17–1.64 / 4.26–6.66 / 16.61–27.04.
-- The full step took 1.96–2.77 / 5.73–8.20 / 21.08–34.44.
+- Allocation alone took 1.3 / 4.2 / 14.7. The full step took 2.2 / 4.0 / 14.0.
+- Random keys on random lopsided ships of up to 122 jets: median 23, 99 % 59.
+- Braking such ships of up to 127 jets may solve three times: median 24, 99 % 117.
+
+Known limits:
+
+- A ship without a gyro whose jets cannot brake without turning it may never come to rest.
+  Of 400 random ships, 48 still moved after a minute. None of them had a gyro.
+- A jet a million times weaker than the ship's strongest gets too little throttle. No catalogue part comes near that.
 
 ## Stage 4 as built (editor core)
 
@@ -419,6 +452,8 @@ Working assumptions for stage 3 only
   A lone off-axis engine still pushes and turns.
 - With the computer off, project the movement keys onto the push direction and the turn keys onto the unit moment about the intact dry centre.
   Add the positive shares, capped at one. Damage never changes these groups.
+- A nozzle whose lever about that centre is under 2 % of the longest one answers no turn key, so a centred engine stays out.
+  It is `PartDrives.LeastLever`, not content: a new figure in `blocks.json` would refuse every saved world.
 - Give each nozzle its part's full thrust (kN), burn (kg/s) and power (MW).
   The sample uses bipropellant. A tank defaults to it. A jet without fuel runs on electricity alone.
 - Gyros take idle power and supply their rated torque (kN·m) independently per axis.

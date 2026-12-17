@@ -211,15 +211,25 @@ public sealed class PartCatalog
         var fuel = p.Propellant;
 
         // All anchors and figures are affine in length, so both endpoints bound every allowed expansion.
-        foreach (int steps in new[] { p.Length?.MinSteps ?? 0, p.Length?.MaxSteps ?? 0 })
+        int[] ends = [p.Length?.MinSteps ?? 0, p.Length?.MaxSteps ?? 0];
+        // The trees' extent limit holds boxes only. An outlet in or on one box at both ends is in it at every
+        // length between, so its lever cannot outgrow the ship.
+        if (drive && p.Nozzles.Any(n => !p.Boxes.Any(b => ends.All(steps => Holds(b, n.At, p.Resolve(steps).LengthMm)))))
+            throw new InvalidDataException($"Outlet outside the boxes of {p.Id}.");
+
+        static bool Holds(PartCollider box, PartPoint point, int length)
+        {
+            var (lo, hi, at) = (box.Min.Expand(length), box.Max.Expand(length), point.Expand(length));
+            return at.X >= lo.X && at.X <= hi.X && at.Y >= lo.Y && at.Y <= hi.Y && at.Z >= lo.Z && at.Z <= hi.Z;
+        }
+
+        foreach (int steps in ends)
         {
             var part = p.Resolve(steps);
-            if (drive)
-                foreach (var nozzle in p.Nozzles) _ = nozzle.At.Expand(part.LengthMm);
             // Individual masses must fit flight's range. This also leaves room for the full
             // tree's moments and the torque solve in double precision at any admitted extent.
             if (part.Figure("mass") is < float.Epsilon or > float.MaxValue ||
-                p.Role == "tank" && part.Figure("capacity") is < float.Epsilon or > float.MaxValue / 1000d ||
+                p.Role == "tank" && part.Figure("capacity") is < float.Epsilon or > float.MaxValue / 65536d / 1000d ||
                 drive && (!Rated("thrust") || !Rated("power") ||
                     (fuel == FuelKind.None ? part.Figure("burn") != 0 : !Rated("burn"))) ||
                 p.Role == "gyro" && (!Rated("torque") || !Rated("power")) ||

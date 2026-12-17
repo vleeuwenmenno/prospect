@@ -2,10 +2,17 @@ namespace Prospect.Game.World;
 
 using static PartPose;
 
-/// <summary>One immutable layout per tree. The pilot's direct groups use the intact dry centre.</summary>
+/// <summary>One immutable layout per tree. The pilot's direct groups use the intact dry centre. A jet's turn is the
+/// unit moment it gives about that centre, or nothing when it has no lever to speak of.</summary>
 internal sealed class PartDrives
 {
     internal const int Limit = 128;
+
+    /// <summary>The least lever about the dry centre, as a share of the longest in the layout, with which a nozzle
+    /// answers a turn key while the computer is off. Any centred engine misses that centre by millimetres, and a
+    /// turn key must not light it. A constant and not a figure in <c>blocks.json</c> while no hull in play flies by
+    /// parts: that file is in the content identity, so a new figure there refuses every saved world for nothing.</summary>
+    internal const double LeastLever = .02;
 
     internal readonly record struct Jet(int Owner, Double3 Position, Double3 Push, Double3 Turn,
         double Thrust, FuelKind Fuel, double Burn, double Power);
@@ -57,15 +64,21 @@ internal sealed class PartDrives
                         var at = nozzle.At.Expand(part.LengthMm).Metres;
                         var pose = tree.Poses[i].Compose(Frame(at, nozzle.Angles));
                         var push = pose.Z * -1;
-                        var arm = Cross(pose.Origin - dry.Center, push);
-                        var length = arm.Length;
-                        jets.Add(new(i, pose.Origin, push, length > 1e-12 ? arm * (1 / length) : default,
+                        // The moment at unit thrust for now. Its share needs the longest of them all.
+                        jets.Add(new(i, pose.Origin, push, Cross(pose.Origin - dry.Center, push),
                             part.Figure("thrust"), definition.Propellant, part.Figure("burn"), part.Figure("power")));
                     }
                     break;
             }
         }
         Jets = jets.ToArray();
+        double longest = 1e-12;
+        foreach (var jet in Jets) longest = Math.Max(longest, jet.Turn.Length);
+        foreach (ref var jet in Jets.AsSpan())
+        {
+            var length = jet.Turn.Length;
+            jet = jet with { Turn = length > longest * LeastLever ? jet.Turn * (1 / length) : default };
+        }
         Tanks = tanks.ToArray();
         Modules = modules.ToArray();
     }
