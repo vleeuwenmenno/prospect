@@ -364,32 +364,69 @@ Known limits:
 `PartDraft` edits a part ship without a screen. Only tests use it so far.
 
 - Start with a `PartTree`. Every committed ship goes through `PartRules`. Indices belong to one revision.
-- Start a drag with `Hold`, `Grab`, `Paste` or `TakeLoose`. A grab removes whole branches until `Drop`, `Park` or `Cancel`.
-- `Pick` hits hidden boxes. `Snap` takes a ray and radius in ship metres. `Check` tests a particular join.
-- `PartSnap` gives the result, both interfaces, joint and pivot. `Ghost` gives the leading branch's poses.
-- `Tree` is the attached ship. `PartBytes` already reads and writes it as bounded version 1 JSON or hashed bytes.
+- `Tree` is the attached ship, without what is held. `PartBytes` reads and writes it as bounded version 1 JSON or hashed bytes.
+- `Load` puts a saved design in the open draft as one undo step.
+- A call answers with a `PartEdit`. A refusal changes nothing.
+- `TreeChanged` comes last in every call, and only for another ship.
 
-Editing:
+Holding a part:
 
-- `Attach`, `Delete`, `Resize`, `Rotate` and `Replace` also work without a drag. Slot joins omit the child face.
-- `Select`, `SelectBranch` and `SelectType` build a selection. Delete and replacement act once on the selection.
-- Mirror looks across a command plane. Radial looks around the parent's local Z axis for 2, 3, 4, 6 or 8 placements.
-- Copies need matching interfaces. The ordinary pose evaluator checks the recovered whole degrees. `Skipped` counts misses.
-- Undo and redo store the changed run, group links and references to parked assemblies. Undoing back to load clears `Dirty`.
+- `Hold`, `Paste`, `Grab` and `TakeLoose` start a drag. A grab takes the whole branch and its linked copies.
+- `Drop`, `Park`, `Discard` or `Cancel` ends it. `Discard` throws it away as one undo step.
+- `SetSymmetry`, `HeldAngles`, `SetFace`, `CycleFace`, `ResizeHeld` and `ReplaceHeld` change what is held.
+- A grabbed part starts with its own symmetry, face and angles.
+- `PartAngles.Turned` adds a step about an axis, for the turn keys.
+
+Ghosts:
+
+- `GhostCount`, `GhostResult`, `GhostParts` and `GhostPoses` give every copy, the leading one first.
+- Every part always has a pose: at its joint, at the joint that refuses it, or in space.
+- One plan works out the copies. `Snap` and `Check` show it, and `Drop` commits exactly that.
+- `FreeNodes` lists the joints open to what is held, or all open ones. It leaves the ghosts alone.
+
+Snapping:
+
+- `Snap` takes a ray, a reach in radius per metre of distance, and the pivot to float at.
+- A joint takes the part of the wanted turn it allows: a slot none, a stack the twist, a surface all.
+- Pointing into a bay's open side is pointing at its nearest slot.
+- A joint in sight that fits wins, then one in sight that refuses. A hidden one is the last choice.
+
+Symmetry:
+
+- Mirror looks across a command plane. Radial looks round the parent's local Z axis for 2, 3, 4, 6 or 8 placements.
+- A group has two members or more, none inside another's branch.
+- The children of copied branches are linked too. A ring inside a branch is made again in each copy.
+- A copy that lands on its original is no copy. `Skipped` counts the others that did not fit.
+- After a turn further up the branch, mirror peers no longer match. They are then skipped, not moved.
+
+Editing in place:
+
+- `Attach`, `Delete`, `Resize`, `Rotate` and `Replace` work without a drag, on the peers too.
+- `BeginAdjust`, `Adjust` and `EndAdjust` turn, stretch or slide a part under the pointer, measured from the start.
+  It is one undo step, or nothing after `Cancel`.
+- Collisions are checked on the finished layout. A blocked peer stays behind; a blocked leader refuses the edit.
+- The selection stays with each part for as long as it is on the ship. `Placed` is the part just placed.
+- Parked branches have poses, `PickLoose`, `TakeLoose` and `DeleteLoose`.
 
 Readouts:
 
 - `Dry` is `PartMassSums` with empty tanks. `Ores` gives raw tonnes from mass shares. `Bounds` encloses the solids.
 - `Warnings` names missing engines, reactors and matching tanks, empty bays and bare modules that cannot run.
 - Optional catalogue fields are `fuel`, `handed` and `module.requiresBayToRun`. `module.external` still controls physical attachment.
-- `TreeChanged` supplies a frozen input for the flight evaluator. Centre of thrust and direction warnings await that connection.
+- Centre of thrust and direction warnings await the flight evaluator.
 - No screen, shelf, flight, server, wire, world save or content identity change.
 
-Checks in `PartDraftTests`:
+Tests:
 
-- A seeded 3,000-step edit script reimports every state and undoes back to the original bytes.
-- `PointerCost` checks zero allocation for pick, snap and ghost check together. Set `PROSPECT_DRAFT_COST` to a file for timings.
-- Release, tiering off, 500 frames on a synthetic chain with raised limits. 100 parts took 11 µs, 2,000 took 132 µs.
+- `PartDraftTests`, `PartDraftLinkTests`, `PartDraftSnapTests` and `PartDraftHeldTests` hold the rules above.
+- `PartDraftRandomTests` builds at random from seeds. After every step it checks links, parts, history, ghosts, overlap and files.
+  Set `PROSPECT_DRAFT_SEEDS` for more seeds and `PROSPECT_DRAFT_COUNTS` to a file for what they covered.
+- `PointerCost` holds a pointer move (pick, snap, check, all ghosts) to no memory. Set `PROSPECT_DRAFT_COST` to a file for timings.
+
+Release, one core, tiering off, microseconds a pointer move on a synthetic ship, alone / mirrored / eight round:
+
+- 20 parts took 4.2 / 3.8 / 20.
+- 128 parts took 7.2 / 7.0 / 23.
 
 ## Decided: the tree, bays and cost
 
@@ -471,7 +508,7 @@ These are working assumptions in the core. Each is a yes or no for the owner.
 
 Placement and figures:
 
-- Keep the current node until a rival wins by 15% of the snap radius, with a small preference for camera-facing nodes?
+- Keep the current node until a rival wins by 15% of the reach, with a small preference for camera-facing nodes?
 - Restrict surface hits to authored patches on the nearest box face?
 - Ignore up to 0.1 mm of overlap, allow a seated module inside its bay and a tilted foot with its centre outside its pad?
 - Count a reactor as power and a main engine as propulsion until flight supplies capability checks?

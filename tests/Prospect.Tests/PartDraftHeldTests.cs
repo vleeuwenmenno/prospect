@@ -311,6 +311,40 @@ public sealed class PartDraftHeldTests
         Assert.Equal(PartEdit.Root, d.BeginAdjust(0) == PartEdit.Done ? d.Adjust(angles: new(Z: 5)) : PartEdit.Done);
     }
 
+    /// <summary>A pointer move takes no memory, whatever it finds: space, a bay, a refusal or copies that do not fit.</summary>
+    [Fact]
+    public void PointerTakesNoMemory()
+    {
+        var d = Draft(size: "M");
+        Done(d.Attach(0, Tail, "serviceBay", "M"));
+        Done(d.Attach(1, Tail, "truss", "M", 2));
+        Done(d.Attach(2, new("tailPort", "nose"), "fuselage", "S", 4));
+        Done(d.Attach(3, PortFore, "reactor", "S"));
+        (Vector3 From, Vector3 To)[] rays =
+        [
+            (Space, Space + Vector3.UnitX), (new(0.6f, 9, 2), new(0.6f, 2, 2)), (new(-9, 0.4f, 6.6f), new(-2, 0.4f, 6.6f)),
+            (new(1, 0, 30), new(1, 0, 6)), (new(9, 0.3f, 2), new(2, 0.3f, 2)), (new(0, 0, -30), default)
+        ];
+        HashSet<PartEdit> seen = [];
+        foreach (string type in new[] { "reactor", "fuselage", "thruster" })
+            foreach (var mode in new[] { default, PartSymmetry.Mirror(), new PartSymmetry(Radial: 8) })
+            {
+                Done(d.Hold(type, "S", type == "fuselage" ? 3 : 0));
+                d.SetSymmetry(mode);
+                d.HeldAngles = new(15, 0, 30);
+                foreach (var (from, to) in rays)
+                {
+                    for (int i = 0; i < 2; i++) seen.Add(d.Snap(from, to - from, 0.05f, to).Result);
+                    var probe = new AllocationProbe();
+                    while (probe.Measuring()) d.Snap(from, to - from, 0.05f, to);
+                    Assert.Equal(0, probe.Bytes);
+                    for (int i = 0; i < d.GhostCount; i++) seen.Add(d.GhostResult(i));
+                }
+                d.Cancel();
+            }
+        Assert.Superset(new HashSet<PartEdit> { PartEdit.Done, PartEdit.Miss, PartEdit.Collides }, seen);
+    }
+
     /// <summary>A peer whose new place is taken to the millimetre stays behind, as one that would run into something does.</summary>
     [Fact]
     public void PeerStaysBehind()
