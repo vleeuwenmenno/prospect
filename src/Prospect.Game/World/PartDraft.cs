@@ -57,7 +57,7 @@ public sealed partial class PartDraft
 {
     // What the session knows of a part beyond the design. The id follows it through reordering, drags and history.
     // Up counts the steps from a group's member to the part a radial group turns about: one is its own parent.
-    private readonly record struct Link(int Id, int Group = 0, PartSymmetry Mode = default, int Ordinal = 0, int Up = 1);
+    internal readonly record struct Link(int Id, int Group = 0, PartSymmetry Mode = default, int Ordinal = 0, int Up = 1);
     private sealed record Revision(Site Site, Link[] Links, Bundle[] Loose)
     {
         internal PartTree Tree => Site.Tree;
@@ -213,6 +213,12 @@ public sealed partial class PartDraft
         Skipped = 0;
         return Commit(new(new(tree), Fresh(tree.Parts.Length), _current.Loose));
     }
+
+    // For the tests, which follow every part of a session by its id.
+    internal ReadOnlySpan<Link> Links => _current.Links;
+    internal ReadOnlySpan<PartInstance> LooseInstances(int index, int member) => _current.Loose[index].Members[member].Parts;
+    internal ReadOnlySpan<Link> LooseLinks(int index, int member) => _current.Loose[index].Members[member].Links;
+    internal ReadOnlySpan<Link> GhostLinks(int copy) => Ghost(copy).Branch.Links;
 
     private bool Has(int i) => (uint)i < Tree.Parts.Length;
 
