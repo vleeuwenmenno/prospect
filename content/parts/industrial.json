@@ -135,7 +135,11 @@
         {"min": {"x": -1000, "y": -1000, "z": 0}, "max": {"x": 1000, "y": 1000, "z": 1200}, "massShare": 6000},
         {"min": {"x": -950, "y": -950, "z": 1200}, "max": {"x": 950, "y": 950, "z": 3000}, "massShare": 4000}
       ],
-      "figures": {"mass": {"fixed": 1.6}, "thrust": {"fixed": 120.0}},
+      "fuel": "bipropellant",
+      "nozzles": [
+        {"at": {"z": 3000}}
+      ],
+      "figures": {"mass": {"fixed": 1.6}, "thrust": {"fixed": 120.0}, "burn": {"fixed": 3}, "power": {"fixed": 2}},
       "materials": {"iron": 4000, "nickel": 3000, "titanium": 2000, "copper": 1000}
     },
     {
@@ -145,7 +149,15 @@
       "size": "S",
       "nodes": [{"id": "base", "kind": "stack", "size": "S", "at": {}, "angles": {"y": 180}, "onSurface": true}],
       "boxes": [{"min": {"x": -300, "y": -300, "z": 0}, "max": {"x": 300, "y": 300, "z": 450}, "massShare": 10000}],
-      "figures": {"mass": {"fixed": 0.12}, "thrust": {"fixed": 4.0}},
+      "fuel": "bipropellant",
+      "nozzles": [
+        {"at": {"x": 300, "z": 252}, "angles": {"y": 90}},
+        {"at": {"y": 300, "z": 252}, "angles": {"x": 270}},
+        {"at": {"x": -300, "z": 252}, "angles": {"y": 270}},
+        {"at": {"y": -300, "z": 252}, "angles": {"x": 90}},
+        {"at": {"z": 450}}
+      ],
+      "figures": {"mass": {"fixed": 0.12}, "thrust": {"fixed": 4.0}, "burn": {"fixed": 0.1}, "power": {"fixed": 0.08}},
       "materials": {"iron": 4000, "nickel": 3000, "titanium": 2000, "copper": 1000}
     },
     {
@@ -164,6 +176,7 @@
           "massShare": 10000
         }
       ],
+      "fuel": "bipropellant",
       "figures": {"mass": {"fixed": 0.3, "perStep": 0.35}, "capacity": {"perStep": 2.6}},
       "materials": {"iron": 6000, "titanium": 3000, "nickel": 1000},
       "length": {"stepMm": 1000, "minSteps": 2, "maxSteps": 12}
@@ -322,7 +335,11 @@
         {"min": {"x": -2000, "y": -2000, "z": 0}, "max": {"x": 2000, "y": 2000, "z": 2200}, "massShare": 6000},
         {"min": {"x": -1900, "y": -1900, "z": 2200}, "max": {"x": 1900, "y": 1900, "z": 5800}, "massShare": 4000}
       ],
-      "figures": {"mass": {"fixed": 6.4}, "thrust": {"fixed": 480.0}},
+      "fuel": "bipropellant",
+      "nozzles": [
+        {"at": {"z": 5800}}
+      ],
+      "figures": {"mass": {"fixed": 6.4}, "thrust": {"fixed": 480.0}, "burn": {"fixed": 12}, "power": {"fixed": 8}},
       "materials": {"iron": 4000, "nickel": 3000, "titanium": 2000, "copper": 1000}
     },
     {
@@ -332,7 +349,15 @@
       "size": "M",
       "nodes": [{"id": "base", "kind": "stack", "size": "M", "at": {}, "angles": {"y": 180}, "onSurface": true}],
       "boxes": [{"min": {"x": -500, "y": -500, "z": 0}, "max": {"x": 500, "y": 500, "z": 700}, "massShare": 10000}],
-      "figures": {"mass": {"fixed": 0.48}, "thrust": {"fixed": 16.0}},
+      "fuel": "bipropellant",
+      "nozzles": [
+        {"at": {"x": 500, "z": 392}, "angles": {"y": 90}},
+        {"at": {"y": 500, "z": 392}, "angles": {"x": 270}},
+        {"at": {"x": -500, "z": 392}, "angles": {"y": 270}},
+        {"at": {"y": -500, "z": 392}, "angles": {"x": 90}},
+        {"at": {"z": 700}}
+      ],
+      "figures": {"mass": {"fixed": 0.48}, "thrust": {"fixed": 16.0}, "burn": {"fixed": 0.4}, "power": {"fixed": 0.32}},
       "materials": {"iron": 4000, "nickel": 3000, "titanium": 2000, "copper": 1000}
     },
     {
@@ -351,6 +376,7 @@
           "massShare": 10000
         }
       ],
+      "fuel": "bipropellant",
       "figures": {"mass": {"fixed": 1.2, "perStep": 1.4}, "capacity": {"perStep": 10.4}},
       "materials": {"iron": 6000, "titanium": 3000, "nickel": 1000},
       "length": {"stepMm": 1000, "minSteps": 2, "maxSteps": 12}
@@ -413,7 +439,7 @@
       "module": {"external": true},
       "nodes": [{"id": "base", "kind": "stack", "size": "S", "at": {}, "angles": {"y": 180}, "onSurface": true}],
       "boxes": [{"min": {"x": -600, "y": -680, "z": 0}, "max": {"x": 600, "y": 680, "z": 1220}, "massShare": 10000}],
-      "figures": {"mass": {"fixed": 1.4}},
+      "figures": {"mass": {"fixed": 1.4}, "generation": {"fixed": 10}},
       "materials": {"iron": 4000, "nickel": 2000, "titanium": 1000, "copper": 3000}
     },
     {
@@ -424,7 +450,7 @@
       "module": {"external": true},
       "nodes": [{"id": "base", "kind": "stack", "size": "S", "at": {}, "angles": {"y": 180}, "onSurface": true}],
       "boxes": [{"min": {"x": -600, "y": -680, "z": 0}, "max": {"x": 600, "y": 680, "z": 1120}, "massShare": 10000}],
-      "figures": {"mass": {"fixed": 1.2}},
+      "figures": {"mass": {"fixed": 1.2}, "storage": {"fixed": 100}},
       "materials": {"iron": 4000, "nickel": 2000, "titanium": 1000, "copper": 3000}
     },
     {
@@ -435,7 +461,7 @@
       "module": {"external": true},
       "nodes": [{"id": "base", "kind": "stack", "size": "S", "at": {}, "angles": {"y": 180}, "onSurface": true}],
       "boxes": [{"min": {"x": -600, "y": -680, "z": 0}, "max": {"x": 600, "y": 680, "z": 1220}, "massShare": 10000}],
-      "figures": {"mass": {"fixed": 1}},
+      "figures": {"mass": {"fixed": 1}, "torque": {"fixed": 80}, "power": {"fixed": 1}},
       "materials": {"iron": 4000, "nickel": 2000, "titanium": 1000, "copper": 3000}
     },
     {
@@ -468,7 +494,7 @@
       "module": {"external": true},
       "nodes": [{"id": "base", "kind": "stack", "size": "M", "at": {}, "angles": {"y": 180}, "onSurface": true}],
       "boxes": [{"min": {"x": -1200, "y": -1360, "z": 0}, "max": {"x": 1200, "y": 1360, "z": 2440}, "massShare": 10000}],
-      "figures": {"mass": {"fixed": 5.6}},
+      "figures": {"mass": {"fixed": 5.6}, "generation": {"fixed": 40}},
       "materials": {"iron": 4000, "nickel": 2000, "titanium": 1000, "copper": 3000}
     },
     {
@@ -479,7 +505,7 @@
       "module": {"external": true},
       "nodes": [{"id": "base", "kind": "stack", "size": "M", "at": {}, "angles": {"y": 180}, "onSurface": true}],
       "boxes": [{"min": {"x": -1200, "y": -1360, "z": 0}, "max": {"x": 1200, "y": 1360, "z": 2240}, "massShare": 10000}],
-      "figures": {"mass": {"fixed": 4.8}},
+      "figures": {"mass": {"fixed": 4.8}, "storage": {"fixed": 400}},
       "materials": {"iron": 4000, "nickel": 2000, "titanium": 1000, "copper": 3000}
     },
     {
@@ -490,7 +516,7 @@
       "module": {"external": true},
       "nodes": [{"id": "base", "kind": "stack", "size": "M", "at": {}, "angles": {"y": 180}, "onSurface": true}],
       "boxes": [{"min": {"x": -1200, "y": -1360, "z": 0}, "max": {"x": 1200, "y": 1360, "z": 2440}, "massShare": 10000}],
-      "figures": {"mass": {"fixed": 4}},
+      "figures": {"mass": {"fixed": 4}, "torque": {"fixed": 320}, "power": {"fixed": 4}},
       "materials": {"iron": 4000, "nickel": 2000, "titanium": 1000, "copper": 3000}
     },
     {

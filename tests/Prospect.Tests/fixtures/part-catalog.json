@@ -111,7 +111,7 @@
       "boxes": [
         {"min": {"x": -1000, "y": -1000}, "max": {"x": 1000, "y": 1000, "z": 1000}, "massShare": 10000}
       ],
-      "figures": {"mass": {"fixed": 2}},
+      "figures": {"mass": {"fixed": 2}, "storage": {"fixed": 100}},
       "materials": {"iron": 8000, "nickel": 2000},
       "module": {"external": true}
     },
@@ -137,7 +137,7 @@
       "boxes": [
         {"min": {"x": -2000, "y": -2000}, "max": {"x": 2000, "y": 2000, "z": 1000}, "massShare": 10000}
       ],
-      "figures": {"mass": {"fixed": 2}},
+      "figures": {"mass": {"fixed": 2}, "storage": {"fixed": 400}},
       "materials": {"iron": 8000, "nickel": 2000},
       "module": {"external": true}
     },
@@ -167,7 +167,7 @@
       "boxes": [
         {"min": {"x": -4000, "y": -4000}, "max": {"x": 4000, "y": 4000, "z": 1000}, "massShare": 10000}
       ],
-      "figures": {"mass": {"fixed": 2}},
+      "figures": {"mass": {"fixed": 2}, "storage": {"fixed": 1600}},
       "materials": {"iron": 8000, "nickel": 2000},
       "module": {"external": true}
     },
@@ -179,7 +179,7 @@
       "boxes": [
         {"min": {"x": -1000, "y": -1000}, "max": {"x": 1000, "y": 1000, "z": 1000}, "massShare": 10000}
       ],
-      "figures": {"mass": {"fixed": 2}},
+      "figures": {"mass": {"fixed": 2}, "torque": {"fixed": 80}, "power": {"fixed": 1}},
       "materials": {"iron": 8000, "nickel": 2000},
       "module": {"external": false}
     }

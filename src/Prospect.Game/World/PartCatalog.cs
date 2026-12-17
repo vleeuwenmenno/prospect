@@ -47,12 +47,21 @@ public readonly record struct PartModule(bool External);
 /// <summary>A procedural part stretches in whole steps between inclusive limits.</summary>
 public readonly record struct PartLength(int StepMm, int MinSteps, int MaxSteps);
 
+/// <summary>An independently throttled outlet. Local +Z is the exhaust direction.</summary>
+[method: JsonConstructor]
+public readonly record struct PartNozzle(PartPoint At, PartAngles Angles = default);
+
 /// <summary>One variant at one supported size. Each size has explicit geometry and figures.</summary>
 public sealed record PartDefinition(string Id, string Role, string Variant, string Size,
     ImmutableArray<PartNode> Nodes, ImmutableArray<PartCollider> Boxes,
     ImmutableDictionary<string, PartFigure> Figures, ImmutableDictionary<string, int> Materials,
-    PartLength? Length = null, PartModule? Module = null)
+    PartLength? Length = null, PartModule? Module = null, string? Fuel = null,
+    ImmutableArray<PartNozzle> Nozzles = default)
 {
+    internal FuelKind Propellant => Fuel is null
+        ? Role == "tank" ? FuelKind.Bipropellant : FuelKind.None
+        : Fuels.Parse(Fuel, Id);
+
     internal bool Allows(int steps) => Length is { } l ? steps >= l.MinSteps && steps <= l.MaxSteps : steps == 0;
 
     internal int Index(string? id)
@@ -195,17 +204,31 @@ public sealed class PartCatalog
             size.Fits.Any(f => p.Nodes.Count(n => n.Kind == PartJoin.Slot && n.Size == f.Key) != f.Value)))
             throw new InvalidDataException($"Wrong slot count for {p.Id}.");
 
+        bool drive = p.Role is "engine" or "thruster";
+        if (drive == p.Nozzles.IsDefaultOrEmpty || p.Fuel != null && !drive && p.Role != "tank" ||
+            drive && (p.Nozzles.Length > PartDrives.Limit || p.Nozzles.Any(n => !n.Angles.Valid || n.At.End && p.Length == null)))
+            throw new InvalidDataException($"Invalid outlets or fuel for {p.Id}.");
+        var fuel = p.Propellant;
+
         // All anchors and figures are affine in length, so both endpoints bound every allowed expansion.
         foreach (int steps in new[] { p.Length?.MinSteps ?? 0, p.Length?.MaxSteps ?? 0 })
         {
             var part = p.Resolve(steps);
+            if (drive)
+                foreach (var nozzle in p.Nozzles) _ = nozzle.At.Expand(part.LengthMm);
             // Individual masses must fit flight's range. This also leaves room for the full
             // tree's moments and the torque solve in double precision at any admitted extent.
             if (part.Figure("mass") is < float.Epsilon or > float.MaxValue ||
-                p.Role == "tank" && part.Figure("capacity") is < float.Epsilon or > float.MaxValue ||
+                p.Role == "tank" && part.Figure("capacity") is < float.Epsilon or > float.MaxValue / 1000d ||
+                drive && (!Rated("thrust") || !Rated("power") ||
+                    (fuel == FuelKind.None ? part.Figure("burn") != 0 : !Rated("burn"))) ||
+                p.Role == "gyro" && (!Rated("torque") || !Rated("power")) ||
+                p.Role == "battery" && !Rated("storage") || p.Role == "reactor" && !Rated("generation") ||
                 p.Figures.Any(f => string.IsNullOrWhiteSpace(f.Key) ||
                 !double.IsFinite(part.Figure(f.Key)) || (p.Length is null && f.Value.PerStep != 0)))
                 throw new InvalidDataException($"Invalid figures for {p.Id}.");
+            // Even a tree full of the same module must fit the single-precision flow totals.
+            bool Rated(string name) => part.Figure(name) is >= float.Epsilon and <= float.MaxValue / 65536d;
             // Expanding every node here catches an overflowing offset even on an unused face.
             for (int i = 0; i < p.Nodes.Length; i++) _ = part.Node(i);
             for (int i = 0; i < p.Boxes.Length; i++)
