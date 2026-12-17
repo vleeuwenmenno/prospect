@@ -142,7 +142,8 @@ internal sealed class PartFlight
             && (Asked(push.X, plus.X, minus.X) || Asked(push.Y, plus.Y, minus.Y) || Asked(push.Z, plus.Z, minus.Z));
         if (boost) _allocator.Prepare(_drives, Mass.Center, _alive, held, gyro, _rules.BoostThrustMultiplier);
         SpeedLimit = _rules.SpeedPerRootAcceleration * Math.Sqrt(strongest) * (boost ? _rules.BoostSpeedMultiplier : 1);
-        bool powered = Energy > 0 || generated > gyroPower;
+        // Whether the idle loads leave anything for the jets this tick.
+        bool powered = Energy + (generated - gyroPower) * Dt > 0;
         if (damp && powered) Settle(push);
         if (computerOff) _allocator.Direct(_drives, push, turn);
         else if (Mass.Mass > 0) Steer(push, turn, gyro, damp, powered || gyro > 0);
@@ -240,7 +241,8 @@ internal sealed class PartFlight
             Turn(turn.Y, Spin.Y, p.Y, n.Y, inertia.YY), Turn(turn.Z, Spin.Z, p.Z, n.Z, inertia.ZZ));
         var torque = Multiply(inertia, alpha) + Cross(Spin, Multiply(inertia, Spin));
         _allocator.Solve(force, torque);
-        if (push != default || !damp) return;
+        // A turn the player asks for comes first, also where it pushes the ship along a drift nothing can brake.
+        if (push != default || turn != default || !damp) return;
 
         // Each axis brakes as hard as it can, so together they may not point against the drift, and a ship that
         // can only half obey might answer with a push along it. It then brakes straight against the whole drift, as
@@ -261,11 +263,10 @@ internal sealed class PartFlight
         Weakest(force.Z, v.Z);
         var straight = v * (-share * Mass.Mass / Dt);
         _allocator.Solve(straight, torque);
-        // Killing a spin with jets can push the ship along. A turn the player asks for may do that, and so may the
-        // end of a spin no wheel can take, once the ship is nearly at rest. Otherwise the jets brake and leave the
-        // spin to the wheels. The wheels can always meet that part of the order, so the jets give the best answer to
+        // Killing a spin with jets can push the ship along. The end of a spin no wheel can take may do that, once
+        // the ship is nearly at rest. Otherwise the jets brake and leave the spin to the wheels. The wheels can always meet that part of the order, so the jets give the best answer to
         // a force straight against the drift, which never adds speed.
-        if (turn != default || gyro == 0 && v.Length < SlowDrift || !Quickens()) return;
+        if (gyro == 0 && v.Length < SlowDrift || !Quickens()) return;
         _allocator.Solve(straight, Clip(torque, gyro));
     }
 

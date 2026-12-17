@@ -23,7 +23,7 @@ public sealed class PartFlightTests
 
     // Give the industrial parts a symmetric test stand with room for an arbitrary row of engines.
     private static PartDrives Stand(int count = 2, double gyro = 200, int offset = 0, bool varied = false,
-        bool generator = true, bool electric = false, bool reverse = false)
+        bool generator = true, bool electric = false, bool reverse = false, bool opposed = false)
     {
         var json = JsonNode.Parse(Industrial)!;
         json["limits"]!["maxParts"] = 256;
@@ -56,7 +56,7 @@ public sealed class PartFlightTests
         for (int i = 0; i < count; i++)
         {
             int x = count == 1 ? 1000 : (2 * i - count + 1) * (count > 2 ? 500 : 1000) + (count % 2 == 1 ? 10 : 0);
-            Add("engine", x, varied ? new(i * 13 % 360, i * 47 % 360) : reverse ? new(Y: 180) : default);
+            Add("engine", x, varied ? new(i * 13 % 360, i * 47 % 360) : reverse || opposed && i % 2 == 1 ? new(Y: 180) : default);
         }
         Part("reactor")["figures"]!["mass"]!["fixed"] = 1.2;
         Assert.True(PartRules.TryCreate(PartCatalog.Load(json.ToJsonString()), parts.ToArray(), out var tree, out var error), error);
@@ -422,6 +422,70 @@ public sealed class PartFlightTests
         var off = Turning(10);
         off.Step(new() { Dampeners = true }, computerOff: true);
         Assert.InRange(off.Spin.Y, .99 * tiny, 1.01 * tiny);
+    }
+
+    private static Double3 Solved(PartDrives layout, PartAllocator allocator, Double3 force, Double3 torque = default)
+    {
+        allocator.Prepare(layout, default, [ulong.MaxValue], [0, 0, 0, 100], 0, 1);
+        allocator.Solve(force, torque);
+        return allocator.Push();
+    }
+
+    [Fact]
+    public void AVanishingOrderLightsNothing()
+    {
+        // Squares of such orders underflow. One NaN throttle would spread to the whole state of the hull.
+        foreach (bool opposed in new[] { false, true })
+        {
+            var layout = Stand(4, gyro: 0, opposed: opposed);
+            var allocator = new PartAllocator(layout.Jets.Length);
+            for (int power = -320; power < -15; power++)
+                foreach (double sign in new[] { 2.44, -2.44 })
+                {
+                    double order = sign * Math.Pow(10, power);
+                    foreach (bool turn in new[] { false, true })
+                    {
+                        Solved(layout, allocator, turn ? default : new(0, 0, order), turn ? new(0, order, 0) : default);
+                        Assert.False(allocator.Throttles.AsSpan().ContainsAnyExcept(0d));
+                    }
+                }
+        }
+    }
+
+    [Fact]
+    public void AnOrderNoJetCanAnswerLeavesTheOthersAlone()
+    {
+        // Engines that push fore and aft only, and a push to the side asked of them.
+        var layout = Stand(4, gyro: 0, opposed: true);
+        var allocator = new PartAllocator(layout.Jets.Length);
+        foreach (double order in new[] { -180d, -40, 100, 230 })
+        {
+            var best = Solved(layout, allocator, new(0, 0, order));
+            foreach (double beyond in new[] { 1e5, 5e7, 1e9, 1e11 })
+                Assert.InRange((Solved(layout, allocator, new(beyond, 0, order)) - best).Length, 0, .01);
+        }
+    }
+
+    [Fact]
+    public void NoOrderClearsTheLastOne()
+    {
+        var layout = Stand(gyro: 0);
+        var allocator = new PartAllocator(layout.Jets.Length);
+        Assert.NotEqual(default, Solved(layout, allocator, new(0, 0, -240)));
+        allocator.Solve(default, default);
+        Assert.Equal(default, allocator.Push());
+    }
+
+    [Fact]
+    public void TheLastOfTheChargeSettlesNothing()
+    {
+        // The wheel's idle draw takes more than is left, so neither it nor a jet works in this tick.
+        var (drift, spin) = (new Double3(0, 0, 5e-5), new Double3(0, PartFlight.RestSpin * .5, 0));
+        var ship = new PartFlight(Stand(generator: false), Rules) { Energy = .005, Velocity = drift, Spin = spin };
+        ship.Step(new() { Dampeners = true });
+        Assert.Equal(0, ship.Energy);
+        Assert.InRange(ship.Velocity.Z, .99 * drift.Z, 1.01 * drift.Z);
+        Assert.InRange(ship.Spin.Y, .99 * spin.Y, 1.01 * spin.Y);
     }
 
     [Fact]

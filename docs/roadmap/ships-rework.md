@@ -331,7 +331,8 @@ Coming to rest:
 
 - The dampeners brake each axis as hard as it can. If that would add speed, they brake straight against the drift.
 - If that adds speed too, the jets only brake and the wheels alone take the spin.
-- So with a working gyro they never add speed. Without one they may, below 1 cm/s, to end a spin.
+- A turn key comes first: while one is held, turning may add to a drift.
+- So with a working gyro and no turn key they never add speed. Without one they may, below 1 cm/s, to end a spin.
 - Spin under 1e-5 rad/s goes to exactly zero, only with power, a jet or wheel against it, and no key held.
 
 Power, loss and replay:
@@ -356,6 +357,7 @@ Known limits:
 
 - A ship without a gyro whose jets cannot brake without turning it may never come to rest.
   Of 400 random ships, 48 still moved after a minute. None of them had a gyro.
+- A jet a million times weaker than the ship's strongest gets too little throttle. No catalogue part comes near that.
 
 ## Decided: the tree, bays and cost
 

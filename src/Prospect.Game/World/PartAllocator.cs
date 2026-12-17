@@ -17,8 +17,12 @@ internal sealed class PartAllocator(int count)
     // rounding once a whole Newton step met no stop, when no further step can win anything.
     private const double Tolerance = 1e-9, Rounding = 1000;
 
-    // A throttle this near a stop is at it.
+    // A throttle this near a stop is at it. Near the lower one it is a share of the order beside the strongest jet:
+    // a small order is all small throttles, and shutting some of them would spoil the balance of the rest.
     private const double Closed = 1e-8;
+
+    // An order below this, beside the strongest jet, is none. Squares of much smaller ones underflow.
+    private const double Least = 1e-12;
 
     private const int Rows = 6;
 
@@ -106,9 +110,11 @@ internal sealed class PartAllocator(int count)
     // A second order in one tick starts from zero too: the first one's prices proved a slower start.
     internal void Solve(Double3 force, Double3 torque)
     {
-        if (force == default && torque == default) return;
+        Array.Clear(Throttles);
+        Steps = 0;
         _wanted = torque;
-        double strongest = 0;
+        if (force == default && torque == default) return;
+        double strongest = 0, reach = 0;
         for (int i = 0; i < _columns.Length; i++)
         {
             ref var c = ref _columns[i];
@@ -118,6 +124,7 @@ internal sealed class PartAllocator(int count)
             (c.Force0, c.Force1, c.Force2) = (c.Force.X / c.Size, c.Force.Y / c.Size, c.Force.Z / c.Size);
             (c.Torque0, c.Torque1, c.Torque2) = (t.X / c.Size, t.Y / c.Size, t.Z / c.Size);
             strongest = Math.Max(strongest, c.Size);
+            reach += c.Size;
         }
         if (strongest == 0) return;
         for (int i = 0; i < _columns.Length; i++) _columns[i].Size /= strongest;
@@ -125,9 +132,11 @@ internal sealed class PartAllocator(int count)
         double unit = 1 / strongest, limit = _limit * _weight * unit;
         Span<double> order = [force.X * unit, force.Y * unit, force.Z * unit,
             torque.X * _weight * unit, torque.Y * _weight * unit, torque.Z * _weight * unit];
-        double enough = 0;
-        foreach (double row in order) enough = Math.Max(enough, Math.Abs(row));
-        enough *= Tolerance;
+        double largest = 0;
+        foreach (double row in order) largest = Math.Max(largest, Math.Abs(row));
+        if (largest < Least) return;
+        // Orders far beyond what the ship can give must not excuse a miss in what it can.
+        double enough = Math.Min(largest, reach * unit + limit) * Tolerance;
 
         Span<double> price = stackalloc double[Rows];
         Span<double> owed = stackalloc double[Rows];
@@ -164,13 +173,14 @@ internal sealed class PartAllocator(int count)
             if (!Advance(price, step, owed, limit, out whole)) break;
         }
 
+        double shut = Closed * Math.Min(1, largest);
         for (int i = 0; i < _columns.Length; i++)
         {
             ref readonly var c = ref _columns[i];
             if (c.Size == 0) continue;
             // Rounding in the prices must neither crack a shut valve nor hold a full one short.
             var u = c.Dot(price);
-            Throttles[i] = u < Closed ? 0 : u > 1 - Closed ? 1 : u;
+            Throttles[i] = u < shut ? 0 : u > 1 - Closed ? 1 : u;
         }
     }
 
@@ -272,7 +282,7 @@ internal sealed class PartAllocator(int count)
 
     // Moves the prices to the least point along the step. The slope there only rises: steadily between the jets'
     // stops, by a jump where a wheel's price changes sign. So the least point is found exactly by halving the list
-    // of those places. "Whole" says the step went all the way and met none of them. False when rounding leaves
+    // of those places. "Whole" says the step went all the way, no further, and met none of them. False when rounding leaves
     // nothing to gain.
     private bool Advance(Span<double> price, ReadOnlySpan<double> step, ReadOnlySpan<double> owed, double limit,
         out bool whole)
@@ -325,6 +335,7 @@ internal sealed class PartAllocator(int count)
             if (!past && slope + jump >= 0)
             {
                 // The wheel comes to rest inside its limit, at a price of exactly zero.
+                whole = false;
                 for (int k = 0; k < Rows; k++)
                     price[k] = k >= 3 && price[k] * step[k] < 0 && -price[k] / step[k] == cut ? 0 : price[k] + cut * step[k];
                 return true;
@@ -338,6 +349,7 @@ internal sealed class PartAllocator(int count)
             cut = _bends[count / 2].Along;
         }
         double distance = -at / Math.Max(bend, least);
+        whole &= distance < 1 + 1e-6;
         for (int k = 0; k < Rows; k++) price[k] += distance * step[k];
         return true;
     }

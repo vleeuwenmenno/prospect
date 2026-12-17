@@ -261,7 +261,7 @@ public sealed class PartSteeringTests
             var ship = new PartFlight(layout, PartFlightTests.Rules);
             if (!gyro) ship.Lose(Wheel(layout));
             for (int i = 0; i < 120; i++) ship.Step(key with { Dampeners = true });
-            Assert.True(ship.Velocity.Length > 0);
+            Assert.True(ship.Velocity.Length + ship.Spin.Length > 0);
             int ticks = 0;
             while (ship.Velocity != default || ship.Spin != default)
             {
@@ -332,6 +332,54 @@ public sealed class PartSteeringTests
             ship.Step(new() { Pitch = 127 }, computerOff: true);
             Assert.Equal(0, ship.Throttles[engine]);
         }
+    }
+
+    private static (Double3 Force, Double3 Torque) Solved(PartDrives layout, PartFlight ship, PartAllocator allocator,
+        double gyro, Double3 force, Double3 torque)
+    {
+        allocator.Prepare(layout, ship.Mass.Center, ship.Alive, [0, 0, 0, 100], gyro, 1);
+        allocator.Solve(force, torque);
+        Span<double> burn = stackalloc double[4];
+        allocator.Deliver(layout, 1, burn, out var given, out var moment);
+        return (given, moment);
+    }
+
+    [Fact]
+    public void ASmallOrderGetsTheSameAnswerAsALargeOne()
+    {
+        var layout = Lopsided(3, 18);
+        var ship = new PartFlight(layout, PartFlightTests.Rules);
+        var allocator = new PartAllocator(layout.Jets.Length);
+        var (force, torque) = (new Double3(.5, -.3, .4), new Double3(.6, -.2, .9));
+        var (large, turn) = Solved(layout, ship, allocator, 0, force, torque);
+        Assert.InRange((large - force).Length, 0, 1e-6);
+        Assert.InRange((turn - torque).Length, 0, 1e-6);
+        foreach (double scale in new[] { 1e-3, 1e-5, 1e-7 })
+        {
+            var (given, moment) = Solved(layout, ship, allocator, 0, force * scale, torque * scale);
+            Assert.InRange((given * (1 / scale) - force).Length, 0, 1e-3);
+            Assert.InRange((moment * (1 / scale) - torque).Length, 0, 1e-3);
+        }
+    }
+
+    [Fact]
+    public void ATurnKeyTurnsADriftingShipThatCannotBrake()
+    {
+        // Only the two engines are left. Turning with one of them adds to the drift, and the key still comes first.
+        var layout = Hauler(8);
+        PartFlight Drifting()
+        {
+            var ship = new PartFlight(layout, PartFlightTests.Rules) { Velocity = new(0, 0, -50) };
+            foreach (var jet in layout.Jets)
+                if (jet.Thrust != 120) ship.Lose(jet.Owner);
+            ship.Lose(Wheel(layout));
+            return ship;
+        }
+        var (damped, free) = (Drifting(), Drifting());
+        damped.Step(new() { Yaw = -127, Dampeners = true });
+        free.Step(new() { Yaw = -127 });
+        Assert.True(free.Spin.Y > 0);
+        Assert.InRange(damped.Spin.Y / free.Spin.Y, .9, 1.1);
     }
 
     [Fact]
