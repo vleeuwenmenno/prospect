@@ -131,7 +131,7 @@ public sealed partial class PartDraft
     {
         internal required Bundle Own;
         internal required PartSymmetry Mode;
-        internal required int Up;
+        internal int Up => Regroups ? Own.Up : 1;
         internal required PartAngles Angles;
         internal required string? Face;
         // The joint attitude at which the wanted face and angles give the attitude the branch was taken up in.
@@ -139,7 +139,7 @@ public sealed partial class PartDraft
         internal Placement[] Copies = [], Plan = [];
         internal int Planned;
         // The members that came along move as themselves until the player asks for another symmetry.
-        internal bool Regroups => Own.Members.Length > 1 && Mode == Own.Mode && Up == Own.Up;
+        internal bool Regroups => Own.Members.Length > 1 && Mode == Own.Mode;
     }
 
     private Drag? _held;
@@ -193,7 +193,6 @@ public sealed partial class PartDraft
         {
             Own = own with { Members = Array.ConvertAll(own.Members, m => m.Twin()) },
             Mode = own.Mode,
-            Up = own.Up,
             Angles = own.Angles,
             Face = face,
             Home = root.Poses[0].Unmate(own.Angles, Socket(root, face))
@@ -250,8 +249,8 @@ public sealed partial class PartDraft
     public PartSymmetry HeldSymmetry => _held?.Mode ?? default;
 
     /// <summary>
-    /// Place what is held with another symmetry, or none. The copies are then made from the leading branch, and the
-    /// members that came along are gone, unless the player goes back to the group's own setting.
+    /// Another symmetry makes new copies from the leader. Its former peers will be parked unless the player
+    /// returns to the original setting.
     /// </summary>
     public PartEdit SetSymmetry(PartSymmetry mode)
     {
@@ -259,7 +258,6 @@ public sealed partial class PartDraft
         if (mode.Count == 0) return PartEdit.BadSymmetry;
         if (mode == _held.Mode) return PartEdit.Unchanged;
         _held.Mode = mode;
-        _held.Up = 1;
         Arrange();
         Repeat();
         return PartEdit.Done;
@@ -271,7 +269,10 @@ public sealed partial class PartDraft
         get => _held?.Angles ?? default;
         set
         {
-            if (_held != null) _held.Angles = value.Turned();
+            var angles = value.Turned();
+            if (_held == null || _held.Angles == angles) return;
+            _held.Angles = angles;
+            Repeat();
         }
     }
 
@@ -286,6 +287,7 @@ public sealed partial class PartDraft
         int i = root.Resolved[0].Definition.Index(face);
         if (i < 0 || !root.Free(i)) return PartEdit.UnknownNode;
         _held.Face = face;
+        Repeat();
         return PartEdit.Done;
     }
 
@@ -293,14 +295,11 @@ public sealed partial class PartDraft
     public string? CycleFace()
     {
         if (_held == null) return null;
-        bool on = _previous.Parent >= 0 && _previous.Join.Using != null && !Alien(_previous.Result);
-        var node = default(PartNode);
-        if (on)
-        {
-            var parent = Tree.Resolved[_previous.Parent];
-            node = parent.Node(parent.Definition.Index(_previous.Join.On));
-        }
-        return _held.Face = NextFace(_held.Own.Members[0], on ? _previous.Join.Using : _held.Face, node);
+        var node = _previous.Join.Using != null && !Alien(_previous.Result) ? PreviousNode() : default;
+        var from = node.Id != null ? _previous.Join.Using : _held.Face;
+        _held.Face = NextFace(_held.Own.Members[0], from, node);
+        Repeat();
+        return _held.Face;
     }
 
     private static string? NextFace(Branch branch, string? from, in PartNode node)
@@ -331,8 +330,12 @@ public sealed partial class PartDraft
         int id = Catalog.Index(type, root.Size);
         if (id < 0) return PartEdit.UnknownPart;
         var def = Catalog.Parts[id];
-        return def.Role != _held.Own.Members[0].Resolved[0].Definition.Role ? PartEdit.WrongRole :
-            !def.Allows(root.Steps) ? PartEdit.BadLength : Reshape(p => p with { Type = type });
+        if (def.Role != _held.Own.Members[0].Resolved[0].Definition.Role) return PartEdit.WrongRole;
+        if (def.Handed && (_held.Mode.Plane != MirrorAxes.None || _held.Own.Mode.Plane != MirrorAxes.None))
+            return PartEdit.BadSymmetry;
+        foreach (var member in _held.Own.Members)
+            if (!def.Allows(member.Parts[0].Steps)) return PartEdit.BadLength;
+        return Reshape(p => p with { Type = type });
     }
 
     private PartEdit Reshape(Func<PartInstance, PartInstance> change)
@@ -389,10 +392,19 @@ public sealed partial class PartDraft
 
     private PartSnap _previous = new(PartEdit.Miss, -1, default, default, default);
 
+    private PartNode PreviousNode()
+    {
+        if (!Has(_previous.Parent)) return default;
+        var parent = Tree.Resolved[_previous.Parent];
+        int index = parent.Definition.Index(_previous.Join.On);
+        return index < 0 ? default : parent.Node(index);
+    }
+
     // What is held has changed under a pointer that has not moved.
     private void Repeat()
     {
-        if (_previous.Parent >= 0) Check(_previous.Parent, _previous.Join);
+        var node = PreviousNode();
+        if (node.Id != null) Check(_previous.Parent, Wanted(node, _previous.Join.U, _previous.Join.V));
         else Plan(Loosely(_previous.Pose.Origin));
     }
 
@@ -406,8 +418,8 @@ public sealed partial class PartDraft
 
     private static bool Same(in PartPose a, in PartPose b) => SamePoint(a.Origin, b.Origin) && Near(a.Z, b.Z);
 
-    // The one place copies are worked out: what Snap and Check show is what Drop commits. A copy on the leading joint,
-    // or in the leading part's own place by another joint, is no copy. The others get a pose and a result of their own, or the leading branch's refusal.
+    // Snap, Check and Drop use the same plan. A new copy on the leading joint or in the leading part's
+    // own place is no copy. A real peer there needs a pose for parking and a refusal of its own.
     private PartSnap Plan(PartSnap lead)
     {
         var held = _held!;
@@ -437,16 +449,18 @@ public sealed partial class PartDraft
             Transform transform = new(held.Mode, axis < 0 ? held.Own.Axis : Tree.Poses[axis], i);
             var joint = transform.Pose(lead.Joint);
             var desired = transform.Pose(lead.Pose);
-            if (Same(joint, lead.Joint) || Same(desired, lead.Pose)) continue;
+            bool coincides = Same(joint, lead.Joint) || Same(desired, lead.Pose);
+            if (coincides && !copy.Real) continue;
             held.Plan[held.Planned++] = copy;
-            copy.Result = !placing ? lead.Result : copy.Possible ? PartEdit.Miss : PartEdit.BadSymmetry;
+            copy.Join = default;
+            copy.Result = !placing ? lead.Result : coincides ? PartEdit.Taken : copy.Possible ? PartEdit.Miss : PartEdit.BadSymmetry;
             if (copy.Result == PartEdit.Miss && placing) Find(copy, on, joint, desired, lead.Join.Using, axis, parts, boxes);
             if (copy.Result == PartEdit.Done)
             {
                 for (int j = 0; j < held.Planned - 1; j++)
                     if (held.Plan[j].Result == PartEdit.Done && copy.Branch.Meets(held.Plan[j].Branch)) copy.Result = PartEdit.Collides;
             }
-            else if (copy.Result is PartEdit.Miss or PartEdit.BadSymmetry || !placing) copy.Branch.Place(desired);
+            else if (copy.Join.On == null) copy.Branch.Place(desired);
             if (copy.Result != PartEdit.Done) continue;
             parts += copy.Branch.Parts.Length;
             boxes += copy.Branch.Solids.Length;
@@ -493,7 +507,8 @@ public sealed partial class PartDraft
 
     /// <summary>
     /// Place what is held, with the copies Check shows for this join. Copies that do not fit are counted in Skipped;
-    /// those that came off the ship are parked where they were wanted.
+    /// those that came off the ship are parked where they were wanted. Like Check, even a refused Drop
+    /// moves the ghosts to the requested joint.
     /// </summary>
     public PartEdit Drop(int parent, PartAttachment join)
     {
@@ -508,16 +523,19 @@ public sealed partial class PartDraft
         for (int i = 0; i < held.Planned; i++)
         {
             var copy = held.Plan[i];
-            if (copy.Result != PartEdit.Done)
-            {
-                skipped++;
-                if (copy.Real) loose.Add(Alone(copy, held));
-                continue;
-            }
+            if (copy.Result != PartEdit.Done) { skipped++; continue; }
             int at = parts.Count;
             foreach (var p in copy.Branch.Parts)
                 parts.Add(p.Parent < 0 ? p with { Parent = copy.Parent, Join = copy.Join } : p with { Parent = at + p.Parent });
             links.AddRange(placed[i - skipped]);
+        }
+        // Only a real member with a place of its own leaves the hand for the ship.
+        foreach (var peer in held.Own.Members.Skip(1))
+        {
+            var copy = Array.Find(held.Copies, c => c.Branch == peer);
+            if (copy?.Result == PartEdit.Done) continue;
+            loose.Add(Alone(peer, held.Own.Mode, lead.Join, copy?.Join ?? default));
+            if (copy == null) skipped++;
         }
         // All of the plan or nothing. Only a catalogue whose file size binds before its part count ends here.
         if (Build(parts, links, loose.Count == LooseCount ? _current.Loose : loose.ToArray()) is not { } next) return PartEdit.Limit;
@@ -526,16 +544,16 @@ public sealed partial class PartDraft
         return Commit(next);
     }
 
-    private static Bundle Alone(Placement copy, Drag held)
+    private Bundle Alone(Branch branch, PartSymmetry mode, PartAttachment lead, PartAttachment join)
     {
-        var a = held.Angles;
-        var branch = Settled([copy.Branch])[0];
-        return new([branch], default, 1, PartPose.Frame(default, default),
-            held.Mode.Plane == MirrorAxes.None ? a : new PartAngles(a.X).Turned(y: -a.Y, z: -a.Z), copy.Join.Using ?? held.Face);
+        var a = lead.Angles;
+        if (mode.Plane != MirrorAxes.None) a = new PartAngles(a.X).Turned(y: -a.Y, z: -a.Z);
+        return new(Settled([branch]), default, 1, PartPose.Frame(default, default),
+            join.On == null ? a : join.Angles, join.On == null ? lead.Using : join.Using);
     }
 
     // Twins for the workspace, with only the groups that are whole among them.
-    private static Branch[] Settled(Branch[] branches)
+    private Branch[] Settled(Branch[] branches, PartPose axis = default)
     {
         List<int> parents = [];
         foreach (var b in branches)
@@ -543,7 +561,8 @@ public sealed partial class PartDraft
             int at = parents.Count;
             foreach (var p in b.Parts) parents.Add(p.Parent < 0 ? -1 : at + p.Parent);
         }
-        var links = Settle(parents.ToArray(), branches.SelectMany(b => b.Links).ToArray()).AsSpan();
+        var links = Settle(parents.ToArray(), branches.SelectMany(b => b.Links).ToArray(),
+            branches.SelectMany(b => b.Poses).ToArray(), axis).AsSpan();
         var result = new Branch[branches.Length];
         for (int i = 0; i < result.Length; i++)
         {
@@ -562,12 +581,18 @@ public sealed partial class PartDraft
     {
         if (_held is not { } held) return PartEdit.Empty;
         Skipped = 0;
-        var members = Settled(held.Plan.Take(held.Planned).Where(c => c.Real).Select(c => c.Branch).ToArray());
-        bool group = members.Length > 1;
-        return Commit(_current with
-        {
-            Loose = [.. _current.Loose, new(members, group ? held.Mode : default, group ? held.Up : 1, held.Own.Axis, held.Angles, held.Face)]
-        });
+        var own = held.Own;
+        var axis = Has(_previous.Parent) ? Tree.Poses[Ancestor(_previous.Parent, own.Up - 1)] : own.Axis;
+        var lead = own.Members[0];
+        // With another mode active the original peers have no ghosts. Park them around the leader as before.
+        if (!held.Regroups)
+            foreach (var peer in own.Members.Skip(1))
+            {
+                int ordinal = (peer.Links[0].Ordinal - lead.Links[0].Ordinal + own.Mode.Count) % own.Mode.Count;
+                peer.Place(new Transform(own.Mode, axis, ordinal).Pose(lead.Poses[0]));
+            }
+        var bundle = own with { Members = Settled(own.Members, axis), Axis = axis, Angles = held.Angles, Face = held.Face };
+        return Commit(_current with { Loose = [.. _current.Loose, bundle] });
     }
 
     /// <summary>Number of parked assemblies. Draw these translucent.</summary>
@@ -608,7 +633,7 @@ public sealed partial class PartDraft
         if (result != PartEdit.Done) return result;
         result = SetSymmetry(symmetry);
         if (result is PartEdit.Done or PartEdit.Unchanged) result = Drop(parent, join);
-        if (Holding) Cancel();
+        if (result is not (PartEdit.Done or PartEdit.Unchanged)) Cancel();
         return result;
     }
 }

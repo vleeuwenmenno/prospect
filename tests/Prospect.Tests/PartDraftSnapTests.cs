@@ -127,4 +127,19 @@ public sealed class PartDraftSnapTests
 
     private static PartEdit Beside(PartDraft d, Vector3 from, float aside) =>
         d.Snap(from, new Vector3(aside, 0, -1), 0.03f, default).Result;
+
+    /// <summary>An occupied slot only claims modules matching its class.</summary>
+    [Fact]
+    public void OccupiedBay()
+    {
+        var d = Draft("M", ("serviceBay", "M", 0));
+        Done(d.Attach(1, new("S1"), "reactor", "S"));
+        Done(d.Hold("engine", "M"));
+        Assert.Equal(PartEdit.WrongKind, d.Check(1, new("S1")).Result);
+        Assert.Equal("tail", d.Snap(new(-0.64f, 6, 3.8f), new(0, -1, 0.05f), 0.5f, default).Join.On);
+        d.Cancel();
+        Done(d.Hold("reactor", "M"));
+        var snap = d.Snap(new(-0.64f, 10, 2), -Vector3.UnitY, 0.05f, default);
+        Assert.Equal((PartEdit.BayFull, "M1"), (snap.Result, snap.Join.On));
+    }
 }

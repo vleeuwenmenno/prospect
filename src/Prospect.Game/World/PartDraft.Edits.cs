@@ -57,7 +57,7 @@ public sealed partial class PartDraft
         _current = shown;
         if (result is not (PartEdit.Done or PartEdit.Unchanged)) return result;
         Skipped = skipped;
-        Show(next);
+        Show(Settled(next));
         return result;
     }
 
@@ -119,7 +119,8 @@ public sealed partial class PartDraft
             var parts = new List<PartInstance>(Tree.Parts.ToArray());
             foreach (var (index, part) in changes) parts[index] = part;
             if (parts.SequenceEqual(Tree.Parts.ToArray())) return PartEdit.Unchanged;
-            if (moves && parts.Count(p => Joint(p, lead)) > 1) return PartEdit.Taken;
+            // A peer which stayed behind on the last pass may now occupy any of the moving joints.
+            if (moves && changes.Any(c => parts.Count(p => Joint(p, c.Part)) > 1)) return PartEdit.Taken;
             if (Build(parts, [.. _current.Links], _current.Loose) is not { } built) return PartEdit.Limit;
             int blocked = -1;
             bool clash = false;

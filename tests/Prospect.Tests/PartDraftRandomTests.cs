@@ -63,22 +63,24 @@ public sealed class PartDraftRandomTests
     private static void Linked(PartDraft d)
     {
         HashSet<int> seen = [];
-        Group(d.Links.ToArray(), Array.ConvertAll(d.Tree.Parts.ToArray(), p => p.Parent), seen);
+        Group(d.Links.ToArray(), Array.ConvertAll(d.Tree.Parts.ToArray(), p => p.Parent), d.Tree.Poses.ToArray(), null, seen);
         for (int i = 0; i < d.LooseCount; i++)
         {
             List<Link> links = [];
             List<int> parents = [];
+            List<PartPose> poses = [];
             for (int m = 0; m < d.LooseMembers(i); m++)
             {
                 int at = parents.Count;
                 links.AddRange(d.LooseLinks(i, m));
+                poses.AddRange(d.LoosePoses(i, m));
                 foreach (var p in d.LooseInstances(i, m)) parents.Add(p.Parent < 0 ? -1 : at + p.Parent);
             }
-            Group([.. links], [.. parents], seen);
+            Group([.. links], [.. parents], [.. poses], d.LooseAxis(i), seen);
         }
     }
 
-    private static void Group(Link[] links, int[] parents, HashSet<int> seen)
+    private static void Group(Link[] links, int[] parents, PartPose[] poses, PartPose? parked, HashSet<int> seen)
     {
         foreach (var single in links.Where(l => l.Group == 0)) Assert.Equal(new Link(single.Id), single);
         foreach (var group in links.Index().Where(l => l.Item.Group != 0).GroupBy(l => l.Item.Group))
@@ -89,10 +91,40 @@ public sealed class PartDraftRandomTests
             Assert.All(group, l => Assert.Equal((first.Mode, first.Up), (l.Item.Mode, l.Item.Up)));
             Assert.Equal(group.Count(), group.Select(l => l.Item.Ordinal).Distinct().Count());
             Assert.All(group, l => Assert.InRange(l.Item.Ordinal, 0, first.Mode.Count - 1));
+            var axis = default(PartPose);
+            if (first.Mode.Radial != 0)
+            {
+                int root = Assert.Single(group.Select(member =>
+                {
+                    int i = member.Index;
+                    for (int up = 0; up < first.Up && i >= 0; up++) i = parents[i];
+                    return i;
+                }).Distinct());
+                Assert.True(root >= 0 || parked.HasValue);
+                axis = root < 0 ? parked!.Value : poses[root];
+            }
+            Assert.Contains(group, a => group.All(b => a == b || Across(poses[a.Index], poses[b.Index], axis,
+                first.Mode, b.Item.Ordinal - a.Item.Ordinal)));
             foreach (var (i, _) in group)
                 for (int up = parents[i]; up >= 0; up = parents[up])
                     Assert.True(links[up].Group != group.Key, "A member is inside another's branch.");
         }
+    }
+
+    // Check the actual pose independently of the editor. Rotate around the shared axis by Rodrigues' formula.
+    private static bool Across(PartPose a, PartPose b, PartPose axis, PartSymmetry mode, int steps)
+    {
+        Double3 Turn(Double3 v)
+        {
+            if (mode.Plane == MirrorAxes.X) return v with { X = -v.X };
+            if (mode.Plane == MirrorAxes.Y) return v with { Y = -v.Y };
+            if (mode.Plane == MirrorAxes.Z) return v with { Z = -v.Z };
+            var z = axis.Z;
+            double angle = Math.Tau * steps / mode.Radial, dot = v.X * z.X + v.Y * z.Y + v.Z * z.Z;
+            return v * Math.Cos(angle) + PartPose.Cross(z, v) * Math.Sin(angle) + z * (dot * (1 - Math.Cos(angle)));
+        }
+        var origin = axis.Origin + Turn(a.Origin - axis.Origin);
+        return (origin - b.Origin).Length <= 0.00087 && (Turn(a.Z) - b.Z).Length < 1e-5 && (Turn(a.Y) - b.Y).Length < 1e-5;
     }
 
     // No two parts in one place, whatever edit put them there. A bay holds its modules and a tilted foot bites its pad.
@@ -183,7 +215,9 @@ public sealed class PartDraftRandomTests
     public void Build(bool shipped, int seed)
     {
         int more = int.TryParse(Environment.GetEnvironmentVariable("PROSPECT_DRAFT_SEEDS"), CultureInfo.InvariantCulture, out int n) ? n : 1;
-        for (int i = 0; i < more; i++)
+        // A failing seed is replayed alone by starting at its hundred.
+        int from = int.TryParse(Environment.GetEnvironmentVariable("PROSPECT_DRAFT_FROM"), CultureInfo.InvariantCulture, out n) ? n : 0;
+        for (int i = from; i < from + more; i++)
             try { new Run(Start(shipped), seed + i * 100).Go(400); }
             catch (Exception e) when (more > 1) { throw new InvalidOperationException($"Seed {seed + i * 100}", e); }
     }
@@ -365,6 +399,7 @@ public sealed class PartDraftRandomTests
         {
             var types = d.Tree.Catalog.Parts;
             int action = _random.Next(10);
+            int roots = 0;
             PartEdit result;
             if (action < 5)
             {
@@ -377,10 +412,27 @@ public sealed class PartDraftRandomTests
                 }
                 while (result == PartEdit.Done && d.FreeNodes(_nodes) == 0 && !Chance(5));
             }
-            else if (action < 9 && !(action == 8 && d.LooseCount > 0)) result = d.Grab(Peer());
-            else if (action == 8) result = d.TakeLoose(_random.Next(d.LooseCount));
+            else if (action < 9 && !(action == 8 && d.LooseCount > 0))
+            {
+                int i = Peer();
+                if ((uint)i < d.Count)
+                {
+                    int group = d.Links[i].Group;
+                    roots = group == 0 ? 1 : d.Links.ToArray().Count(l => l.Group == group);
+                }
+                result = d.Grab(i);
+            }
+            else if (action == 8)
+            {
+                int index = _random.Next(d.LooseCount);
+                roots = d.LooseMembers(index);
+                result = d.TakeLoose(index);
+            }
             else if ((result = d.Copy(Peer())) == PartEdit.Done) result = d.Paste();
             if (result != PartEdit.Done) return result;
+            var own = d.HeldSymmetry;
+            var taken = ids.Except(Ids(d)).ToHashSet();
+            Assert.True(d.GhostCount >= roots);
             if (Chance(d.HeldSymmetry == default ? 70 : 20)) d.SetSymmetry(Mode());
             if (Chance(40)) d.HeldAngles = Turn();
             if (Chance(20)) d.CycleFace();
@@ -403,10 +455,20 @@ public sealed class PartDraftRandomTests
                 Ghosts(snap);
             }
 
-            var rest = Ids(d);
-            for (int i = 0; i < d.GhostCount; i++)
-                foreach (var link in d.GhostLinks(i))
-                    if (ids.Contains(link.Id)) rest.Add(link.Id);
+            // Change the plan without moving the pointer, including a return to a nested radial group.
+            if (Chance(20)) d.HeldAngles = Turn();
+            if (Chance(10)) d.CycleFace();
+            if (Chance(10)) d.ReplaceHeld(Any("handedtruss", "handedthruster", "truss", "thruster"));
+            if (Chance(10)) d.ResizeHeld(_random.Next(1, 6));
+            if (own != default && Chance(40))
+            {
+                d.SetSymmetry(default);
+                d.SetSymmetry(own);
+            }
+            snap = d.Preview;
+            Ghosts(snap);
+            if (own == d.HeldSymmetry)
+                Assert.True(taken.IsSubsetOf(Enumerable.Range(0, d.GhostCount).SelectMany(i => d.GhostLinks(i).ToArray()).Select(l => l.Id)));
             if (Chance(8))
             {
                 d.Cancel();
@@ -415,14 +477,19 @@ public sealed class PartDraftRandomTests
             if (Chance(5)) return d.Discard();
             if (snap.Parent < 0 || Chance(10))
             {
-                if (Chance(50)) d.Snap(space, Vector3.UnitX, 0, space with { X = 25 });
+                if (Chance(50)) d.Snap(space, Vector3.UnitX, 0, space with { X = 0 });
                 result = d.Park();
-                if (result == PartEdit.Done) Assert.True(Ids(d).IsSupersetOf(rest));
+                if (result == PartEdit.Done)
+                {
+                    Assert.True(Ids(d).IsSupersetOf(ids));
+                    Assert.Equal(Math.Max(1, roots), d.LooseMembers(d.LooseCount - 1));
+                }
                 return result;
             }
             var shown = Ship(d);
             var named = Named(d);
-            int skipped = 0, displaced = 0, real = 0;
+            int displaced = own == d.HeldSymmetry ? 0 : Math.Max(0, roots - 1);
+            int skipped = displaced, real = displaced;
             bool nested = d.GhostCount > 1 && d.GhostLinks(0).ToArray().Skip(1).Where(l => l.Group != 0).GroupBy(l => l.Group).Any(g => g.Count() > 1);
             for (int i = 0; i < d.GhostCount; i++)
             {
@@ -449,12 +516,13 @@ public sealed class PartDraftRandomTests
             _pairs += real > 1 ? 1 : 0;
             _displaced += displaced;
             _nested += nested ? 1 : 0;
+            Assert.Equal(roots, real);
             Assert.Equal(skipped, d.Skipped);
             Assert.Equal(shown.Count, d.Count);
             Assert.Equal(shown.ToHashSet(), Ship(d).ToHashSet());
             var ship = Named(d);
             Assert.All(named, p => Assert.Equal(p.Value, ship[p.Key]));
-            Assert.True(Ids(d).IsSupersetOf(rest));
+            Assert.True(Ids(d).IsSupersetOf(ids));
             return result;
         }
 
@@ -467,9 +535,11 @@ public sealed class PartDraftRandomTests
                     Assert.True(Math.Abs(pose.X.Length - 1) < 1e-6 && Math.Abs(pose.Z.Length - 1) < 1e-6, "A ghost without a pose.");
             for (int i = 1; i < d.GhostCount; i++)
             {
-                // Two that meet back to back on the plane are two.
+                // A real peer may coincide with the leader, but cannot be placed there.
+                if (d.GhostResult(i) != PartEdit.Done && d.GhostLinks(i)[0].Id != d.GhostLinks(0)[0].Id) continue;
                 var (copy, lead) = (d.GhostPoses(i)[0], d.GhostPoses()[0]);
-                Assert.True((copy.Origin - lead.Origin).Length > 0.001 || (copy.Z - lead.Z).Length > 0.001, "A copy in its original's place.");
+                // The editor's own tolerance: one that leans a hair off the mirror plane has a reflection.
+                Assert.True((copy.Origin - lead.Origin).Length > 0.00087 || (copy.Z - lead.Z).Length >= 1e-5, "A copy in its original's place.");
             }
         }
     }

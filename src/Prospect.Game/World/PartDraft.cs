@@ -143,7 +143,7 @@ public sealed partial class PartDraft
         var old = _before ?? _current;
         var a = old.Tree.Parts;
         var b = next.Tree.Parts;
-        next = next with { Links = Settle(Array.ConvertAll(b.ToArray(), p => p.Parent), next.Links) };
+        next = Settled(next);
         int first = 0, end = a.Length, last = b.Length;
         while (first < Math.Min(end, last) && a[first] == b[first] && old.Links[first] == next.Links[first]) first++;
         // Parents before the splice keep their indices. A reference into the changed run must be stored.
@@ -218,6 +218,8 @@ public sealed partial class PartDraft
     internal ReadOnlySpan<Link> Links => _current.Links;
     internal ReadOnlySpan<PartInstance> LooseInstances(int index, int member) => _current.Loose[index].Members[member].Parts;
     internal ReadOnlySpan<Link> LooseLinks(int index, int member) => _current.Loose[index].Members[member].Links;
+    internal PartPose LooseAxis(int index) => _current.Loose[index].Axis;
+    internal PartSnap Preview => _previous;
     internal ReadOnlySpan<Link> GhostLinks(int copy) => Ghost(copy).Branch.Links;
 
     private bool Has(int i) => (uint)i < Tree.Parts.Length;

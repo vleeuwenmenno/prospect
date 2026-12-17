@@ -499,4 +499,127 @@ public sealed class PartDraftHeldTests
         for (int i = 0; i < 25; i++) d.HeldAngles = d.HeldAngles.Turned(z: 15);
         Assert.Equal(new PartAngles(Z: 15), d.HeldAngles);
     }
+
+    /// <summary>The two real branches stay together even where a new mirror would make no copy.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ParkOnPlane(bool single)
+    {
+        var d = Draft(size: "M");
+        Done(d.Attach(0, Tail, "truss", "M", 2));
+        Done(d.Attach(1, new("tailPort", "nose"), "fuselage", "S", 4, PartSymmetry.Mirror()));
+        var ids = d.Links[2..].ToArray().Select(l => l.Id).ToArray();
+        Done(d.Grab(2));
+        if (single) Done(d.SetSymmetry(default));
+        d.Snap(new(0, 20, 10), -Vector3.UnitY, 0.02f, new(0, 5, 10));
+        Done(d.Park());
+        Assert.Equal(2, d.LooseMembers(0));
+        Assert.Equal(ids, new[] { d.LooseLinks(0, 0)[0].Id, d.LooseLinks(0, 1)[0].Id });
+        Done(d.TakeLoose(0));
+        Done(d.Drop(1, new("tailPort", "nose")));
+        Assert.Equal(4, d.Count);
+    }
+
+    /// <summary>A quarter turn changes the mirror plane. A turn between command planes ends the link.</summary>
+    [Fact]
+    public void TurnParent()
+    {
+        var d = Pair();
+        Done(d.Rotate(1, new(Z: 90)));
+        var before = Bytes(d);
+        Done(d.Grab(2));
+        Assert.Equal(2, d.GhostCount);
+        Assert.Equal(PartSymmetry.Mirror(MirrorAxes.Y), d.HeldSymmetry);
+        Assert.Equal(PartEdit.Unchanged, d.Drop(1, PortFore));
+        Assert.Equal(before, Bytes(d));
+        Done(d.Rotate(1, new(Z: 45)));
+        Assert.Equal(default, d.Symmetry(2));
+        Assert.Equal(default, d.Symmetry(3));
+    }
+
+    /// <summary>A failed drop previews the refusal. A bad parent cannot restrict face selection.</summary>
+    [Fact]
+    public void UnknownParent()
+    {
+        var d = Draft();
+        Done(d.Hold("fuselage", "S", 4));
+        Done(d.Check(0, Tail).Result);
+        Assert.Equal(PartEdit.UnknownPart, d.Drop(999, Tail));
+        Assert.Equal(PartEdit.UnknownPart, d.GhostResult());
+        Assert.Equal("tail", d.CycleFace());
+    }
+
+    private static PartCatalog Variant(string type, Action<JsonNode> edit)
+    {
+        var data = JsonNode.Parse(Shipped)!;
+        var parts = data["parts"]!.AsArray();
+        var alt = parts.Single(p => p!["id"]!.GetValue<string>() == type && p["size"]!.GetValue<string>() == "S")!.DeepClone();
+        alt["id"] = "alt";
+        alt["variant"] = "alt";
+        edit(alt);
+        parts.Add(alt);
+        return PartCatalog.Load(data.ToJsonString());
+    }
+
+    /// <summary>A real mirror peer needs a mirrorable replacement too.</summary>
+    [Fact]
+    public void HandedVariant()
+    {
+        var d = Draft(Variant("thruster", alt => alt["handed"] = true));
+        Done(d.Attach(0, Tail, "fuselage", "S", 4));
+        Done(d.Attach(1, PortFore, "thruster", "S", symmetry: PartSymmetry.Mirror()));
+        Done(d.Grab(2));
+        Assert.Equal(PartEdit.BadSymmetry, d.ReplaceHeld("alt"));
+        Assert.Equal(PartEdit.Unchanged, d.Drop(1, PortFore));
+    }
+
+    /// <summary>Turn keys, face, length and variant all take effect under a stationary pointer.</summary>
+    [Fact]
+    public void StationaryPointer()
+    {
+        var d = Draft(Variant("truss", alt => alt["nodes"]![0]!["id"] = "fore"));
+        Done(d.Hold("truss", "S", 2));
+        var snap = d.Snap(new(0, 0, 10), -Vector3.UnitZ, 0.05f, default);
+        Done(snap.Result);
+        d.HeldAngles = new(5, 15, 90);
+        var turned = d.GhostPoses()[0];
+        Assert.NotEqual(snap.Pose.X, turned.X);
+        Done(d.SetSymmetry(PartSymmetry.Mirror()));
+        Assert.Equal(turned, d.GhostPoses()[0]);
+        Done(d.SetFace("tail"));
+        Assert.NotEqual(turned.Z, d.GhostPoses()[0].Z);
+        Done(d.ResizeHeld(4));
+        Assert.NotEqual(turned.Z, d.GhostPoses()[0].Z);
+        Assert.Equal("nose", d.CycleFace());
+        Assert.Equal(turned, d.GhostPoses()[0]);
+        Done(d.ReplaceHeld("alt"));
+        Done(d.GhostResult());
+        Assert.Equal("fore", d.HeldFace);
+        Done(d.Drop(0, new("tail", "fore", new(Z: 90))));
+        Assert.Equal(turned, d.Tree.Poses[1]);
+    }
+
+    /// <summary>A displaced peer keeps the turn from the drop even when no turn key was pressed.</summary>
+    [Fact]
+    public void DisplacedTurn()
+    {
+        var d = Pair();
+        Done(d.Attach(1, new("starboardAft", "base"), "reactor", "S"));
+        Done(d.Grab(2));
+        Done(d.Drop(1, PortAft with { Angles = new(Z: 45) }));
+        Done(d.TakeLoose(0));
+        Assert.Equal(new PartAngles(Z: 315), d.HeldAngles);
+    }
+
+    /// <summary>A listener may start another drag when Attach finishes.</summary>
+    [Fact]
+    public void NextDrag()
+    {
+        var d = Draft();
+        d.TreeChanged += _ => Done(d.Hold("engine", "S"));
+        Done(d.Attach(0, Tail, "fuselage", "S", 4));
+        Assert.True(d.Holding);
+        Assert.Equal("engine", d.GhostParts()[0].Definition.Id);
+    }
 }

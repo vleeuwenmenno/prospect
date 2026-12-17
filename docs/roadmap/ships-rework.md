@@ -387,14 +387,14 @@ The screen sends gestures to `PartDraft`.
 - Start with a `PartTree`. Every committed ship goes through `PartRules`. Indices belong to one revision.
 - `Tree` is the attached ship, without what is held. `PartBytes` reads and writes it as bounded version 1 JSON or hashed bytes.
 - `Load` puts a saved design in the open draft as one undo step.
-- A call answers with a `PartEdit`. A refusal changes nothing.
+- A refusal leaves the ship and history alone. A refused `Drop` moves the ghosts like `Check`.
 - `TreeChanged` comes last in every call, and only for another ship.
 
 Holding a part:
 
 - `Hold`, `Paste`, `Grab` and `TakeLoose` start a drag. A grab takes the whole branch and its linked copies.
 - `Drop`, `Park`, `Discard` or `Cancel` ends it. `Discard` throws it away as one undo step.
-- `SetSymmetry`, `HeldAngles`, `SetFace`, `CycleFace`, `ResizeHeld` and `ReplaceHeld` change what is held.
+- `SetSymmetry`, `HeldAngles`, `SetFace`, `CycleFace`, `ResizeHeld` and `ReplaceHeld` update the ghosts immediately.
 - A grabbed part starts with its own symmetry, face and angles.
 - `PartAngles.Turned` adds a step about an axis, for the turn keys.
 
@@ -402,23 +402,30 @@ Ghosts:
 
 - `GhostCount`, `GhostResult`, `GhostParts` and `GhostPoses` give every copy, the leading one first.
 - Every part always has a pose: at its joint, at the joint that refuses it, or in space.
-- One plan works out the copies. `Snap` and `Check` show it, and `Drop` commits exactly that.
+- `Snap`, `Check` and `Drop` use one plan. Only the final file size check can still refuse the whole drop.
 - `FreeNodes` lists the joints open to what is held, or all open ones. It leaves the ghosts alone.
 
 Snapping:
 
 - `Snap` takes a ray, a reach in radius per metre of distance, and the pivot to float at.
 - A joint takes the part of the wanted turn it allows: a slot none, a stack the twist, a surface all.
-- Pointing into a bay's open side is pointing at its nearest slot.
+- A bay favours the nearest slot matching the module's class, even when occupied.
 - A joint in sight that fits wins, then one in sight that refuses. A hidden one is the last choice.
 
 Symmetry:
 
 - Mirror looks across a command plane. Radial looks round the parent's local Z axis for 2, 3, 4, 6 or 8 placements.
-- A group has two members or more, none inside another's branch.
-- The children of copied branches are linked too. A ring inside a branch is made again in each copy.
-- A copy that lands on its original is no copy. `Skipped` counts the others that did not fit.
-- After a turn further up the branch, mirror peers no longer match. They are then skipped, not moved.
+- A group lives on the ship or in one parked assembly. Each member has its own ordinal.
+- At least two members must share a plane or axis. None can be inside another's branch.
+- A turn can change the mirror plane. Links that no longer fit the geometry end.
+- Copied children link too. Each copy keeps its own inner rings.
+
+Keeping parts:
+
+- `Park` keeps every branch taken up together, even where two coincide.
+- `Drop` parks each real peer without a place of its own and counts it in `Skipped`.
+- Changing symmetry makes fresh copies. Returning to the original setting restores the peers and their axis.
+- A new copy on its original does not count as skipped.
 
 Editing in place:
 
@@ -431,7 +438,7 @@ Editing in place:
 
 Readouts:
 
-- `Dry` is `PartMassSums` with empty tanks. `Ores` gives raw tonnes from mass shares. `Bounds` encloses the solids.
+- `Dry` is `PartMassSums` with empty tanks. `Ores` gives raw tonnes in ore ID order. `Bounds` encloses the solids.
 - `Warnings` names missing engines, reactors and matching tanks, empty bays and bare modules that cannot run.
 - Optional catalogue fields are `fuel`, `handed` and `module.requiresBayToRun`. `module.external` still controls physical attachment.
 - `TreeChanged` supplies a frozen input for the flight evaluator. Centre of thrust and direction warnings await that connection.
