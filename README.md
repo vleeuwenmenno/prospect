@@ -803,12 +803,15 @@ Command view (the cursor is always shown):
 Part workshop (private local game, `Esc`, **Part workshop**):
 
 - Right drag orbits, middle drag pans, wheel zooms. `F` frames the selection or the whole ship.
+- `1` Move, `2` Slide, `3` Rotate, `4` Length, `5` Select.
 - Click or drag a card. Click a joint to place, empty space to park, the palette to discard.
-  Click a branch to move it, Alt-click to copy, Shift-click to repeat. Esc cancels a hold.
+  Click a branch to move it, Alt-click to copy, Shift-click to repeat. `Esc` or a right click cancels a hold.
 - `W/S`, `A/D` tilt, `Q/E` twist. Shift turns in fine steps. Space resets, `C` toggles angle snap.
-  `G` cycles the joining face. `X` changes the count and `R` switches mirror and radial.
-- Select a tool and click a part. Drag a ring to rotate, an axis to slide or the end handle to change length.
+  `G` cycles the joining face. `X` raises the symmetry count, `Shift`+`X` lowers it, `R` switches mirror and radial.
+- With Slide, Rotate or Length, click a part and drag its handle: an axis, a ring or the end.
   Right-click for variants. The shipped set has one variant per role and size.
+- In Select, Shift-click adds a part to the selection or takes it out.
+- Save asks for a name: `Enter` saves, and `Enter` again overwrites a name that is taken.
 - Ctrl with `A` selects the same type, `C/V` copies and pastes a branch, `Z/Y` undoes and redoes. Delete discards or removes.
 
 Ship editor (`B` in a ship, `Ctrl`+`B` in the drone, or the New ship dialog's `Enter`; the cursor is always shown):

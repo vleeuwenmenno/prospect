@@ -13,27 +13,19 @@ namespace Prospect.Client.Screens;
 
 internal sealed partial class ScreenHost
 {
-    private readonly ImInputString _workSearch = new(64), _workName = new(96);
+    private readonly ImInputString _workSearch = new(64);
     private readonly string[] _workKeys = new string[(int)InputAction.Count];
-    private PartStore? _partStore;
     private bool _workTip;
-    private string _workMessage = "";
-    private Task<string[]>? _listingParts;
-    private Task<PartTree?>? _readingParts;
-    private Task<DesignSaveResult>? _writingParts;
-    private string[] _files = [];
-    private string? _overwrite;
-    private string _readingName = "";
     private bool _palettePress;
 
     internal void OpenWorkshop(string? sample = null)
     {
         _sessionMenuOpen = false;
         var w = _app.World.OpenWorkshop();
-        if (_app.Designs.Store is { } store) _partStore = new(Path.Combine(store.Root, "parts"), w.Catalog);
+        if (_app.Designs.Store is { } store) w.Store = new(Path.Combine(store.Root, "parts"), w.Catalog);
         if (sample != null) w.Setup(sample);
         _workSearch.SetValue(w.Search);
-        if (_workName.ToString().Length == 0) _workName.SetValue("Prospector");
+        if (w.Name.IsEmpty) w.Rename("Prospector");
         for (int i = 0; i < _workKeys.Length; i++)
         {
             var keys = _app.Actions.Bindings((InputAction)i);
@@ -64,7 +56,12 @@ internal sealed partial class ScreenHost
         WorkshopFigures(w, new(screen.X - gap - Kit.Px(w.Look.StatsWidth), bar + 2 * gap, screen.X - gap, screen.Y - gap));
         if (dialog) ImGui.EndDisabled();
         if (w.Dialog != default) WorkshopFiles(w);
-        if (BackPressed() && !_ui.WantsTextInput && _writingParts == null && _readingParts == null) w.Back();
+        if (BackPressed()) w.Escape(_ui.WantsTextInput);
+        if (w.QuitNow)
+        {
+            w.QuitNow = false;
+            _app.Quit();
+        }
         _ui.SetPanelScale(savedScale);
         if (!w.Shown) { _tips.Withdraw(TipTriggers.WorkshopOpened); return; }
         PlanTip(world);
@@ -109,11 +106,11 @@ internal sealed partial class ScreenHost
         ImGui.SameLine(0, gap);
         if (WorkButton("Redo"u8, cell, false, d.RedoDepth > 0)) w.History(true);
         ImGui.SameLine(0, gap);
-        if (WorkButton("Save"u8, cell, false, !d.Holding && _partStore != null)) { w.Dialog = WorkshopDialog.Save; _workMessage = ""; _overwrite = null; }
+        if (WorkButton("Save"u8, cell, false, !d.Holding && w.Store != null)) w.Dialog = WorkshopDialog.Save;
         ImGui.SameLine(0, gap);
-        if (WorkButton("Load"u8, cell, false, !d.Holding)) { w.Dialog = WorkshopDialog.Load; _workMessage = ""; if (_partStore != null) _listingParts = Task.Run(_partStore.List); }
+        if (WorkButton("Load"u8, cell, false, !d.Holding)) w.Dialog = WorkshopDialog.Load;
         ImGui.SameLine(0, gap);
-        if (WorkButton("Leave"u8, cell)) { if (w.Dirty) w.Dialog = WorkshopDialog.Leave; else w.Shown = false; }
+        if (WorkButton("Leave"u8, cell)) w.Leave();
         ImGui.SetCursorScreenPos(origin + new float2(0, Kit.Px(34)));
         string Key(InputAction action) => _workKeys[(int)action];
         if (WorkButton(Kit.F($"{Key(InputAction.WorkshopSnap)}  {(w.SnapAngles ? "Snap" : "Free")}"), cell, w.SnapAngles)) w.SnapAngles = !w.SnapAngles;
@@ -125,41 +122,42 @@ internal sealed partial class ScreenHost
         if (WorkButton(Kit.F($"{Key(InputAction.WorkshopFrame)}  Frame"), cell)) w.Camera.Frame = true;
         ImGui.SameLine(0, gap);
         var at = ImGui.GetCursorScreenPos();
-        ReadOnlySpan<byte> status = d.Holding ? Kit.F($"HELD   {d.GhostParts()[0].Definition.Id}  {d.GhostParts()[0].Definition.Size}    {Key(InputAction.WorkshopFace)}  {d.HeldFace ?? "slot"}    {(w.Repeat ? "REPEAT" : "")}") :
-            w.Selected >= 0 ? Kit.F($"SELECTED   {d.Tree.Parts[w.Selected].Type}    ×{d.Selection.Count(true)}") : "EMPTY HAND"u8;
+        ReadOnlySpan<byte> status = d.Holding ? Kit.F($"HELD   {w.Look.Cards[d.GhostParts()[0].Definition.Id].Title}  {d.GhostParts()[0].Definition.Size}    {Key(InputAction.WorkshopFace)}  {d.HeldFace ?? "slot"}    {(w.Repeat ? "REPEAT" : "")}") :
+            w.Selected >= 0 ? Kit.F($"SELECTED   {w.Look.Cards[d.Tree.Parts[w.Selected].Type].Title}  {d.Tree.Parts[w.Selected].Size}    ×{d.Selection.Count(true)}") : "EMPTY HAND"u8;
         Kit.Text(ImGui.GetWindowDrawList(), _ui.SansBold, Theme.FontSmall, at, Theme.Accent, status);
-        var reason = w.Result switch
+        uint tint = Theme.TextDim;
+        ReadOnlySpan<byte> info;
+        if (w.Feedback is { } feedback)
         {
-            _ when d.Holding && w.OverPanel => "Move over the ship to attach",
-            PartEdit.Done or PartEdit.Unchanged => d.Holding ? "Fits • click to attach" : w.Tool == WorkshopTool.Move ? "Click to move   /   Alt copies   /   Shift repeats" : "Select a part and drag a handle",
-            PartEdit.Miss => w.Hover < 0 ? "Click to park in space" : "No joint here",
-            PartEdit.WrongClass => "Size mismatch",
-            PartEdit.BadLength => "Length outside range",
-            PartEdit.Collides => "Parts overlap",
-            PartEdit.Taken => "Joint occupied",
-            PartEdit.BayFull => "Bay full",
-            PartEdit.Root => "Command root stays attached",
-            PartEdit.Limit => "Ship limit reached",
-            PartEdit.BadRotation => "Joint cannot turn that way",
-            PartEdit.Outside => "Outside mounting pad",
-            PartEdit.NeedsBay => "Needs a bay",
-            PartEdit.Empty => "Select a branch first",
-            _ => "Incompatible joint"
-        };
-        var tint = w.Result is PartEdit.Done or PartEdit.Unchanged ? d.Holding ? Theme.Good : Theme.TextDim : Theme.Bad;
-        var info = Kit.F($"{reason}");
-        if (!w.OverPanel && d.Holding && w.Result == PartEdit.Done && w.RefusedCopies > 0)
-        {
-            tint = Theme.Accent;
-            info = Kit.F($"Fits   /   {w.RefusedCopies} symmetry copies blocked");
+            tint = w.FeedbackInk;
+            info = Kit.F($"{feedback}");
         }
-        else if (!d.Holding && w.Selected >= 0 && w.Handles == 0 && w.Tool is WorkshopTool.Length or WorkshopTool.Slide or WorkshopTool.Rotate)
+        else if (d.Holding && w.OverPanel) info = "Move over the ship to attach"u8;
+        else if (d.Holding && w.Result == PartEdit.Miss && w.Hover < 0) info = "Click to park in space"u8;
+        else if (!PartWorkshop.Fits(w.Result))
+        {
+            tint = Theme.Bad;
+            info = Kit.F($"{PartWorkshop.Reason(w.Result)}");
+        }
+        else if (d.Holding)
+        {
+            int blocked = w.RefusedCopies;
+            tint = blocked > 0 ? Theme.Accent : Theme.Good;
+            info = blocked > 0 ? Kit.F($"Fits   /   {blocked} symmetry {(blocked == 1 ? "copy" : "copies")} blocked") : "Fits • click to attach"u8;
+        }
+        else if (w.Selected >= 0 && w.Handles == 0 && w.Tool is WorkshopTool.Length or WorkshopTool.Slide or WorkshopTool.Rotate)
             info = w.Tool switch
             {
                 WorkshopTool.Length => "Choose a part with adjustable length"u8,
                 WorkshopTool.Slide => "Choose a surface attachment"u8,
                 _ => "Choose a stack or surface attachment"u8
             };
+        else info = w.Tool switch
+        {
+            WorkshopTool.Move => "Click to move   /   Alt copies   /   Shift repeats"u8,
+            WorkshopTool.Select => "Click to select   /   Shift adds or removes"u8,
+            _ => "Select a part and drag a handle"u8
+        };
         Kit.Text(ImGui.GetWindowDrawList(), _ui.Sans, Theme.FontSmall, at + new float2(0, Kit.Px(16)), tint, info);
         EndEditorPanel();
     }
@@ -168,6 +166,13 @@ internal sealed partial class ScreenHost
     {
         if (ImGui.InputTextWithHint("##worksearch"u8, "Search parts"u8, search.Buffer, ImGuiInputTextFlags.NoUndoRedo))
         { search.EvaluateLength(); w.Search = search.ToString().Trim(); }
+    }
+
+    // The caret stays in the field while nothing else is used. Enter saves as the button does, and once more overwrites.
+    internal static void WorkshopName(PartWorkshop w, float width)
+    {
+        if (!ImGui.IsAnyItemActive()) ImGui.SetKeyboardFocusHere();
+        if (Kit.TextField("DESIGN NAME"u8, "##workname"u8, w.Name, width / Kit.Scale, ImGuiInputTextFlags.NoUndoRedo)) w.Save(w.Name.ToString());
     }
 
     private void WorkshopPalette(PartWorkshop w, HudRect rect)
@@ -202,7 +207,8 @@ internal sealed partial class ScreenHost
         for (int i = 0; i < parts.Length; i++)
         {
             var p = parts[i];
-            if (p.Role == "cockpit" || !groups[w.Group].Matches(p, w.Search)) continue;
+            var card = w.Look.Cards[p.Id];
+            if (!w.Look.Shows(p, w.Group, w.Search)) continue;
             bool seen = false;
             for (int j = 0; j < i; j++) if (parts[j].Id == p.Id) seen = true;
             if (seen) continue;
@@ -232,31 +238,16 @@ internal sealed partial class ScreenHost
             bool click = ImGui.InvisibleButton("##part"u8, new(x - start.X, size.Y));
             Card(w, p, click, shift);
             Kit.ChamferOutline(draw, start, end, Kit.Color(ImGui.IsItemHovered() ? Theme.Accent : Theme.Line), Kit.Px(5));
-            var title = p.Id switch
-            {
-                "tailCap" => "Tail cap",
-                "serviceBay" => "Service bay",
-                "ftl" => "FTL drive",
-                "cockpit" => "Cockpit",
-                "thruster" => "Thruster",
-                "tank" => "Tank",
-                "shield" => "Shield",
-                "fuselage" => "Fuselage",
-                "adapter" => "Adapter",
-                "engine" => "Engine",
-                "gyro" => "Gyro",
-                "truss" => "Truss",
-                "battery" => "Battery",
-                "reactor" => "Reactor",
-                _ => p.Id
-            };
-            Kit.Text(draw, _ui.SansBold, Theme.FontBody, start + new float2(Kit.Px(8), Kit.Px(7)), Theme.Text, Kit.F($"{title}"));
+            Kit.Text(draw, _ui.SansBold, Theme.FontBody, start + new float2(Kit.Px(8), Kit.Px(7)), Theme.Text, Kit.F($"{card.Title}"));
             var mass = p.Figures["mass"];
             var steps = p.Length?.MinSteps ?? 0;
-            string stat = p.Figures.ContainsKey("thrust") ? "thrust" : p.Figures.ContainsKey("capacity") ? "capacity" : p.Figures.ContainsKey("generation") ? "generation" : "";
-            p.Figures.TryGetValue(stat, out var value);
-            var info = stat != "" ? Kit.F($"{stat} {value.Fixed + steps * value.PerStep:0.##}") : Kit.F($"{p.Variant}");
-            Kit.Text(draw, _ui.Mono, Theme.FontCaption, start + new float2(Kit.Px(8), Kit.Px(35)), Theme.TextDim, Kit.F($"{p.Size}  {mass.Fixed + steps * mass.PerStep:0.##} t   {info}"));
+            var info = Kit.F($"{p.Variant}");
+            if (card.Figure is { } stat)
+            {
+                var value = p.Figures[stat];
+                info = Kit.F($"{stat} {value.Fixed + steps * value.PerStep:0.##} {card.Unit}");
+            }
+            Kit.ClippedText(draw, _ui.Mono, Theme.FontCaption, start + new float2(Kit.Px(8), Kit.Px(35)), Theme.TextDim, Kit.F($"{p.Size}  {mass.Fixed + steps * mass.PerStep:0.##} t   {info}"), width - Kit.Px(12));
             ImGui.PopID();
             ImGui.SetCursorScreenPos(new(start.X, end.Y + gap));
         }
@@ -285,7 +276,7 @@ internal sealed partial class ScreenHost
 
     private void WorkshopFigures(PartWorkshop w, HudRect rect)
     {
-        BeginEditorPanel("##workfigures"u8, "##workstats"u8, rect);
+        BeginEditorPanel("##workfigures"u8, "##workstats"u8, rect, scroll: true);
         var d = w.Draft;
         Kit.Caption("WORKSHOP"u8, Theme.Accent);
         Kit.Body("Part ships cannot fly yet"u8);
@@ -302,19 +293,7 @@ internal sealed partial class ScreenHost
         Kit.Caption("RAW ORE"u8, Theme.Info);
         foreach (var ore in w.Ores) Kit.Body(Kit.F($"{ore.Key}   {ore.Value:0.##} t"));
         Kit.Space(14);
-        Kit.Caption("WARNINGS"u8, Theme.Accent);
         float width = ImGui.GetContentRegionAvail().X;
-        if (d.Warnings.IsEmpty) Kit.Body("None"u8);
-        int id = 0;
-        foreach (var warn in d.Warnings)
-        {
-            ImGui.PushID(id++);
-            var text = warn.Kind switch { PartWarningKind.NoEngine => "No engine", PartWarningKind.NoPower => "No reactor", PartWarningKind.NoTank => "Missing tank", PartWarningKind.EmptyBay => "Empty bay", _ => "Module needs bay" };
-            if (warn.Part < 0) Kit.Body(Kit.F($"{text} {warn.Fuel}"));
-            else if (WorkButton(Kit.F($"{text}   #{warn.Part + 1}"), width, false, !d.Holding)) { w.Select(warn.Part); w.Tool = WorkshopTool.Select; w.Camera.Frame = true; }
-            ImGui.PopID();
-        }
-        Kit.Space(14);
         Kit.Caption("HAND"u8, Theme.Info);
         if (d.Holding)
         {
@@ -323,9 +302,9 @@ internal sealed partial class ScreenHost
             var held = d.GhostParts()[0];
             if (held.Definition.Length != null)
             {
-                if (WorkButton("Shorter"u8, width * .46f)) w.Result = d.ResizeHeld(held.Steps - 1);
+                if (WorkButton("Shorter"u8, width * .46f)) w.ResizeHeld(held.Steps - 1);
                 ImGui.SameLine();
-                if (WorkButton("Longer"u8, width * .46f)) w.Result = d.ResizeHeld(held.Steps + 1);
+                if (WorkButton("Longer"u8, width * .46f)) w.ResizeHeld(held.Steps + 1);
             }
         }
         string K(InputAction a) => _workKeys[(int)a];
@@ -334,6 +313,17 @@ internal sealed partial class ScreenHost
         Kit.Caption("Right drag  Orbit"u8, Theme.TextDim);
         Kit.Caption("Middle drag  Pan"u8, Theme.TextDim);
         Kit.Caption("Right click  Variants"u8, Theme.TextDim);
+        Kit.Space(14);
+        Kit.Caption("WARNINGS"u8, Theme.Accent);
+        if (d.Warnings.IsEmpty) Kit.Body("None"u8);
+        foreach (var kind in PartWorkshop.WarningKinds)
+        {
+            var (count, next) = w.WarningGroup(kind);
+            if (count == 0) continue;
+            var text = kind switch { PartWarningKind.NoEngine => "No engine", PartWarningKind.NoPower => "No reactor", PartWarningKind.NoTank => "Missing tank", PartWarningKind.EmptyBay => "Empty bay", _ => "Module needs bay" };
+            if (next < 0) Kit.Body(Kit.F($"{text}"));
+            else if (WorkButton(Kit.F($"{text}   ×{count}"), width, false, !d.Holding && !w.Dragging)) w.FocusWarning(next);
+        }
         EndEditorPanel();
     }
 
@@ -343,32 +333,19 @@ internal sealed partial class ScreenHost
         var corner = (_ui.DisplaySize - size) * .5f;
         BeginEditorPanel("##workdialog"u8, "##workdialogbody"u8, new(corner.X, corner.Y, corner.X + size.X, corner.Y + size.Y));
         float width = ImGui.GetContentRegionAvail().X;
-        if (_listingParts is { IsCompleted: true } list) { _files = list.IsCompletedSuccessfully ? list.Result : []; _listingParts = null; }
-        if (_writingParts is { IsCompleted: true } write)
+        if (WorkButton("Back"u8, Kit.Px(80))) w.Back();
+        Kit.Space(8);
+        if (w.Saving) Kit.Body("Saving…"u8);
+        else if (w.Reading) Kit.Body("Reading…"u8);
+        else
         {
-            _writingParts = null;
-            if (write.IsCompletedSuccessfully && write.Result.Status == DesignSaveStatus.Saved) { w.Saved = w.Draft.Tree; w.Dialog = default; }
-            else if (write.IsCompletedSuccessfully && write.Result.Status == DesignSaveStatus.Exists) _overwrite = _workName.ToString();
-            else _workMessage = write.IsCompletedSuccessfully ? write.Result.Message : "Save failed";
-        }
-        if (_readingParts is { IsCompleted: true } read)
-        {
-            _readingParts = null;
-            if (read.IsCompletedSuccessfully && read.Result is { } tree) { w.Load(tree); _workName.SetValue(_readingName); }
-            else _workMessage = "Cannot read this design.";
-        }
-        if (_writingParts != null || _readingParts != null) Kit.Body("Working…"u8);
-        else if (w.Dialog != default)
-        {
-            if (WorkButton("Back"u8, Kit.Px(80))) w.Back();
-            Kit.Space(8);
             switch (w.Dialog)
             {
                 case WorkshopDialog.Leave:
-                    Kit.Heading("Discard changes?"u8);
-                    Kit.Body("Loose parts will also be lost."u8);
+                    Kit.Heading(w.Quit ? "Discard changes and quit?"u8 : "Discard changes?"u8);
+                    if (w.Draft.LooseCount > 0) Kit.Body("Loose parts will also be lost."u8);
                     Kit.Space(12);
-                    if (Kit.Button("Discard"u8, ButtonKind.Primary, 160)) { w.Discard(); if (w.Quit) _app.Quit(); }
+                    if (Kit.Button("Discard"u8, ButtonKind.Primary, 160)) w.Discard();
                     break;
                 case WorkshopDialog.Variants:
                     Kit.Caption("SWAP VARIANT"u8, Theme.Accent);
@@ -384,42 +361,36 @@ internal sealed partial class ScreenHost
                     if (WorkButton("Select all of this type"u8, width)) { w.Draft.SelectType(w.Selected); w.Dialog = default; w.Tool = WorkshopTool.Select; }
                     break;
                 case WorkshopDialog.Save:
-                    if (Kit.TextField("DESIGN NAME"u8, "##workname"u8, _workName, width / Kit.Scale)) _overwrite = null;
+                    WorkshopName(w, width);
                     Kit.Space(8);
-                    if (WorkButton(_overwrite != null ? "Confirm overwrite"u8 : "Save design"u8, width))
-                    {
-                        string name = _workName.ToString();
-                        bool replace = _overwrite == name;
-                        var saved = w.Draft.Tree;
-                        _writingParts = Task.Run(() => _partStore!.Save(name, saved, replace));
-                    }
+                    bool taken = w.Taken != null && w.Name.ValueSpan.Trim((byte)' ').SequenceEqual(Kit.F($"{w.Taken}"));
+                    if (taken) Kit.Body("That name is taken. Save again to overwrite it."u8, Theme.Accent);
+                    if (WorkButton(taken ? "Overwrite"u8 : "Save design"u8, width)) w.Save(w.Name.ToString());
                     if (w.Draft.LooseCount > 0) Kit.Body("Loose parts are excluded."u8);
                     break;
                 case WorkshopDialog.Load:
                     Kit.Heading("Load design"u8);
                     Kit.Caption("Ctrl+Z restores the previous ship"u8, Theme.TextDim);
                     Kit.Space(8);
-                    if (WorkButton("Prospector   /   example"u8, width)) { w.Load(w.Example); _workName.SetValue("Prospector"); }
+                    if (WorkButton("Prospector   /   example"u8, width)) { w.Load(w.Example); w.Rename("Prospector"); }
                     foreach (var root in w.Catalog.Parts)
                         if (root.Role == "cockpit" && WorkButton(Kit.F($"New ship   /   {root.Size} cockpit"), width)
                           && PartRules.TryCreate(w.Catalog, [new(root.Id, root.Size)], out var fresh, out _))
                         {
-                            w.Result = w.Draft.Load(fresh!);
-                            _workName.SetValue("Untitled");
-                            w.Dialog = default;
-                            w.Select(-1);
-                            w.Camera.Frame = true;
+                            w.Load(fresh!, saved: false);
+                            w.Rename("Untitled");
                         }
-                    if (_listingParts != null) Kit.Body("Reading folder…"u8);
-                    else for (int i = 0; i < _files.Length; i++)
+                    if (w.Listing) Kit.Body("Reading folder…"u8);
+                    else for (int i = 0; i < w.Files.Length; i++)
                     {
+                        // A file may be called anything, so its name is drawn and never an item's id.
                         ImGui.PushID(i);
-                        if (WorkButton(Kit.F($"{_files[i]}"), width)) { string file = _files[i]; _readingName = Path.GetFileNameWithoutExtension(file); _readingParts = Task.Run(() => _partStore!.Read(file)); }
+                        if (EditorPalette.HandBack(EditorButton("##file"u8, Kit.F($"{w.Files[i].Title}"), new(width, Kit.Px(26)), true))) w.Read(w.Files[i].File);
                         ImGui.PopID();
                     }
                     break;
             }
-            if (_workMessage.Length > 0) Kit.Body(Kit.F($"{_workMessage}"), Theme.Bad);
+            if (w.Message.Length > 0) Kit.Body(Kit.F($"{w.Message}"), Theme.Bad);
         }
         EndEditorPanel();
     }

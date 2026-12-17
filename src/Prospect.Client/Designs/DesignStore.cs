@@ -265,7 +265,8 @@ internal sealed class DesignStore
         try
         {
             var info = new FileInfo(path);
-            if (!info.Exists || info.LinkTarget is not null || (info.Attributes & FileAttributes.ReparsePoint) != 0)
+            // A pipe, a socket or a device has no length, and opening one can wait for ever. No design is empty.
+            if (!info.Exists || info.LinkTarget is not null || (info.Attributes & FileAttributes.ReparsePoint) != 0 || info.Length <= 0)
             {
                 problem = "That file is not a design.";
                 return null;

@@ -5,7 +5,8 @@ namespace Prospect.Client.Designs;
 // Called on workers. Names live in the directory, so files round-trip through the ordinary part importer.
 internal sealed class PartStore(string root, PartCatalog catalog)
 {
-    internal string[] List() => DesignStore.Files(root).Select(path => Path.GetFileName(path)).ToArray();
+    internal (string File, string Title)[] List() => DesignStore.Files(root)
+        .Select(path => (Path.GetFileName(path), DesignStore.Shown(Path.GetFileNameWithoutExtension(path)))).ToArray();
 
     internal DesignSaveResult Save(string name, PartTree tree, bool overwrite)
     {

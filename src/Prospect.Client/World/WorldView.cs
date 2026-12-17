@@ -491,7 +491,9 @@ internal sealed partial class WorldView
     {
         var w = Workshop ??= new();
         _scene?.PrepareShipParts(_jobs, w.Catalog, ShipPartLook.Current);
-        _workshopShown = w.Shown = true;
+        // A session that ended under the workshop leaves its dialog and its drag behind.
+        w.Reopen();
+        _workshopShown = true;
         w.Camera.Frame = true;
         SetMode(ViewMode.Pilot);
         return w;
@@ -509,7 +511,8 @@ internal sealed partial class WorldView
     /// <summary>
     /// Whether an interface window is under the pointer this frame, whoever holds the button: set by the frame
     /// loop from <see cref="Input.PointerRouter.PointerOverWindow"/> before <see cref="Update"/>. The editor reads it
-    /// only while the pointer carries something, to tell a drop on the ship from a drop on a panel.
+    /// only while the pointer carries something, to tell a drop on the ship from a drop on a panel. The part workshop
+    /// always does: nothing is pointed at through a panel.
     /// </summary>
     public bool PointerOverPanel { get; set; }
 

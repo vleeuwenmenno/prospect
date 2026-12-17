@@ -28,8 +28,15 @@ How the two Controls screens and the remap work. Rules for changing them are in 
 ## Part workshop
 
 The Ship editor tab includes the workshop controls. Their scope is `Workshop`.
-Flight keys are idle here. The search and name fields keep their own typing.
-Mouse gestures, Shift for fine turns or repeated placement, Alt for a copy and Ctrl chords are fixed.
+Flight keys are idle here. One held while you leave does nothing until you let it go.
+The search and name fields keep their own typing. In Save, Enter saves and Escape closes.
+`1` to `5` pick a tool. `X` steps the symmetry count up, with Shift down.
+Mouse gestures, Alt for a copy and Ctrl chords are fixed. So is Shift:
+
+- Move: places again and again.
+- Select: adds to the selection or takes from it.
+- Turn keys, rings: fine steps.
+
 See the [workshop controls](../README.md#controls).
 
 ## Limits

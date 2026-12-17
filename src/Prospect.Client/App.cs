@@ -1127,10 +1127,9 @@ internal sealed class App : IDisposable
             if (_window.ShouldClose)
             {
                 _window.ShouldClose = false;
-                if (World.Workshop is { Shown: true, Dirty: true } workshop)
+                if (World.Workshop?.Close() == true)
                 {
-                    workshop.Quit = true;
-                    workshop.Dialog = WorkshopDialog.Leave;
+                    // The workshop asks its own question and quits through the screen.
                 }
                 else if (ScreenHost.CloseAsksFirst(World.Editor))
                     _screens.ExpectQuitOnDiscard();

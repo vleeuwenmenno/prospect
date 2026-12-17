@@ -698,6 +698,10 @@ scenario run with `Run`, `Start` and `Stop`. `TEST_ENV` in the Makefile keeps co
   `PartWorkshop` drives `PartDraft` and emits poses for `ShipPartRenderer`. `JointOf` supplies the frame for handles.
   `Screens.Workshop.cs` uses `content/visuals/part_editor.json`. Keep the workshop out of flight, wire and world saves.
   `PartStore` uses the design folder's `parts` subfolder and `PartBytes`. Tests: `PartWorkshopTests`, `FrameOrderTests`.
+  Saves, loads and the window's close request are in `PartWorkshop.Files.cs`: work on workers, taken by `Follow` in
+  `Update`. Nothing may wait for a disk, and `Quit` ends with its dialog (the `Dialog` setter).
+  `Radial` and `Copies` read the held group's mode. Only `Symmetry` may write the player's own setting.
+  What an action did goes through `Tell` and stays for `feedbackSeconds`; `Result` is the aim's answer each frame.
 
 - **The ship editor:** the limits are in `EditorRules`, `content/net/editor.json` and `docs/hosting.md`;
   change all three. A design reaches the catalogue only through `DesignBytes.Decode` on a worker, the catalogue

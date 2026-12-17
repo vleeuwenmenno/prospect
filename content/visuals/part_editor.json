@@ -6,6 +6,23 @@
   "minimumWidth": 920, "minimumHeight": 500,
   "paletteWidth": 246, "statsWidth": 214, "barHeight": 90, "cardHeight": 62,
   "markScale": 0.6, "looseTint": [0.27, 0.75, 1.0],
+  "feedbackSeconds": 2.5,
+  "cards": {
+    "cockpit": {"title":"Cockpit"},
+    "adapter": {"title":"Adapter"},
+    "fuselage": {"title":"Fuselage"},
+    "truss": {"title":"Truss"},
+    "tailCap": {"title":"Tail cap"},
+    "serviceBay": {"title":"Service bay"},
+    "engine": {"title":"Engine","figure":"thrust","unit":"kN/jet"},
+    "thruster": {"title":"Thruster","figure":"thrust","unit":"kN/jet"},
+    "tank": {"title":"Tank","figure":"capacity","unit":"t"},
+    "reactor": {"title":"Reactor","figure":"generation","unit":"MW"},
+    "battery": {"title":"Battery","figure":"storage","unit":"MJ"},
+    "ftl": {"title":"FTL drive"},
+    "gyro": {"title":"Gyro","figure":"torque","unit":"kN·m"},
+    "shield": {"title":"Shield"}
+  },
   "groups": [
     {"title":"All parts","icon":"grid","roles":[]},
     {"title":"Structure","icon":"cube","roles":["cockpit","fuselage","truss","adapter","tailCap","serviceBay"]},

@@ -3,6 +3,7 @@ using Brutal.GlfwApi;
 using Brutal.Numerics;
 using Prospect.Client.Input;
 using Prospect.Client.Render;
+using Prospect.Client.Ui;
 using Prospect.Engine.IO;
 using Prospect.Game.World;
 
@@ -14,14 +15,13 @@ internal enum WorkshopDialog { None, Save, Load, Leave, Variants }
 internal sealed partial class PartWorkshop
 {
     internal readonly PartCatalog Catalog = PartShowcase.LoadCatalog();
-    internal readonly WorkshopLook Look = WorkshopLook.Load();
+    internal readonly WorkshopLook Look;
     internal readonly WorkshopCamera Camera;
     internal PartDraft Draft;
     internal readonly PartTree Example;
     internal PartTree Saved;
     internal WorkshopTool Tool;
-    internal WorkshopDialog Dialog;
-    internal bool Shown, Quit, SnapAngles = true, Repeat, CardDrag, CardConsumed;
+    internal bool Shown, SnapAngles = true, Repeat, CardDrag, CardConsumed;
     private bool _radial, _typing;
     private int _copies = 1;
     internal bool Radial => Draft.HeldSymmetry == default ? _radial : Draft.HeldSymmetry.Radial != 0;
@@ -56,6 +56,7 @@ internal sealed partial class PartWorkshop
 
     internal PartWorkshop()
     {
+        Look = WorkshopLook.Load(Catalog);
         if (!PartBytes.TryJson(Catalog, File.ReadAllBytes(AppPaths.Content("parts", "prospector.json")), out var tree, out var error))
             throw new InvalidDataException(error);
         Example = Saved = tree!;
@@ -80,41 +81,138 @@ internal sealed partial class PartWorkshop
         Ores = Draft.Ores.ToArray();
     }
 
+    internal static readonly PartWarningKind[] WarningKinds = Enum.GetValues<PartWarningKind>();
+
+    internal (int Count, int Next) WarningGroup(PartWarningKind kind)
+    {
+        int selected = Selected, count = 0, first = -1, next = -1;
+        foreach (var warning in Draft.Warnings)
+        {
+            if (warning.Kind != kind) continue;
+            if (count++ == 0) first = warning.Part;
+            if (next < 0 && warning.Part > selected) next = warning.Part;
+        }
+        return (count, next < 0 ? first : next);
+    }
+
+    internal void FocusWarning(int part)
+    {
+        Select(part);
+        Tool = WorkshopTool.Select;
+        Camera.Frame = true;
+    }
+
+    // A fresh aim answers every frame. What the last action said stands beside it until it has been read.
+    private float _remaining;
+    internal string? Feedback { get; private set; }
+    internal uint FeedbackInk { get; private set; }
+
+    private void Tell(string? message, uint ink = Theme.Bad)
+    {
+        Feedback = message;
+        FeedbackInk = ink;
+        _remaining = Look.FeedbackSeconds;
+    }
+
+    private void TellSkipped(string what)
+    {
+        int n = Draft.Skipped;
+        Tell(n == 0 ? null : $"{n} symmetry {(n == 1 ? "copy" : "copies")} {what}", Theme.Accent);
+    }
+
+    internal static bool Fits(PartEdit result) => result is PartEdit.Done or PartEdit.Unchanged;
+
+    internal static string Reason(PartEdit result) => result switch
+    {
+        PartEdit.Holding => "Empty your hand first",
+        PartEdit.Empty or PartEdit.UnknownPart => "Select a branch first",
+        PartEdit.Root => "Command root stays attached",
+        PartEdit.WrongClass => "Size mismatch",
+        PartEdit.WrongRole => "Not a variant of this part",
+        PartEdit.BadLength => "Length outside range",
+        PartEdit.BadRotation => "Joint cannot turn that way",
+        PartEdit.Outside => "Outside mounting pad",
+        PartEdit.Taken => "Joint occupied",
+        PartEdit.BayFull => "Bay full",
+        PartEdit.NeedsBay => "Needs a bay",
+        PartEdit.Collides => "Parts overlap",
+        PartEdit.Miss => "No joint here",
+        PartEdit.Limit => "Ship limit reached",
+        PartEdit.InvalidBranch => "Another joint of the branch would break",
+        PartEdit.BadSymmetry => "No symmetry for this part",
+        _ => "Incompatible joint"
+    };
+
+    internal void ResizeHeld(int steps)
+    {
+        Result = Draft.ResizeHeld(steps);
+        Tell(Fits(Result) ? null : Reason(Result));
+    }
+
     internal void Select(int index)
     {
         Draft.ClearSelection();
         if (index >= 0) Draft.Select(index);
     }
 
-    internal void Load(PartTree tree)
+    internal bool Load(PartTree tree, bool saved = true)
     {
         Result = Draft.Load(tree);
-        if (Result is not (PartEdit.Done or PartEdit.Unchanged)) return;
-        Saved = tree;
+        if (!Fits(Result)) return false;
+        if (saved) Saved = tree;
         Select(-1);
         Camera.Frame = true;
         Dialog = default;
+        return true;
     }
 
     internal void Back()
     {
-        if (Dialog != default) { Dialog = default; Quit = false; }
-        else if (Dragging || Draft.Holding) { Draft.Cancel(); Dragging = CardDrag = false; Result = default; }
-        else if (Dirty) Dialog = WorkshopDialog.Leave;
+        if (Dialog != default) CloseDialog();
+        else if (Dragging || Draft.Holding) LetGo();
+        else Leave();
+    }
+
+    // Escape in a text field only ends the typing, unless the field is a dialog's.
+    internal void Escape(bool typing)
+    {
+        if (Dialog != default || !typing) Back();
+    }
+
+    internal void Leave()
+    {
+        if (Dirty) Dialog = WorkshopDialog.Leave;
         else Shown = false;
+    }
+
+    internal void Reopen()
+    {
+        LetGo();
+        Dialog = default;
+        QuitNow = _closing = false;
+        Shown = true;
+    }
+
+    private void LetGo()
+    {
+        Draft.Cancel();
+        Dragging = CardDrag = false;
+        Result = default;
     }
 
     internal void Discard()
     {
-        Draft.Cancel();
+        LetGo();
         Draft = new(Saved);
-        Shown = Dragging = CardDrag = false;
+        Shown = false;
+        QuitNow = Quit;
         Dialog = default;
     }
 
     internal void Hold(PartDefinition part, bool repeat)
     {
         Draft.Cancel();
+        Tell(null);
         Result = Draft.Hold(part.Id, part.Size, part.Length?.MinSteps ?? 0);
         if (Draft.Holding) Draft.SetSymmetry(Mode);
         Repeat = repeat;
@@ -139,15 +237,15 @@ internal sealed partial class PartWorkshop
 
     internal void Choose(WorkshopTool tool)
     {
-        Draft.Cancel();
-        CardDrag = false;
+        // The tools work on attached parts. What is in the hand is never thrown away for one.
+        if (Draft.Holding) { Tell("Place or drop the part first"); return; }
+        LetGo();
         Tool = tool;
-        Result = default;
     }
 
     internal void History(bool redo)
     {
-        if (Draft.Holding || Dragging) { Draft.Cancel(); Dragging = CardDrag = false; return; }
+        if (Draft.Holding || Dragging) { LetGo(); return; }
         if (redo) Draft.Redo(); else Draft.Undo();
         Result = default;
     }
@@ -159,8 +257,25 @@ internal sealed partial class PartWorkshop
         {
             if (d.KeyPressed(GlfwKey.Z)) History(shift);
             if (d.KeyPressed(GlfwKey.Y)) History(true);
-            if (d.KeyPressed(GlfwKey.C)) Result = Draft.Copy(Selected);
-            if (d.KeyPressed(GlfwKey.V)) { Result = Draft.Paste(); if (Result == PartEdit.Done) { Draft.SetSymmetry(Mode); Repeat = shift; } }
+            if (d.KeyPressed(GlfwKey.C))
+            {
+                Result = default;
+                switch (Draft.Copy(Selected))
+                {
+                    case PartEdit.Done: Tell("Branch copied", Theme.Good); break;
+                    case PartEdit.Root: Tell("Cannot copy the command root"); break;
+                    default: Tell("Select a branch to copy"); break;
+                }
+            }
+            if (d.KeyPressed(GlfwKey.V))
+            {
+                switch (Draft.Paste())
+                {
+                    case PartEdit.Done: Draft.SetSymmetry(Mode); Repeat = shift; Tell(null); break;
+                    case PartEdit.Holding: Tell("Empty your hand before pasting"); break;
+                    default: Tell("Copy a branch first"); break;
+                }
+            }
             if (d.KeyPressed(GlfwKey.A)) Draft.SelectType(Selected >= 0 ? Selected : Hover);
             return;
         }
@@ -204,23 +319,30 @@ internal sealed partial class PartWorkshop
         {
             if (Snap.Result == PartEdit.Miss && Hover < 0 && Loose < 0) { Result = Draft.Park(); return; }
             if (Snap.Result != PartEdit.Done) return;
+            var mode = Draft.HeldSymmetry;
             Result = Draft.Drop(Snap.Parent, Snap.Join);
+            if (Fits(Result)) TellSkipped("did not fit");
+            else Tell(Reason(Result));
             if (!Draft.Holding && Draft.Placed >= 0)
             {
                 int placed = Draft.Placed;
                 Select(placed);
-                if ((Repeat || shift) && Draft.Copy(placed) == PartEdit.Done) { Draft.Paste(); Draft.SetSymmetry(Mode); Repeat = true; }
+                if ((Repeat || shift) && Draft.Copy(placed) == PartEdit.Done) { Draft.Paste(); Draft.SetSymmetry(mode); Repeat = true; }
             }
             return;
         }
+        Result = default;
+        Tell(null);
+        // Shift repeats in the Move tool and adds in the Select tool. The others use it for fine steps.
+        bool copy = alt || shift && Tool == WorkshopTool.Move;
         if (Loose >= 0) Result = Draft.TakeLoose(Loose);
         else if (Tool == WorkshopTool.Select && shift && !alt)
         {
             if (Hover >= 0) Draft.Select(Hover, !Draft.Selection[Hover]);
             return;
         }
-        else if (Hover < 0 || (Tool != WorkshopTool.Move && !alt && !shift) || Hover == 0) { Select(Hover); return; }
-        else if (alt || shift)
+        else if (Hover < 0 || (Tool != WorkshopTool.Move && !copy) || Hover == 0) { Select(Hover); return; }
+        else if (copy)
         {
             Result = Draft.Copy(Hover);
             if (Result == PartEdit.Done) { Result = Draft.Paste(); Draft.SetSymmetry(Mode); }
@@ -240,6 +362,8 @@ internal sealed partial class PartWorkshop
 
     internal void Update(InputDevices d, ActionMap actions, bool enabled, bool over, float tangent, float2 screen, float dt)
     {
+        Follow();
+        if (_remaining > 0 && (_remaining -= dt) <= 0) Feedback = null;
         bool active = enabled && Dialog == default;
         bool shift = d.KeyDown(GlfwKey.LeftShift) || d.KeyDown(GlfwKey.RightShift);
         if (active && !_typing) Keys(actions, d, shift);

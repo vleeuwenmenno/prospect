@@ -366,10 +366,21 @@ The player starts with the Prospector. Load also offers a single S or M cockpit.
 There is no Apply. Flight, the server and saved worlds still use block ships.
 
 - Pick a card or branch. A green copy fits, a red one does not. Click empty space to park.
-- Use Select, Rotate, Slide or Length on attached parts. Each drag is one undo step.
-- The right panel shows figures and warnings. A warning about a part selects and frames it.
+- Use Slide, Rotate or Length on attached parts. Each drag is one undo step.
+- The right panel shows what you hold, figures and warnings. Warnings of one kind are one row with a count.
+  A click on it goes to the next part.
 - Designs in `designs/parts` use `PartBytes` JSON. Loading is one undo step. Loose branches stay out of files.
 - See the [controls](../controls.md#part-workshop). Only the industrial variant ships.
+
+What the screen promises:
+
+- A grabbed group shows its own symmetry. Your setting is back when the hand is empty, unless you changed it meanwhile.
+- The bar says how many symmetry copies did not fit or stayed behind, and why an edit was refused.
+- A cancelled card drag stays cancelled until the button is up.
+- A tool key never empties the hand.
+- Closing the window waits for a save, then asks about unsaved work. A stuck disk never holds you.
+
+Card titles, figures and units are data: `cards` in `content/visuals/part_editor.json`.
 
 The screen sends gestures to `PartDraft`.
 

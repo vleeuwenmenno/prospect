@@ -78,12 +78,22 @@ internal sealed partial class PartWorkshop
         _from = new(at.X, at.Y);
         _axis = Hot;
         _last = 0;
+        Result = default;
+        Tell(null);
         return Dragging = true;
     }
 
     internal void Adjust(float2 at, bool down, bool fine)
     {
-        if (!down) { Draft.EndAdjust(); Dragging = false; return; }
+        if (!down)
+        {
+            // Skipped is this drag's only when the drag changed something.
+            if (Draft.EndAdjust() == PartEdit.Done && Draft.Skipped > 0) TellSkipped("stayed behind");
+            else if (!Fits(Result)) Tell(Reason(Result));
+            Dragging = false;
+            Result = default;
+            return;
+        }
         float travel = Vector2.Dot(new Vector2(at.X, at.Y) - _from, _direction);
         int unit = fine ? Look.Fine : SnapAngles ? Look.Turn : 1;
         int n = Tool switch

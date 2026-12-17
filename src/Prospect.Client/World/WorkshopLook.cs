@@ -6,6 +6,8 @@ using Prospect.Game.World;
 
 namespace Prospect.Client.World;
 
+internal sealed record WorkshopCard(string Title, string? Figure = null, string? Unit = null);
+
 internal sealed record WorkshopGroup(string Title, string Icon, string[] Roles)
 {
     public EditorIcon Symbol { get; set; }
@@ -17,20 +19,37 @@ internal sealed record WorkshopGroup(string Title, string Icon, string[] Roles)
 
 internal sealed record WorkshopLook(float Yaw, float Pitch, float Orbit, float Zoom, float Response, float Framing, float Clearance, float FarScale,
     float SnapPixels, float DragPixels, float RingPixels, float HandlePixels, int Turn, int Fine, float StepPixels, int SlideMm,
-    float MinimumWidth, float MinimumHeight, float PaletteWidth, float StatsWidth, float BarHeight, float CardHeight, float MarkScale, float[] LooseTint, WorkshopGroup[] Groups)
+    float MinimumWidth, float MinimumHeight, float PaletteWidth, float StatsWidth, float BarHeight, float CardHeight, float MarkScale, float[] LooseTint,
+    float FeedbackSeconds, WorkshopGroup[] Groups, Dictionary<string, WorkshopCard> Cards)
 {
-    internal static WorkshopLook Load()
+    internal static WorkshopLook Load(PartCatalog catalog)
     {
         var path = AppPaths.Content("visuals", "part_editor.json");
         var t = JsonSerializer.Deserialize<WorkshopLook>(File.ReadAllBytes(path), JsonSerializerOptions.Web);
-        if (t is null || !t.Valid()) throw new InvalidDataException(path);
+        if (t is null || !t.Valid() || !t.Covers(catalog)) throw new InvalidDataException(path);
         return t;
     }
 
-    internal float PanelScale(float width, float height, float scale) => Math.Min(scale, Math.Min(width / MinimumWidth, height / MinimumHeight));
+    internal float PanelScale(float width, float height, float scale) =>
+        Math.Min(scale, Math.Max(.5f, MathF.Floor(4 * Math.Min(width / MinimumWidth, height / MinimumHeight)) / 4));
+
+    // A new ship starts from a cockpit under Load, so none is on the palette.
+    internal bool Shows(PartDefinition part, int group, string query) => part.Role != "cockpit" &&
+        (Groups[group].Matches(part, query) || query.Length > 0 && Cards[part.Id].Title.Contains(query, StringComparison.OrdinalIgnoreCase));
+
+    internal bool Covers(PartCatalog catalog)
+    {
+        foreach (var p in catalog.Parts)
+            if (!Cards.TryGetValue(p.Id, out var card) || card.Figure != null && !p.Figures.ContainsKey(card.Figure)) return false;
+        return true;
+    }
 
     internal bool Valid()
     {
+        if (Cards == null || FeedbackSeconds is not (>= .5f and <= 10)) return false;
+        foreach (var card in Cards.Values)
+            if (card == null || string.IsNullOrWhiteSpace(card.Title) || card.Title.Length > 24 ||
+                (card.Figure == null ? card.Unit != null : string.IsNullOrWhiteSpace(card.Figure) || string.IsNullOrWhiteSpace(card.Unit))) return false;
         if (Groups is not { Length: > 0 and <= 8 } || LooseTint is not { Length: 3 } || !LooseTint.All(x => x is >= 0 and <= 1)) return false;
         foreach (var g in Groups)
         {
