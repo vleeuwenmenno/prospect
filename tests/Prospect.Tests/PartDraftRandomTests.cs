@@ -52,6 +52,9 @@ public sealed class PartDraftRandomTests
         return ids;
     }
 
+    private static Dictionary<int, Piece> Named(PartDraft d) =>
+        Ship(d).Index().ToDictionary(p => d.Links[p.Index].Id, p => p.Item);
+
     private static HashSet<int> Chosen(PartDraft d) =>
         Enumerable.Range(0, d.Count).Where(i => d.Selection[i]).Select(i => d.Links[i].Id).ToHashSet();
 
@@ -157,7 +160,12 @@ public sealed class PartDraftRandomTests
                     if (node!["at"]![axis] is { } at) node["at"]![axis] = at.GetValue<int>() * 45 / 100;
         }
         var catalog = PartCatalog.Load(data.ToJsonString());
-        Assert.True(PartRules.TryCreate(catalog, [new(shipped ? "cockpit" : "cab", shipped ? "M" : "S")], out var tree, out var error), error);
+        // A spine with places for pairs and rings on it.
+        PartAttachment tail = new("tail", "nose");
+        PartInstance[] spine = shipped
+            ? [new("cockpit", "M"), new("fuselage", "M", 5, 0, tail), new("truss", "M", 3, 1, tail)]
+            : [new("cab", "S"), new("tube", "S", 2, 0, tail), new("tube", "S", 2, 1, tail)];
+        Assert.True(PartRules.TryCreate(catalog, spine, out var tree, out var error), error);
         return new(tree!, 100000);
     }
 
@@ -185,15 +193,32 @@ public sealed class PartDraftRandomTests
         private readonly Random _random = new(seed);
         private readonly List<State> _states = [];
         private readonly PartFreeNode[] _nodes = new PartFreeNode[512];
+        private readonly PartTree _start = d.Tree;
         private PartTree? _told;
+        private int _pairs, _displaced, _nested;
 
         private bool Chance(int percent) => _random.Next(100) < percent;
         private T Any<T>(params ReadOnlySpan<T> from) => from[_random.Next(from.Length)];
-        private int Part() => _random.Next(Chance(3) ? -1 : 0, d.Count + (Chance(3) ? 1 : 0));
+
+        // Seldom one that carries half the ship: cutting those off leaves nothing to test.
+        private int Part()
+        {
+            int i = _random.Next(Chance(3) ? -1 : 0, d.Count + (Chance(3) ? 1 : 0));
+            return (uint)i < (uint)d.Count && d.Tree.Branch(i).Length > 4 && Chance(80) ? Part() : i;
+        }
+
+        // Mostly a part with peers, as those are what can go wrong.
+        private int Peer()
+        {
+            int[] linked = [.. Enumerable.Range(0, d.Count).Where(i => d.Symmetry(i) != default)];
+            return linked.Length > 0 && Chance(60) ? Any(linked) : Part();
+        }
+
         private PartAngles Turn() => Chance(40) ? default : Chance(60) ? new(Z: 15 * _random.Next(24)) :
             new(Any(0, 10, 345), Any(0, 5, 350), _random.Next(360));
-        private PartSymmetry Mode() => Any<PartSymmetry>(default, default, PartSymmetry.Mirror(), PartSymmetry.Mirror(),
-            PartSymmetry.Mirror(MirrorAxes.Y), PartSymmetry.Mirror(MirrorAxes.Z), new(Radial: 2), new(Radial: 3), new(Radial: 4), new(Radial: 8), new(Radial: 5));
+        private PartSymmetry Mode() => Any<PartSymmetry>(default, PartSymmetry.Mirror(), PartSymmetry.Mirror(), PartSymmetry.Mirror(),
+            PartSymmetry.Mirror(MirrorAxes.Y), new(Radial: 2), new(Radial: 2), new(Radial: 4), new(Radial: 4),
+            Any<PartSymmetry>(PartSymmetry.Mirror(MirrorAxes.Z), new(Radial: 3), new(Radial: 8), new(Radial: 5)));
 
         internal void Go(int steps)
         {
@@ -211,13 +236,14 @@ public sealed class PartDraftRandomTests
                 PartEdit result;
                 switch (_random.Next(Actions(d)))
                 {
+                    case 0 when d.Count < 8: result = d.Load(_start); break;
                     case 0: history = d.Undo(); result = PartEdit.Unchanged; break;
                     case 1: history = d.Redo(); result = PartEdit.Unchanged; break;
-                    case 2: result = Delete(ids); break;
-                    case 3: result = d.Rotate(Part(), Turn()); Kept(ids); break;
-                    case 4: result = d.Resize(Part(), _random.Next(0, 8)); Kept(ids); break;
-                    case 5: result = Adjust(); Kept(ids); break;
-                    case 6: result = Replace(); Kept(ids); break;
+                    case 2 when d.Count > 10 || Chance(20): result = Delete(ids); break;
+                    case 3: result = Change(ids, () => d.Rotate(Peer(), Turn())); break;
+                    case 4: result = Change(ids, () => d.Resize(Peer(), _random.Next(0, 8))); break;
+                    case 5: result = Change(ids, Adjust); break;
+                    case 6: result = Change(ids, Replace); break;
                     case 7: result = Choose(ref chosen); break;
                     case 8: result = d.LooseCount == 0 ? PartEdit.Empty : d.DeleteLoose(_random.Next(d.LooseCount)); break;
                     default: result = Drag(ids); break;
@@ -248,6 +274,8 @@ public sealed class PartDraftRandomTests
                 Files();
             }
             Assert.True(edits > steps / 5 && refused > 0, $"{edits} edits, {refused} refused");
+            if (Environment.GetEnvironmentVariable("PROSPECT_DRAFT_COUNTS") is { } path)
+                File.AppendAllText(path, $"seed {seed}: {edits} edits, {refused} refused, pairs moved {_pairs}, displaced {_displaced}, nested {_nested}, parts {d.Count}\n");
             while (d.Undo()) _states[d.UndoDepth].Same(Read(d));
             _states[0].Same(Read(d));
             Assert.False(d.Dirty);
@@ -256,7 +284,7 @@ public sealed class PartDraftRandomTests
         }
 
         // A large ship is cut down more often than it grows.
-        private static int Actions(PartDraft d) => d.Count > 30 ? 10 : 18;
+        private static int Actions(PartDraft d) => d.Count > 40 ? 10 : d.Count < 8 ? 14 : 24;
 
         private void Files()
         {
@@ -268,6 +296,18 @@ public sealed class PartDraftRandomTests
         }
 
         private void Kept(HashSet<int> ids) => Assert.Equal(ids, Ids(d));
+
+        // A change to one part leaves every other the part it was.
+        private PartEdit Change(HashSet<int> ids, Func<PartEdit> edit)
+        {
+            var was = Named(d);
+            var result = edit();
+            Kept(ids);
+            foreach (var (id, piece) in Named(d))
+                Assert.Equal((was[id].Type.Replace("bare", "", StringComparison.Ordinal).Replace("handed", "", StringComparison.Ordinal), was[id].Size),
+                    (piece.Type.Replace("bare", "", StringComparison.Ordinal).Replace("handed", "", StringComparison.Ordinal), piece.Size));
+            return result;
+        }
 
         private PartEdit Delete(HashSet<int> ids)
         {
@@ -286,7 +326,7 @@ public sealed class PartDraftRandomTests
 
         private PartEdit Adjust()
         {
-            int i = Part();
+            int i = Peer();
             if (d.BeginAdjust(i) != PartEdit.Done) return PartEdit.UnknownPart;
             for (int n = _random.Next(4); n >= 0; n--)
             {
@@ -328,15 +368,20 @@ public sealed class PartDraftRandomTests
             PartEdit result;
             if (action < 5)
             {
-                var type = types[_random.Next(types.Length)];
-                result = d.Hold(type.Id, type.Size, _random.Next(1, 4));
-                if (result == PartEdit.BadLength) result = d.Hold(type.Id, type.Size);
+                do
+                {
+                    d.Cancel();
+                    var type = types[_random.Next(types.Length)];
+                    result = d.Hold(type.Id, type.Size, _random.Next(1, 4));
+                    if (result == PartEdit.BadLength) result = d.Hold(type.Id, type.Size);
+                }
+                while (result == PartEdit.Done && d.FreeNodes(_nodes) == 0 && !Chance(5));
             }
-            else if (action < 8) result = d.Grab(Part());
-            else if (action < 9 && d.LooseCount > 0) result = d.TakeLoose(_random.Next(d.LooseCount));
-            else if ((result = d.Copy(Part())) == PartEdit.Done) result = d.Paste();
+            else if (action < 9 && !(action == 8 && d.LooseCount > 0)) result = d.Grab(Peer());
+            else if (action == 8) result = d.TakeLoose(_random.Next(d.LooseCount));
+            else if ((result = d.Copy(Peer())) == PartEdit.Done) result = d.Paste();
             if (result != PartEdit.Done) return result;
-            if (Chance(60)) d.SetSymmetry(Mode());
+            if (Chance(d.HeldSymmetry == default ? 70 : 20)) d.SetSymmetry(Mode());
             if (Chance(40)) d.HeldAngles = Turn();
             if (Chance(20)) d.CycleFace();
             if (Chance(10)) d.ResizeHeld(_random.Next(1, 6));
@@ -346,7 +391,9 @@ public sealed class PartDraftRandomTests
             d.Snap(space, Vector3.UnitX, 0, space);
             int free = Math.Min(d.FreeNodes(_nodes), _nodes.Length);
             PartSnap snap = new(PartEdit.Miss, -1, default, default, default);
-            for (int tries = 0; tries < 4 && free > 0 && snap.Result != PartEdit.Done; tries++)
+            // Look for a place where a copy fits too, and make do with what came last.
+            int Fits() => Enumerable.Range(0, d.GhostCount).Count(i => d.GhostResult(i) == PartEdit.Done);
+            for (int tries = 0; tries < 15 && free > 0 && Fits() < (d.HeldSymmetry == default ? 1 : 2); tries++)
             {
                 var node = _nodes[_random.Next(free)];
                 int u = node.Node.HalfU == 0 ? 0 : _random.Next(-node.Node.HalfU, node.Node.HalfU + 1);
@@ -374,7 +421,17 @@ public sealed class PartDraftRandomTests
                 return result;
             }
             var shown = Ship(d);
-            int skipped = 0;
+            var named = Named(d);
+            int skipped = 0, displaced = 0, real = 0;
+            bool nested = d.GhostCount > 1 && d.GhostLinks(0).ToArray().Skip(1).Where(l => l.Group != 0).GroupBy(l => l.Group).Any(g => g.Count() > 1);
+            for (int i = 0; i < d.GhostCount; i++)
+            {
+                if (!ids.Contains(d.GhostLinks(i)[0].Id) || i > 0 && d.GhostLinks(i)[0].Id == d.GhostLinks(0)[0].Id) continue;
+                real++;
+                if (d.GhostResult(i) != PartEdit.Done) displaced++;
+                else
+                    foreach (var (j, link) in d.GhostLinks(i).ToArray().Index()) named.Add(link.Id, Of(d.GhostParts(i)[j], d.GhostPoses(i)[j]));
+            }
             for (int i = 0; i < d.GhostCount; i++)
             {
                 if (d.GhostResult(i) != PartEdit.Done) skipped++;
@@ -389,9 +446,14 @@ public sealed class PartDraftRandomTests
                 d.Cancel();
                 return result;
             }
+            _pairs += real > 1 ? 1 : 0;
+            _displaced += displaced;
+            _nested += nested ? 1 : 0;
             Assert.Equal(skipped, d.Skipped);
             Assert.Equal(shown.Count, d.Count);
             Assert.Equal(shown.ToHashSet(), Ship(d).ToHashSet());
+            var ship = Named(d);
+            Assert.All(named, p => Assert.Equal(p.Value, ship[p.Key]));
             Assert.True(Ids(d).IsSupersetOf(rest));
             return result;
         }
