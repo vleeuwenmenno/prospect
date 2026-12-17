@@ -145,6 +145,7 @@
     {
       "id": "thruster",
       "role": "thruster",
+      "handed": false,
       "variant": "industrial",
       "size": "S",
       "nodes": [{"id": "base", "kind": "stack", "size": "S", "at": {}, "angles": {"y": 180}, "onSurface": true}],
@@ -345,6 +346,7 @@
     {
       "id": "thruster",
       "role": "thruster",
+      "handed": false,
       "variant": "industrial",
       "size": "M",
       "nodes": [{"id": "base", "kind": "stack", "size": "M", "at": {}, "angles": {"y": 180}, "onSurface": true}],

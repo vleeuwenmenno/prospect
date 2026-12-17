@@ -42,7 +42,7 @@ public readonly record struct PartNode(string Id, PartJoin Kind, string Size, Pa
 public readonly record struct PartFigure(double Fixed = 0, double PerStep = 0);
 
 /// <summary>A module may have an external interface as well as its bay mounting.</summary>
-public readonly record struct PartModule(bool External);
+public readonly record struct PartModule(bool External, bool RequiresBayToRun = false);
 
 /// <summary>A procedural part stretches in whole steps between inclusive limits.</summary>
 public readonly record struct PartLength(int StepMm, int MinSteps, int MaxSteps);
@@ -56,7 +56,7 @@ public sealed record PartDefinition(string Id, string Role, string Variant, stri
     ImmutableArray<PartNode> Nodes, ImmutableArray<PartCollider> Boxes,
     ImmutableDictionary<string, PartFigure> Figures, ImmutableDictionary<string, int> Materials,
     PartLength? Length = null, PartModule? Module = null, string? Fuel = null,
-    ImmutableArray<PartNozzle> Nozzles = default)
+    ImmutableArray<PartNozzle> Nozzles = default, bool Handed = false)
 {
     internal FuelKind Propellant => Fuel is null
         ? Role == "tank" ? FuelKind.Bipropellant : FuelKind.None

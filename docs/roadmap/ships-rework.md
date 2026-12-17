@@ -326,6 +326,38 @@ Set `PROSPECT_FLIGHT_COST` to a file and `DOTNET_TieredCompilation` to 0.
 - Allocation alone took 1.17–1.64 / 4.26–6.66 / 16.61–27.04.
 - The full step took 1.96–2.77 / 5.73–8.20 / 21.08–34.44.
 
+## Stage 4 as built (editor core)
+
+`PartDraft` edits a part ship without a screen. Only tests use it so far.
+
+- Start with a `PartTree`. Every committed ship goes through `PartRules`. Indices belong to one revision.
+- Start a drag with `Hold`, `Grab`, `Paste` or `TakeLoose`. A grab removes whole branches until `Drop`, `Park` or `Cancel`.
+- `Pick` hits hidden boxes. `Snap` takes a ray and radius in ship metres. `Check` tests a particular join.
+- `PartSnap` gives the result, both interfaces, joint and pivot. `Ghost` gives the leading branch's poses.
+- `Tree` is the attached ship. `PartBytes` already reads and writes it as bounded version 1 JSON or hashed bytes.
+
+Editing:
+
+- `Attach`, `Delete`, `Resize`, `Rotate` and `Replace` also work without a drag. Slot joins omit the child face.
+- `Select`, `SelectBranch` and `SelectType` build a selection. Delete and replacement act once on the selection.
+- Mirror looks across a command plane. Radial looks around the parent's local Z axis for 2, 3, 4, 6 or 8 placements.
+- Copies need matching interfaces. The ordinary pose evaluator checks the recovered whole degrees. `Skipped` counts misses.
+- Undo and redo store the changed run, group links and references to parked assemblies. Undoing back to load clears `Dirty`.
+
+Readouts:
+
+- `Dry` is `PartMassSums` with empty tanks. `Ores` gives raw tonnes from mass shares. `Bounds` encloses the solids.
+- `Warnings` names missing engines, reactors and matching tanks, empty bays and bare modules that cannot run.
+- Optional catalogue fields are `fuel`, `handed` and `module.requiresBayToRun`. `module.external` still controls physical attachment.
+- `TreeChanged` supplies a frozen input for the flight evaluator. Centre of thrust and direction warnings await that connection.
+- No screen, shelf, flight, server, wire, world save or content identity change.
+
+Checks in `PartDraftTests`:
+
+- A seeded 3,000-step edit script reimports every state and undoes back to the original bytes.
+- `PointerCost` checks zero allocation for pick, snap and ghost check together. Set `PROSPECT_DRAFT_COST` to a file for timings.
+- Release, tiering off, 500 frames on a synthetic chain with raised limits. 100 parts took 11 µs, 2,000 took 132 µs.
+
 ## Decided: the tree, bays and cost
 
 Agreed 2026-12-16.
@@ -391,3 +423,21 @@ Working assumptions for stage 3 only
   The sample uses bipropellant. A tank defaults to it. A jet without fuel runs on electricity alone.
 - Gyros take idle power and supply their rated torque (kN·m) independently per axis.
   Boost covers every firing jet during a commanded push. Speed and turn ratings use the block rules and live directional limits.
+
+### Open editor choices
+
+These are working assumptions in the core. Each is a yes or no for the owner.
+
+- Keep branches dropped in space as translucent loose assemblies, excluded from designs?
+- Park children that lose their node on a variant swap, and peers that cannot follow a move?
+- Keep symmetry links for the session only and paste independent branches?
+- Use one mirror plane at a time, X by default, and skip handed models until the catalogue names twins?
+- Use the parent's local Z axis for radial copies, rounding their positions to millimetres?
+
+Placement and figures:
+
+- Keep the current node until a rival wins by 15% of the snap radius, with a small preference for camera-facing nodes?
+- Restrict surface hits to authored patches on the nearest box face?
+- Ignore up to 0.1 mm of overlap, allow a seated module inside its bay and a tilted foot with its centre outside its pad?
+- Count a reactor as power and a main engine as propulsion until flight supplies capability checks?
+- Use a single fuel identifier per engine or tank? Industrial fuel assignments and which modules need bays to run remain open.
