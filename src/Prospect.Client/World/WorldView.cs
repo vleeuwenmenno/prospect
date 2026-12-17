@@ -1349,6 +1349,7 @@ internal sealed partial class WorldView
         _partModels.Begin();
         BeginTurrets(time);
         _scene.BeginDamage();
+        _scene.ShipParts?.Begin(frameIndex);
         _cargoHoldDrawn = false;
         VisibleHulls = DrawnDents = DamageFallbacks = GeneratedRocks = VisibleRocks = 0;
         foreach (var slot in _slots)
@@ -1484,7 +1485,7 @@ internal sealed partial class WorldView
             _scene.AddTriangles(frameIndex, cut.Cut, MeshTransform(at, turn, new Vector3(cut.Radius), new Vector3(0.5f), 1, 1));
         }
 
-        DrawPartShowcase(frameIndex, camera);
+        DrawPartShowcase(camera);
 
         if (ExhaustRock is { } capture)
         {

@@ -1296,6 +1296,7 @@ internal sealed unsafe class SceneRenderer : IDisposable
         if (lensing)
             KeepScene(commands, _rocksImage, true, ref color, ref depth);
         DrawMeshes(commands, frameIndex, hulls, _hullPipeline);
+        ShipParts?.Record(commands, _hullPipeline);
         if (_damageCount > 0)
         {
             Span<VkBuffer> damageBuffers = [_damageVertices[frameIndex].Buffer, _damageInstances[frameIndex].Buffer];
@@ -1392,6 +1393,20 @@ internal sealed unsafe class SceneRenderer : IDisposable
             VkImageAspectFlags.DepthBit
         );
         _fallbackReady = true;
+    }
+
+    internal ShipPartRenderer? ShipParts { get; private set; }
+
+    // At setup only, before frame recording. A newly loaded look or catalogue gets a fresh cache.
+    internal void PrepareShipParts(Prospect.Engine.Jobs.JobSystem jobs, PartCatalog catalog, ShipPartLook look)
+    {
+        if (ShipParts is { } previous)
+        {
+            if (previous.Matches(catalog, look)) return;
+            _gpu.Device.WaitIdle();
+            previous.Dispose();
+        }
+        ShipParts = new ShipPartRenderer(_gpu, jobs, catalog, look);
     }
 
     /// <summary>Installs an admission catalogue before frame recording. Both old frame slots finish before retirement.</summary>
@@ -1997,6 +2012,7 @@ internal sealed unsafe class SceneRenderer : IDisposable
     {
         var device = _gpu.Device;
         device.WaitIdle();
+        ShipParts?.Dispose();
         DestroyTargets();
         device.DestroySampler(_sampler, null);
         device.DestroySampler(_pointSampler, null);

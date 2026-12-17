@@ -1,0 +1,112 @@
+using System.Numerics;
+using Brutal.Concurrency.Jobs;
+using Prospect.Engine.Jobs;
+using Prospect.Game.World;
+
+namespace Prospect.Client.Render;
+
+/// <summary>A resolved catalogue key and a rigid pose in the ship's frame, in metres.</summary>
+internal readonly record struct ShipPartDraw(ResolvedPart Part, Vector3 Position, Quaternion Rotation)
+{
+    /// <summary>Use the tree's canonical order for selection and hover indices.</summary>
+    internal static ShipPartDraw From(PartTree tree, int index)
+    {
+        ref readonly var p = ref tree.Poses[index];
+        // The columns of the pose are the rows of a row-vector matrix.
+        var m = new Matrix4x4((float)p.X.X, (float)p.X.Y, (float)p.X.Z, 0, (float)p.Y.X, (float)p.Y.Y, (float)p.Y.Z, 0,
+            (float)p.Z.X, (float)p.Z.Y, (float)p.Z.Z, 0, 0, 0, 0, 1);
+        return new(tree.Resolved[index], p.Origin.RelativeTo(default), Quaternion.Normalize(Quaternion.CreateFromRotationMatrix(m)));
+    }
+}
+
+/// <summary>
+/// One catalogue and look revision per cache. Within it, definition identity includes id and size. Poses, including
+/// symmetry copies, are rigid transforms in this format. A slot is pinned until every frame that drew it has retired.
+/// </summary>
+internal sealed class ShipPartMeshes(JobSystem jobs, PartCatalog catalog, ShipPartLook look, Action<int, MeshData> upload, int capacity = ShipPartMeshes.Capacity)
+{
+    internal const int Capacity = 128;
+    private struct Entry
+    {
+        internal ResolvedPart Part;
+        internal long Last;
+        internal int Frames;
+        internal bool Pending, Ready;
+    }
+
+    private readonly Entry[] _entries = new Entry[capacity];
+    private readonly Build _build = new(catalog, look);
+    private JobHandle _handle;
+    private bool _busy;
+    private int _bit;
+    private long _time;
+
+    // Only the fence for this particular slot is known to have passed. Skipped frames need no special handling.
+    internal void Begin(int frame)
+    {
+        _bit = 1 << frame;
+        _time++;
+        foreach (ref var entry in _entries.AsSpan()) entry.Frames &= ~_bit;
+        if (!_busy || !jobs.IsComplete(_handle)) return;
+        _busy = false;
+        for (var i = 0; i < _build.Count; i++)
+        {
+            var slot = _build.Slots[i];
+            ref var entry = ref _entries[slot];
+            var mesh = _build.Results[i]!;
+            entry.Pending = false;
+            entry.Ready = mesh.Indices.Count > 0;
+            if (entry.Ready) upload(slot, mesh);
+            _build.Results[i] = null;
+        }
+        _build.Count = 0;
+    }
+
+    internal int Find(in ResolvedPart part)
+    {
+        int free = -1;
+        for (int i = 0; i < _entries.Length; i++)
+        {
+            ref var entry = ref _entries[i];
+            if (ReferenceEquals(entry.Part.Definition, part.Definition) && entry.Part.Steps == part.Steps)
+            {
+                entry.Last = _time;
+                if (!entry.Ready) return -1;
+                entry.Frames |= _bit;
+                return i;
+            }
+            if (!entry.Pending && entry.Frames == 0 && (free < 0 || entry.Last < _entries[free].Last)) free = i;
+        }
+        if (free >= 0 && !_busy && _build.Count < _build.Slots.Length)
+        {
+            _entries[free] = new Entry { Last = _time, Part = part, Pending = true };
+            _build.Slots[_build.Count] = free;
+            _build.Parts[_build.Count++] = part;
+        }
+        return -1;
+    }
+
+    internal void Flush()
+    {
+        if (_busy || _build.Count == 0) return;
+        _handle = jobs.Schedule(_build, 2);
+        _busy = true;
+    }
+
+    private sealed class Build(PartCatalog catalog, ShipPartLook look) : IJob
+    {
+        internal int Count;
+        internal readonly int[] Slots = new int[16];
+        internal readonly ResolvedPart[] Parts = new ResolvedPart[16];
+        internal readonly MeshData?[] Results = new MeshData?[16];
+
+        public void Run()
+        {
+            for (int i = 0; i < Count; i++)
+            {
+                var mesh = Results[i] = new MeshData();
+                PropulsionModels.BuildShipPart(Parts[i], catalog.Sizes, look, mesh.Vertices, mesh.Indices);
+            }
+        }
+    }
+}

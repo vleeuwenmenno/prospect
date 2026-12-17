@@ -163,6 +163,24 @@ internal sealed class ShipPartLook
     public int ShieldPetals { get; set; } = 8;
     public int DriveCoils { get; set; } = 3;
 
+    // Editor colours are linear. Marker radii and stroke are design pixels. The capture gap is in metres.
+    public float[] Selected { get; set; } = [0.015f, 0.28f, 1f];
+    public float[] Hovered { get; set; } = [1f, 0.48f, 0.01f];
+    public float[] Ghost { get; set; } = [0.015f, 1f, 0.32f];
+    public float[] Refused { get; set; } = [1f, 0.015f, 0.065f];
+    public float TintGain { get; set; } = 6f;
+    public float[] Node { get; set; } = [0.05f, 0.74f, 1f];
+    public float[] Surface { get; set; } = [0.22f, 1f, 0.72f];
+    public float[] Slot { get; set; } = [0.72f, 0.42f, 1f];
+    public float[] Snap { get; set; } = [1f, 0.83f, 0.08f];
+    public float[] Mass { get; set; } = [1f, 0.72f, 0.02f];
+    public float[] Ink { get; set; } = [0.005f, 0.009f, 0.02f];
+    public float MarkRadius { get; set; } = 15f;
+    public float SnapRadius { get; set; } = 22f;
+    public float MassRadius { get; set; } = 17f;
+    public float LineWidth { get; set; } = 2f;
+    public float GhostGap { get; set; } = 1.15f;
+
     /// <summary>The shipped file, read once.</summary>
     public static ShipPartLook Current => _current ??= Load(AppPaths.Content("visuals", "ship_parts.json"));
 
@@ -189,6 +207,10 @@ internal sealed class ShipPartLook
     {
         static bool Within(float v, float low, float high) => float.IsFinite(v) && v >= low && v <= high;
         static bool Colour(float[]? c) => c is { Length: 3 } && c.All(v => Within(v, 0f, 1f));
+        if (!(Colour(Selected) && Colour(Hovered) && Colour(Ghost) && Colour(Refused) && Colour(Node) && Colour(Surface)
+            && Colour(Slot) && Colour(Snap) && Colour(Mass) && Colour(Ink) && Within(TintGain, 1, 20) && Within(MarkRadius, 6, 32)
+            && Within(SnapRadius, MarkRadius, 48) && Within(MassRadius, 6, 48) && Within(LineWidth, 1, MarkRadius / 2) && Within(GhostGap, 0, 5)))
+            throw new InvalidDataException("ship_parts.json: invalid editor colour or marker size.");
         if (!(Within(Chamfer, 0f, 0.5f) && Within(Flange, 0.02f, 0.3f) && Within(Inset, 0.01f, 0.15f) && Within(Seam, 0.005f, 0.1f)
             && Within(PanelLift, 0.002f, 0.6f * Inset) && Within(PanelBevel, 0f, 0.05f) && BoltsPerFace is >= 0 and <= 6
             && Within(DetailMargin, 0f, 0.3f)))

@@ -1,6 +1,5 @@
 using System.Numerics;
 using Prospect.Client.Render;
-using Prospect.Engine.Jobs;
 using Prospect.Game.World;
 
 namespace Prospect.Client.World;
@@ -8,7 +7,6 @@ namespace Prospect.Client.World;
 // The ship rework's parts in a capture (PartShowcase): built on a worker once, drawn in place of hulls and rocks.
 internal sealed partial class WorldView
 {
-    private JobHandle _partsHandle;
     private bool _partsReady;
 
     /// <summary>The part showcase capture fixture, or null: drawn instead of hulls and rocks.</summary>
@@ -27,7 +25,7 @@ internal sealed partial class WorldView
             return false;
         showcase.Anchor = anchor;
         Parts = showcase;
-        _partsHandle = _jobs.Schedule(showcase, 2);
+        _scene.PrepareShipParts(_jobs, showcase.Catalog, showcase.Look);
         return true;
     }
 
@@ -45,20 +43,12 @@ internal sealed partial class WorldView
         return true;
     }
 
-    private void DrawPartShowcase(int frameIndex, Double3 camera)
+    private void DrawPartShowcase(Double3 camera)
     {
         if (Parts is not { } parts)
             return;
-        if (!_partsReady)
-        {
-            if (!_jobs.IsComplete(_partsHandle))
-                return;
-            _partsReady = true;
-        }
-        var at = parts.Anchor.RelativeTo(camera);
-        var tint = new Vector3(0.5f);
-        var material = Material(false, -1);
-        foreach (ref readonly var item in parts.Items.AsSpan())
-            _scene.AddTriangles(frameIndex, item.Vertices, MeshTransform(at + item.Position, item.Rotation, Vector3.One, tint, material, 1f));
+        var renderer = _scene.ShipParts!;
+        _partsReady = renderer.Draw(parts.Items, parts.Anchor, Quaternion.Identity, camera, parts.Selected, parts.Hovered);
+        _partsReady &= renderer.Draw(parts.Ghosts, parts.Anchor, Quaternion.Identity, camera, ghost: true, refused: parts.Refused);
     }
 }

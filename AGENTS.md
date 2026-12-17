@@ -1654,9 +1654,13 @@ The industrial parts of `docs/roadmap/ships-rework.md` as code-built models. Not
   every part of the class (so parts meet flush); no fighting faces (`ModelFaces.Fight`); a procedural part adds the
   same geometry every step. A part's node frames are worked out by `PropulsionModels.NodeFrame` (the part format's
   angle order), as `PartNode.Frame` is internal to `Prospect.Game`.
-- Drawing: `PartShowcase` (`World/PartShowcase.cs`, an `IJob`) builds every model once; `WorldView.DrawPartShowcase`
-  draws them through `AddTriangles`. It is a capture fixture (`WorldView.CaptureFixture`): no hulls, rocks, grid,
-  interface or top bar; the key light follows the camera, as for `--open rock-interior`.
+- Drawing: call `SceneRenderer.PrepareShipParts` at setup. Each catalogue and look revision gets a new cache.
+  `ShipPartMeshes` builds by definition (id and size) and steps on workers. Pending parts stay hidden.
+  Each of 128 slots waits for all frame fences that used it before eviction. Tests: `ShipPartRendererTests`.
+  `ShipPartRenderer.Draw` takes a span of `ShipPartDraw` (or fill it with `ShipPartDraw.From(tree, index)`),
+  hull origin, turn and camera. Up to 8,192 instances per frame share one indexed draw per model.
+  `WorldView.DrawPartShowcase` submits the ship and tinted ghosts. `ScreenHost.DrawPartMarks` takes free
+  compatible node frames in ship space and optional centre of mass. Only the capture fixture calls these today.
 - Modules: local +Z points out of the socket. The bay supplies the whole pose, with no `using` node.
   S1 in S and M1 in M sit in the middle. S1 and S2 in M sit side by side across X.
   Socket pins and rails stop at the deck plane. Tests keep every bay triangle clear of the slot volume.
@@ -1671,6 +1675,11 @@ Scripted captures with `--start local --sector 290,0,100` and `--capture-after 6
 - `--part-ship content/parts/modules.json` draws the example from `PartTree.Poses`.
   Use `--part-camera 24,145,-20` for the bow, `22,-35,-18` for the stern or `16,92,-63` for the open bays.
   The camera takes metres, yaw and pitch. Yaw 0 looks along -Z.
+- Add `--part-select 3 --part-hover 0 --part-com` for blue selection, gold hover and dry centre of mass.
+  Indices are zero-based in canonical tree order.
+- Add `--part-nodes --part-ghost reactor:M --part-target 4.starboard --part-mirror` for a held pair on the bow view.
+  `--part-refused` turns ghosts red. Target defaults to the first compatible node. Size defaults to S.
+  Nodes alone assume a held S thruster. For empty bay slots use `prospector.json` and `--part-nodes --part-ghost gyro:S`.
 
 ## Free containers: cargo step 2
 
