@@ -11,6 +11,11 @@ or that local game opened to other players. There is one simulation and one code
 
 ## Status
 
+**Part workshop** is available from the menu in a private local game.
+Build a part tree in place, or start from an S or M cockpit under Load.
+Save and load designs in the config folder under `designs/parts`. Only the attached ship is saved.
+Part ships cannot fly yet. The workshop leaves your flying ship alone.
+
 Ships split into unowned wrecks when block loss disconnects shared faces. Wrecks retain HP, fuel and spin,
 collide, split again, and survive saves. Cleanup is configurable; salvage and reclaiming fuel are not built.
 
@@ -794,6 +799,20 @@ Command view (the cursor is always shown):
 | Lower / raise the plane | `Q` / `E`, or `Shift` + left-drag |
 | Focus the camera on the selection | `Space` or `F`, or double-click a row in the fleet list |
 | Halt the selection | `H` or `Backspace` |
+
+Part workshop (private local game, `Esc`, **Part workshop**):
+
+- Right drag orbits, middle drag pans, wheel zooms. `F` frames the selection or the whole ship.
+- `1` Move, `2` Slide, `3` Rotate, `4` Length, `5` Select.
+- Click or drag a card. Click a joint to place, empty space to park, the palette to discard.
+  Click a branch to move it, Alt-click to copy, Shift-click to repeat. `Esc` or a right click cancels a hold.
+- `W/S`, `A/D` tilt, `Q/E` twist. Shift turns in fine steps. Space resets, `C` toggles angle snap.
+  `G` cycles the joining face. `X` raises the symmetry count, `Shift`+`X` lowers it, `R` switches mirror and radial.
+- With Slide, Rotate or Length, click a part and drag its handle: an axis, a ring or the end.
+  Right-click for variants. The shipped set has one variant per role and size.
+- In Select, Shift-click adds a part to the selection or takes it out.
+- Save asks for a name: `Enter` saves, and `Enter` again overwrites a name that is taken.
+- Ctrl with `A` selects the same type, `C/V` copies and pastes a branch, `Z/Y` undoes and redoes. Delete discards or removes.
 
 Ship editor (`B` in a ship, `Ctrl`+`B` in the drone, or the New ship dialog's `Enter`; the cursor is always shown):
 

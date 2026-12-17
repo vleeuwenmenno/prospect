@@ -67,6 +67,13 @@
       "anchor": { "region": "console", "side": "top", "offset": [0, 0] }
     },
     {
+      "id": "workshop-place",
+      "trigger": "workshopOpened",
+      "title": "Part workshop",
+      "text": "Drag a card onto a free joint. Click a branch to move it, Alt-click to copy. Right-drag orbits, middle-drag pans and {WorkshopFrame} frames your selection.",
+      "anchor": { "region": "screen", "side": "top", "offset": [0, 100] }
+    },
+    {
       "id": "editor-place",
       "trigger": "editorOpened",
       "title": "Ship editor",

@@ -1,0 +1,439 @@
+using System.Numerics;
+using Brutal.Numerics;
+using Prospect.Client.Designs;
+using Prospect.Client.Input;
+using Prospect.Client.World;
+using Prospect.Engine.IO;
+using Prospect.Game.World;
+using Xunit;
+
+namespace Prospect.Tests;
+
+public sealed class PartWorkshopTests
+{
+    private static readonly ActionMap Keys = ActionMap.Load(AppPaths.Content("input", "bindings.json"));
+    private static readonly float2 Size = new(1280, 720);
+
+    [Fact]
+    public void OrbitAndPanStayOutsideAndFrameReturnsToTheShip()
+    {
+        var w = new PartWorkshop();
+        var camera = w.Camera;
+        var (lo, hi) = w.Draft.Bounds;
+        for (int i = 0; i < 500; i++)
+        {
+            camera.Update((lo, hi), null, new(12, 2), new(1, 1), 1, .5f, 720, .02f);
+            Assert.True(Vector3.Distance(camera.Position, Vector3.Clamp(camera.Position, lo, hi)) >= .64f);
+            Assert.InRange(camera.Forward.Length(), .999f, 1.001f);
+        }
+        camera.Frame = true;
+        camera.Update((lo, hi), null, default, default, 0, .5f, 720, 2);
+        Assert.True(Vector3.Distance(camera.Focus, (lo + hi) / 2) < .001f);
+    }
+
+    [Fact]
+    public void SearchCrossesGroupsAndBadTuningFails()
+    {
+        var w = new PartWorkshop();
+        var engine = w.Catalog.Parts.ToArray().First(p => p.Role == "engine");
+        var tanks = w.Look.Groups.Single(g => g.Title == "Fuel");
+        Assert.False(tanks.Matches(engine, ""));
+        Assert.True(tanks.Matches(engine, "Eng"));
+        Assert.False((w.Look with { Zoom = 0 }).Valid());
+        Assert.False((w.Look with { SnapPixels = float.NaN }).Valid());
+    }
+
+    [Theory]
+    [InlineData("part-edit-fit", 1)]
+    [InlineData("part-edit-mirror", 2)]
+    [InlineData("part-edit-radial", 4)]
+    [InlineData("part-edit-bay", 1)]
+    public void CaptureUsesActualPlacement(string view, int count)
+    {
+        var w = new PartWorkshop();
+        w.Setup(view);
+        w.Update(new() { Muted = true }, Keys, false, false, .5f, Size, .016f);
+        Assert.Equal(PartEdit.Done, w.Snap.Result);
+        Assert.Equal(count, w.Draft.GhostCount);
+        int before = w.Draft.Count;
+        w.Click(false, true);
+        Assert.True(w.Draft.Holding);
+        Assert.True(w.Draft.Count > before);
+        w.Back();
+        w.History(false);
+        Assert.Equal(before, w.Draft.Count);
+    }
+
+    [Fact]
+    public void LengthDragMakesOneEditAndBackAsksBeforeDiscard()
+    {
+        var w = new PartWorkshop();
+        w.Setup("part-edit-length");
+        var devices = new InputDevices();
+        w.Update(devices, Keys, true, false, .5f, Size, .016f);
+        var end = w.Lines[2 * (PartWorkshop.Segments + 1) + 1];
+        var dir = Vector2.Normalize(end - w.Hub);
+        float2 Point(int n) => new(end.X + n * dir.X * w.Look.StepPixels, end.Y + n * dir.Y * w.Look.StepPixels);
+        w.HandlesAt(Size, 720, Point(0));
+        Assert.True(w.BeginHandle(Point(0)));
+        w.Adjust(Point(1), true, false);
+        w.Adjust(Point(2), true, false);
+        w.Adjust(Point(2), false, false);
+        Assert.Equal(1, w.Draft.UndoDepth);
+        Assert.Equal(5, w.Draft.Tree.Parts[w.Selected].Steps);
+        w.Back();
+        Assert.Equal(WorkshopDialog.Leave, w.Dialog);
+        w.Back();
+        w.History(false);
+        Assert.False(w.Dirty);
+    }
+
+    [Fact]
+    public void PointerAndMirrorTakeNoMemoryAtLimit()
+    {
+        var w = new PartWorkshop();
+        w.Setup("part-edit-full");
+        Assert.Equal(128, w.Draft.Count);
+        Assert.Equal(PartSymmetry.Mirror(), w.Draft.HeldSymmetry);
+        w.Update(new() { Muted = true }, Keys, false, false, .5f, Size, .016f);
+        Assert.Equal(PartEdit.Limit, w.Snap.Result);
+        Assert.Equal(2, w.Draft.GhostCount);
+        var d = new InputDevices();
+        var probe = new AllocationProbe();
+        void Tick()
+        {
+            w.Update(d, Keys, true, false, .5f, Size, .016f);
+            w.Measure();
+            w.Marks();
+        }
+        for (int i = 0; i < 30; i++) Tick();
+        for (int i = 0; i < 200; i++) while (probe.Measuring()) Tick();
+        Assert.Equal(0, probe.Bytes);
+    }
+
+    [Theory]
+    [InlineData(800, 480, 2)]
+    [InlineData(1280, 720, 1)]
+    [InlineData(1920, 1080, 2)]
+    public void PanelsLeaveTheMiddleClear(float width, float height, float scale)
+    {
+        var t = new PartWorkshop().Look;
+        float used = t.PanelScale(width, height, scale);
+        Assert.InRange(used, .5f, scale);
+        Assert.True((t.PaletteWidth + t.StatsWidth + 32) * used < width * .6f);
+        Assert.True((t.BarHeight + 6 * t.CardHeight) * used <= height);
+    }
+
+    [Fact]
+    public void RefusalKeepsTheBranchAndDoesNotCommit()
+    {
+        var w = new PartWorkshop();
+        w.Setup("part-edit-refused");
+        w.Update(new() { Muted = true }, Keys, false, false, .5f, Size, .016f);
+        Assert.Equal(PartEdit.Outside, w.Snap.Result);
+        w.Click(false, false);
+        Assert.True(w.Draft.Holding);
+        Assert.Equal(0, w.Draft.UndoDepth);
+    }
+
+    [Fact]
+    public void GrabbingAGroupRestoresThePlayersSymmetry()
+    {
+        var w = new PartWorkshop();
+        w.Setup("part-edit-mirror");
+        w.Update(new() { Muted = true }, Keys, false, false, .5f, Size, .016f);
+        w.Click(false, false);
+        Assert.False(w.Draft.Holding);
+        int placed = w.Draft.Placed;
+        w.Symmetry(false);
+        Assert.Equal(1, w.Copies);
+        w.Select(-1);
+        w.Tool = WorkshopTool.Move;
+        w.Hover = placed;
+        w.Click(false, false);
+        Assert.True(w.Draft.Holding);
+        Assert.Equal(2, w.Copies);
+        w.Back();
+        Assert.False(w.Draft.Holding);
+        w.Hold(w.Catalog.Parts.ToArray().First(p => p.Id == "tank"), false);
+        Assert.Equal(1, w.Copies);
+        Assert.Equal(default, w.Draft.HeldSymmetry);
+        w.Back();
+
+        // A count the player sets while holding the pair is the player's own, and stays.
+        w.Hover = placed;
+        w.Click(false, false);
+        Assert.Equal(2, w.Copies);
+        w.Symmetry(true);
+        Assert.True(w.Radial);
+        w.Symmetry(false);
+        Assert.Equal(3, w.Copies);
+        w.Back();
+        Assert.Equal(3, w.Copies);
+        Assert.True(w.Radial);
+    }
+
+    [Fact]
+    public void RepeatingAGroupKeepsItsSymmetry()
+    {
+        var w = new PartWorkshop();
+        int count = w.Draft.Count;
+        for (int i = 0; i < 2; i++) Assert.Equal(PartEdit.Done, w.Draft.Delete(Array.FindIndex(w.Draft.Tree.Parts.ToArray(), p => p is { Type: "thruster", Size: "M" })));
+        Assert.Equal(PartEdit.Done, w.Draft.Attach(Bay(), new("starboard", "base"), "thruster", "M", symmetry: PartSymmetry.Mirror()));
+        Assert.Equal(count, w.Draft.Count);
+        w.Hover = w.Draft.Placed;
+        w.Click(false, false);
+        Assert.Equal(2, w.Copies);
+        w.Snap = w.Draft.Check(Bay(), new("starboard", "base"));
+        Assert.Equal(PartEdit.Done, w.Snap.Result);
+        w.Click(false, true);
+        Assert.Equal(count, w.Draft.Count);
+        Assert.True(w.Draft.Holding);
+        Assert.Equal(2, w.Copies);
+        w.Back();
+        Assert.Equal(1, w.Copies);
+        int Bay() => Array.FindIndex(w.Draft.Tree.Parts.ToArray(), p => p.Type == "serviceBay");
+    }
+
+    // The service bay of the example with nothing on its starboard pad, and a mirrored thruster held at it.
+    private static PartWorkshop HalfTaken(out int bay)
+    {
+        var w = new PartWorkshop();
+        var parts = w.Draft.Tree.Parts.ToArray();
+        Assert.Equal(PartEdit.Done, w.Draft.Delete(Array.FindIndex(parts, p => p.Type == "thruster" && p.Join.On == "starboard")));
+        bay = Array.FindIndex(w.Draft.Tree.Parts.ToArray(), p => p.Type == "serviceBay");
+        w.Hold(w.Catalog.Parts.ToArray().First(p => p is { Id: "thruster", Size: "M" }), false);
+        w.Symmetry(false);
+        w.Snap = w.Draft.Check(bay, new("starboard", "base"));
+        Assert.Equal(PartEdit.Done, w.Snap.Result);
+        return w;
+    }
+
+    [Fact]
+    public void CopiesThatDoNotFollowAreCounted()
+    {
+        var w = HalfTaken(out int bay);
+        w.Click(false, false);
+        Assert.False(w.Draft.Holding);
+        Assert.Equal("1 symmetry copy did not fit", w.Feedback);
+
+        // Make it a pair, with a third thruster on the way of the copy on the port side.
+        w.History(false);
+        Assert.Equal(PartEdit.Done, w.Draft.Delete(Array.FindIndex(w.Draft.Tree.Parts.ToArray(), p => p.Type == "thruster" && p.Join.On == "port")));
+        bay = Array.FindIndex(w.Draft.Tree.Parts.ToArray(), p => p.Type == "serviceBay");
+        Assert.Equal(PartEdit.Done, w.Draft.Attach(bay, new("starboard", "base", U: -500), "thruster", "M", symmetry: PartSymmetry.Mirror()));
+        int lead = w.Draft.Placed;
+        w.Select(lead);
+        bay = Array.FindIndex(w.Draft.Tree.Parts.ToArray(), p => p.Type == "serviceBay");
+        int sign = -Math.Sign(w.Draft.Tree.Parts.ToArray().First(p => p.Type == "thruster" && p.Join.On == "port").Join.U);
+        Assert.Equal(PartEdit.Done, w.Draft.Attach(bay, new("port", "base", U: sign * 600), "thruster", "M"));
+        w.Tool = WorkshopTool.Slide;
+        w.Update(new InputDevices(), Keys, true, false, .5f, Size, .016f);
+        var from = w.Lines[1];
+        var along = Vector2.Normalize(from - w.Hub);
+        void Drag(int to)
+        {
+            float2 at = new(from.X, from.Y);
+            w.HandlesAt(Size, 720, at);
+            Assert.True(w.BeginHandle(at));
+            for (int i = 0; i <= Math.Abs(to); i++) w.Adjust(new(from.X + Math.Sign(to) * i * along.X, from.Y + Math.Sign(to) * i * along.Y), true, false);
+            w.Adjust(at, false, false);
+        }
+        Drag(25);
+        if (w.Feedback == null)
+        {
+            w.History(false);
+            Drag(-25);
+        }
+        Assert.Equal("1 symmetry copy stayed behind", w.Feedback);
+        w.Update(new InputDevices(), Keys, true, false, .5f, Size, .016f);
+        from = w.Lines[1];
+
+        // A handle let go where it was taken says nothing, whatever the drag before it left behind.
+        Drag(0);
+        Assert.Null(w.Feedback);
+    }
+
+    [Fact]
+    public void WarningsAreCountedByKindAndSteppedThrough()
+    {
+        var w = new PartWorkshop();
+        Assert.Equal(PartEdit.Done, w.Draft.Delete(Array.FindIndex(w.Draft.Tree.Parts.ToArray(), p => p.Type == "tank")));
+        var parts = w.Draft.Tree.Parts.ToArray();
+        int[] dry = [.. Enumerable.Range(0, parts.Length).Where(i => parts[i].Type is "engine" or "thruster")];
+        Assert.True(dry.Length > 2);
+        for (int round = 0; round < 2; round++)
+            foreach (int part in dry)
+            {
+                var (count, next) = w.WarningGroup(PartWarningKind.NoTank);
+                Assert.Equal((dry.Length, part), (count, next));
+                w.FocusWarning(next);
+            }
+        Assert.Equal((1, -1), w.WarningGroup(PartWarningKind.NoPower));
+        Assert.Equal(0, w.WarningGroup(PartWarningKind.BareModule).Count);
+    }
+
+    [Fact]
+    public void CardsAreDataAndCoverTheCatalogue()
+    {
+        var w = new PartWorkshop();
+        Assert.Equal(("thrust", "kN/jet"), (w.Look.Cards["thruster"].Figure, w.Look.Cards["thruster"].Unit));
+        var tail = w.Catalog.Parts.ToArray().First(p => p.Id == "tailCap");
+        int fuel = Array.FindIndex(w.Look.Groups, g => g.Title == "Fuel");
+        Assert.False(w.Look.Shows(tail, fuel, ""));
+        Assert.True(w.Look.Shows(tail, fuel, "tail cap"));
+        Assert.False((w.Look with { Cards = new(w.Look.Cards.Where(c => c.Key != "tailCap")) }).Covers(w.Catalog));
+        Assert.False((w.Look with { Cards = new(w.Look.Cards) { ["tank"] = new("Tank", "thrust", "kN") } }).Covers(w.Catalog));
+        Assert.False((w.Look with { Cards = new(w.Look.Cards) { ["tank"] = new("Tank", "capacity") } }).Valid());
+    }
+
+    [Fact]
+    public void RawOreIsListedLargestFirst()
+    {
+        var w = new PartWorkshop();
+        w.Measure();
+        Assert.Equal(["iron", "nickel", "titanium", "copper"], w.Ores.Select(ore => ore.Key));
+    }
+
+    [Fact]
+    public void AResizeBakesTheFontsAFewTimesAtMost()
+    {
+        var look = new PartWorkshop().Look;
+        HashSet<float> scales = [];
+        for (int width = 640; width <= 2560; width++) scales.Add(look.PanelScale(width, width * 9 / 16, 2));
+        Assert.InRange(scales.Count, 2, 7);
+    }
+
+    [Fact]
+    public void ClosingTheWindowWaitsForASaveAndThenAsks()
+    {
+        var w = new PartWorkshop { Shown = true };
+        Assert.Equal(PartEdit.Done, w.Draft.Delete(1));
+        using var disk = new ManualResetEventSlim();
+        w.Dialog = WorkshopDialog.Save;
+        w.Save("Test", () => { disk.Wait(); return new(DesignSaveStatus.Failed, "Disk full"); });
+        Assert.True(w.Close());
+        Idle(w);
+        Assert.Equal(WorkshopDialog.Save, w.Dialog);
+        disk.Set();
+        Until(w, () => !w.Saving);
+        Assert.Equal(WorkshopDialog.Leave, w.Dialog);
+        Assert.Equal("Disk full", w.Message);
+        Assert.True(w.Quit);
+
+        // Back ends the request with its question. Leaving later does not quit the game.
+        w.Back();
+        Assert.False(w.Quit);
+        w.Leave();
+        w.Discard();
+        Assert.False(w.Shown);
+        Assert.False(w.QuitNow);
+
+        // A save that leaves nothing to ask about lets the game go.
+        w.Shown = true;
+        Assert.Equal(PartEdit.Done, w.Draft.Delete(1));
+        disk.Reset();
+        w.Dialog = WorkshopDialog.Save;
+        w.Save("Test", () => { disk.Wait(); return new(DesignSaveStatus.Saved, ""); });
+        Assert.True(w.Close());
+        disk.Set();
+        Until(w, () => !w.Saving);
+        Assert.Equal(WorkshopDialog.None, w.Dialog);
+        Assert.False(w.Dirty);
+        Assert.True(w.QuitNow);
+    }
+
+    [Fact]
+    public void AStuckDiskTrapsNobody()
+    {
+        var w = new PartWorkshop { Shown = true };
+        Assert.Equal(PartEdit.Done, w.Draft.Delete(1));
+        int count = w.Draft.Count;
+        using var disk = new ManualResetEventSlim();
+        using var done = new ManualResetEventSlim();
+        w.Dialog = WorkshopDialog.Load;
+        w.Read("Late", () => { disk.Wait(); done.Set(); return w.Example; });
+        Idle(w);
+        Assert.True(w.Reading);
+        w.Back();
+        Assert.Equal(WorkshopDialog.None, w.Dialog);
+        disk.Set();
+        done.Wait(TestContext.Current.CancellationToken);
+        Thread.Sleep(50);
+        Idle(w);
+        Assert.Equal(count, w.Draft.Count);
+
+        // A close request does not wait for a read, nor twice for a save.
+        disk.Reset();
+        w.Dialog = WorkshopDialog.Load;
+        w.Read("Late", () => { disk.Wait(); return w.Example; });
+        Assert.True(w.Close());
+        Assert.Equal(WorkshopDialog.Leave, w.Dialog);
+        Assert.False(w.Reading);
+        w.Back();
+        w.Dialog = WorkshopDialog.Save;
+        w.Save("Test", () => { disk.Wait(); return new(DesignSaveStatus.Saved, ""); });
+        Assert.True(w.Close());
+        Assert.Equal(WorkshopDialog.Save, w.Dialog);
+        Assert.True(w.Close());
+        Assert.Equal(WorkshopDialog.Leave, w.Dialog);
+        Assert.True(w.Quit);
+        disk.Set();
+    }
+
+    private static void Idle(PartWorkshop w)
+    {
+        for (int i = 0; i < 3; i++) w.Update(new InputDevices(), Keys, true, false, .5f, Size, .016f);
+    }
+
+    private static void Until(PartWorkshop w, Func<bool> ended) => Assert.True(SpinWait.SpinUntil(() => { Idle(w); return ended(); }, 5000));
+
+    [Fact]
+    public async Task OnlyARegularFileIsRead()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        var w = new PartWorkshop();
+        var root = Directory.CreateTempSubdirectory().FullName;
+        using (var mkfifo = System.Diagnostics.Process.Start("mkfifo", [Path.Combine(root, "Pipe.json")]))
+            await mkfifo.WaitForExitAsync(TestContext.Current.CancellationToken);
+        var store = new PartStore(root, w.Catalog);
+        var read = Task.Run(() => store.Read("Pipe.json"), TestContext.Current.CancellationToken);
+        Assert.Same(read, await Task.WhenAny(read, Task.Delay(5000, TestContext.Current.CancellationToken)));
+        Assert.Null(await read);
+        Directory.Delete(root, true);
+    }
+
+    [Fact]
+    public void ListedNamesAreSafeToShow()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        var w = new PartWorkshop();
+        var root = Directory.CreateTempSubdirectory().FullName;
+        File.WriteAllText(Path.Combine(root, "A ## B\n.json"), "");
+        File.WriteAllText(Path.Combine(root, new string('x', 200) + ".json"), "");
+        var files = new PartStore(root, w.Catalog).List();
+        Assert.Equal(["A ## B?", new string('x', DesignStore.MaxShownChars)], files.Select(f => f.Title));
+        w.Rename(Path.GetFileNameWithoutExtension(files[1].File));
+        Assert.Equal(32, w.Name.ToString().Length);
+        Directory.Delete(root, true);
+    }
+
+    [Fact]
+    public void FilesAreBoundedAndLoadUndoesInOneStep()
+    {
+        var w = new PartWorkshop();
+        var root = Directory.CreateTempSubdirectory().FullName;
+        var store = new PartStore(root, w.Catalog);
+        Assert.Equal(DesignSaveStatus.Saved, store.Save("Test", w.Example, false).Status);
+        Assert.Equal(DesignSaveStatus.Exists, store.Save("Test", w.Example, false).Status);
+        Assert.Null(store.Read("../Test.json"));
+        var loaded = store.Read(Assert.Single(store.List()).File);
+        Assert.NotNull(loaded);
+        Assert.Equal(PartEdit.Done, w.Draft.Delete(1));
+        int n = w.Draft.Count;
+        w.Load(loaded);
+        Assert.Equal(w.Example.Parts.Length, w.Draft.Count);
+        w.History(false);
+        Assert.Equal(n, w.Draft.Count);
+    }
+}

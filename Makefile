@@ -330,7 +330,7 @@ bench: need-dotnet ## Release benchmark: empty scene, resizing, editor panels, c
 	$(call step,Benchmarking the same scene while the window is resized)
 	$(Q)$(RUN_ENV) "$(DOTNET)" $(BIN)/Prospect.Client/release/prospect.dll --bench 6 --bench-resize 6 --size 1920x1080
 	$(call step,Benchmarking editor cargo and fuel panels and mirror ghosts)
-	$(Q)for view in edit-cargo edit-menu edit-dump edit-mirror; do \
+	$(Q)for view in edit-cargo edit-menu edit-dump edit-mirror part-edit-full; do \
 	  $(RUN_ENV) "$(DOTNET)" $(BIN)/Prospect.Client/release/prospect.dll --bench 4 --size 1920x1080 --open $$view || exit $$?; \
 	done
 	$(call step,Benchmarking cargo (jettison, drift, tractor pull and stow))

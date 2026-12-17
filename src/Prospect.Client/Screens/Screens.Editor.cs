@@ -571,7 +571,7 @@ internal sealed partial class ScreenHost
     }
 
     /// <summary>Opens one of the editor's panels at a rectangle and starts a padded region inside it.</summary>
-    private static void BeginEditorPanel(ImString window, ImString body, in HudRect rect, bool frame = true)
+    private static void BeginEditorPanel(ImString window, ImString body, in HudRect rect, bool frame = true, bool scroll = false)
     {
         var min = new float2(rect.Left, rect.Top);
         var size = new float2(rect.Width, rect.Height);
@@ -582,7 +582,7 @@ internal sealed partial class ScreenHost
             Kit.PanelFrame(ImGui.GetWindowDrawList(), min, min + size);
         var pad = Kit.Px(EditorLayout.Pad);
         ImGui.SetCursorScreenPos(min + new float2(pad, pad));
-        ImGui.BeginChild(body, size - new float2(pad * 2, pad * 2), ImGuiChildFlags.None, ImGuiWindowFlags.NoBackground | ImGuiWindowFlags.NoScrollbar);
+        ImGui.BeginChild(body, size - new float2(pad * 2, pad * 2), ImGuiChildFlags.None, ImGuiWindowFlags.NoBackground | (scroll ? 0 : ImGuiWindowFlags.NoScrollbar));
     }
 
     private static void EndEditorPanel()

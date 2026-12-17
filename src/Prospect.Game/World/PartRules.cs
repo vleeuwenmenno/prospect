@@ -6,9 +6,16 @@ public static class PartRules
     private readonly record struct Place(int Parent, string Node, int U, int V);
 
     /// <summary>Checks a preorder tree and freezes it with canonical sibling order. Errors use input indices.</summary>
-    public static bool TryCreate(PartCatalog catalog, ReadOnlySpan<PartInstance> input, out PartTree? tree, out string error)
+    public static bool TryCreate(PartCatalog catalog, ReadOnlySpan<PartInstance> input, out PartTree? tree, out string error) =>
+        TryCreate(catalog, input, true, out tree, out _, out error);
+
+    // A file must be in preorder. An edit may append a branch anywhere after its parent, and learns from the order
+    // (the input index of each canonical part) where its own data on a part has gone.
+    internal static bool TryCreate(PartCatalog catalog, ReadOnlySpan<PartInstance> input, bool preorder,
+        out PartTree? tree, out int[] order, out string error)
     {
         tree = null;
+        order = [];
         var limits = catalog.Limits;
         int count = input.Length;
         error = "Part count outside limits.";
@@ -19,11 +26,11 @@ public static class PartRules
         var parts = input.ToArray();
         var resolved = new ResolvedPart[count];
         var poses = new PartPose[count];
-        var path = new int[count];
+        var depth = new int[count];
         var children = new List<int>?[count];
         var occupied = new HashSet<Place>();
         var layouts = new string?[count];
-        int depth = 0, boxes = 0;
+        int boxes = 0;
         for (int i = 0; i < count; i++)
         {
             var p = parts[i];
@@ -56,9 +63,10 @@ public static class PartRules
             }
             else
             {
-                // An ancestor popped from this path has closed its subtree and cannot gain another child.
-                while (depth > 0 && path[depth - 1] != p.Parent) depth--;
-                if (depth == 0)
+                // Walking up from the part before closes each branch passed, which cannot gain another child.
+                int ancestor = (uint)p.Parent >= (uint)i ? -1 : preorder ? i - 1 : p.Parent;
+                while (ancestor >= 0 && ancestor != p.Parent) ancestor = parts[ancestor].Parent;
+                if (ancestor < 0)
                 {
                     error = $"Part {i}: missing parent, cycle or invalid preorder.";
                     return false;
@@ -70,12 +78,12 @@ public static class PartRules
                     return false;
                 }
             }
-            if (depth >= limits.MaxDepth)
+            depth[i] = i == 0 ? 1 : depth[p.Parent] + 1;
+            if (depth[i] > limits.MaxDepth)
             {
                 error = $"Part {i}: tree too deep.";
                 return false;
             }
-            path[depth++] = i;
             if (!Within(resolved[i], poses[i], limits.MaxExtentMm / 1000d))
             {
                 error = $"Part {i}: collision box beyond design extent.";
@@ -84,15 +92,17 @@ public static class PartRules
         }
 
         // Iterative traversal keeps hostile chains off the call stack. Occupancy makes the sort key unique.
-        var order = new Stack<(int Index, int Parent)>();
-        order.Push((0, -1));
+        var open = new Stack<(int Index, int Parent)>();
+        open.Push((0, -1));
+        order = new int[count];
         var sorted = new PartInstance[count];
         var geometry = new ResolvedPart[count];
         var frames = new PartPose[count];
         int next = 0;
-        while (order.TryPop(out var entry))
+        while (open.TryPop(out var entry))
         {
             int i = entry.Index;
+            order[next] = i;
             sorted[next] = parts[i] with { Parent = entry.Parent };
             geometry[next] = resolved[i];
             frames[next] = poses[i];
@@ -100,7 +110,7 @@ public static class PartRules
             {
                 var parent = resolved[i].Definition;
                 list.Sort((a, b) => Compare(parent, parts[a].Join, parts[b].Join));
-                for (int j = list.Count - 1; j >= 0; j--) order.Push((list[j], next));
+                for (int j = list.Count - 1; j >= 0; j--) open.Push((list[j], next));
             }
             next++;
         }
@@ -151,32 +161,37 @@ public static class PartRules
         return true;
     }
 
-    // The pointer and final admission must agree on both the refusal and the resulting pose.
+    // Whether two interfaces can meet at all, before any question of place or turn. A slot takes no child face.
+    internal static PartEdit Joins(in PartNode node, PartDefinition child, int face, string? layout)
+    {
+        if (node.Kind == PartJoin.Slot)
+            return child.Module == null || face >= 0 ? PartEdit.WrongKind :
+                child.Size != node.Size ? PartEdit.WrongClass :
+                layout != null && layout != node.Size ? PartEdit.BayFull : PartEdit.Done;
+        if (child.Module is { External: false }) return PartEdit.NeedsBay;
+        if (face < 0) return PartEdit.UnknownNode;
+        var socket = child.Nodes[face];
+        if (socket.Kind != PartJoin.Stack || node.Kind == PartJoin.Surface && !socket.OnSurface) return PartEdit.WrongKind;
+        return socket.Size != node.Size ? PartEdit.WrongClass : PartEdit.Done;
+    }
+
+    // The pointer and final admission must agree on both the refusal and the resulting pose. The pose is also given
+    // with a refusal, so the editor can show what is refused. It is all zero only where no two interfaces meet.
     internal static PartEdit Fit(in PartNode node, in PartAttachment join, in ResolvedPart child,
         string? layout, bool taken, in PartPose parent, out PartPose pose)
     {
         pose = default;
-        if (!join.Angles.Valid || node.Kind == PartJoin.Slot && join.Angles != default ||
-            node.Kind == PartJoin.Stack && (join.Angles.X != 0 || join.Angles.Y != 0)) return PartEdit.BadRotation;
+        if (!join.Angles.Valid) return PartEdit.BadRotation;
+        bool slot = node.Kind == PartJoin.Slot;
+        int face = child.Definition.Index(join.Using);
+        if (slot) pose = parent.Compose(node.Frame());
+        else if (face >= 0) pose = parent.Compose(node.Frame(join.U, join.V)).Mate(join.Angles, child.Node(face).Frame());
+        if (slot && join.Angles != default || node.Kind == PartJoin.Stack && (join.Angles.X != 0 || join.Angles.Y != 0))
+            return PartEdit.BadRotation;
         if (join.U < -node.HalfU || join.U > node.HalfU || join.V < -node.HalfV || join.V > node.HalfV)
             return PartEdit.Outside;
-        if (taken) return PartEdit.Taken;
-        if (node.Kind == PartJoin.Slot)
-        {
-            if (child.Definition.Module == null || join.Using != null) return PartEdit.WrongKind;
-            if (child.Definition.Size != node.Size) return PartEdit.WrongClass;
-            if (layout != null && layout != node.Size) return PartEdit.BayFull;
-            pose = parent.Compose(node.Frame());
-            return PartEdit.Done;
-        }
-        if (child.Definition.Module is { External: false }) return PartEdit.NeedsBay;
-        int face = child.Definition.Index(join.Using);
-        if (face < 0) return PartEdit.UnknownNode;
-        var socket = child.Node(face);
-        if (socket.Kind != PartJoin.Stack || node.Kind == PartJoin.Surface && !socket.OnSurface) return PartEdit.WrongKind;
-        if (socket.Size != node.Size) return PartEdit.WrongClass;
-        pose = parent.Compose(node.Frame(join.U, join.V)).Mate(join.Angles, socket.Frame());
-        return PartEdit.Done;
+        var fit = slot && join.Using != null ? PartEdit.WrongKind : Joins(node, child.Definition, face, layout);
+        return fit == PartEdit.Done && taken ? PartEdit.Taken : fit;
     }
 
     internal static bool Within(ResolvedPart part, in PartPose pose, double limit)

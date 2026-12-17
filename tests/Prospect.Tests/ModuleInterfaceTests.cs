@@ -93,16 +93,17 @@ public sealed class ModuleInterfaceTests
     }
 
     [Fact]
-    public void TheModuleKeysAreFreeAndEachActionIsBoundOnceAcrossTheCatalogue()
+    public void TheModuleKeysAreFreeInEveryViewThatReadsThem()
     {
         var actions = ActionMap.Load(Path.Combine(Content, "input", "bindings.json"));
+        var catalog = new ControlsCatalog(Path.Combine(Content, "input", "controls.json"), actions);
         var mine = new[] { InputAction.ScanGas, InputAction.ScanAsteroid, InputAction.PulseLocator, InputAction.ToggleGas };
         foreach (var action in mine)
         {
             Assert.NotEmpty(actions.Bindings(action).ToArray());
             for (var other = 0; other < (int)InputAction.Count; other++)
             {
-                if ((InputAction)other == action)
+                if ((InputAction)other == action || (catalog.ScopeOf(action) & catalog.ScopeOf((InputAction)other)) == 0)
                     continue;
                 foreach (var binding in actions.Bindings(action))
                     Assert.DoesNotContain(binding, actions.Bindings((InputAction)other).ToArray());

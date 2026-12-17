@@ -10,12 +10,14 @@ internal readonly record struct ShipPartDraw(ResolvedPart Part, Vector3 Position
 {
     /// <summary>Use the tree's canonical order for selection and hover indices.</summary>
     internal static ShipPartDraw From(PartTree tree, int index)
+        => From(tree.Resolved[index], tree.Poses[index]);
+
+    internal static ShipPartDraw From(ResolvedPart part, in PartPose p)
     {
-        ref readonly var p = ref tree.Poses[index];
         // The columns of the pose are the rows of a row-vector matrix.
         var m = new Matrix4x4((float)p.X.X, (float)p.X.Y, (float)p.X.Z, 0, (float)p.Y.X, (float)p.Y.Y, (float)p.Y.Z, 0,
             (float)p.Z.X, (float)p.Z.Y, (float)p.Z.Z, 0, 0, 0, 0, 1);
-        return new(tree.Resolved[index], p.Origin.RelativeTo(default), Quaternion.Normalize(Quaternion.CreateFromRotationMatrix(m)));
+        return new(part, p.Origin.RelativeTo(default), Quaternion.Normalize(Quaternion.CreateFromRotationMatrix(m)));
     }
 }
 

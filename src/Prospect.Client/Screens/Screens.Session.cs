@@ -48,6 +48,11 @@ internal sealed partial class ScreenHost
                 }
                 if (snapshot.OwnHull < 0 || snapshot.Galaxy is null)
                     break;
+                if (_app.World.Workshop is { Shown: true } workshop)
+                {
+                    DrawWorkshop(workshop);
+                    break;
+                }
                 if (_controlsOpen)
                 {
                     DrawControls();
@@ -304,7 +309,7 @@ internal sealed partial class ScreenHost
     {
         DrawDim(0.6f);
         BeginRoot("##sessionmenu"u8);
-        var size = new float2(Kit.Px(424), Math.Min(Kit.Px(512), _ui.DisplaySize.Y - Kit.Px(24)));
+        var size = new float2(Kit.Px(424), Math.Min(Kit.Px(570), _ui.DisplaySize.Y - Kit.Px(24)));
         var min = (_ui.DisplaySize - size) * 0.5f;
         BeginPanel("##sessionmenupanel"u8, min, size);
 
@@ -317,6 +322,8 @@ internal sealed partial class ScreenHost
 
         if (Kit.MenuItem("Resume"u8, 360))
             _sessionMenuOpen = false;
+        if (_app.Session is { IsLocal: true } && snapshot.Visibility == ServerVisibility.Private && _app.World.Editor.Stage == World.EditorStage.Closed &&
+            Kit.MenuItem("Part workshop"u8, 360)) OpenWorkshop();
         if (Kit.MenuItem("World Settings"u8, 360))
             OpenWorldSettings(snapshot);
         if (Kit.MenuItem("Settings"u8, 360))

@@ -13,7 +13,9 @@ internal enum ControlScope
     Command = 2,
     Map = 4,
     Editor = 8,
-    All = Pilot | Command | Map | Editor,
+    Workshop = 16,
+    Gameplay = Pilot | Command | Map | Editor,
+    All = Gameplay | Workshop,
 }
 
 /// <summary>What a catalogue row stands for.</summary>

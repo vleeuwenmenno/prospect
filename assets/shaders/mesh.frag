@@ -95,6 +95,8 @@ vec3 exhaustMarks(vec3 lit, vec3 normal, float pixel)
 
 void main()
 {
+    // Parked workshop branches use screen-door transparency in the opaque hull pass.
+    if (color.a > 1.24 && color.a < 1.26 && ((int(gl_FragCoord.x) + int(gl_FragCoord.y)) & 1) == 0) discard;
     // Cut before anything is stored, so the scene, its depth and the lenses that read them never see what is gone.
     if (CutHulls && hullCut(cut, color.a > 1.5, worldPosition))
         discard;

@@ -152,7 +152,7 @@ A step is seen working before the next starts, as [the mining rework](mining-rew
 
 ## Models as built
 
-The industrial set, classes S and M, as code-built models. Capture-only: nothing in play draws them yet.
+The workshop draws the industrial set, classes S and M, as code-built models.
 
 - **Where.** Catalogue `content/parts/industrial.json`, example ship `content/parts/prospector.json`,
   look `content/visuals/ship_parts.json` (`ShipPartLook`). Builders: `PropulsionModels.ShipParts.cs`, shared
@@ -359,37 +359,102 @@ Known limits:
   Of 400 random ships, 48 still moved after a minute. None of them had a gyro.
 - A jet a million times weaker than the ship's strongest gets too little throttle. No catalogue part comes near that.
 
-## Stage 4 as built (editor core)
+## Stage 4 as built (part workshop)
 
-`PartDraft` edits a part ship without a screen. Only tests use it so far.
+Open **Part workshop** in a private local game. The draft floats where the flown ship is.
+The player starts with the Prospector. Load also offers a single S or M cockpit.
+There is no Apply. Flight, the server and saved worlds still use block ships.
+
+- Pick a card or branch. A green copy fits, a red one does not. Click empty space to park.
+- Use Slide, Rotate or Length on attached parts. Each drag is one undo step.
+- The right panel shows what you hold, figures and warnings. Warnings of one kind are one row with a count.
+  A click on it goes to the next part.
+- Designs in `designs/parts` use `PartBytes` JSON. Loading is one undo step. Loose branches stay out of files.
+- See the [controls](../controls.md#part-workshop). Only the industrial variant ships.
+
+What the screen promises:
+
+- A grabbed group shows its own symmetry. Your setting is back when the hand is empty, unless you changed it meanwhile.
+- The bar says how many symmetry copies did not fit or stayed behind, and why an edit was refused.
+- A cancelled card drag stays cancelled until the button is up.
+- A tool key never empties the hand.
+- Closing the window waits for a save, then asks about unsaved work. A stuck disk never holds you.
+
+Card titles, figures and units are data: `cards` in `content/visuals/part_editor.json`.
+
+The screen sends gestures to `PartDraft`.
 
 - Start with a `PartTree`. Every committed ship goes through `PartRules`. Indices belong to one revision.
-- Start a drag with `Hold`, `Grab`, `Paste` or `TakeLoose`. A grab removes whole branches until `Drop`, `Park` or `Cancel`.
-- `Pick` hits hidden boxes. `Snap` takes a ray and radius in ship metres. `Check` tests a particular join.
-- `PartSnap` gives the result, both interfaces, joint and pivot. `Ghost` gives the leading branch's poses.
-- `Tree` is the attached ship. `PartBytes` already reads and writes it as bounded version 1 JSON or hashed bytes.
+- `Tree` is the attached ship, without what is held. `PartBytes` reads and writes it as bounded version 1 JSON or hashed bytes.
+- `Load` puts a saved design in the open draft as one undo step.
+- A refusal leaves the ship and history alone. A refused `Drop` moves the ghosts like `Check`.
+- `TreeChanged` comes last in every call, and only for another ship.
 
-Editing:
+Holding a part:
 
-- `Attach`, `Delete`, `Resize`, `Rotate` and `Replace` also work without a drag. Slot joins omit the child face.
-- `Select`, `SelectBranch` and `SelectType` build a selection. Delete and replacement act once on the selection.
-- Mirror looks across a command plane. Radial looks around the parent's local Z axis for 2, 3, 4, 6 or 8 placements.
-- Copies need matching interfaces. The ordinary pose evaluator checks the recovered whole degrees. `Skipped` counts misses.
-- Undo and redo store the changed run, group links and references to parked assemblies. Undoing back to load clears `Dirty`.
+- `Hold`, `Paste`, `Grab` and `TakeLoose` start a drag. A grab takes the whole branch and its linked copies.
+- `Drop`, `Park`, `Discard` or `Cancel` ends it. `Discard` throws it away as one undo step.
+- `SetSymmetry`, `HeldAngles`, `SetFace`, `CycleFace`, `ResizeHeld` and `ReplaceHeld` update the ghosts immediately.
+- A grabbed part starts with its own symmetry, face and angles.
+- `PartAngles.Turned` adds a step about an axis, for the turn keys.
+
+Ghosts:
+
+- `GhostCount`, `GhostResult`, `GhostParts` and `GhostPoses` give every copy, the leading one first.
+- Every part always has a pose: at its joint, at the joint that refuses it, or in space.
+- `Snap`, `Check` and `Drop` use one plan. Only the final file size check can still refuse the whole drop.
+- `FreeNodes` lists the joints open to what is held, or all open ones. It leaves the ghosts alone.
+
+Snapping:
+
+- `Snap` takes a ray, a reach in radius per metre of distance, and the pivot to float at.
+- A joint takes the part of the wanted turn it allows: a slot none, a stack the twist, a surface all.
+- A bay favours the nearest slot matching the module's class, even when occupied.
+- A joint in sight that fits wins, then one in sight that refuses. A hidden one is the last choice.
+
+Symmetry:
+
+- Mirror looks across a command plane. Radial looks round the parent's local Z axis for 2, 3, 4, 6 or 8 placements.
+- A group lives on the ship or in one parked assembly. Each member has its own ordinal.
+- At least two members must share a plane or axis. None can be inside another's branch.
+- A turn can change the mirror plane. Links that no longer fit the geometry end.
+- Copied children link too. Each copy keeps its own inner rings.
+
+Keeping parts:
+
+- `Park` keeps every branch taken up together, even where two coincide.
+- `Drop` parks each real peer without a place of its own and counts it in `Skipped`.
+- Changing symmetry makes fresh copies. Returning to the original setting restores the peers and their axis.
+- A new copy on its original does not count as skipped.
+
+Editing in place:
+
+- `Attach`, `Delete`, `Resize`, `Rotate` and `Replace` work without a drag, on the peers too.
+- `BeginAdjust`, `Adjust` and `EndAdjust` turn, stretch or slide a part under the pointer, measured from the start.
+  It is one undo step, or nothing after `Cancel`.
+- Collisions are checked on the finished layout. A blocked peer stays behind; a blocked leader refuses the edit.
+- The selection stays with each part for as long as it is on the ship. `Placed` is the part just placed.
+- Parked branches have poses, `PickLoose`, `TakeLoose` and `DeleteLoose`.
 
 Readouts:
 
-- `Dry` is `PartMassSums` with empty tanks. `Ores` gives raw tonnes from mass shares. `Bounds` encloses the solids.
+- `Dry` is `PartMassSums` with empty tanks. `Ores` gives raw tonnes in ore ID order. `Bounds` encloses the solids.
 - `Warnings` names missing engines, reactors and matching tanks, empty bays and bare modules that cannot run.
 - Optional catalogue fields are `fuel`, `handed` and `module.requiresBayToRun`. `module.external` still controls physical attachment.
 - `TreeChanged` supplies a frozen input for the flight evaluator. Centre of thrust and direction warnings await that connection.
-- No screen, shelf, flight, server, wire, world save or content identity change.
+- `PartMassSums` supplies full mass too. The gold marker shows dry centre of mass.
 
-Checks in `PartDraftTests`:
+Tests:
 
-- A seeded 3,000-step edit script reimports every state and undoes back to the original bytes.
-- `PointerCost` checks zero allocation for pick, snap and ghost check together. Set `PROSPECT_DRAFT_COST` to a file for timings.
-- Release, tiering off, 500 frames on a synthetic chain with raised limits. 100 parts took 11 µs, 2,000 took 132 µs.
+- `PartDraftTests`, `PartDraftLinkTests`, `PartDraftSnapTests` and `PartDraftHeldTests` hold the rules above.
+- `PartDraftRandomTests` builds at random from seeds. After every step it checks links, parts, history, ghosts, overlap and files.
+  Set `PROSPECT_DRAFT_SEEDS` for more seeds and `PROSPECT_DRAFT_COUNTS` to a file for what they covered.
+- `PointerCost` holds a pointer move (pick, snap, check, all ghosts) to no memory. Set `PROSPECT_DRAFT_COST` to a file for timings.
+
+Release, one core, tiering off, microseconds a pointer move on a synthetic ship, alone / mirrored / eight round:
+
+- 20 parts took 4.2 / 3.8 / 20.
+- 128 parts took 7.2 / 7.0 / 23.
 
 ## Decided: the tree, bays and cost
 
@@ -461,6 +526,13 @@ Working assumptions for stage 3 only
 
 ### Open editor choices
 
+Workshop defaults to confirm:
+
+- Keep `G` for the joining face and `F` for framing?
+- Keep 15° turns, 5° fine turns and 1° with snap off?
+- Keep new cockpits under Load and remember the last design only while the client runs?
+- Keep Move as the initial tool and right-click for the variant menu?
+
 These are working assumptions in the core. Each is a yes or no for the owner.
 
 - Keep branches dropped in space as translucent loose assemblies, excluded from designs?
@@ -471,7 +543,7 @@ These are working assumptions in the core. Each is a yes or no for the owner.
 
 Placement and figures:
 
-- Keep the current node until a rival wins by 15% of the snap radius, with a small preference for camera-facing nodes?
+- Keep the current node until a rival wins by 15% of the reach, with a small preference for camera-facing nodes?
 - Restrict surface hits to authored patches on the nearest box face?
 - Ignore up to 0.1 mm of overlap, allow a seated module inside its bay and a tilted foot with its centre outside its pad?
 - Count a reactor as power and a main engine as propulsion until flight supplies capability checks?

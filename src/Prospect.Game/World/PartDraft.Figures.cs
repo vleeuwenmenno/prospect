@@ -23,57 +23,65 @@ public enum PartWarningKind
 
 public sealed partial class PartDraft
 {
-    private PartWarning[] _warnings = [];
-    private readonly Dictionary<string, double> _ores = new(StringComparer.Ordinal);
+    private Figures Now => _current.Site.Figures;
 
     /// <summary>Dry tonnes, centre and inertia from PartMassSums. Pass Tree to the flight evaluator for thrust figures.</summary>
-    public PartMass Dry { get; private set; }
+    public PartMass Dry => Now.Dry;
     /// <summary>Count of attached parts.</summary>
     public int Count => Tree.Parts.Length;
     /// <summary>Raw tonnes of each ore, from mass shares.</summary>
-    public ReadOnlyDictionary<string, double> Ores { get; private set; } = null!;
+    public ReadOnlyDictionary<string, double> Ores => Now.Ores;
     /// <summary>Axis-aligned bounds of attached solids in metres.</summary>
-    public (Vector3 Min, Vector3 Max) Bounds { get; private set; }
+    public (Vector3 Min, Vector3 Max) Bounds => Now.Bounds;
     /// <summary>All warnings in tree order followed by ship-wide findings.</summary>
-    public ReadOnlySpan<PartWarning> Warnings => _warnings;
+    public ReadOnlySpan<PartWarning> Warnings => Now.Warnings;
 
-    private void RefreshFigures()
+    private sealed class Figures
     {
-        var sums = new PartMassSums(Tree);
-        Dry = sums.Refresh(_site.Alive, new double[sums.TankCount]);
-        Vector3 min = new(float.PositiveInfinity), max = new(float.NegativeInfinity);
-        foreach (var box in _site.Collision.Boxes)
+        internal readonly PartMass Dry;
+        internal readonly ReadOnlyDictionary<string, double> Ores;
+        internal readonly (Vector3 Min, Vector3 Max) Bounds;
+        internal readonly PartWarning[] Warnings;
+
+        internal Figures(Site site)
         {
-            var extent = PartFrame.Bounds(box.Half, box.Orientation);
-            min = Vector3.Min(min, box.Center - extent);
-            max = Vector3.Max(max, box.Center + extent);
+            var tree = site.Tree;
+            var sums = new PartMassSums(tree);
+            Dry = sums.Refresh(site.Alive, new double[sums.TankCount]);
+            Vector3 min = new(float.PositiveInfinity), max = new(float.NegativeInfinity);
+            foreach (var box in site.Collision.Boxes)
+            {
+                var extent = PartFrame.Bounds(box.Half, box.Orientation);
+                min = Vector3.Min(min, box.Center - extent);
+                max = Vector3.Max(max, box.Center + extent);
+            }
+            Bounds = (min, max);
+            SortedDictionary<string, double> ores = new(StringComparer.Ordinal);
+            List<PartWarning> warnings = [];
+            HashSet<FuelKind> fuels = [];
+            bool engine = false, power = false;
+            foreach (var part in tree.Resolved)
+            {
+                var def = part.Definition;
+                foreach (var (ore, share) in def.Materials)
+                    ores[ore] = ores.GetValueOrDefault(ore) + part.Figure("mass") * share / 10000;
+                if (def.Role == "tank") fuels.Add(def.Propellant);
+            }
+            Ores = new(ores);
+            for (int i = 0; i < tree.Parts.Length; i++)
+            {
+                var def = tree.Resolved[i].Definition;
+                bool bare = def.Module is { RequiresBayToRun: true } && tree.Parts[i].Join.Using != null;
+                if (bare) warnings.Add(new(PartWarningKind.BareModule, i));
+                if (def.Role == "serviceBay" && site.Layout[i] == null) warnings.Add(new(PartWarningKind.EmptyBay, i));
+                if (def.Role is "engine" or "thruster" && def.Fuel != null && !fuels.Contains(def.Propellant))
+                    warnings.Add(new(PartWarningKind.NoTank, i, def.Fuel));
+                engine |= def.Role == "engine";
+                power |= def.Role == "reactor" && !bare;
+            }
+            if (!engine) warnings.Add(new(PartWarningKind.NoEngine));
+            if (!power) warnings.Add(new(PartWarningKind.NoPower));
+            Warnings = warnings.ToArray();
         }
-        Bounds = (min, max);
-        _ores.Clear();
-        Ores ??= new(_ores);
-        List<PartWarning> warnings = [];
-        HashSet<FuelKind> fuels = [];
-        bool engine = false, power = false;
-        foreach (var part in Tree.Resolved)
-        {
-            var def = part.Definition;
-            foreach (var (ore, share) in def.Materials)
-                _ores[ore] = _ores.GetValueOrDefault(ore) + part.Figure("mass") * share / 10000;
-            if (def.Role == "tank") fuels.Add(def.Propellant);
-        }
-        for (int i = 0; i < Count; i++)
-        {
-            var def = Tree.Resolved[i].Definition;
-            bool bare = def.Module is { RequiresBayToRun: true } && Tree.Parts[i].Join.Using != null;
-            if (bare) warnings.Add(new(PartWarningKind.BareModule, i));
-            if (def.Role == "serviceBay" && _site.Layout[i] == null) warnings.Add(new(PartWarningKind.EmptyBay, i));
-            if (def.Role is "engine" or "thruster" && def.Fuel != null && !fuels.Contains(def.Propellant))
-                warnings.Add(new(PartWarningKind.NoTank, i, def.Fuel));
-            engine |= def.Role == "engine";
-            power |= def.Role == "reactor" && !bare;
-        }
-        if (!engine) warnings.Add(new(PartWarningKind.NoEngine));
-        if (!power) warnings.Add(new(PartWarningKind.NoPower));
-        _warnings = warnings.ToArray();
     }
 }

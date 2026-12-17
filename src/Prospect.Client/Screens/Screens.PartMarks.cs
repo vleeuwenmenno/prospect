@@ -15,7 +15,7 @@ internal sealed partial class ScreenHost
     // An open stack end is marked from every side, as in KSP; a surface or a slot only from the side it faces.
     // The centre of mass must remain visible even inside a closed hull.
     internal static void DrawPartMarks(ImDrawListPtr draw, WorldView world, Double3 origin, Quaternion turn,
-        ReadOnlySpan<PartMark> compatible, Vector3? centre, ShipPartLook look)
+        ReadOnlySpan<PartMark> compatible, Vector3? centre, ShipPartLook look, float scale = 1)
     {
         if (compatible.IsEmpty && centre is null) return;
         var screen = ImGui.GetIO().DisplaySize;
@@ -23,7 +23,7 @@ internal sealed partial class ScreenHost
         Span<float2> ring = stackalloc float2[32];
         int count = 0;
         var ink = MarkColour(look.Ink);
-        float stroke = Kit.Px(look.LineWidth);
+        float stroke = Math.Max(1, Kit.Px((look.LineWidth) * scale));
         for (int pass = 0; pass < 2; pass++)
             foreach (ref readonly var mark in compatible)
             {
@@ -33,7 +33,7 @@ internal sealed partial class ScreenHost
                 var x = Vector3.Transform(mark.X, turn);
                 var y = Vector3.Transform(mark.Y, turn);
                 if (!mark.Target && mark.Kind != PartJoin.Stack && Vector3.Dot(Vector3.Cross(x, y), world.CameraPosition.RelativeTo(at)) < 0) continue;
-                float radius = Kit.Px(mark.Target ? look.SnapRadius : look.MarkRadius);
+                float radius = Math.Max(1, Kit.Px((mark.Target ? look.SnapRadius : look.MarkRadius) * scale));
                 bool crowded = count == occupied.Length;
                 for (int i = 0; i < count && !crowded; i++)
                 {
@@ -68,7 +68,7 @@ internal sealed partial class ScreenHost
             }
         if (centre is not { } mass || !world.Project(origin + Vector3.Transform(mass, turn), out var middle)) return;
         var gold = MarkColour(look.Mass);
-        float r = Kit.Px(look.MassRadius);
+        float r = Math.Max(1, Kit.Px((look.MassRadius) * scale));
         draw.AddCircleFilled(middle, r + stroke, ink, 40);
         draw.AddCircle(middle, r, gold, 40, stroke);
         for (int i = 0; i < 2; i++)

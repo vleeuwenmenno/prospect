@@ -1127,7 +1127,11 @@ internal sealed class App : IDisposable
             if (_window.ShouldClose)
             {
                 _window.ShouldClose = false;
-                if (ScreenHost.CloseAsksFirst(World.Editor))
+                if (World.Workshop?.Close() == true)
+                {
+                    // The workshop asks its own question and quits through the screen.
+                }
+                else if (ScreenHost.CloseAsksFirst(World.Editor))
                     _screens.ExpectQuitOnDiscard();
                 else
                     _quit = true;
@@ -1208,12 +1212,12 @@ internal sealed class App : IDisposable
             _pointer.Update(pointerFrame);
             // Escape closes a tip before any other surface takes it.
             _screens.HandleTipShortcut(inSpace && focused);
-            _screens.HandleControlsShortcut(inSpace && focused);
-            _screens.HandleSocialShortcuts(inSpace && focused);
-            _screens.HandleSectorInfoShortcut(inSpace && focused);
+            _screens.HandleControlsShortcut(inSpace && focused && !World.BuildingParts);
+            _screens.HandleSocialShortcuts(inSpace && focused && !World.BuildingParts);
+            _screens.HandleSectorInfoShortcut(inSpace && focused && !World.BuildingParts);
             // B and Escape for the ship editor, before flight reads the keys; the editor itself opens only when the
             // server allows it, inside the world's update.
-            _screens.HandleEditorShortcut(inSpace && focused, snapshot, Session?.Client.Input);
+            _screens.HandleEditorShortcut(inSpace && focused && !World.BuildingParts, snapshot, Session?.Client.Input);
             // A shortcut can open or close a surface after NewFrame; its cursor change belongs to this frame.
             pointerFrame.SurfaceOpen = !_screens.WorldInputEnabled;
             pointerFrame.InterfaceMode = _screens.InterfaceCameraDragAllowed;
@@ -1227,6 +1231,8 @@ internal sealed class App : IDisposable
                 && !Actions.Pressed(Devices, InputAction.ToggleMap, true)
                 && !Actions.Pressed(Devices, InputAction.ShipInfo, true);
 
+            if (World.Workshop is { Shown: true } workshopInput)
+                worldInput = inSpace && focused && workshopInput.InputEnabled(_ui.WantsTextInput, Actions, Devices);
             if (inSpace)
             {
                 // Pixels for the GPU; the window size is the pointer's and the interface's space (points on Retina).
@@ -1589,7 +1595,9 @@ internal sealed class App : IDisposable
             _viewOpened = true;
             if (_options.MapCell is { } mapCell && view != "galaxy")
                 _screens.SetMapCell(mapCell);
-            if (Devices.Muted && view is "exhaust-shield" or "exhaust-shield-cold")
+            if (Devices.Muted && view.StartsWith("part-edit", StringComparison.Ordinal))
+                _screens.OpenWorkshop(view);
+            else if (Devices.Muted && view is "exhaust-shield" or "exhaust-shield-cold")
             {
                 ScriptedThrust.TryParse(view == "exhaust-shield-cold" ? "right" : "forward", out var exhaustThrust);
                 _options.Thrust = exhaustThrust;
@@ -2103,7 +2111,7 @@ internal sealed class App : IDisposable
                 World.SetLaserCapturePose(laserCamera.X, laserCamera.Y * (MathF.PI / 180f), laserCamera.Z * (MathF.PI / 180f));
             if (_capturesTaken < count && rtsReady && (_options.CaptureHitAge is not { } hitAge || World.Own.ShieldHit.Strength > 0 && World.Own.ShieldHitAge >= hitAge) && captureClock >= due && !_screenshotJob.Busy && !_renderer.ScreenshotPending)
             {
-                ShowPerformance |= Session is not null && World.Parts is null && _options.MountSize is null && _options.Snap is null && _options.OpenView is not ("controls" or "players" or "social" or "friends" or "chat" or "hud" or "interface" or "charts" or "pinned-charts" or "inventory" or "edit-tank-fuel" or "edit-laser-group");
+                ShowPerformance |= !World.BuildingParts && Session is not null && World.Parts is null && _options.MountSize is null && _options.Snap is null && _options.OpenView is not ("controls" or "players" or "social" or "friends" or "chat" or "hud" or "interface" or "charts" or "pinned-charts" or "inventory" or "edit-tank-fuel" or "edit-laser-group");
                 var file = Path.GetFullPath(path);
                 if (count > 1)
                 {
@@ -2174,7 +2182,7 @@ internal sealed class App : IDisposable
 
         // Editor fixtures fill cargo through 2.2 s and resize at 2 s; their worker rebuilds must settle
         // before steady-state allocation is measured.
-        var warmup = _options.OpenView?.StartsWith("edit", StringComparison.Ordinal) == true ? 4f : BenchWarmupSeconds;
+        var warmup = _options.OpenView == "part-edit-full" || _options.OpenView?.StartsWith("edit", StringComparison.Ordinal) == true ? 4f : BenchWarmupSeconds;
         if (_sinceSplash < warmup)
             return;
 
@@ -2236,6 +2244,8 @@ internal sealed class App : IDisposable
                 "edit-dump" => World.Editor.ConfirmDump,
                 "edit-discard" => World.Editor.ConfirmDiscard,
                 "edit-mirror" => World.Editor.HasGhost && World.Editor.Mirror == (MirrorAxes.X | MirrorAxes.Z),
+                "part-edit-full" => World.Workshop is { Shown: true, Draft.Count: 128, Draft.GhostCount: 2, Snap.Result: PartEdit.Limit } workshop
+                    && workshop.Draft.HeldSymmetry == PartSymmetry.Mirror(),
                 // Launch, hold and recall all happen inside the measurement: drones were seen out and every one is home.
                 "drones" => _benchmarkSawDrones && _dronesOut == 0 && _dronesHome,
                 // The scan was asked for, ordered once the drones held their places, and its result came back for the rock.
