@@ -1,3 +1,5 @@
+using System.Numerics;
+
 namespace Prospect.Game.World;
 
 /// <summary>One root plane or a number of copies about the parent's local +Z axis. Default is single placement.</summary>
@@ -46,13 +48,21 @@ public sealed partial class PartDraft
     private static Double3 Local(in PartPose frame, Double3 v) => new(Dot(frame.X, v), Dot(frame.Y, v), Dot(frame.Z, v));
     private static bool Near(Double3 a, Double3 b) => (a - b).Length < 0.00001;
 
-    // A radial copy can land between millimetres. Allow half a millimetre per local axis,
-    // while keeping the attitude check tight enough to reject any fractional degree.
-    private static bool SamePoint(Double3 a, Double3 b) => (a - b).Length <= 0.00087;
+    // One point rounded to whole millimetres against an exact point can differ by half a millimetre per axis:
+    // sqrt(0.5^2 + 0.5^2 + 0.5^2) = sqrt(3)/2 mm (~0.866 mm).
+    private const double OneRounded = 0.00087;
+    // Two points rounded on their own can each be that far from the ideal, so twice as far from each other.
+    private const double TwoRounded = 0.00174;
+
+    // Reflections and quarter turns take whole millimetres to whole millimetres. Only the other rings are rounded
+    // at every member, and a wider limit elsewhere would link parts that stand a millimetre off.
+    private static double Slack(PartSymmetry mode) => mode.Radial is 0 or 2 or 4 ? OneRounded : TwoRounded;
+
+    private static bool SamePoint(Double3 a, Double3 b, double limit = OneRounded) => (a - b).Length <= limit;
 
     // Recover the rotation between the opposed parent frame and child face. Round once,
     // then require the forward evaluator to reproduce it. A fractional angle never sneaks in.
-    private static bool Angles(in PartPose joint, in PartPose desired, in PartPose socket, out PartAngles angles)
+    private static bool Angles(in PartPose joint, in PartPose desired, in PartPose socket, out PartAngles angles, double limit = OneRounded)
     {
         static int Degree(double a) => ((int)Math.Round(a * (180 / Math.PI)) + 360) % 360;
         var opposed = joint.Compose(PartPose.Frame(default, new(Y: 180)));
@@ -64,33 +74,46 @@ public sealed partial class PartDraft
         angles = new(cos < 1e-8 ? 0 : Degree(Math.Atan2(y.Z, z.Z)), Degree(Math.Atan2(-x.Z, cos)),
             cos < 1e-8 ? Degree(Math.Atan2(-y.X, y.Y)) : Degree(Math.Atan2(x.Y, x.X)));
         var actual = joint.Mate(angles, socket);
-        return Near(actual.X, desired.X) && Near(actual.Y, desired.Y) && SamePoint(actual.Origin, desired.Origin);
+        return Near(actual.X, desired.X) && Near(actual.Y, desired.Y) && SamePoint(actual.Origin, desired.Origin, limit);
+    }
+
+    private static bool MatchPose(in PartPose at, in PartPose joint, in PartPose desired,
+        in ResolvedPart child, string? face, double limit, out PartAngles angles, out double distance)
+    {
+        angles = default;
+        distance = (at.Origin - joint.Origin).Length;
+        if (!Near(at.Z, joint.Z) || distance > limit) return false;
+        if (face == null) return Near(at.X, desired.X) && Near(at.Y, desired.Y);
+        int k = child.Definition.Index(face);
+        return k >= 0 && Angles(at, desired, child.Node(k).Frame(), out angles, limit);
     }
 
     // The join on this node that puts a child's pivot at the desired pose and its face in the desired joint.
-    private static bool Match(in PartNode node, in PartPose frame, in PartPose joint, in PartPose desired,
-        in ResolvedPart child, string? face, out PartAttachment join)
+    private static bool Match(PartSymmetry mode, in PartNode node, in PartPose frame, in PartPose joint, in PartPose desired,
+        in ResolvedPart child, string? face, out PartAttachment join, out double distance, in PartPose? sourceFrame = null)
     {
         join = default;
+        distance = double.PositiveInfinity;
         if (!Near(frame.Z, joint.Z)) return false;
-        // Test the nearest legal point once in ship space. Rounding error along a rotated tangent can
-        // exceed half a millimetre even at a fixed socket.
         int u = 0, v = 0;
+        double limit = Slack(mode);
         if (node.Kind == PartJoin.Surface)
         {
-            var uv = Local(frame, joint.Origin - frame.Origin);
+            // On a counterpart pad whose parent was independently rounded, project the slide from the transformed
+            // pad centre so parent-node rounding does not shift U or V and make repeated edits creep.
+            bool counterpart = sourceFrame is { } src && SamePoint(src.Origin, frame.Origin, limit);
+            var uv = Local(frame, joint.Origin - (counterpart ? sourceFrame!.Value.Origin : frame.Origin));
             u = (int)Math.Clamp(Math.Round(uv.X * 1000), -node.HalfU, node.HalfU);
             v = (int)Math.Clamp(Math.Round(uv.Y * 1000), -node.HalfV, node.HalfV);
+            if (counterpart)
+            {
+                double du = uv.X - u / 1000d, dv = uv.Y - v / 1000d;
+                if (Math.Sqrt(du * du + dv * dv) > OneRounded) return false;
+            }
+            if (!counterpart) limit = OneRounded;
         }
         var at = frame with { Origin = frame.Point(new(u / 1000d, v / 1000d, 0)) };
-        if (!SamePoint(at.Origin, joint.Origin)) return false;
-        PartAngles angles = default;
-        if (face != null)
-        {
-            int k = child.Definition.Index(face);
-            if (k < 0 || !Angles(at, desired, child.Node(k).Frame(), out angles)) return false;
-        }
-        else if (!Near(at.X, desired.X) || !Near(at.Y, desired.Y)) return false;
+        if (!MatchPose(at, joint, desired, child, face, limit, out var angles, out distance)) return false;
         join = new(node.Id, face, angles, u, v);
         return true;
     }
@@ -110,18 +133,22 @@ public sealed partial class PartDraft
             var p = parts[i];
             var parent = source.Resolved[p.Parent];
             var on = parent.Node(parent.Definition.Index(p.Join.On));
-            var joint = mirror.Pose(source.Poses[p.Parent].Compose(on.Frame(p.Join.U, p.Join.V)));
             var pivot = mirror.Pose(source.Poses[p.Parent]);
-            bool found = false;
-            for (int k = 0; k < parent.Definition.Nodes.Length && !found; k++)
+            var sourceFrame = mirror.Pose(source.Poses[p.Parent].Compose(on.Frame()));
+            var joint = mirror.Pose(source.Poses[p.Parent].Compose(on.Frame(p.Join.U, p.Join.V)));
+            var desired = mirror.Pose(source.Poses[i]);
+            double best = double.PositiveInfinity;
+            PartAttachment bestJoin = default;
+            for (int k = 0; k < parent.Definition.Nodes.Length; k++)
             {
                 var node = parent.Node(k);
-                if (node.Kind != on.Kind || node.Size != on.Size || !Match(node, pivot.Compose(node.Frame()), joint,
-                    mirror.Pose(source.Poses[i]), source.Resolved[i], p.Join.Using, out var join)) continue;
-                parts[i] = p with { Join = join };
-                found = true;
+                if (node.Kind != on.Kind || node.Size != on.Size || !Match(mirror.Mode, node, pivot.Compose(node.Frame()),
+                    joint, desired, source.Resolved[i], p.Join.Using, out var join, out double distance,
+                    node.Id != on.Id ? sourceFrame : null)) continue;
+                if (distance < best) (best, bestJoin) = (distance, join);
             }
-            if (!found) return null;
+            if (double.IsPositiveInfinity(best)) return null;
+            parts[i] = p with { Join = bestJoin };
         }
         return new(Catalog, parts, source.Links);
     }
@@ -132,62 +159,184 @@ public sealed partial class PartDraft
     };
 
     // A link describes the finished geometry. Moving a parent, leaving a blocked peer behind or cutting
-    // a branch can invalidate it even if the members themselves were never edited.
+    // a branch can invalidate it even if the members themselves were never edited. Partition each stored
+    // group into its largest valid subsets rather than wiping the whole group when part of it still holds.
     private Link[] Settle(int[] parents, Link[] links, ReadOnlySpan<PartPose> poses, PartPose? parkedAxis = null)
     {
         var result = (Link[])links.Clone();
-        foreach (var group in Enumerable.Range(0, links.Length).Where(i => links[i].Group != 0).GroupBy(i => links[i].Group))
+        Dictionary<int, List<int>> groups = [];
+        List<int> order = [];
+        for (int i = 0; i < links.Length; i++)
         {
-            int[] members = group.ToArray();
-            var first = links[members[0]];
-            bool valid = members.Length >= 2 && members.All(i => links[i].Mode == first.Mode &&
-                links[i].Up == first.Up && (uint)links[i].Ordinal < first.Mode.Count) &&
-                members.DistinctBy(i => links[i].Ordinal).Count() == members.Length;
-            foreach (int i in members)
-                for (int up = parents[i]; up >= 0; up = parents[up])
-                    if (links[up].Group == first.Group) valid = false;
+            int g = links[i].Group;
+            if (g == 0) continue;
+            if (!groups.TryGetValue(g, out var list))
+            {
+                groups.Add(g, list = []);
+                order.Add(g);
+            }
+            list.Add(i);
+        }
 
-            var mode = first.Mode;
-            int height = first.Up;
-            if (valid && mode.Radial == 0)
+        foreach (int groupId in order)
+        {
+            var remaining = groups[groupId];
+            bool kept = false;
+            while (remaining.Count >= 2 && BestSubset(remaining, poses, out var subset, out var mode, out int height))
             {
-                // A quarter turn can exchange command planes. An oblique plane has no editor setting.
-                foreach (var plane in new[] { MirrorAxes.X, MirrorAxes.Y, MirrorAxes.Z })
+                // The largest subset (ties: lowest index) keeps the group id on the ship; other surviving subsets
+                // and every parked group get a fresh id so two places never share one.
+                int id = parkedAxis != null || kept ? ++_next : groupId;
+                kept = true;
+                foreach (int i in subset)
                 {
-                    mode = PartSymmetry.Mirror(plane);
-                    valid = Matches(members, links, poses, mode, default);
-                    if (valid) break;
+                    result[i] = links[i] with { Group = id, Mode = mode, Up = height };
+                    remaining.Remove(i);
                 }
             }
-            else if (valid)
-            {
-                // Prefer the nearest shared axis. A parked assembly may carry the axis it came off.
-                valid = false;
-                for (int step = 1; step <= height; step++)
-                {
-                    int axis = Above(members[0], step);
-                    if (axis < 0 && (parkedAxis == null || step != height || !SpansBranches(members))) continue;
-                    if (!members.All(i => Above(i, step) == axis)) continue;
-                    if (!Matches(members, links, poses, mode, axis < 0 ? parkedAxis.GetValueOrDefault() : poses[axis])) continue;
-                    height = step;
-                    valid = true;
-                    break;
-                }
-            }
-            // A parked group has its own identity, even when enough peers remain on the ship for a group there.
-            int id = parkedAxis != null ? ++_next : first.Group;
-            foreach (int i in members)
-                result[i] = valid ? links[i] with { Group = id, Mode = mode, Up = height } : new(links[i].Id);
+            foreach (int i in remaining) result[i] = new(links[i].Id);
         }
         return result;
 
-        // Only members on separate parked branches can turn about an axis outside those branches.
-        bool SpansBranches(int[] members)
+        bool BestSubset(List<int> remaining, ReadOnlySpan<PartPose> poses, out List<int> best, out PartSymmetry bestMode, out int bestHeight)
         {
-            int root = members[0], depth = 0;
+            best = [];
+            bestMode = default;
+            bestHeight = 1;
+            for (int m = 0; m < remaining.Count; m++)
+            {
+                var mode = links[remaining[m]].Mode;
+                if (mode.Count < 2) continue;
+                bool seen = false;
+                for (int p = 0; p < m && !seen; p++) seen = links[remaining[p]].Mode == mode;
+                if (seen) continue;
+                if (mode.Radial == 0)
+                    BestMirror(remaining, mode, poses, ref best, ref bestMode, ref bestHeight);
+                else
+                    BestRadial(remaining, mode, poses, ref best, ref bestMode, ref bestHeight);
+            }
+            return best.Count >= 2;
+        }
+
+        void BestMirror(List<int> remaining, PartSymmetry mode, ReadOnlySpan<PartPose> poses,
+            ref List<int> best, ref PartSymmetry bestMode, ref int bestHeight)
+        {
+            if (best.Count > 2) return;
+            for (int a = 0; a < remaining.Count; a++)
+            {
+                int ia = remaining[a];
+                if (links[ia].Mode != mode || (uint)links[ia].Ordinal >= 2) continue;
+                if (best.Count == 2 && ia > best[0]) break;
+                for (int b = a + 1; b < remaining.Count; b++)
+                {
+                    int ib = remaining[b];
+                    if (links[ib].Mode != mode || (uint)links[ib].Ordinal >= 2 || links[ia].Ordinal == links[ib].Ordinal) continue;
+                    if (best.Count == 2 && (ia > best[0] || ia == best[0] && ib >= best[1])) break;
+                    if (Nested(ia, ib)) continue;
+                    // Parking and taking up are rigid moves, so parked mirror pairs are judged by structure only.
+                    var plane = mode.Plane;
+                    if (parkedAxis == null && !MirrorPlane(poses[ia], poses[ib], plane, out plane)) continue;
+                    (best, bestMode, bestHeight) = ([ia, ib], PartSymmetry.Mirror(plane), 1);
+                    return;
+                }
+            }
+        }
+
+        void BestRadial(List<int> remaining, PartSymmetry mode, ReadOnlySpan<PartPose> poses,
+            ref List<int> best, ref PartSymmetry bestMode, ref int bestHeight)
+        {
+            int count = mode.Count, maxUp = 0;
+            for (int k = 0; k < remaining.Count; k++)
+                if (links[remaining[k]].Mode == mode) maxUp = Math.Max(maxUp, links[remaining[k]].Up);
+            List<int> bucket = [], current = [], bucketBest = [];
+            HashSet<int> axes = [];
+            // Prefer the nearest shared axis when two heights hold the exact same members.
+            for (int step = 1; step <= maxUp; step++)
+            {
+                axes.Clear();
+                for (int k = 0; k < remaining.Count; k++)
+                {
+                    int idx = remaining[k];
+                    if (links[idx].Mode != mode || (uint)links[idx].Ordinal >= (uint)count) continue;
+                    int axis = Above(idx, step);
+                    if (axis >= 0 ? links[idx].Up < step : parkedAxis == null || links[idx].Up != step) continue;
+                    if (!axes.Add(axis)) continue;
+
+                    bucket.Clear();
+                    for (int j = k; j < remaining.Count; j++)
+                    {
+                        int other = remaining[j];
+                        if (links[other].Mode != mode || (uint)links[other].Ordinal >= (uint)count) continue;
+                        if (Above(other, step) != axis) continue;
+                        if (axis >= 0 ? links[other].Up < step : links[other].Up != step) continue;
+                        bucket.Add(other);
+                    }
+                    if (bucket.Count < 2 || bucket.Count < best.Count) continue;
+                    var axisPose = axis < 0 ? parkedAxis!.Value : poses[axis];
+                    int m = bucket.Count;
+                    var ok = new bool[m, m];
+                    for (int a = 0; a < m; a++)
+                        for (int b = a + 1; b < m; b++)
+                            ok[a, b] = ok[b, a] = links[bucket[a]].Ordinal != links[bucket[b]].Ordinal &&
+                                PairMatches(poses[bucket[a]], links[bucket[a]].Ordinal, poses[bucket[b]], links[bucket[b]].Ordinal, mode, axisPose);
+                    bucketBest.Clear();
+                    current.Clear();
+                    Search(0, 0);
+                    if (bucketBest.Count < 2) continue;
+                    List<int> mapped = new(bucketBest.Count);
+                    for (int c = 0; c < bucketBest.Count; c++) mapped.Add(bucket[bucketBest[c]]);
+                    if (Better(mapped, best)) (best, bestMode, bestHeight) = (mapped, mode, step);
+
+                    void Search(int start, int usedOrds)
+                    {
+                        if (current.Count >= 2 && (axis >= 0 || SpansBranches(current, bucket)) && Better(current, bucketBest))
+                            bucketBest = [.. current];
+                        int avail = 0;
+                        for (int j = start; j < m; j++)
+                        {
+                            int bit = 1 << links[bucket[j]].Ordinal;
+                            if ((usedOrds & bit) == 0 && Fits(j)) avail |= bit;
+                        }
+                        if (current.Count + BitOperations.PopCount((uint)avail) <= Math.Max(1, bucketBest.Count)) return;
+                        for (int j = start; j < m; j++)
+                        {
+                            int bit = 1 << links[bucket[j]].Ordinal;
+                            if ((avail & bit) == 0 || !Fits(j)) continue;
+                            current.Add(j);
+                            Search(j + 1, usedOrds | bit);
+                            current.RemoveAt(current.Count - 1);
+                        }
+                    }
+
+                    bool Fits(int j)
+                    {
+                        for (int c = 0; c < current.Count; c++) if (!ok[current[c], j]) return false;
+                        return true;
+                    }
+                }
+            }
+        }
+
+        bool Nested(int a, int b)
+        {
+            for (int up = parents[a]; up >= 0; up = parents[up]) if (up == b) return true;
+            for (int up = parents[b]; up >= 0; up = parents[up]) if (up == a) return true;
+            return false;
+        }
+
+        // Only members on separate parked branches can turn about an axis outside those branches.
+        bool SpansBranches(List<int> items, List<int> map)
+        {
+            int root = map[items[0]], depth = 0;
             while (parents[root] >= 0) { root = parents[root]; depth++; }
-            return members.All(i => Above(i, depth) is >= 0 and var r && parents[r] < 0) &&
-                members.Any(i => Above(i, depth) != root);
+            bool other = false;
+            for (int k = 0; k < items.Count; k++)
+            {
+                int r = Above(map[items[k]], depth);
+                if (r < 0 || parents[r] >= 0) return false;
+                if (r != root) other = true;
+            }
+            return other;
         }
 
         int Above(int i, int steps)
@@ -197,29 +346,38 @@ public sealed partial class PartDraft
         }
     }
 
-    // Any ordinal can have been the original. Its neighbours were rounded independently to millimetres.
-    private static bool Matches(int[] members, Link[] links, ReadOnlySpan<PartPose> poses, PartSymmetry mode, PartPose axis)
+    private static bool Better(List<int> a, List<int> b)
     {
-        foreach (int i in members)
-        {
-            bool matches = true;
-            foreach (int j in members)
-            {
-                if (i == j) continue;
-                int ordinal = (links[j].Ordinal - links[i].Ordinal + mode.Count) % mode.Count;
-                var across = new Transform(mode, axis, ordinal).Pose(poses[i]);
-                if (SamePoint(across.Origin, poses[j].Origin) && Near(across.X, poses[j].X) && Near(across.Y, poses[j].Y)) continue;
-                matches = false;
-                break;
-            }
-            if (matches) return true;
-        }
+        if (a.Count != b.Count) return a.Count > b.Count;
+        for (int i = 0; i < a.Count; i++)
+            if (a[i] != b[i]) return a[i] < b[i];
         return false;
+    }
+
+    private static bool MirrorPlane(in PartPose a, in PartPose b, MirrorAxes preferred, out MirrorAxes plane)
+    {
+        ReadOnlySpan<MirrorAxes> planes = [preferred, MirrorAxes.X, MirrorAxes.Y, MirrorAxes.Z];
+        foreach (var candidate in planes)
+        {
+            if (!PairMatches(a, 0, b, 1, PartSymmetry.Mirror(candidate), default)) continue;
+            plane = candidate;
+            return true;
+        }
+        plane = MirrorAxes.None;
+        return false;
+    }
+
+    private static bool PairMatches(in PartPose a, int ordA, in PartPose b, int ordB, PartSymmetry mode, in PartPose axis)
+    {
+        int ordinal = (ordB - ordA + mode.Count) % mode.Count;
+        var across = new Transform(mode, axis, ordinal).Pose(a);
+        return SamePoint(across.Origin, b.Origin, Slack(mode)) && Near(across.X, b.X) && Near(across.Y, b.Y);
     }
 
     // The links of every placed copy, in the plan's order. A moved group keeps its own. Where copies are made, each
     // child without a group of its own is linked with its counterparts, so the copies go on being edited together;
-    // a group inside the branch is made again inside each copy, never shared with it.
+    // a group inside the branch is made again inside each copy, never shared with it. A clone never takes the group
+    // and ordinal of a live part elsewhere.
     private List<Link[]> Relink(Drag held)
     {
         List<Link[]> result = [];
@@ -239,12 +397,37 @@ public sealed partial class PartDraft
             return result;
         }
         int group = held.Regroups ? lead[0].Group : ++_next, start = held.Regroups ? lead[0].Ordinal : 0;
+        int rootUp = held.Mode.Radial == 0 ? 1 : held.Up;
         // Only links that still hold within this branch can be repeated inside each new copy.
         // A link to another branch survives only when the original peers come along too.
         var branch = held.Own.Members[0];
         var inner = copied ? Settle(Array.ConvertAll(branch.Parts, p => p.Parent), lead, branch.Poses) : [];
         if (copied && !held.Regroups) inner.CopyTo(lead, 0);
-        lead[0] = new(lead[0].Id, group, held.Mode, start, held.Up);
+
+        Dictionary<int, int>? remap = null;
+        if (copied && held.Regroups)
+        {
+            for (int j = 1; j < lead.Length; j++)
+            {
+                var link = lead[j];
+                if (link.Group == 0 || inner[j].Group != 0 || link.Mode != held.Mode) continue;
+                if (remap != null && remap.ContainsKey(link.Group)) continue;
+                for (int i = 1; i < held.Planned; i++)
+                {
+                    var copy = held.Plan[i];
+                    if (copy.Result != PartEdit.Done || copy.Real) continue;
+                    int ord = (link.Ordinal + copy.Ordinal) % count;
+                    if (!HasLive(held, link.Group, ord)) continue;
+                    (remap ??= []).Add(link.Group, ++_next);
+                    break;
+                }
+            }
+            if (remap != null)
+                for (int j = 1; j < lead.Length; j++)
+                    if (inner[j].Group == 0 && remap.TryGetValue(lead[j].Group, out int freshId)) lead[j] = lead[j] with { Group = freshId };
+        }
+
+        lead[0] = new(lead[0].Id, group, held.Mode, start, rootUp);
         for (int i = 1; i < held.Planned; i++)
         {
             var copy = held.Plan[i];
@@ -258,23 +441,42 @@ public sealed partial class PartDraft
                 {
                     depth[j] = depth[copy.Branch.Parts[j].Parent] + 1;
                     ref var link = ref lead[j];
-                    if (link.Group == 0) link = new(link.Id, ++_next, held.Mode, start, held.Up + depth[j]);
+                    int up = held.Mode.Radial == 0 ? 1 : rootUp + depth[j];
+                    if (link.Group == 0) link = new(link.Id, ++_next, held.Mode, start, up);
                     links[j] = new(++_next);
                     if (inner[j].Group != 0)
                     {
-                        if (!fresh.TryGetValue(link.Group, out int own)) fresh.Add(link.Group, own = ++_next);
+                        var ownLink = inner[j];
+                        if (!fresh.TryGetValue(ownLink.Group, out int own)) fresh.Add(ownLink.Group, own = ++_next);
                         // A reflection turns a ring the other way round.
-                        int ordinal = held.Mode.Plane == MirrorAxes.None ? link.Ordinal : (link.Mode.Count - link.Ordinal) % link.Mode.Count;
-                        links[j] = new(links[j].Id, own, link.Mode, ordinal, link.Up);
+                        int ordinal = held.Mode.Plane == MirrorAxes.None ? ownLink.Ordinal : (ownLink.Mode.Count - ownLink.Ordinal) % ownLink.Mode.Count;
+                        links[j] = new(links[j].Id, own, ownLink.Mode, ordinal, ownLink.Up);
                     }
                     else if (link.Mode == held.Mode)
                         links[j] = new(links[j].Id, link.Group, link.Mode, (link.Ordinal + copy.Ordinal) % count, link.Up);
                 }
                 links[0] = new(++_next);
             }
-            links[0] = new(links[0].Id, group, held.Mode, (start + copy.Ordinal) % count, held.Up);
+            else if (remap != null)
+                for (int j = 1; j < links.Length; j++)
+                    if (remap.TryGetValue(links[j].Group, out int freshId)) links[j] = links[j] with { Group = freshId };
+            links[0] = new(links[0].Id, group, held.Mode, (start + copy.Ordinal) % count, rootUp);
             result.Add(links);
         }
         return result;
+    }
+
+    private bool HasLive(Drag held, int group, int ordinal)
+    {
+        foreach (var l in _current.Links)
+            if (l.Group == group && l.Ordinal == ordinal) return true;
+        for (int i = 0; i < held.Planned; i++)
+        {
+            var copy = held.Plan[i];
+            if (copy.Result != PartEdit.Done || !copy.Real) continue;
+            foreach (var l in copy.Branch.Links)
+                if (l.Group == group && l.Ordinal == ordinal) return true;
+        }
+        return false;
     }
 }

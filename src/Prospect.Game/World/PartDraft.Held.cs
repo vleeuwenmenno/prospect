@@ -180,7 +180,7 @@ public sealed partial class PartDraft
     private void Take(Branch branch, PartAttachment join)
     {
         var upright = PartPose.Frame(default, default);
-        string? face = join.Using ?? NextFace(branch, null, default);
+        string? face = ValidFace(branch, join.Using);
         branch.Place(upright.Mate(join.Angles, Socket(branch, face)));
         Start(new([branch], default, 1, upright, join.Angles, face), _current);
     }
@@ -188,7 +188,7 @@ public sealed partial class PartDraft
     private void Start(Bundle own, Revision rest)
     {
         var root = own.Members[0];
-        string? face = own.Face ?? NextFace(root, null, default);
+        string? face = ValidFace(root, own.Face);
         _held = new()
         {
             Own = own with { Members = Array.ConvertAll(own.Members, m => m.Twin()) },
@@ -200,6 +200,13 @@ public sealed partial class PartDraft
         Arrange();
         Plan(new(PartEdit.Miss, -1, default, root.Poses[0], root.Poses[0]));
         Show(rest);
+    }
+
+    // Stored faces can become occupied or disappear after a variant swap; fall back to the next free stack face.
+    private static string? ValidFace(Branch branch, string? face)
+    {
+        int i = branch.Resolved[0].Definition.Index(face);
+        return i >= 0 && branch.Free(i) ? face : NextFace(branch, null, default);
     }
 
     // A part without a stack face only fits a slot, which takes it as if by a face at its pivot.
@@ -318,8 +325,12 @@ public sealed partial class PartDraft
     public PartEdit ResizeHeld(int steps)
     {
         if (_held == null) return PartEdit.Empty;
-        var root = _held.Own.Members[0].Resolved[0].Definition;
-        return root.Length == null || !root.Allows(steps) ? PartEdit.BadLength : Reshape(p => p with { Steps = steps });
+        foreach (var member in _held.Own.Members)
+        {
+            var def = member.Resolved[0].Definition;
+            if (def.Length == null || !def.Allows(steps)) return PartEdit.BadLength;
+        }
+        return Reshape(p => p with { Steps = steps });
     }
 
     /// <summary>Swap the variant of the held branch's root. Refused when a child would lose its interface.</summary>
@@ -341,8 +352,7 @@ public sealed partial class PartDraft
     private PartEdit Reshape(Func<PartInstance, PartInstance> change)
     {
         var held = _held!;
-        var root = held.Own.Members[0].Parts[0];
-        if (change(root) == root) return PartEdit.Unchanged;
+        if (Array.TrueForAll(held.Own.Members, m => change(m.Parts[0]) == m.Parts[0])) return PartEdit.Unchanged;
         var members = new Branch[held.Own.Members.Length];
         for (int i = 0; i < members.Length; i++)
         {
@@ -353,8 +363,7 @@ public sealed partial class PartDraft
             if (reason != PartEdit.Done) return reason;
         }
         held.Own = held.Own with { Members = members };
-        int face = members[0].Resolved[0].Definition.Index(held.Face);
-        if (face < 0 || !members[0].Free(face)) held.Face = NextFace(members[0], null, default);
+        held.Face = ValidFace(members[0], held.Face);
         Arrange();
         Repeat();
         return PartEdit.Done;
@@ -418,6 +427,19 @@ public sealed partial class PartDraft
 
     private static bool Same(in PartPose a, in PartPose b) => SamePoint(a.Origin, b.Origin) && Near(a.Z, b.Z);
 
+    private static bool SameJoint(int pa, in PartAttachment a, int pb, in PartAttachment b) =>
+        pa == pb && a.On == b.On && a.U == b.U && a.V == b.V;
+
+    private static bool Claimed(Drag held, int parent, in PartAttachment join)
+    {
+        for (int j = 0; j < held.Planned - 1; j++)
+        {
+            var prior = held.Plan[j];
+            if (prior.Result == PartEdit.Done && SameJoint(parent, join, prior.Parent, prior.Join)) return true;
+        }
+        return false;
+    }
+
     // Snap, Check and Drop use the same plan. A new copy on the leading joint or in the leading part's
     // own place is no copy. A real peer there needs a pose for parking and a refusal of its own.
     private PartSnap Plan(PartSnap lead)
@@ -434,11 +456,13 @@ public sealed partial class PartDraft
         bool placing = lead.Result == PartEdit.Done;
         int axis = (uint)lead.Parent < (uint)Count ? Ancestor(lead.Parent, held.Up - 1) : -1;
         var on = default(PartNode);
+        var onFrame = default(PartPose);
         int parts = 0, boxes = 0;
         if (placing)
         {
             var parent = Tree.Resolved[lead.Parent];
             on = parent.Node(parent.Definition.Index(lead.Join.On));
+            onFrame = Tree.Poses[lead.Parent].Compose(on.Frame());
             first.Branch.Expand();
             parts = first.Branch.Parts.Length;
             boxes = first.Branch.Solids.Length;
@@ -454,7 +478,8 @@ public sealed partial class PartDraft
             held.Plan[held.Planned++] = copy;
             copy.Join = default;
             copy.Result = !placing ? lead.Result : coincides ? PartEdit.Taken : copy.Possible ? PartEdit.Miss : PartEdit.BadSymmetry;
-            if (copy.Result == PartEdit.Miss && placing) Find(copy, on, joint, desired, lead.Join.Using, axis, parts, boxes);
+            if (copy.Result == PartEdit.Miss && placing)
+                Find(copy, lead.Parent, on, transform.Pose(onFrame), joint, desired, lead.Join.Using, axis, parts, boxes);
             if (copy.Result == PartEdit.Done)
             {
                 for (int j = 0; j < held.Planned - 1; j++)
@@ -469,16 +494,27 @@ public sealed partial class PartDraft
     }
 
     // Only the ship is searched, never an earlier copy, so no copy can hang on another.
-    private void Find(Placement copy, in PartNode on, in PartPose joint, in PartPose desired, string? face, int axis, int parts, int boxes)
+    // The nearest joint wins, so nodes a millimetre or two apart are not mixed up. At the same distance one that fits does.
+    private void Find(Placement copy, int leadParent, in PartNode on, in PartPose sourceFrame, in PartPose joint,
+        in PartPose desired, string? face, int axis, int parts, int boxes)
     {
+        var held = _held!;
+        double best = double.PositiveInfinity;
         foreach (ref readonly var target in _current.Site.Targets.AsSpan())
         {
             if (target.Node.Kind != on.Kind || target.Node.Size != on.Size ||
-                !Match(target.Node, target.Frame, joint, desired, copy.Branch.Resolved[0], face, out var join) ||
-                _held!.Mode.Radial != 0 && Ancestor(target.Parent, _held.Up - 1) != axis) continue;
-            copy.Result = _current.Site.Check(copy.Branch, target.Parent, join, parts, boxes).Result;
-            (copy.Parent, copy.Join) = (target.Parent, join);
-            if (copy.Result == PartEdit.Done) return;
+                held.Mode.Radial != 0 && Ancestor(target.Parent, held.Up - 1) != axis) continue;
+            PartPose? source = target.Parent != leadParent || target.Node.Id != on.Id ? sourceFrame : null;
+            if (!Match(held.Mode, target.Node, target.Frame, joint, desired, copy.Branch.Resolved[0], face,
+                out var join, out double distance, source) || distance > best + 1e-9) continue;
+            bool tie = distance >= best - 1e-9;
+            if (tie && copy.Result == PartEdit.Done) continue;
+            var result = _current.Site.Check(copy.Branch, target.Parent, join, parts, boxes).Result;
+            // Two copies on one joint: the ghosts must say so, as Drop would refuse the whole ship.
+            if (result == PartEdit.Done && Claimed(held, target.Parent, join)) result = PartEdit.Taken;
+            if (tie && result != PartEdit.Done) continue;
+            best = distance;
+            (copy.Result, copy.Parent, copy.Join) = (result, target.Parent, join);
         }
     }
 

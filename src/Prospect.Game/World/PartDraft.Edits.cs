@@ -77,15 +77,18 @@ public sealed partial class PartDraft
         if (steps is int length && (definition.Length == null || !definition.Allows(length))) return PartEdit.BadLength;
 
         var lead = Tree.Parts[i] with { Steps = steps ?? Tree.Parts[i].Steps };
-        PartPose pose = default, joint = default;
+        PartPose pose = default, joint = default, leadFrame = default;
+        bool slides = false;
         if (moves)
         {
             var old = lead.Join;
             lead = lead with { Join = old with { Angles = angles ?? old.Angles, U = u ?? old.U, V = v ?? old.V } };
+            slides = lead.Join.U != old.U || lead.Join.V != old.V;
             var parent = Tree.Resolved[lead.Parent];
             var node = parent.Node(parent.Definition.Index(old.On));
             var reason = PartRules.Fit(node, lead.Join, definition.Resolve(lead.Steps), null, false, Tree.Poses[lead.Parent], out pose);
             if (reason != PartEdit.Done) return reason;
+            leadFrame = Tree.Poses[lead.Parent].Compose(node.Frame());
             joint = Tree.Poses[lead.Parent].Compose(node.Frame(lead.Join.U, lead.Join.V));
         }
         var link = _current.Links[i];
@@ -103,9 +106,21 @@ public sealed partial class PartDraft
                     (_current.Links[peer].Ordinal - link.Ordinal + link.Mode.Count) % link.Mode.Count);
                 var parent = Tree.Resolved[p.Parent];
                 var node = parent.Node(parent.Definition.Index(p.Join.On));
-                follows = Match(node, Tree.Poses[p.Parent].Compose(node.Frame()), transform.Pose(joint), transform.Pose(pose),
-                    part.Resolve(p.Steps), p.Join.Using, out var join);
-                p = p with { Join = join };
+                if (slides)
+                {
+                    PartPose? source = p.Parent != lead.Parent || p.Join.On != lead.Join.On ? transform.Pose(leadFrame) : null;
+                    follows = Match(link.Mode, node, Tree.Poses[p.Parent].Compose(node.Frame()), transform.Pose(joint), transform.Pose(pose),
+                        part.Resolve(p.Steps), p.Join.Using, out var join, out _, source);
+                    p = p with { Join = join };
+                }
+                else
+                {
+                    // Pure rotation keeps each peer's millimetre coordinates so repeated rotations cannot creep.
+                    var at = Tree.Poses[p.Parent].Compose(node.Frame(p.Join.U, p.Join.V));
+                    follows = MatchPose(at, transform.Pose(joint), transform.Pose(pose), part.Resolve(p.Steps),
+                        p.Join.Using, Slack(link.Mode), out var peerAngles, out _);
+                    p = p with { Join = p.Join with { Angles = peerAngles } };
+                }
                 // To the millimetre where a part stands that does not move along.
                 for (int k = 1; k < Count && follows; k++)
                     follows = !Joint(Tree.Parts[k], p) || _current.Links[k].Group == link.Group;
@@ -147,8 +162,7 @@ public sealed partial class PartDraft
         }
     }
 
-    private static bool Joint(in PartInstance a, in PartInstance b) =>
-        a.Parent == b.Parent && a.Join.On == b.Join.On && a.Join.U == b.Join.U && a.Join.V == b.Join.V;
+    private static bool Joint(in PartInstance a, in PartInstance b) => SameJoint(a.Parent, a.Join, b.Parent, b.Join);
 
     /// <summary>Swap variants of a role at the same size. Branches losing their interface are parked.</summary>
     public PartEdit Replace(int i, string type) => !Has(i) ? PartEdit.UnknownPart : ReplaceParts(Members(i), type);

@@ -485,8 +485,8 @@ public sealed class PartDraftTests
             ["size"] = "S",
             ["at"] = new JsonObject
             {
-                ["x"] = (int)Math.Round(radius * Math.Cos(a)),
-                ["y"] = (int)Math.Round(radius * Math.Sin(a)),
+                ["x"] = Whole(radius * Math.Cos(a)),
+                ["y"] = Whole(radius * Math.Sin(a)),
                 ["z"] = 1000
             }
         };
@@ -663,6 +663,32 @@ public sealed class PartDraftTests
         Assert.Equal(PartEdit.BadLength, d.ReplaceHeld("longTube"));
     }
 
+    /// <summary>ResizeHeld and ReplaceHeld answer Unchanged only when every member already matches.</summary>
+    [Fact]
+    public void ResizeHeldSyncsMismatchedPeer()
+    {
+        var data = Arms(2);
+        var longer = Parts(data)[4]!.DeepClone();
+        longer["id"] = "longTube";
+        longer["variant"] = "long";
+        longer["length"]!["minSteps"] = 4;
+        Parts(data).Add(longer);
+        Parts(data)[0]!["nodes"]!.AsArray().Add(Socket("block", -5000, 0, 4000));
+        var d = Draft(PartCatalog.Load(data.ToJsonString()));
+        Done(d.Attach(0, new("block", "nose"), "tube", "S", 1));
+        Done(d.Attach(0, First, "tube", "S", 2, PartSymmetry.Mirror()));
+        Done(d.Resize(d.Placed, 5));
+        Assert.Equal(1, d.Skipped);
+        Done(d.Delete(1));
+        Done(d.Grab(On(d, "n0")));
+        Assert.Equal((5, 2), (d.GhostParts(0)[0].Steps, d.GhostParts(1)[0].Steps));
+        Done(d.ResizeHeld(5));
+        Assert.Equal((5, 5), (d.GhostParts(0)[0].Steps, d.GhostParts(1)[0].Steps));
+        Assert.Equal(PartEdit.Unchanged, d.ResizeHeld(5));
+        Done(d.ReplaceHeld("longTube"));
+        Assert.Equal(PartEdit.Unchanged, d.ReplaceHeld("longTube"));
+    }
+
     private static int On(PartDraft d, string name) => Enumerable.Range(1, d.Count - 1).First(i => d.Tree.Parts[i].Join.On == name);
 
     /// <summary>Rebuilding a missing arm does not duplicate the ordinal of its former child.</summary>
@@ -824,5 +850,467 @@ public sealed class PartDraftTests
         Done(d.Grab(2));
         Assert.Equal(5, d.Count);
         Assert.Equal(4, d.GhostCount);
+    }
+
+    /// <summary>A copy landing on a joint already claimed by an earlier copy is Taken, so ghosts and Drop agree.</summary>
+    [Fact]
+    public void DuplicateJointIsTaken()
+    {
+        // Standard pad where banker's rounding maps two radial copies to the same millimetre coordinate.
+        var data = JsonNode.Parse(Fixture)!;
+        var pad = Socket("bigpad", 0, 0, 1000);
+        pad["kind"] = "surface";
+        pad["halfU"] = 1000;
+        pad["halfV"] = 1000;
+        Parts(data)[0]!["nodes"]!.AsArray().Add(pad);
+        var tube = Parts(data)[4]!;
+        tube["nodes"]![0]!["onSurface"] = true;
+        tube["boxes"]![0]!["min"]!["x"] = 200;
+        tube["boxes"]![0]!["max"]!["x"] = 300;
+        tube["boxes"]![0]!["min"]!["y"] = 200;
+        tube["boxes"]![0]!["max"]!["y"] = 300;
+        var d = Draft(PartCatalog.Load(data.ToJsonString()));
+        Done(d.Hold("tube", "S", 1));
+        Done(d.SetSymmetry(new(Radial: 6)));
+        PartAttachment at = new("bigpad", "nose", U: 1, V: 0);
+        Done(d.Check(0, at).Result);
+        Assert.Equal(6, d.GhostCount);
+        Assert.Equal(PartEdit.Taken, d.GhostResult(2));
+        Assert.Equal(PartEdit.Taken, d.GhostResult(5));
+        int done = Enumerable.Range(0, d.GhostCount).Count(i => d.GhostResult(i) == PartEdit.Done);
+        Assert.Equal(4, done);
+        Done(d.Drop(0, at));
+        Assert.False(d.Holding);
+        Assert.Equal(1 + done, d.Count);
+        Assert.Equal(0, d.GhostCount);
+        Assert.Equal(2, d.Skipped);
+
+        // Two stack nodes 2 mm apart with an offset box that does not collide across copies.
+        var data2 = JsonNode.Parse(Fixture)!;
+        var nodes2 = Parts(data2)[0]!["nodes"]!.AsArray();
+        nodes2.Clear();
+        nodes2.Add(Socket("sPos", 0, 1, 1000));
+        nodes2.Add(Socket("sNeg", 0, -1, 1000));
+        var tube2 = Parts(data2)[4]!;
+        tube2["boxes"]![0]!["min"]!["x"] = 50;
+        tube2["boxes"]![0]!["max"]!["x"] = 150;
+        tube2["boxes"]![0]!["min"]!["y"] = 50;
+        tube2["boxes"]![0]!["max"]!["y"] = 150;
+        var d2 = Draft(PartCatalog.Load(data2.ToJsonString()));
+        Done(d2.Hold("tube", "S", 1));
+        Done(d2.SetSymmetry(new(Radial: 8)));
+        PartAttachment pos = new("sPos", "nose");
+        Done(d2.Check(0, pos).Result);
+        int done2 = Enumerable.Range(0, d2.GhostCount).Count(i => d2.GhostResult(i) == PartEdit.Done);
+        int taken2 = Enumerable.Range(0, d2.GhostCount).Count(i => d2.GhostResult(i) == PartEdit.Taken);
+        Assert.Equal(2, done2);
+        Assert.True(taken2 > 0);
+        int expectedSkipped = d2.GhostCount - done2;
+        Done(d2.Drop(0, pos));
+        Assert.False(d2.Holding);
+        Assert.Equal(1 + done2, d2.Count);
+        Assert.Equal(expectedSkipped, d2.Skipped);
+    }
+
+    /// <summary>When two nodes are 1 mm apart, the nearer node wins rather than the first listed.</summary>
+    [Fact]
+    public void NearestNodeWins()
+    {
+        var data = JsonNode.Parse(Fixture)!;
+        var nodes = Parts(data)[0]!["nodes"]!.AsArray();
+        nodes.Add(Socket("decoy", 1, 5000, 1000));
+        for (int i = 0; i < 4; i++) nodes.Add(RingNode(i, 4, 5000));
+        var tube = Parts(data)[4]!;
+        foreach (string axis in new[] { "x", "y" }) (tube["boxes"]![0]!["min"]![axis], tube["boxes"]![0]!["max"]![axis]) = (-100, 100);
+        var d = Draft(PartCatalog.Load(data.ToJsonString()));
+        Done(d.Attach(0, First, "tube", "S", 1, new(Radial: 4)));
+        Assert.Equal((5, 0), (d.Count, d.Skipped));
+        Assert.Contains(d.Tree.Parts.ToArray(), p => p.Join.On == "n1");
+        Assert.DoesNotContain(d.Tree.Parts.ToArray(), p => p.Join.On == "decoy");
+
+        // Occupying n1 makes that copy Taken on n1 instead of jumping onto the decoy 1 mm away.
+        Done(d.Delete(1));
+        Done(d.Attach(0, new("n1", "nose"), "tube", "S", 1));
+        Done(d.Hold("tube", "S", 1));
+        Done(d.SetSymmetry(new(Radial: 4)));
+        Done(d.Check(0, First).Result);
+        Assert.Equal(PartEdit.Taken, d.GhostResult(1));
+        Done(d.Drop(0, First));
+        Assert.DoesNotContain(d.Tree.Parts.ToArray(), p => p.Join.On == "decoy");
+    }
+
+    private static JsonObject OffsetRingNode(int i, int count, int radius, int offsetDeg)
+    {
+        var a = offsetDeg * (Math.PI / 180) + i * Math.Tau / count;
+        return new()
+        {
+            ["id"] = $"n{i}",
+            ["kind"] = "stack",
+            ["size"] = "S",
+            ["at"] = new JsonObject
+            {
+                ["x"] = Whole(radius * Math.Cos(a)),
+                ["y"] = Whole(radius * Math.Sin(a)),
+                ["z"] = 1000
+            }
+        };
+    }
+
+    /// <summary>A mirrored part nudged one millimetre while its twin is blocked leaves the twin: it can never take it off later.</summary>
+    [Fact]
+    public void ABlockedMillimetreEndsTheLink()
+    {
+        Assert.True(PartRules.TryCreate(Industrial, [new("cockpit", "S")], out var tree, out _));
+        var d = new PartDraft(tree!);
+        Done(d.Attach(0, new("tail", "nose"), "fuselage", "S", 2));
+        Done(d.Attach(1, new("starboardAft", "base", U: 200, V: -500), "thruster", "S"));
+        Done(d.Attach(1, new("portFore", "base"), "thruster", "S", symmetry: PartSymmetry.Mirror()));
+        Assert.Equal(0, d.Skipped);
+        int lead = On(d, "portFore");
+        Done(d.BeginAdjust(lead));
+        Done(d.Adjust(u: 1));
+        Assert.Equal(1, d.Skipped);
+        Done(d.EndAdjust());
+
+        lead = On(d, "portFore");
+        Assert.Equal(1, d.Symmetry(lead).Count);
+        var own = d.Tree.Parts[lead].Join;
+        int count = d.Count;
+        Done(d.Grab(lead));
+        Assert.Equal(PartEdit.Unchanged, d.Drop(1, own));
+        Assert.Equal((count, 0), (d.Count, d.LooseCount));
+    }
+
+    // Ties round the same way on every side, so nodes a quarter turn apart stay exact images of each other.
+    private static int Whole(double v) => (int)Math.Round(Math.Round(v, 6), MidpointRounding.AwayFromZero);
+
+    /// <summary>Every member of a whole-millimetre ring attaches, rotates, and grabs back unchanged at any offset angle.</summary>
+    [Theory]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(4)]
+    [InlineData(6)]
+    [InlineData(8)]
+    public void RoundedRingWorksFromEveryMember(int count)
+    {
+        foreach (int offsetDeg in new[] { 0, 15, 22, 30 })
+            foreach (int radius in new[] { 3001, 5001, 5003 })
+            {
+                var data = JsonNode.Parse(Fixture)!;
+                var nodes = Parts(data)[0]!["nodes"]!.AsArray();
+                for (int i = 0; i < count; i++) nodes.Add(OffsetRingNode(i, count, radius, offsetDeg));
+                var tube = Parts(data)[4]!;
+                foreach (string axis in new[] { "x", "y" }) (tube["boxes"]![0]!["min"]![axis], tube["boxes"]![0]!["max"]![axis]) = (-100, 100);
+                var d = Draft(PartCatalog.Load(data.ToJsonString()));
+                PlaceRing(d, count);
+                Assert.Equal(1 + 2 * count, d.Count);
+                Assert.Equal(count, d.Symmetry(On(d, "n0")).Radial);
+                for (int k = 0; k < count; k++)
+                {
+                    int arm = On(d, $"n{k}");
+                    int child = arm + 1;
+                    Done(d.Rotate(arm, new(Z: 30)));
+                    Assert.Equal(0, d.Skipped);
+                    Assert.Equal(count, d.Symmetry(arm).Radial);
+                    Assert.True(d.Undo());
+
+                    Done(d.Rotate(child, new(Z: 30)));
+                    Assert.Equal(0, d.Skipped);
+                    Assert.Equal(count, d.Symmetry(child).Radial);
+                    Assert.True(d.Undo());
+
+                    var orig = d.Tree.Parts[arm].Join;
+                    Done(d.Grab(arm));
+                    Assert.Equal(PartEdit.Unchanged, d.Drop(0, orig));
+                    Assert.Equal((0, 0), (d.Skipped, d.LooseCount));
+                }
+            }
+    }
+
+    /// <summary>Repeated rotations and slides from each member in turn do not let a radial ring creep.</summary>
+    [Theory]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(4)]
+    [InlineData(6)]
+    [InlineData(8)]
+    public void RepeatedEditsDoNotCreep(int count)
+    {
+        const double tolerance = 0.00174;
+        // Single surface pad: rotate and slide from each member in turn across many rounds.
+        var data = JsonNode.Parse(Fixture)!;
+        var pad = Socket("bigpad", 0, 0, 1000);
+        pad["kind"] = "surface";
+        pad["halfU"] = 2000;
+        pad["halfV"] = 2000;
+        Parts(data)[0]!["nodes"]!.AsArray().Add(pad);
+        var tube = Parts(data)[4]!;
+        tube["nodes"]![0]!["onSurface"] = true;
+        foreach (string axis in new[] { "x", "y" }) (tube["boxes"]![0]!["min"]![axis], tube["boxes"]![0]!["max"]![axis]) = (-100, 100);
+        var d = Draft(PartCatalog.Load(data.ToJsonString()));
+        const int startU = 361, startV = 0;
+        Done(d.Attach(0, new("bigpad", "nose", U: startU, V: startV), "tube", "S", 1, new(Radial: count)));
+        Assert.Equal((1 + count, 0), (d.Count, d.Skipped));
+        double idealRadius = double.Hypot(startU, startV) / 1000d;
+        double idealAngle = Math.Atan2(startV, startU);
+        int[] memberIds = Enumerable.Range(1, count).Select(i => d.Links[i].Id).ToArray();
+        int IndexOf(PartDraft draft, int id) => Enumerable.Range(0, draft.Count).First(i => draft.Links[i].Id == id);
+        int[] origUs = memberIds.Select(id => d.Tree.Parts[IndexOf(d, id)].Join.U).ToArray();
+        int[] origVs = memberIds.Select(id => d.Tree.Parts[IndexOf(d, id)].Join.V).ToArray();
+
+        for (int round = 0; round < 10; round++)
+            for (int k = 0; k < count; k++)
+            {
+                int idx = IndexOf(d, memberIds[k]);
+                int twist = (d.Tree.Parts[idx].Join.Angles.Z + 15) % 360;
+                Done(d.Rotate(idx, new(Z: twist)));
+                Assert.Equal(0, d.Skipped);
+                Assert.Equal(count, d.Symmetry(IndexOf(d, memberIds[k])).Radial);
+            }
+        // Pure rotations must never shift U/V at all.
+        for (int k = 0; k < count; k++)
+        {
+            var p = d.Tree.Parts[IndexOf(d, memberIds[k])];
+            Assert.Equal((origUs[k], origVs[k]), (p.Join.U, p.Join.V));
+        }
+
+        // Now alternate sliding out and back from each member in turn.
+        for (int round = 0; round < 10; round++)
+            for (int k = 0; k < count; k++)
+            {
+                int idx = IndexOf(d, memberIds[k]);
+                int ord = d.Links[idx].Ordinal;
+                double a = idealAngle + ord * Math.Tau / count;
+                int outU = (int)Math.Round(700 * Math.Cos(a)), outV = (int)Math.Round(700 * Math.Sin(a));
+                Done(d.BeginAdjust(idx));
+                Done(d.Adjust(u: outU, v: outV));
+                Done(d.EndAdjust());
+                Assert.Equal(0, d.Skipped);
+
+                int next = IndexOf(d, memberIds[(k + 1) % count]);
+                int nextOrd = d.Links[next].Ordinal;
+                double a2 = idealAngle + nextOrd * Math.Tau / count;
+                int backU = (int)Math.Round(idealRadius * 1000 * Math.Cos(a2));
+                int backV = (int)Math.Round(idealRadius * 1000 * Math.Sin(a2));
+                Done(d.BeginAdjust(next));
+                var adj = d.Adjust(u: backU, v: backV);
+                Assert.True(adj is PartEdit.Done or PartEdit.Unchanged);
+                Done(d.EndAdjust());
+                Assert.Equal(0, d.Skipped);
+            }
+        for (int k = 0; k < count; k++)
+        {
+            int idx = IndexOf(d, memberIds[k]);
+            Assert.Equal(count, d.Symmetry(idx).Radial);
+            var origin = d.Tree.Poses[idx].Origin;
+            double r = double.Hypot(origin.X, origin.Y);
+            Assert.True(Math.Abs(r - idealRadius) <= tolerance, $"R{count} member {k} radius drifted to {r:F6} vs {idealRadius:F6}");
+            double expectedAngle = idealAngle + d.Links[idx].Ordinal * Math.Tau / count;
+            double diff = Math.Atan2(origin.Y, origin.X) - expectedAngle;
+            diff = (diff + Math.PI) % Math.Tau;
+            if (diff < 0) diff += Math.Tau;
+            diff -= Math.PI;
+            Assert.True(Math.Abs(diff) * idealRadius <= tolerance, $"R{count} member {k} angle drifted by {Math.Abs(diff) * idealRadius:F6} m");
+        }
+
+        // Separate surface pads on rounded arms (r=5001, 15 deg offset): axial and tangential slides must not creep.
+        var armData = JsonNode.Parse(Fixture)!;
+        var armNodes = Parts(armData)[0]!["nodes"]!.AsArray();
+        for (int i = 0; i < count; i++) armNodes.Add(OffsetRingNode(i, count, 5001, 15));
+        var armTube = Parts(armData)[4]!;
+        armTube["nodes"]![0]!["onSurface"] = true;
+        var sidePad = Socket("side", 200, 0, 500);
+        sidePad["kind"] = "surface";
+        sidePad["halfU"] = 400;
+        sidePad["halfV"] = 400;
+        sidePad["angles"] = new JsonObject { ["y"] = 90 };
+        armTube["nodes"]!.AsArray().Add(sidePad);
+        foreach (string axis in new[] { "x", "y" }) (armTube["boxes"]![0]!["min"]![axis], armTube["boxes"]![0]!["max"]![axis]) = (-200, 200);
+        var d2 = Draft(PartCatalog.Load(armData.ToJsonString()));
+        Done(d2.Attach(0, First, "tube", "S", 1));
+        int arm0 = d2.Placed;
+        Done(d2.Attach(arm0, new("side", "nose"), "tube", "S", 1));
+        Done(d2.Grab(arm0));
+        Done(d2.SetSymmetry(new(Radial: count)));
+        Done(d2.Drop(0, First));
+        Assert.Equal((1 + 2 * count, 0), (d2.Count, d2.Skipped));
+        int[] padIds = Enumerable.Range(1, d2.Count - 1).Where(i => d2.Tree.Parts[i].Join.On == "side").Select(i => d2.Links[i].Id).ToArray();
+        Assert.Equal(count, padIds.Length);
+        for (int round = 0; round < 10; round++)
+            for (int k = 0; k < count; k++)
+            {
+                int idx = IndexOf(d2, padIds[k]);
+                Done(d2.Rotate(idx, new(Z: (d2.Tree.Parts[idx].Join.Angles.Z + 15) % 360)));
+                Assert.Equal(0, d2.Skipped);
+                Done(d2.BeginAdjust(IndexOf(d2, padIds[k])));
+                Done(d2.Adjust(u: 100, v: 150));
+                Done(d2.EndAdjust());
+                Assert.Equal(0, d2.Skipped);
+                Done(d2.BeginAdjust(IndexOf(d2, padIds[(k + 1) % count])));
+                Done(d2.Adjust(u: 0, v: 0));
+                Done(d2.EndAdjust());
+                Assert.Equal(0, d2.Skipped);
+            }
+        for (int k = 0; k < count; k++)
+        {
+            int idx = IndexOf(d2, padIds[k]);
+            Assert.Equal(count, d2.Symmetry(idx).Radial);
+            Assert.Equal((0, 0), (d2.Tree.Parts[idx].Join.U, d2.Tree.Parts[idx].Join.V));
+        }
+    }
+
+    /// <summary>Blocking one peer in Rotate or Adjust unlinks only that peer; remaining peers stay linked.</summary>
+    [Fact]
+    public void BlockedPeerKeepsRemainingLinks()
+    {
+        var data = Arms(4);
+        var tube = Parts(data)[4]!;
+        tube["boxes"]![0]!["min"]!["x"] = -100;
+        tube["boxes"]![0]!["max"]!["x"] = 600;
+        var cell = Parts(data)[8]!;
+        foreach (string ax in new[] { "x", "y" }) (cell["boxes"]![0]!["min"]![ax], cell["boxes"]![0]!["max"]![ax]) = (-100, 100);
+        Parts(data)[0]!["nodes"]!.AsArray().Add(Socket("blocker", -400, -5000, 1000));
+        var d = Draft(PartCatalog.Load(data.ToJsonString()));
+        Done(d.Attach(0, new("blocker", "nose"), "cell", "S"));
+        Done(d.Attach(0, First, "tube", "S", 1, new(Radial: 4)));
+        Assert.Equal(0, d.Skipped);
+        int group = d.Links[On(d, "n0")].Group;
+
+        Done(d.Rotate(On(d, "n0"), new(Z: 90)));
+        Assert.Equal(1, d.Skipped);
+        Assert.Equal(group, d.Links[On(d, "n0")].Group);
+        Assert.Equal(group, d.Links[On(d, "n1")].Group);
+        Assert.Equal(group, d.Links[On(d, "n2")].Group);
+        Assert.Equal(0, d.Links[On(d, "n3")].Group);
+
+        Assert.True(d.Undo());
+        Done(d.BeginAdjust(On(d, "n0")));
+        Done(d.Adjust(angles: new(Z: 90)));
+        Assert.Equal(1, d.Skipped);
+        Assert.Equal(group, d.Links[On(d, "n0")].Group);
+        Assert.Equal(group, d.Links[On(d, "n1")].Group);
+        Assert.Equal(group, d.Links[On(d, "n2")].Group);
+        Assert.Equal(0, d.Links[On(d, "n3")].Group);
+        Done(d.EndAdjust());
+        Assert.Equal(group, d.Links[On(d, "n0")].Group);
+        Assert.Equal(group, d.Links[On(d, "n1")].Group);
+        Assert.Equal(group, d.Links[On(d, "n2")].Group);
+        Assert.Equal(0, d.Links[On(d, "n3")].Group);
+
+        // Blocking two peers leaves both the moved pair and the blocked pair linked as separate groups.
+        Assert.True(d.Undo());
+        var data2 = Arms(4);
+        var tube2 = Parts(data2)[4]!;
+        tube2["boxes"]![0]!["min"]!["x"] = -100;
+        tube2["boxes"]![0]!["max"]!["x"] = 600;
+        var cell2 = Parts(data2)[8]!;
+        foreach (string ax in new[] { "x", "y" }) (cell2["boxes"]![0]!["min"]![ax], cell2["boxes"]![0]!["max"]![ax]) = (-100, 100);
+        Parts(data2)[0]!["nodes"]!.AsArray().Add(Socket("b2", -5000, 400, 1000));
+        Parts(data2)[0]!["nodes"]!.AsArray().Add(Socket("b3", -400, -5000, 1000));
+        var d2 = Draft(PartCatalog.Load(data2.ToJsonString()));
+        Done(d2.Attach(0, new("b2", "nose"), "cell", "S"));
+        Done(d2.Attach(0, new("b3", "nose"), "cell", "S"));
+        Done(d2.Attach(0, First, "tube", "S", 1, new(Radial: 4)));
+        Done(d2.Rotate(On(d2, "n0"), new(Z: 90)));
+        Assert.Equal(2, d2.Skipped);
+        int movedGroup = d2.Links[On(d2, "n0")].Group;
+        int stayedGroup = d2.Links[On(d2, "n2")].Group;
+        Assert.True(movedGroup != 0 && movedGroup == d2.Links[On(d2, "n1")].Group);
+        Assert.True(stayedGroup != 0 && stayedGroup == d2.Links[On(d2, "n3")].Group);
+        Assert.NotEqual(movedGroup, stayedGroup);
+    }
+
+    /// <summary>Moving half of a cross-branch ring keeps both the moved pair and the untouched pair linked.</summary>
+    [Fact]
+    public void SplitCrossBranchKeepsBothGroups()
+    {
+        var d = Draft(PartCatalog.Load(Arms(4).ToJsonString()));
+        PlaceRing(d, 4);
+        Done(d.Grab(2));
+        Done(d.Park());
+        Done(d.Delete(1));
+
+        Done(d.Attach(0, Tail, "tube", "S", 1));
+        Done(d.Attach(0, First, "tube", "S", 1, new(Radial: 2)));
+        Done(d.Attach(0, new("n1", "nose"), "tube", "S", 1, new(Radial: 2)));
+        Done(d.TakeLoose(0));
+        Done(d.Drop(On(d, "n0"), Tail));
+        Assert.Equal(0, d.Skipped);
+        int childGroup = d.Links[On(d, "n0") + 1].Group;
+
+        // Dropping back onto the same nodes must stay Unchanged with all four linked.
+        Done(d.Grab(On(d, "n0")));
+        Assert.Equal(PartEdit.Unchanged, d.Drop(0, First));
+        Assert.Equal(childGroup, d.Links[On(d, "n0") + 1].Group);
+        Assert.Equal(childGroup, d.Links[On(d, "n1") + 1].Group);
+
+        int hub = On(d, "tail");
+        Done(d.Grab(On(d, "n0")));
+        Done(d.Drop(hub, new("east", "nose")));
+        Assert.Equal(0, d.Skipped);
+        var c1 = d.Links[On(d, "n1") + 1];
+        var c3 = d.Links[On(d, "n3") + 1];
+        var c0 = d.Links[On(d, "east") + 1];
+        var c2 = d.Links[On(d, "west") + 1];
+        Assert.True(c1.Group != 0 && c1.Group == c3.Group);
+        Assert.True(c0.Group != 0 && c0.Group == c2.Group);
+        Assert.NotEqual(c1.Group, c0.Group);
+        Assert.Equal(new PartSymmetry(Radial: 4), c1.Mode);
+        Assert.Equal(new PartSymmetry(Radial: 4), c0.Mode);
+    }
+
+    /// <summary>Partial regrouping with an outside peer does not collide with the live part's group and ordinal.</summary>
+    [Fact]
+    public void PartialRegroupingKeepsChildGroup()
+    {
+        var d = Draft(PartCatalog.Load(Arms(4).ToJsonString()));
+        PlaceRing(d, 4);
+        Done(d.Grab(2));
+        Done(d.Park());
+        Done(d.Delete(1));
+
+        Done(d.Attach(0, Tail, "tube", "S", 1));
+        Done(d.Attach(0, new("n1", "nose"), "tube", "S", 1));
+        Done(d.Attach(0, First, "tube", "S", 1, new(Radial: 4)));
+        Done(d.TakeLoose(0));
+        Done(d.Drop(On(d, "n0"), Tail));
+        Assert.Equal(0, d.Skipped);
+
+        int hub = On(d, "tail");
+        Done(d.Grab(On(d, "n0")));
+        Done(d.Drop(hub, new("east", "nose")));
+        Assert.Equal(0, d.Skipped);
+        int[] hubChildren = [On(d, "east") + 1, On(d, "north") + 1, On(d, "west") + 1, On(d, "south") + 1];
+        int group = d.Links[hubChildren[0]].Group;
+        Assert.NotEqual(0, group);
+        Assert.All(hubChildren, c => Assert.Equal((group, new PartSymmetry(Radial: 4)), (d.Links[c].Group, d.Links[c].Mode)));
+        Assert.Equal(4, hubChildren.Select(c => d.Links[c].Ordinal).Distinct().Count());
+        Assert.Equal(0, d.Links[On(d, "n1") + 1].Group);
+
+        // Two outside members on cab stay linked together when two grabbed peers regroup with clones on hub.
+        var d2 = Draft(PartCatalog.Load(Arms(4).ToJsonString()));
+        PlaceRing(d2, 4);
+        Done(d2.Grab(2));
+        Done(d2.Park());
+        Done(d2.Delete(1));
+        Done(d2.Attach(0, Tail, "tube", "S", 1));
+        Done(d2.Attach(0, new("n1", "nose"), "tube", "S", 1, new(Radial: 2)));
+        Done(d2.Attach(0, First, "tube", "S", 1, new(Radial: 4)));
+        Done(d2.TakeLoose(0));
+        Done(d2.Drop(On(d2, "n0"), Tail));
+        Assert.Equal(0, d2.Skipped);
+        int oldGroup = d2.Links[On(d2, "n1") + 1].Group;
+        int hub2 = On(d2, "tail");
+        Done(d2.Grab(On(d2, "n0")));
+        Done(d2.Drop(hub2, new("east", "nose")));
+        Assert.Equal(0, d2.Skipped);
+        int[] hub2Children = [On(d2, "east") + 1, On(d2, "north") + 1, On(d2, "west") + 1, On(d2, "south") + 1];
+        int hub2Group = d2.Links[hub2Children[0]].Group;
+        Assert.NotEqual(0, hub2Group);
+        Assert.All(hub2Children, c => Assert.Equal((hub2Group, new PartSymmetry(Radial: 4)), (d2.Links[c].Group, d2.Links[c].Mode)));
+        Assert.Equal(4, hub2Children.Select(c => d2.Links[c].Ordinal).Distinct().Count());
+        Assert.Equal(oldGroup, d2.Links[On(d2, "n1") + 1].Group);
+        Assert.Equal(oldGroup, d2.Links[On(d2, "n3") + 1].Group);
+        Assert.NotEqual(oldGroup, hub2Group);
     }
 }
