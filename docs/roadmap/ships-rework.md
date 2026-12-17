@@ -100,6 +100,14 @@ Reference: Star Citizen's components.
 - Grabbing a part takes its whole branch.
 - Undo, copy and saved designs stay.
 
+Agreed 2026-12-17.
+
+- **Where you build: in place, for now.** A ship is edited where it floats, as today.
+  Later a ship is edited at a shipyard and a station in place. Neither exists yet.
+- **Camera: as in KSP.** It orbits the ship; the wheel zooms.
+- **Turning a held part: KSP's keys.** WASDQE turn it in steps, Shift turns it in fine steps.
+- **Snapping: as in KSP.** Angle snap is a toggle; node snap and surface attach work as there.
+
 ## Starting set
 
 Industrial family, classes S and M.
