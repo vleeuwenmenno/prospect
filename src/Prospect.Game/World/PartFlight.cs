@@ -3,24 +3,42 @@ namespace Prospect.Game.World;
 using static PartAllocator;
 using static PartPose;
 
+/// <summary>How a part hull moves and what its battery and drives hold at a tick boundary. With the live owner
+/// bits and the tank levels this is all the next tick starts from.</summary>
+internal readonly record struct PartMotion(Double3 Position, Double3 Velocity, Double3 Spin, PartPose Orientation,
+    double Energy, double Heat, bool Boosting, bool Locked);
+
 /// <summary>One part hull and its reusable flight scratch. Positions track the command pivot,
-/// velocities the live mass centre. All angular quantities are in ship axes.</summary>
+/// velocities the live mass centre. All angular quantities are in ship axes. The mass always belongs to the live
+/// parts and tank levels: whatever changes those goes through <see cref="Step"/>, <see cref="Lose"/> or
+/// <see cref="Restore"/>.</summary>
 internal sealed class PartFlight
 {
     private const double Dt = HullSim.Dt;
+
+    /// <summary>Spin about each ship axis below this, in rad/s, is rest, as <see cref="FlightModel.RestSpeed"/> is
+    /// for drift. It moves a hull's end ten metres out at that same speed.</summary>
+    internal const double RestSpin = 1e-5;
+
+    // Below this, in m/s, a hull without a working gyro may spend drift to end a spin.
+    private const double SlowDrift = .01;
+
     private readonly PartDrives _drives;
     private readonly FlightRules _rules;
     private readonly PartMassSums _sums;
     private readonly double[] _fills;
     private readonly PartAllocator _allocator;
 
-    internal readonly ulong[] Alive;
-    internal readonly double[] Kilograms;
+    private readonly ulong[] _alive;
+    private readonly double[] _kilograms;
+
+    internal ReadOnlySpan<ulong> Alive => _alive;
+    internal ReadOnlySpan<double> Kilograms => _kilograms;
     internal Double3 Position, Velocity, Spin;
     internal PartPose Orientation = Frame(default, default);
     internal double Energy, Heat;
     internal bool Boosting, Locked;
-    internal PartMass Mass;
+    internal PartMass Mass { get; private set; }
     internal PowerFlow Power;
     internal FuelFlow Fuel;
     internal Double3 Force, Torque;
@@ -34,13 +52,38 @@ internal sealed class PartFlight
         _rules = rules;
         _allocator = new(drives.Jets.Length);
         _sums = new(drives.Tree);
-        Alive = new ulong[BlockSet.WordCount(drives.Tree.Parts.Length)];
-        BlockSet.Fill(Alive, drives.Tree.Parts.Length);
+        _alive = new ulong[BlockSet.WordCount(drives.Tree.Parts.Length)];
+        BlockSet.Fill(_alive, drives.Tree.Parts.Length);
         _fills = new double[_sums.TankCount];
-        Kilograms = new double[_fills.Length];
-        for (int i = 0; i < Kilograms.Length; i++) Kilograms[i] = drives.Tanks[i].Capacity;
+        _kilograms = new double[_fills.Length];
+        for (int i = 0; i < _kilograms.Length; i++) _kilograms[i] = drives.Tanks[i].Capacity;
         foreach (var module in drives.Modules) Energy += module.Storage;
         Mass = Refresh();
+    }
+
+    /// <summary>The motion and charge at this tick boundary.</summary>
+    internal PartMotion Motion => new(Position, Velocity, Spin, Orientation, Energy, Heat, Boosting, Locked);
+
+    /// <summary>Puts the hull where a tick boundary left it. Every later tick then gives the same bits as on the
+    /// hull the state was read from.</summary>
+    internal void Restore(in PartMotion motion, ReadOnlySpan<ulong> alive, ReadOnlySpan<double> kilograms)
+    {
+        if (alive.Length != _alive.Length || kilograms.Length != _kilograms.Length)
+            throw new ArgumentException("The owner set or tank levels do not match this part tree.");
+        alive.CopyTo(_alive);
+        kilograms.CopyTo(_kilograms);
+        (Position, Velocity, Spin, Orientation) = (motion.Position, motion.Velocity, motion.Spin, motion.Orientation);
+        (Energy, Heat, Boosting, Locked) = (motion.Energy, motion.Heat, motion.Boosting, motion.Locked);
+        // The velocity is already that of this state's centre.
+        Mass = Refresh();
+    }
+
+    /// <summary>Takes parts away, with what their tanks held. The mass and the velocity of its centre change at
+    /// once, so a state read before the next tick holds together.</summary>
+    internal void Lose(params ReadOnlySpan<int> parts)
+    {
+        foreach (int part in parts) BlockSet.Remove(_alive, part);
+        Refit();
     }
 
     private PartMass Refresh()
@@ -48,10 +91,10 @@ internal sealed class PartFlight
         for (int i = 0; i < _fills.Length; i++)
         {
             var tank = _drives.Tanks[i];
-            if (!BlockSet.Has(Alive, tank.Block)) Kilograms[i] = 0;
-            _fills[i] = Kilograms[i] / tank.Capacity;
+            if (!BlockSet.Has(_alive, tank.Block)) _kilograms[i] = 0;
+            _fills[i] = _kilograms[i] / tank.Capacity;
         }
-        return _sums.Refresh(Alive, _fills);
+        return _sums.Refresh(_alive, _fills);
     }
 
     private static double Peak(Double3 v) => Math.Max(v.X, Math.Max(v.Y, v.Z));
@@ -66,19 +109,19 @@ internal sealed class PartFlight
     {
         var previous = Mass.Center;
         Mass = Refresh();
+        if (Mass.Mass == 0) return;
         Velocity += Orientation.Turn(Cross(Spin, Mass.Center - previous));
     }
 
     internal void Step(in FlightInput input, bool computerOff = false, bool cold = false)
     {
-        Refit();
         Span<double> held = stackalloc double[Fuels.Count + 1];
-        TankFuel.Sum(Kilograms, _drives.Tanks, held);
+        TankFuel.Sum(_kilograms, _drives.Tanks, held);
 
         double generated = 0, storage = 0, gyro = 0, gyroPower = 0;
         foreach (var m in _drives.Modules)
         {
-            if (!BlockSet.Has(Alive, m.Owner)) continue;
+            if (!BlockSet.Has(_alive, m.Owner)) continue;
             generated += m.Generation;
             storage += m.Storage;
             gyro += m.Torque;
@@ -91,19 +134,21 @@ internal sealed class PartFlight
         var push = new Double3(input.Strafe, input.Vertical, -input.Forward) * (1d / 127);
         var turn = new Double3(input.Pitch, -input.Yaw, -input.Roll) * (1d / 127);
         bool damp = input.Dampeners && !computerOff;
-        _allocator.Prepare(_drives, Mass.Center, Alive, held, gyro, 1);
+        _allocator.Prepare(_drives, Mass.Center, _alive, held, gyro, 1);
         var plus = _allocator.Positive;
         var minus = _allocator.Negative;
         var strongest = Mass.Mass == 0 ? 0 : Math.Max(Peak(plus), Peak(minus)) / Mass.Mass;
         var boost = input.Boost && !Locked && Energy > 0 && (Boosting || Energy >= storage * _rules.BoostEnergyFloor)
             && (Asked(push.X, plus.X, minus.X) || Asked(push.Y, plus.Y, minus.Y) || Asked(push.Z, plus.Z, minus.Z));
-        if (boost) _allocator.Prepare(_drives, Mass.Center, Alive, held, gyro, _rules.BoostThrustMultiplier);
+        if (boost) _allocator.Prepare(_drives, Mass.Center, _alive, held, gyro, _rules.BoostThrustMultiplier);
         SpeedLimit = _rules.SpeedPerRootAcceleration * Math.Sqrt(strongest) * (boost ? _rules.BoostSpeedMultiplier : 1);
-        if (damp && (Energy > 0 || generated > gyroPower)) Settle(push);
+        bool powered = Energy > 0 || generated > gyroPower;
+        if (damp && powered) Settle(push);
         if (computerOff) _allocator.Direct(_drives, push, turn);
-        else if (Mass.Mass > 0) Steer(push, turn, damp);
+        else if (Mass.Mass > 0) Steer(push, turn, gyro, damp, powered || gyro > 0);
 
-        // After idle loads, a flat battery cuts all jets to the remaining generation.
+        // After idle loads, a flat battery cuts all jets to the remaining generation. The wheels are an idle load:
+        // they already have their share.
         double demand = 0;
         for (int i = 0; i < _drives.Jets.Length; i++) demand += _allocator.Throttles[i] * _drives.Jets[i].Power;
         if (boost) demand *= _rules.BoostPowerMultiplier;
@@ -121,8 +166,8 @@ internal sealed class PartFlight
         _allocator.Deliver(_drives, scale, burn, out Force, out Torque);
         Drain(held, burn, boost);
         if (Mass.Mass > 0) Integrate(damp, strongest);
-        // A snapshot at the tick boundary must refer to the remaining fuel, so a
-        // replay never needs the last tick's centre as hidden state.
+        // The state at a tick boundary belongs to the fuel that is left, as Lose sees to for the parts,
+        // so a replay never needs an older centre.
         if (burn.ContainsAnyExcept(0d)) Refit();
     }
 
@@ -133,12 +178,12 @@ internal sealed class PartFlight
         Span<double> capacity = stackalloc double[Fuels.Count + 1];
         capacity.Clear();
         foreach (var tank in _drives.Tanks)
-            if (BlockSet.Has(Alive, tank.Block)) capacity[(int)tank.Kind] += tank.Capacity;
+            if (BlockSet.Has(_alive, tank.Block)) capacity[(int)tank.Kind] += tank.Capacity;
         if (boost)
             for (int i = 1; i < burn.Length; i++) burn[i] *= _rules.BoostFuelMultiplier;
         Fuel = new() { Capacity = TankFuel.Fuel(capacity), Burn = TankFuel.Fuel(burn) };
         for (int i = 1; i < burn.Length; i++) burn[i] *= Dt;
-        Fuel.Amount = TankFuel.Drain(Kilograms, _drives.Tanks, held, TankFuel.Fuel(burn));
+        Fuel.Amount = TankFuel.Drain(_kilograms, _drives.Tanks, held, TankFuel.Fuel(burn));
     }
 
     // Match FlightModel.Drive at rest. Only an uncommanded axis with a powered
@@ -156,7 +201,19 @@ internal sealed class PartFlight
         if (settled != v) Velocity = Orientation.Turn(settled);
     }
 
-    private void Steer(Double3 push, Double3 turn, bool damp)
+    // The last turn rate goes as Settle takes the last drift, once nothing else is asked of the jets. A push may
+    // spin the hull that slowly each tick, and wiping that away would balance it for nothing.
+    private bool SettleSpin()
+    {
+        if (Math.Abs(Spin.X) >= RestSpin || Math.Abs(Spin.Y) >= RestSpin || Math.Abs(Spin.Z) >= RestSpin) return false;
+        static double Axis(double speed, double plus, double minus) => (speed > 0 ? minus : plus) > 0 ? 0 : speed;
+        var p = _allocator.TurnPositive;
+        var n = _allocator.TurnNegative;
+        Spin = new(Axis(Spin.X, p.X, n.X), Axis(Spin.Y, p.Y, n.Y), Axis(Spin.Z, p.Z, n.Z));
+        return true;
+    }
+
+    private void Steer(Double3 push, Double3 turn, double gyro, bool damp, bool powered)
     {
         var v = Local(Orientation, Velocity);
         var p = _allocator.Positive;
@@ -169,6 +226,7 @@ internal sealed class PartFlight
         }
         var force = new Double3(Request(push.X, v.X, p.X, n.X), Request(push.Y, v.Y, p.Y, n.Y),
             Request(push.Z, v.Z, p.Z, n.Z));
+        if (powered && force == default && turn == default && SettleSpin()) return;
 
         var inertia = Mass.Inertia;
         p = _allocator.TurnPositive;
@@ -181,13 +239,34 @@ internal sealed class PartFlight
         var alpha = new Double3(Turn(turn.X, Spin.X, p.X, n.X, inertia.XX),
             Turn(turn.Y, Spin.Y, p.Y, n.Y, inertia.YY), Turn(turn.Z, Spin.Z, p.Z, n.Z, inertia.ZZ));
         var torque = Multiply(inertia, alpha) + Cross(Spin, Multiply(inertia, Spin));
-        // Seed braking at the requested share too, including the last partial tick.
-        static double Share(double f, double positive, double negative) =>
-            f == 0 ? 0 : f / (f > 0 ? positive : negative);
-        var seed = new Double3(Share(force.X, _allocator.Positive.X, _allocator.Negative.X),
-            Share(force.Y, _allocator.Positive.Y, _allocator.Negative.Y),
-            Share(force.Z, _allocator.Positive.Z, _allocator.Negative.Z));
-        _allocator.Solve(_drives, seed, force, torque);
+        _allocator.Solve(force, torque);
+        if (push != default || !damp) return;
+
+        // Each axis brakes as hard as it can, so together they may not point against the drift, and a ship that
+        // can only half obey might answer with a push along it. It then brakes straight against the whole drift, as
+        // hard as its weakest axis allows. The best answer to that adds speed only where killing a spin does.
+        bool Quickens()
+        {
+            var given = _allocator.Push();
+            return Dot(given, v * 2 + given * (Dt / Mass.Mass)) > 0;
+        }
+        if (!Quickens()) return;
+        double share = 1;
+        void Weakest(double asked, double speed)
+        {
+            if (asked != 0) share = Math.Min(share, asked / (-speed * Mass.Mass / Dt));
+        }
+        Weakest(force.X, v.X);
+        Weakest(force.Y, v.Y);
+        Weakest(force.Z, v.Z);
+        var straight = v * (-share * Mass.Mass / Dt);
+        _allocator.Solve(straight, torque);
+        // Killing a spin with jets can push the ship along. A turn the player asks for may do that, and so may the
+        // end of a spin no wheel can take, once the ship is nearly at rest. Otherwise the jets brake and leave the
+        // spin to the wheels. The wheels can always meet that part of the order, so the jets give the best answer to
+        // a force straight against the drift, which never adds speed.
+        if (turn != default || gyro == 0 && v.Length < SlowDrift || !Quickens()) return;
+        _allocator.Solve(straight, Clip(torque, gyro));
     }
 
     private void Integrate(bool damp, double strongest)

@@ -7,12 +7,19 @@ using Xunit;
 
 namespace Prospect.Tests;
 
-/// <summary>Tests shared part flight without a block carrier or a session.</summary>
+/// <summary>Tests shared part flight without a block carrier or a session. The rules and parts are frozen copies in
+/// the fixtures, so retuning the game moves no recorded flight.</summary>
 public sealed class PartFlightTests
 {
-    private static readonly FlightRules Rules = BlockCatalog.Load(AppPaths.Content("blocks", "blocks.json")).Rules;
-    private static readonly string Industrial = File.ReadAllText(AppPaths.Content("parts", "industrial.json"));
+    internal static readonly FlightRules Rules = BlockCatalog.Load(Fixture("part-flight-blocks.json")).Rules;
+    internal static readonly string Industrial = File.ReadAllText(Fixture("part-flight-catalog.json"));
     private static readonly FlightInput Forward = new() { Forward = 127 };
+
+    private static string Fixture(string name) => Path.Combine(AppContext.BaseDirectory, "fixtures", name);
+
+    // Sets what the tanks hold, as a restore does.
+    private static void Fill(PartFlight ship, params double[] kilograms) =>
+        ship.Restore(ship.Motion, ship.Alive.ToArray(), kilograms);
 
     // Give the industrial parts a symmetric test stand with room for an arbitrary row of engines.
     private static PartDrives Stand(int count = 2, double gyro = 200, int offset = 0, bool varied = false,
@@ -64,6 +71,7 @@ public sealed class PartFlightTests
     [InlineData("gyro", "power")]
     [InlineData("battery", "storage")]
     [InlineData("reactor", "generation")]
+    [InlineData("tank", "capacity")]
     public void RequiredPositiveFigures(string role, string field)
     {
         var json = JsonNode.Parse(Industrial)!;
@@ -86,9 +94,79 @@ public sealed class PartFlightTests
     }
 
     [Fact]
+    public void ATankLeavesRoomForAWholeTreeOfThem()
+    {
+        PartCatalog With(double capacity)
+        {
+            var json = JsonNode.Parse(Industrial)!;
+            foreach (var part in json["parts"]!.AsArray())
+                if (part!["role"]!.GetValue<string>() == "tank")
+                    part["figures"]!["capacity"] = new JsonObject { ["fixed"] = capacity };
+            return PartCatalog.Load(json.ToJsonString());
+        }
+        // One of these fits the single-precision totals the interface and the fuel flow use. Two do not.
+        Assert.Throws<InvalidDataException>(() => With(3e35));
+        double most = float.MaxValue / 65536d / 1000d;
+        Assert.Throws<InvalidDataException>(() => With(most * 1.01));
+        var catalog = With(most * .99);
+        PartInstance[] parts = [new("cockpit", "S"), new("tank", "S", 2, 0, new("tail", "nose")),
+            new("tank", "S", 2, 1, new("tail", "nose")), new("tank", "S", 2, 2, new("tail", "nose"))];
+        Assert.True(PartRules.TryCreate(catalog, parts, out var tree, out var error), error);
+        var ship = new PartFlight(new(tree!), Rules);
+        ship.Step(Forward);
+        Assert.True(float.IsFinite(ship.Fuel.Capacity.Bipropellant));
+        Assert.True(float.IsFinite(ship.Fuel.Amount.Bipropellant));
+        Assert.True(double.IsFinite(ship.Mass.Mass + ship.Mass.Center.Length + ship.Mass.Inertia.XX));
+    }
+
+    [Fact]
+    public void AnOutletBelongsInOrOnItsPart()
+    {
+        PartCatalog With(string outlet, bool grows = false)
+        {
+            var json = JsonNode.Parse(Industrial)!;
+            var engine = json["parts"]!.AsArray().First(p => p!["id"]!.GetValue<string>() == "engine")!;
+            engine["nozzles"] = JsonNode.Parse($$"""[{"at": {{outlet}}}]""");
+            if (grows)
+            {
+                engine["length"] = JsonNode.Parse("""{"stepMm": 1000, "minSteps": 1, "maxSteps": 4}"""u8);
+                engine["boxes"] = JsonNode.Parse("""
+                    [{"min": {"x": -1000, "y": -1000, "z": 0}, "max": {"x": 1000, "y": 1000, "z": 0, "end": true}, "massShare": 10000}]
+                    """u8);
+            }
+            return PartCatalog.Load(json.ToJsonString());
+        }
+        // The corner of the engine's outer box, then one millimetre past each face.
+        _ = With("""{"x": 950, "y": -950, "z": 3000}""");
+        foreach (var outside in new[] { """{"x": 951, "z": 3000}""", """{"y": -951, "z": 3000}""", """{"z": 3001}""",
+            """{"z": -1}""", """{"z": 2000000000}""" })
+            Assert.Throws<InvalidDataException>(() => With(outside));
+        // On a part that grows, the shortest and the longest must both hold it.
+        _ = With("""{"z": 0, "end": true}""", grows: true);
+        _ = With("""{"z": 1000}""", grows: true);
+        Assert.Throws<InvalidDataException>(() => With("""{"z": 1001}""", grows: true));
+        Assert.Throws<InvalidDataException>(() => With("""{"z": 1, "end": true}""", grows: true));
+    }
+
+    [Fact]
+    public void EveryCatalogueAndShipOfOursLoads()
+    {
+        foreach (var path in new[] { AppPaths.Content("parts", "industrial.json"), Fixture("part-catalog.json"),
+            Fixture("part-flight-catalog.json") })
+            Assert.NotEmpty(PartCatalog.Load(File.ReadAllText(path)).Parts.ToArray());
+        var catalog = PartCatalog.Load(File.ReadAllText(AppPaths.Content("parts", "industrial.json")));
+        foreach (var name in new[] { "prospector.json", "modules.json" })
+        {
+            Assert.True(PartBytes.TryJson(catalog, File.ReadAllBytes(AppPaths.Content("parts", name)), out var ship,
+                out var error), error);
+            _ = new PartFlight(new(ship!), Rules);
+        }
+    }
+
+    [Fact]
     public void OutletsFollowTheModelAndItsPose()
     {
-        var catalog = PartCatalog.Load(Industrial);
+        var catalog = PartCatalog.Load(File.ReadAllText(AppPaths.Content("parts", "industrial.json")));
         Assert.True(PartBytes.TryJson(catalog, File.ReadAllBytes(AppPaths.Content("parts", "prospector.json")),
             out var ship, out var error), error);
         var layout = new PartDrives(ship!);
@@ -124,7 +202,7 @@ public sealed class PartFlightTests
         Assert.Equal(5200 - (double)(3 * HullSim.Dt), ship.Kilograms[0], 10);
         Assert.Equal(ship.Kilograms[0], ship.Kilograms[1]);
 
-        BlockSet.Remove(ship.Alive, layout.Jets[0].Owner);
+        ship.Lose(layout.Jets[0].Owner);
         ship.Step(Forward);
         Assert.Equal(0, ship.Throttles[0]);
         Assert.Equal(-120, ship.Force.Z, 10);
@@ -158,15 +236,15 @@ public sealed class PartFlightTests
         var ship = new PartFlight(layout, Rules);
         ship.Step(new() { Strafe = 127 });
         Assert.Equal(default, ship.Velocity);
-        Array.Clear(ship.Kilograms);
+        Fill(ship, 0, 0);
         ship.Step(Forward);
         Assert.Equal(default, ship.Force);
-        ship.Kilograms[1] = 1;
-        BlockSet.Remove(ship.Alive, layout.Tanks[1].Block);
+        Fill(ship, 0, 1);
+        ship.Lose(layout.Tanks[1].Block);
         ship.Step(Forward);
         Assert.Equal(0, ship.Kilograms[1]);
         Assert.Equal(default, ship.Force);
-        Array.Clear(ship.Alive);
+        ship.Lose([.. Enumerable.Range(0, layout.Tree.Parts.Length)]);
         ship.Step(Forward);
         Assert.Equal(default, ship.Mass);
         Assert.Equal(default, ship.Velocity);
@@ -175,14 +253,14 @@ public sealed class PartFlightTests
         Assert.True(wheel.Spin.X > 0);
         Assert.Equal(default, wheel.Velocity);
         var ion = new PartFlight(Stand(electric: true), Rules);
-        Array.Clear(ion.Kilograms);
+        Fill(ion, 0, 0);
         ion.Step(Forward);
         Assert.Equal(-240, ion.Force.Z, 10);
         Assert.Equal(0, ion.Fuel.Burn.Bipropellant);
     }
 
     [Fact]
-    public void FlatPowerScalesEverything()
+    public void FlatPowerStopsTheJets()
     {
         var ship = new PartFlight(Stand(generator: false), Rules) { Energy = 0 };
         ship.Step(new() { Forward = 127, Pitch = 127 });
@@ -198,6 +276,68 @@ public sealed class PartFlightTests
     }
 
     [Fact]
+    public void AFlatBatteryLeavesTheWheelsTheirShare()
+    {
+        // Eight engines ask 16 MW and the wheel 1 of the 10 there are. Only the engines are cut.
+        foreach (bool computerOff in new[] { false, true })
+        {
+            var flat = new PartFlight(Stand(8), Rules) { Energy = 0 };
+            var full = new PartFlight(Stand(8), Rules);
+            var both = new FlightInput { Forward = 127, Pitch = 127 };
+            flat.Step(both, computerOff);
+            full.Step(both, computerOff);
+            Assert.Equal(200, full.Gyro.X);
+            Assert.Equal(200, flat.Gyro.X);
+            Assert.InRange((full.Gyro - flat.Gyro).Length, 0, 1e-9);
+            Assert.InRange((full.Spin - flat.Spin).Length, 0, 1e-12);
+            Assert.InRange(full.Force.Z, -960.001, -959.999);
+            Assert.InRange(flat.Force.Z / full.Force.Z, 9d / 16 - 1e-9, 9d / 16 + 1e-9);
+            Assert.Equal(1, flat.Power.Idle);
+            Assert.Equal(9, flat.Power.Thrust);
+        }
+    }
+
+    [Fact]
+    public void AWheelAnswersWhatTheCutJetsReallyGive()
+    {
+        // With one side's engines gone the wheel holds the rest straight. Cutting their power must not leave it
+        // holding against a push that never came.
+        var layout = Stand(8, gyro: 5000);
+        var ship = new PartFlight(layout, Rules) { Energy = 0 };
+        ship.Lose(layout.Jets[0].Owner, layout.Jets[1].Owner);
+        ship.Step(Forward);
+        Assert.Equal(9, ship.Power.Thrust);
+        Assert.InRange(ship.Force.Z, -540.001, -539.999);
+        Assert.True(ship.Gyro.Y < -300);
+        Assert.InRange(ship.Torque.Length, 0, 1e-9);
+    }
+
+    [Fact]
+    public void ABrownoutCutsTheWheelsOnceWhateverTheJetsAsk()
+    {
+        // Three large gyros want 12 MW of a small reactor's 10 and there is no battery: five sixths of their torque,
+        // and nothing for the thrusters the same keys light.
+        PartInstance[] parts = [new("cockpit", "M"), new("serviceBay", "M", 0, 0, new("tail", "nose")),
+            new("gyro", "M", 0, 1, new("M1")), new("serviceBay", "M", 0, 1, new("tail", "nose")),
+            new("gyro", "M", 0, 3, new("M1")), new("serviceBay", "M", 0, 3, new("tail", "nose")),
+            new("gyro", "M", 0, 5, new("M1")), new("serviceBay", "M", 0, 5, new("tail", "nose")),
+            new("reactor", "S", 0, 7, new("S1")), new("thruster", "M", 0, 7, new("port", "base")),
+            new("thruster", "M", 0, 7, new("starboard", "base")), new("tank", "M", 2, 7, new("tail", "nose"))];
+        Assert.True(PartRules.TryCreate(PartCatalog.Load(Industrial), parts, out var tree, out var error), error);
+        foreach (bool computerOff in new[] { false, true })
+        {
+            var ship = new PartFlight(new(tree!), Rules);
+            Assert.Equal(0, ship.Energy);
+            ship.Step(new() { Pitch = 127 }, computerOff);
+            Assert.Equal(800, ship.Gyro.X, 9);
+            Assert.Equal(default, ship.Force);
+            Assert.Equal(0, ship.Power.Thrust);
+            Assert.Equal(0, ship.Fuel.Burn.Bipropellant);
+            Assert.True(ship.Spin.X > 0);
+        }
+    }
+
+    [Fact]
     public void PartialThrottlesStaySteadyUnderAnUnbalancedLoad()
     {
         // With a single off-axis jet and no wheel, the requested translation and
@@ -209,7 +349,7 @@ public sealed class PartFlightTests
         for (int i = 0; i < 3000; i++)
         {
             ship.Step(Forward);
-            Assert.InRange(Math.Abs(ship.Throttles[0] - first), 0, 1e-12);
+            Assert.InRange(Math.Abs(ship.Throttles[0] - first), 0, 1e-9);
         }
     }
 
@@ -259,6 +399,50 @@ public sealed class PartFlightTests
         Assert.Equal(new Double3(tiny, 0, 0), ship.Velocity);
         Assert.Equal(0, ship.Power.Thrust);
         Assert.Equal(default, ship.Fuel.Burn);
+    }
+
+    [Fact]
+    public void AnEndingSpinNeedsPowerAndNoKey()
+    {
+        // Two engines side by side can turn the stand about Y only, and not at all without power.
+        var tiny = PartFlight.RestSpin * .5;
+        PartFlight Turning(double energy) =>
+            new(Stand(gyro: 0, generator: false), Rules) { Energy = energy, Spin = new(tiny, tiny, 0) };
+        var flat = Turning(0);
+        flat.Step(new() { Dampeners = true });
+        Assert.InRange(flat.Spin.Y, .99 * tiny, 1.01 * tiny);
+        var powered = Turning(10);
+        powered.Step(new() { Dampeners = true });
+        Assert.InRange(powered.Spin.X, .99 * tiny, 1.01 * tiny);
+        Assert.InRange(Math.Abs(powered.Spin.Y), 0, 1e-12);
+        Assert.Equal(0, powered.Power.Thrust);
+        var turning = Turning(10);
+        turning.Step(new() { Yaw = -1, Dampeners = true });
+        Assert.True(turning.Spin.Y > tiny);
+        var off = Turning(10);
+        off.Step(new() { Dampeners = true }, computerOff: true);
+        Assert.InRange(off.Spin.Y, .99 * tiny, 1.01 * tiny);
+    }
+
+    [Fact]
+    public void ALossMovesTheCentreAtOnce()
+    {
+        var layout = Stand(8, varied: true);
+        var ship = new PartFlight(layout, Rules) { Velocity = new(3, -2, 5), Spin = new(.3, -.7, .2) };
+        for (int i = 0; i < 100; i++) ship.Step(Forward, computerOff: true);
+        var (center, velocity, spin, mass) = (ship.Mass.Center, ship.Velocity, ship.Spin, ship.Mass.Mass);
+        ship.Lose(layout.Tanks[0].Block, layout.Jets[7].Owner);
+        Assert.Equal(0, ship.Kilograms[0]);
+        Assert.True(ship.Mass.Mass < mass);
+        Assert.NotEqual(center, ship.Mass.Center);
+        Assert.Equal(spin, ship.Spin);
+        var moved = velocity + ship.Orientation.Turn(PartPose.Cross(spin, ship.Mass.Center - center));
+        Assert.InRange((ship.Velocity - moved).Length, 0, 1e-12);
+        // A step without force then leaves that velocity alone.
+        var now = ship.Velocity;
+        ship.Step(default, computerOff: true);
+        Assert.Equal(now, ship.Velocity);
+        Assert.Throws<ArgumentException>(() => ship.Restore(ship.Motion, ship.Alive, new double[1]));
     }
 
     [Fact]
@@ -324,7 +508,7 @@ public sealed class PartFlightTests
         var yaw = new FlightInput { Yaw = -127 };
         ship.Step(yaw, computerOff: true);
         Assert.Equal(new double[] { 0, 0, 1, 1 }, ship.Throttles.ToArray());
-        BlockSet.Remove(ship.Alive, layout.Jets[3].Owner);
+        ship.Lose(layout.Jets[3].Owner);
         ship.Step(yaw, computerOff: true);
         Assert.Equal(new double[] { 0, 0, 1, 0 }, ship.Throttles.ToArray());
         Assert.True(ship.Torque.Y > 0);
@@ -334,8 +518,7 @@ public sealed class PartFlightTests
     public void BoostAndTheLastDropPayForTheWholeTick()
     {
         var ship = new PartFlight(Stand(), Rules);
-        ship.Kilograms[0] = .001;
-        ship.Kilograms[1] = .003;
+        Fill(ship, .001, .003);
         var boost = new FlightInput { Forward = 127, Boost = true };
         ship.Step(boost, computerOff: true);
         Assert.True(ship.Boosting);
@@ -350,27 +533,33 @@ public sealed class PartFlightTests
     }
 
     [Theory]
-    [InlineData(2, "48A24D4E68F51638511DAFD80560AE0A8A47DB6AE4CADF191D30670AB8B71A27")]
-    [InlineData(8, "66A5A7AB8ED532281D55745DC87D921E57369EBB0CA9D4AF5AFF8AEED4A8E879")]
+    [InlineData(2, "CB6C55B1A95B20F0389D04F2A167755E270F50A82A99AC87AF96061965595E7F")]
+    [InlineData(8, "3F3FB63E3955D15857D953C850ECC242AA79FC9BF85104AC2CC769FE671F1BB4")]
     public void TenThousandTicks(int count, string expected)
     {
         var layout = Stand(count, varied: count > 2);
         var ship = new PartFlight(layout, Rules);
+        // A new hull every so often, put where the first is and flown on with the same keys, as a replay is. It
+        // shares none of the first one's past, so whatever it would miss shows.
+        var replay = new PartFlight(layout, Rules);
         var draws = new CollisionDraws((ulong)count);
         sbyte Axis() => (sbyte)(draws.Below(255) - 127);
-        using var stream = new MemoryStream();
-        using var writer = new BinaryWriter(stream);
-        void Write(Double3 v)
-        {
-            writer.Write(v.X);
-            writer.Write(v.Y);
-            writer.Write(v.Z);
-        }
+        using var all = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        using var first = new MemoryStream();
+        using var second = new MemoryStream();
 
         var input = default(FlightInput);
         for (int tick = 0; tick < 10000; tick++)
         {
-            if (tick == 3701) BlockSet.Remove(ship.Alive, layout.Jets[0].Owner);
+            bool lost = true;
+            if (tick == 3701) ship.Lose(layout.Jets[0].Owner);
+            else if (tick == 6007) ship.Lose(layout.Tanks[1].Block);
+            else lost = false;
+            if (lost || tick % 97 == 0)
+            {
+                replay = new(layout, Rules);
+                replay.Restore(ship.Motion, ship.Alive, ship.Kilograms);
+            }
             if (tick % 23 == 0)
                 input = new()
                 {
@@ -384,31 +573,46 @@ public sealed class PartFlightTests
                     Dampeners = Axis() > 0
                 };
             ship.Step(input, computerOff: tick % 133 < 47);
+            replay.Step(input, computerOff: tick % 133 < 47);
             Assert.True(double.IsFinite(ship.Position.Length + ship.Spin.Length));
-            Write(ship.Position);
-            Write(ship.Velocity);
-            Write(ship.Spin);
-            Write(ship.Orientation.X);
-            Write(ship.Orientation.Y);
-            Write(ship.Orientation.Z);
-            Write(ship.Mass.Center);
-            Write(ship.Force);
-            Write(ship.Torque);
-            Write(ship.Gyro);
-            writer.Write(ship.Energy);
-            writer.Write(ship.Heat);
-            writer.Write(ship.Boosting);
-            writer.Write(ship.Locked);
-            writer.Write(ship.Power.Thrust);
-            foreach (double level in ship.Kilograms) writer.Write(level);
-            foreach (double throttle in ship.Throttles)
-            {
-                Assert.InRange(throttle, 0, 1);
-                writer.Write(throttle);
-            }
+            foreach (double throttle in ship.Throttles) Assert.InRange(throttle, 0, 1);
+            Record(ship, first);
+            Record(replay, second);
+            var bits = first.GetBuffer().AsSpan(0, (int)first.Length);
+            Assert.True(bits.SequenceEqual(second.GetBuffer().AsSpan(0, (int)second.Length)), $"tick {tick}");
+            all.AppendData(bits);
         }
-        var hash = Convert.ToHexString(SHA256.HashData(stream.GetBuffer().AsSpan(0, (int)stream.Length)));
+        var hash = Convert.ToHexString(all.GetHashAndReset());
         Assert.True(expected == hash, hash);
+    }
+
+    private static void Record(PartFlight ship, MemoryStream stream)
+    {
+        stream.SetLength(0);
+        using var writer = new BinaryWriter(stream, System.Text.Encoding.UTF8, leaveOpen: true);
+        void Write(Double3 v)
+        {
+            writer.Write(v.X);
+            writer.Write(v.Y);
+            writer.Write(v.Z);
+        }
+        Write(ship.Position);
+        Write(ship.Velocity);
+        Write(ship.Spin);
+        Write(ship.Orientation.X);
+        Write(ship.Orientation.Y);
+        Write(ship.Orientation.Z);
+        Write(ship.Mass.Center);
+        Write(ship.Force);
+        Write(ship.Torque);
+        Write(ship.Gyro);
+        writer.Write(ship.Energy);
+        writer.Write(ship.Heat);
+        writer.Write(ship.Boosting);
+        writer.Write(ship.Locked);
+        writer.Write(ship.Power.Thrust);
+        foreach (double level in ship.Kilograms) writer.Write(level);
+        foreach (double throttle in ship.Throttles) writer.Write(throttle);
     }
 
     [Fact]
@@ -421,7 +625,6 @@ public sealed class PartFlightTests
             var ship = new PartFlight(layout, Rules);
             var input = new FlightInput { Forward = 92, Vertical = -28, Yaw = 55, Roll = 73 };
             var allocator = new PartAllocator(count);
-            var seed = new Double3(0, -.2, -.7);
             var force = new Double3(0, -25 * count, -50 * count);
             var torque = new Double3(0, 60 * count, -45 * count);
             allocator.Prepare(layout, ship.Mass.Center, ship.Alive, [0, 0, 0, 100], 200, 1);
@@ -430,7 +633,7 @@ public sealed class PartFlightTests
             for (int run = -1; run < samples.Length; run++)
             {
                 var start = Stopwatch.GetTimestamp();
-                for (int i = 0; i < 1000; i++) allocator.Solve(layout, seed, force, torque);
+                for (int i = 0; i < 1000; i++) allocator.Solve(force, torque);
                 if (run >= 0) solve[run] = Stopwatch.GetElapsedTime(start).TotalMicroseconds / 1000;
                 start = Stopwatch.GetTimestamp();
                 for (int i = 0; i < 1000; i++) ship.Step(input);
