@@ -235,6 +235,188 @@ public sealed class FrameOrderTests : IDisposable
         Assert.Equal(1, w.Draft.LooseCount);
     }
 
+    private void DrawWorkshopCard(PartWorkshop w, PartDefinition part)
+    {
+        ImGui.SetNextWindowPos(new float2(40, 160));
+        ImGui.SetNextWindowSize(new float2(220, 400));
+        ImGui.Begin("##reviewpalette"u8, ImGuiWindowFlags.NoDecoration | ImGuiWindowFlags.NoMove | ImGuiWindowFlags.NoSavedSettings);
+        w.Palette = new(40, 160, 260, 560);
+        ImGui.SetCursorScreenPos(new float2(60, 180));
+        bool click = ImGui.InvisibleButton("##part"u8, new float2(180, 60));
+        ScreenHost.Card(w, part, click, false);
+        ImGui.End();
+        if (_actions.Pressed(_devices, InputAction.Pause, true)) w.Back();
+    }
+
+    [Theory]
+    [InlineData("escape")]
+    [InlineData("delete")]
+    [InlineData("undo")]
+    [InlineData("right")]
+    public void WorkshopCancellingACardDragSticks(string how)
+    {
+        var w = _world.OpenWorkshop();
+        var thruster = w.Catalog.Parts.ToArray().First(p => p.Id == "thruster");
+        _drawOver = () => DrawWorkshopCard(w, thruster);
+        Frame(() => Move(new(100, 200)));
+        Frame(() => Button(GlfwMouseButton.Left, true));
+        Frame(() => Move(new(110, 220)));
+        Frame(() => Move(new(640, 360)));
+        Frame();
+        Assert.True(w.Draft.Holding);
+        Assert.True(w.CardDrag);
+        switch (how)
+        {
+            case "right": Frame(() => Button(GlfwMouseButton.Right, true)); Frame(() => Button(GlfwMouseButton.Right, false)); break;
+            case "escape": Frame(() => Key(GlfwKey.Escape, true)); Frame(() => Key(GlfwKey.Escape, false)); break;
+            case "delete": Frame(() => Key(GlfwKey.Delete, true)); Frame(() => Key(GlfwKey.Delete, false)); break;
+            case "undo": Frame(() => { Key(GlfwKey.LeftControl, true); Key(GlfwKey.Z, true); }); Frame(() => { Key(GlfwKey.Z, false); Key(GlfwKey.LeftControl, false); }); break;
+        }
+        bool after = w.Draft.Holding;
+        Frame();
+        Frame(() => Button(GlfwMouseButton.Left, false));
+        Frame();
+        _drawOver = null;
+        Assert.False(after, "held again one frame after " + how);
+        Assert.False(w.Draft.Holding, "still holding after release, " + how);
+    }
+
+    [Fact]
+    public void WorkshopDragReturnedToItsCardIsDiscarded()
+    {
+        var w = _world.OpenWorkshop();
+        var thruster = w.Catalog.Parts.ToArray().First(p => p.Id == "thruster");
+        _drawOver = () => DrawWorkshopCard(w, thruster);
+        Frame(() => Move(new(100, 200)));
+        Frame(() => Button(GlfwMouseButton.Left, true));
+        Frame(() => Move(new(110, 220)));
+        Frame(() => Move(new(640, 360)));
+        Frame(() => Move(new(120, 210)));
+        Assert.True(w.Draft.Holding);
+        Frame(() => Button(GlfwMouseButton.Left, false));
+        Frame();
+        Assert.False(w.Draft.Holding);
+        Frame(() => Button(GlfwMouseButton.Left, true));
+        Frame(() => Button(GlfwMouseButton.Left, false));
+        Assert.True(w.Draft.Holding);
+        _drawOver = null;
+    }
+
+    [Fact]
+    public void WorkshopLeavingWithAFlightKeyHeld()
+    {
+        var w = _world.OpenWorkshop();
+        Frame(() => Move(new(640, 360)));
+        Frame(() => Key(GlfwKey.W, true));
+        w.Back();
+        Assert.False(_world.BuildingParts);
+        Frame();
+        Frame();
+        var controls = Bridge.Consume(out _, out _);
+        Key(GlfwKey.W, false);
+        Frame();
+        Assert.True(controls.Forward == 0, "forward sent after leaving with W held: " + controls.Forward + " flightHeld " + _world.FlightHeld);
+    }
+
+    [Fact]
+    public void WorkshopHandleOwnsTheDragEvenWhenRightIsPressed()
+    {
+        var w = _world.OpenWorkshop();
+        w.Setup("part-edit-length");
+        Frame();
+        int selected = w.Selected;
+        var end = w.Lines[2 * (PartWorkshop.Segments + 1) + 1];
+        Frame(() => Move(new(end.X, end.Y)));
+        Frame(() => Button(GlfwMouseButton.Left, true));
+        Assert.True(w.Dragging);
+        var direction = w.Camera.Forward;
+        Frame(() => Button(GlfwMouseButton.Right, true));
+        Frame(() => Move(new(end.X + 12, end.Y)));
+        Frame(() => Button(GlfwMouseButton.Right, false));
+        Assert.Equal(direction, w.Camera.Forward);
+        Frame(() => Move(Screen / 2));
+        Assert.True(w.Hover >= 0);
+        Frame(() => Button(GlfwMouseButton.Right, true));
+        Frame(() => Button(GlfwMouseButton.Right, false));
+        Assert.Equal(WorkshopDialog.None, w.Dialog);
+        Assert.Equal(selected, w.Selected);
+        Frame(() => Button(GlfwMouseButton.Left, false));
+    }
+
+    [Fact]
+    public void WorkshopSearchOwnsTypingButTheFirstClickOutsideCounts()
+    {
+        var w = _world.OpenWorkshop();
+        _drawOver = () =>
+        {
+            ImGui.SetNextWindowPos(new float2(40, 160));
+            ImGui.SetNextWindowSize(new float2(220, 400));
+            ImGui.Begin("##workparts"u8, ImGuiWindowFlags.NoDecoration | ImGuiWindowFlags.NoMove | ImGuiWindowFlags.NoSavedSettings);
+            ImGui.SetCursorScreenPos(new float2(60, 180));
+            ScreenHost.WorkshopSearch(w, _paletteSearch);
+            ImGui.End();
+        };
+        Frame(() => Move(new(100, 188)));
+        Frame(() => Button(GlfwMouseButton.Left, true));
+        Frame(() => Button(GlfwMouseButton.Left, false));
+        Frame(() => { ImGui.GetIO().AddInputCharacter('x'); Key(GlfwKey.X, true); });
+        Assert.Equal("x", w.Search);
+        Assert.Equal(1, w.Copies);
+        Frame(() => { Key(GlfwKey.X, false); Move(Screen / 2); });
+        Assert.True(ImGui.GetIO().WantTextInput);
+        Assert.True(w.Hover > 0);
+        Frame(() => Button(GlfwMouseButton.Left, true));
+        Assert.True(w.Draft.Holding);
+        Frame(() => Button(GlfwMouseButton.Left, false));
+        Frame(() => Move(new(100, 188)));
+        Assert.True(w.OverPanel);
+        Assert.Equal(-1, w.Hover);
+        Assert.True(w.Marks().IsEmpty);
+        _drawOver = null;
+    }
+
+    [Fact]
+    public void WorkshopToolKeysAndShiftSelectionDoNotFlyOrCopy()
+    {
+        var w = _world.OpenWorkshop();
+        Frame(() => Move(Screen / 2));
+        for (int i = 0; i < 5; i++)
+        {
+            Frame(() => Key(GlfwKey.Number1 + i, true));
+            Assert.Equal((WorkshopTool)i, w.Tool);
+            Frame(() => Key(GlfwKey.Number1 + i, false));
+        }
+        w.Select(0);
+        int part = w.Hover;
+        Assert.True(part > 0);
+        Frame(() => { Key(GlfwKey.LeftShift, true); Click(); });
+        Assert.True(w.Draft.Selection[part]);
+        Assert.True(w.Draft.Selection[0]);
+        Assert.False(w.Draft.Holding);
+        Frame();
+        Frame(() => Click());
+        Assert.False(w.Draft.Selection[part]);
+        Frame(() => { Key(GlfwKey.LeftShift, false); Key(GlfwKey.R, true); });
+        Assert.True(w.Radial);
+        Assert.Equal(1, w.Copies);
+        Frame(() => { Key(GlfwKey.LeftShift, true); Key(GlfwKey.X, true); });
+        Assert.Equal(8, w.Copies);
+        Frame(() => { Key(GlfwKey.LeftShift, false); Key(GlfwKey.X, false); });
+        Frame(() => Key(GlfwKey.X, true));
+        Assert.Equal(1, w.Copies);
+        Frame(() => { Key(GlfwKey.W, true); Key(GlfwKey.Space, true); });
+        Assert.Equal(default, Bridge.Consume(out _, out _));
+        w.Discard();
+        Frame();
+        Assert.True(_world.FlightHeld);
+        var controls = Bridge.Consume(out _, out _);
+        Assert.Equal(0, controls.Forward);
+        Assert.Equal(0, controls.Vertical);
+        Assert.False(controls.Align);
+        Frame(() => { Key(GlfwKey.W, false); Key(GlfwKey.Space, false); });
+        Assert.False(_world.FlightHeld);
+    }
+
     public void Dispose()
     {
         _jobs.CompleteAll();
@@ -611,6 +793,8 @@ public sealed class FrameOrderTests : IDisposable
         pointerFrame.InterfaceMode = _interfaceMode;
         _router.RefreshCapture(pointerFrame);
         var worldInput = !_surfaceOpen && !handled && (!ImGui.GetIO().WantCaptureKeyboard || _world.HoldsInterfacePress);
+        if (_world.Workshop is { Shown: true } workshop)
+            worldInput = workshop.InputEnabled(ImGui.GetIO().WantTextInput, _actions, _devices);
         _router.BeginWorldMouse(worldInput);
         _world.PointerOverPanel = _router.PointerOverWindow;
         _world.PointerShown = !_router.Captured;

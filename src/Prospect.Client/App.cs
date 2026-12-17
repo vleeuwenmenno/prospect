@@ -1232,8 +1232,8 @@ internal sealed class App : IDisposable
                 && !Actions.Pressed(Devices, InputAction.ToggleMap, true)
                 && !Actions.Pressed(Devices, InputAction.ShipInfo, true);
 
-            if (World.BuildingParts)
-                worldInput = inSpace && focused && !_ui.WantsTextInput && !Actions.Pressed(Devices, InputAction.Pause, true);
+            if (World.Workshop is { Shown: true } workshopInput)
+                worldInput = inSpace && focused && workshopInput.InputEnabled(_ui.WantsTextInput, Actions, Devices);
             if (inSpace)
             {
                 // Pixels for the GPU; the window size is the pointer's and the interface's space (points on Retina).

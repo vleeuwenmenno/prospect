@@ -483,10 +483,7 @@ internal sealed partial class WorldView
     /// <summary>The ship editor: its draft, what is selected, and where the edit stands with the server.</summary>
     public ShipEditor Editor { get; }
 
-    /// <summary>
-    /// True while the pointer is shown over the world and the world uses it: the command view, and the ship editor.
-    /// The pointer router treats both alike (<see cref="PointerFrame.CommandView"/>).
-    /// </summary>
+    private bool _workshopShown;
     internal PartWorkshop? Workshop { get; private set; }
     internal bool BuildingParts => Workshop is { Shown: true };
 
@@ -494,12 +491,16 @@ internal sealed partial class WorldView
     {
         var w = Workshop ??= new();
         _scene?.PrepareShipParts(_jobs, w.Catalog, ShipPartLook.Current);
-        w.Shown = true;
+        _workshopShown = w.Shown = true;
         w.Camera.Frame = true;
         SetMode(ViewMode.Pilot);
         return w;
     }
 
+    /// <summary>
+    /// True while the pointer is shown over the world and the world uses it: the command view or either editor.
+    /// The pointer router treats them alike (<see cref="PointerFrame.CommandView"/>).
+    /// </summary>
     public bool PointerView => BuildingParts || Mode == ViewMode.Command || Editor.Shown;
 
     /// <summary>True while flight ignores flight keys that were held when the editor closed, until they are let go.</summary>
@@ -983,6 +984,11 @@ internal sealed partial class WorldView
         if (Editor.TakeReplacement(out var replaced, out var replacement))
             ReplaceHull(replaced, replacement);
         FollowBuiltShip(snapshot, bridge);
+        if (_workshopShown && !BuildingParts)
+        {
+            _workshopShown = false;
+            EndEditing();
+        }
         if (Editor.Shown != _editShown)
         {
             _editShown = Editor.Shown;
@@ -1260,7 +1266,7 @@ internal sealed partial class WorldView
         if (Workshop is { Shown: true } w)
         {
             _tanHalfFov = MathF.Tan(CommandFov / 2);
-            w.Update(this, _devices, _actions, inputEnabled, pointerOverUi, _tanHalfFov, _screen, dt);
+            w.Update(_devices, _actions, inputEnabled, PointerOverPanel, _tanHalfFov, _screen, dt);
             CameraPosition = OwnDrawnPosition + w.Camera.Position;
             _right = w.Camera.Right;
             _up = w.Camera.Up;

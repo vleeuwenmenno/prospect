@@ -52,7 +52,7 @@ public sealed class PartWorkshopTests
     {
         var w = new PartWorkshop();
         w.Setup(view);
-        w.Update(null!, new() { Muted = true }, Keys, false, false, .5f, Size, .016f);
+        w.Update(new() { Muted = true }, Keys, false, false, .5f, Size, .016f);
         Assert.Equal(PartEdit.Done, w.Snap.Result);
         Assert.Equal(count, w.Draft.GhostCount);
         int before = w.Draft.Count;
@@ -70,7 +70,7 @@ public sealed class PartWorkshopTests
         var w = new PartWorkshop();
         w.Setup("part-edit-length");
         var devices = new InputDevices();
-        w.Update(null!, devices, Keys, true, false, .5f, Size, .016f);
+        w.Update(devices, Keys, true, false, .5f, Size, .016f);
         var end = w.Lines[2 * (PartWorkshop.Segments + 1) + 1];
         var dir = Vector2.Normalize(end - w.Hub);
         float2 Point(int n) => new(end.X + n * dir.X * w.Look.StepPixels, end.Y + n * dir.Y * w.Look.StepPixels);
@@ -95,14 +95,14 @@ public sealed class PartWorkshopTests
         w.Setup("part-edit-full");
         Assert.Equal(128, w.Draft.Count);
         Assert.Equal(PartSymmetry.Mirror(), w.Draft.HeldSymmetry);
-        w.Update(null!, new() { Muted = true }, Keys, false, false, .5f, Size, .016f);
+        w.Update(new() { Muted = true }, Keys, false, false, .5f, Size, .016f);
         Assert.Equal(PartEdit.Limit, w.Snap.Result);
         Assert.Equal(2, w.Draft.GhostCount);
         var d = new InputDevices();
         var probe = new AllocationProbe();
         void Tick()
         {
-            w.Update(null!, d, Keys, true, false, .5f, Size, .016f);
+            w.Update(d, Keys, true, false, .5f, Size, .016f);
             w.Measure();
             w.Marks();
         }
@@ -129,11 +129,34 @@ public sealed class PartWorkshopTests
     {
         var w = new PartWorkshop();
         w.Setup("part-edit-refused");
-        w.Update(null!, new() { Muted = true }, Keys, false, false, .5f, Size, .016f);
+        w.Update(new() { Muted = true }, Keys, false, false, .5f, Size, .016f);
         Assert.Equal(PartEdit.Outside, w.Snap.Result);
         w.Click(false, false);
         Assert.True(w.Draft.Holding);
         Assert.Equal(0, w.Draft.UndoDepth);
+    }
+
+    [Fact]
+    public void GrabbingAGroupRestoresThePlayersSymmetry()
+    {
+        var w = new PartWorkshop();
+        w.Setup("part-edit-mirror");
+        w.Update(new() { Muted = true }, Keys, false, false, .5f, Size, .016f);
+        w.Click(false, false);
+        Assert.False(w.Draft.Holding);
+        int placed = w.Draft.Placed;
+        w.Symmetry(false); // the player turns symmetry off: x1
+        Assert.Equal(1, w.Copies);
+        w.Select(-1);
+        w.Tool = WorkshopTool.Move;
+        w.Hover = placed;
+        w.Click(false, false); // pick up one of the mirrored pair
+        Assert.True(w.Draft.Holding);
+        Assert.Equal(2, w.Copies);
+        w.Back(); // and put it back with Escape
+        Assert.False(w.Draft.Holding);
+        w.Hold(w.Catalog.Parts.ToArray().First(p => p.Id == "tank"), false);
+        Assert.True(w.Copies == 1 && w.Draft.HeldSymmetry == default, $"next palette part comes with copies {w.Copies} radial {w.Radial} mode {w.Draft.HeldSymmetry}");
     }
 
     [Fact]

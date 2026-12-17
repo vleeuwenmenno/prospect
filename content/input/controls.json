@@ -11,6 +11,11 @@
     "Interface"
   ],
   "rows": [
+    { "tab": "Ship editor", "action": "WorkshopMove", "label": "Workshop: Move", "scope": ["Workshop"] },
+    { "tab": "Ship editor", "action": "WorkshopSlide", "label": "Workshop: Slide", "scope": ["Workshop"] },
+    { "tab": "Ship editor", "action": "WorkshopRotate", "label": "Workshop: Rotate", "scope": ["Workshop"] },
+    { "tab": "Ship editor", "action": "WorkshopLength", "label": "Workshop: Length", "scope": ["Workshop"] },
+    { "tab": "Ship editor", "action": "WorkshopSelect", "label": "Workshop: Select", "scope": ["Workshop"] },
     { "tab": "Ship editor", "label": "Workshop: move / copy / repeat", "binding": "Click / Alt + click / Shift + click. Click in space to park. Right click for variants." },
     { "tab": "Ship editor", "label": "Workshop: type / copy / paste / undo / redo", "binding": "Ctrl + A / C / V / Z / Y" },
     { "tab": "Ship editor", "action": "WorkshopPitchUp", "label": "Workshop: Tilt up", "scope": ["Workshop"] },

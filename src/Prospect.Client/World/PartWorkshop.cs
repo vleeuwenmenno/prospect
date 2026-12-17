@@ -8,7 +8,7 @@ using Prospect.Game.World;
 
 namespace Prospect.Client.World;
 
-internal enum WorkshopTool { Move, Select, Rotate, Slide, Length }
+internal enum WorkshopTool { Move, Slide, Rotate, Length, Select }
 internal enum WorkshopDialog { None, Save, Load, Leave, Variants }
 
 internal sealed partial class PartWorkshop
@@ -21,8 +21,12 @@ internal sealed partial class PartWorkshop
     internal PartTree Saved;
     internal WorkshopTool Tool;
     internal WorkshopDialog Dialog;
-    internal bool Shown, Quit, SnapAngles = true, Radial, Repeat, CardDrag;
-    internal int Copies = 1, Hover = -1, Loose = -1;
+    internal bool Shown, Quit, SnapAngles = true, Repeat, CardDrag, CardConsumed;
+    private bool _radial, _typing;
+    private int _copies = 1;
+    internal bool Radial => Draft.HeldSymmetry == default ? _radial : Draft.HeldSymmetry.Radial != 0;
+    internal int Copies => Draft.HeldSymmetry == default ? _copies : Radial ? Draft.HeldSymmetry.Radial : 2;
+    internal int Hover = -1, Loose = -1;
     internal PartSnap Snap;
     internal PartEdit Result;
     internal string Search = "";
@@ -48,7 +52,7 @@ internal sealed partial class PartWorkshop
         }
     }
     internal bool Dirty => Draft.Holding || Dragging || Draft.LooseCount > 0 || !Saved.Parts.SequenceEqual(Draft.Tree.Parts);
-    internal PartSymmetry Mode => Copies == 1 ? default : Radial ? new(Radial: Copies) : PartSymmetry.Mirror();
+    private PartSymmetry Mode => _copies == 1 ? default : _radial ? new(Radial: _copies) : PartSymmetry.Mirror();
 
     internal PartWorkshop()
     {
@@ -117,11 +121,28 @@ internal sealed partial class PartWorkshop
         Tool = WorkshopTool.Move;
     }
 
-    internal void Symmetry(bool switchMode)
+    // A grabbed group supplies its own mode only until the hand empties. Only an explicit change sticks.
+    internal void Symmetry(bool switchMode, bool down = false)
     {
-        if (switchMode) { Radial = !Radial; Copies = 2; }
-        else Copies = Radial ? Copies switch { 1 => 2, 2 => 3, 3 => 4, 4 => 6, 6 => 8, _ => 1 } : Copies == 1 ? 2 : 1;
+        int count = Copies;
+        _radial = switchMode ? !Radial : Radial;
+        if (switchMode) _copies = count == 1 ? 1 : 2;
+        else
+        {
+            ReadOnlySpan<int> counts = _radial ? [1, 2, 3, 4, 6, 8] : [1, 2];
+            _copies = counts[(counts.IndexOf(count) + (down ? -1 : 1) + counts.Length) % counts.Length];
+        }
         if (Draft.Holding) Draft.SetSymmetry(Mode);
+    }
+
+    internal static readonly InputAction[] ToolKeys = [InputAction.WorkshopMove, InputAction.WorkshopSlide, InputAction.WorkshopRotate, InputAction.WorkshopLength, InputAction.WorkshopSelect];
+
+    internal void Choose(WorkshopTool tool)
+    {
+        Draft.Cancel();
+        CardDrag = false;
+        Tool = tool;
+        Result = default;
     }
 
     internal void History(bool redo)
@@ -146,7 +167,9 @@ internal sealed partial class PartWorkshop
         bool Key(InputAction a) => actions.Pressed(d, a, true);
         if (Key(InputAction.WorkshopFrame)) Camera.Frame = true;
         if (Key(InputAction.WorkshopSnap)) SnapAngles = !SnapAngles;
-        if (Key(InputAction.WorkshopCount)) Symmetry(false);
+        if (Key(InputAction.WorkshopCount)) Symmetry(false, shift);
+        for (int i = 0; i < ToolKeys.Length; i++)
+            if (Key(ToolKeys[i])) Choose((WorkshopTool)i);
         if (Key(InputAction.WorkshopMode)) Symmetry(true);
         if (Key(InputAction.WorkshopDelete))
         {
@@ -191,6 +214,11 @@ internal sealed partial class PartWorkshop
             return;
         }
         if (Loose >= 0) Result = Draft.TakeLoose(Loose);
+        else if (Tool == WorkshopTool.Select && shift && !alt)
+        {
+            if (Hover >= 0) Draft.Select(Hover, !Draft.Selection[Hover]);
+            return;
+        }
         else if (Hover < 0 || (Tool != WorkshopTool.Move && !alt && !shift) || Hover == 0) { Select(Hover); return; }
         else if (alt || shift)
         {
@@ -200,22 +228,28 @@ internal sealed partial class PartWorkshop
         else Result = Draft.Grab(Hover);
         Repeat = shift;
         if (Draft.Holding && Draft.HeldSymmetry == default) Draft.SetSymmetry(Mode);
-        if (Draft.Holding && Draft.HeldSymmetry != default)
-        {
-            Radial = Draft.HeldSymmetry.Radial != 0;
-            Copies = Radial ? Draft.HeldSymmetry.Radial : 2;
-        }
     }
 
-    internal void Update(WorldView world, InputDevices d, ActionMap actions, bool enabled, bool over, float tangent, float2 screen, float dt)
+    internal bool InputEnabled(bool typing, ActionMap actions, InputDevices devices)
+    {
+        _typing = typing;
+        return !actions.Pressed(devices, InputAction.Pause, true);
+    }
+
+    internal bool OverPanel { get; private set; }
+
+    internal void Update(InputDevices d, ActionMap actions, bool enabled, bool over, float tangent, float2 screen, float dt)
     {
         bool active = enabled && Dialog == default;
         bool shift = d.KeyDown(GlfwKey.LeftShift) || d.KeyDown(GlfwKey.RightShift);
-        if (active) Keys(actions, d, shift);
+        if (active && !_typing) Keys(actions, d, shift);
+        OverPanel = over || Dialog != default;
+        if (Dragging) _right = _pan = false;
+        if (active && CardDrag && d.RawMouseDown(GlfwMouseButton.Right)) { Back(); return; }
         if (Dragging && actions.Pressed(d, InputAction.Pause, true)) return;
         var pointer = d.MousePosition;
-        if (active && !over && d.MousePressed(GlfwMouseButton.Right)) { _press = pointer; _right = true; }
-        if (active && !over && d.MousePressed(GlfwMouseButton.Middle)) _pan = true;
+        if (active && !Dragging && !over && d.MousePressed(GlfwMouseButton.Right)) { _press = pointer; _right = true; }
+        if (active && !Dragging && !over && d.MousePressed(GlfwMouseButton.Middle)) _pan = true;
         _pan &= active && d.RawMouseDown(GlfwMouseButton.Middle);
         var delta = new Vector2(d.MouseDelta.X, d.MouseDelta.Y);
         Camera.Update(Draft.Bounds, Selected >= 0 ? Centre(Selected) : null, _right && active ? delta : default, _pan ? delta : default,
@@ -224,7 +258,12 @@ internal sealed partial class PartWorkshop
         if (d.Muted) { Sample(tangent, screen.Y); return; }
         float pixels = screen.Y / (2 * tangent);
         var ray = Vector3.Normalize(Camera.Forward + Camera.Right * ((pointer.X - screen.X / 2) / pixels) - Camera.Up * ((pointer.Y - screen.Y / 2) / pixels));
-        if (Dialog == default) Aim(Camera.Position, ray, Look.SnapPixels * Scale / pixels);
+        if (OverPanel)
+        {
+            Hot = Hover = Loose = -1;
+            Snap = default;
+        }
+        else Aim(Camera.Position, ray, Look.SnapPixels * Scale / pixels);
         if (_right && (!active || !d.RawMouseDown(GlfwMouseButton.Right)))
         {
             _right = false;
@@ -240,9 +279,9 @@ internal sealed partial class PartWorkshop
         if (released)
         {
             CardDrag = false;
-            if (world.PointerOverPanel && Palette.Contains(pointer)) { Result = Draft.Discard(); return; }
+            if (Palette.Contains(pointer)) { Result = Draft.Discard(); return; }
         }
-        if (!active || (released ? world.PointerOverPanel : over) || Dialog != default) return;
+        if (!active || over || Dialog != default) return;
         if (released || d.MousePressed(GlfwMouseButton.Left))
         {
             if (!Draft.Holding && BeginHandle(pointer)) return;
@@ -253,7 +292,7 @@ internal sealed partial class PartWorkshop
 
     internal ReadOnlySpan<PartMark> Marks()
     {
-        if (!Draft.Holding) return [];
+        if (!Draft.Holding || OverPanel) return [];
         int n = Draft.FreeNodes(_nodes);
         for (int i = 0; i < n; i++)
         {
@@ -273,6 +312,7 @@ internal sealed partial class PartWorkshop
         for (int i = 0; i < Draft.LooseCount; i++)
             for (int j = 0; j < Draft.LooseMembers(i); j++)
                 Branch(Draft.LooseParts(i, j), Draft.LoosePoses(i, j), true, false);
+        if (OverPanel) return;
         for (int i = 0; i < Draft.GhostCount; i++)
             Branch(Draft.GhostParts(i), Draft.GhostPoses(i), false, Draft.GhostResult(i) != PartEdit.Done);
         void Branch(ReadOnlySpan<ResolvedPart> parts, ReadOnlySpan<PartPose> poses, bool loose, bool refused)

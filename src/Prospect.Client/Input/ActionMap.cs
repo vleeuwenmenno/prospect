@@ -72,6 +72,11 @@ internal enum InputAction
     WorkshopFace,
     WorkshopFrame,
     WorkshopDelete,
+    WorkshopMove,
+    WorkshopSlide,
+    WorkshopRotate,
+    WorkshopLength,
+    WorkshopSelect,
     Count,
 }
 

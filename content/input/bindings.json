@@ -1,5 +1,10 @@
 {
   "actions": {
+    "WorkshopMove": ["Key:Number1"],
+    "WorkshopSlide": ["Key:Number2"],
+    "WorkshopRotate": ["Key:Number3"],
+    "WorkshopLength": ["Key:Number4"],
+    "WorkshopSelect": ["Key:Number5"],
     "WorkshopPitchUp": ["Key:W"],
     "WorkshopPitchDown": ["Key:S"],
     "WorkshopYawLeft": ["Key:A"],

@@ -46,7 +46,7 @@ internal sealed partial class PartWorkshop
                 Draft.Delete(Find("thruster", "port"));
                 Draft.Hold("thruster", "M");
                 if (view != "part-edit-fit") Symmetry(view == "part-edit-radial");
-                if (view == "part-edit-radial") { Symmetry(false); Symmetry(false); }
+                if (view == "part-edit-radial") { Symmetry(false); Symmetry(false); Symmetry(false); }
                 break;
             case "part-edit-refused": Draft.Hold("thruster", "M"); break;
             case "part-edit-bay": Select(_bay); Draft.Hold("reactor", "M"); break;

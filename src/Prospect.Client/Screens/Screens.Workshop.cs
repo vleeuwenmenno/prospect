@@ -98,11 +98,11 @@ internal sealed partial class ScreenHost
         var origin = ImGui.GetCursorScreenPos();
         var width = ImGui.GetContentRegionAvail().X;
         float gap = Kit.Px(5), cell = (width - 9 * gap) / 10;
-        for (int i = 0; i < 5; i++)
+        for (int i = 0; i < PartWorkshop.ToolKeys.Length; i++)
         {
             var tool = (WorkshopTool)i;
             ReadOnlySpan<byte> name = tool switch { WorkshopTool.Select => "Select"u8, WorkshopTool.Rotate => "Rotate"u8, WorkshopTool.Length => "Length"u8, WorkshopTool.Slide => "Slide"u8, _ => "Move"u8 };
-            if (WorkButton(name, cell, w.Tool == tool)) { d.Cancel(); w.Tool = tool; w.Result = default; }
+            if (WorkButton(Kit.F($"{Key(PartWorkshop.ToolKeys[i])}  {name}"), cell, w.Tool == tool)) w.Choose(tool);
             ImGui.SameLine(0, gap);
         }
         if (WorkButton("Undo"u8, cell, false, d.UndoDepth > 0 || d.Holding)) w.History(false);
@@ -130,6 +130,7 @@ internal sealed partial class ScreenHost
         Kit.Text(ImGui.GetWindowDrawList(), _ui.SansBold, Theme.FontSmall, at, Theme.Accent, status);
         var reason = w.Result switch
         {
+            _ when d.Holding && w.OverPanel => "Move over the ship to attach",
             PartEdit.Done or PartEdit.Unchanged => d.Holding ? "Fits • click to attach" : w.Tool == WorkshopTool.Move ? "Click to move   /   Alt copies   /   Shift repeats" : "Select a part and drag a handle",
             PartEdit.Miss => w.Hover < 0 ? "Click to park in space" : "No joint here",
             PartEdit.WrongClass => "Size mismatch",
@@ -147,7 +148,7 @@ internal sealed partial class ScreenHost
         };
         var tint = w.Result is PartEdit.Done or PartEdit.Unchanged ? d.Holding ? Theme.Good : Theme.TextDim : Theme.Bad;
         var info = Kit.F($"{reason}");
-        if (d.Holding && w.Result == PartEdit.Done && w.RefusedCopies > 0)
+        if (!w.OverPanel && d.Holding && w.Result == PartEdit.Done && w.RefusedCopies > 0)
         {
             tint = Theme.Accent;
             info = Kit.F($"Fits   /   {w.RefusedCopies} symmetry copies blocked");
@@ -161,6 +162,12 @@ internal sealed partial class ScreenHost
             };
         Kit.Text(ImGui.GetWindowDrawList(), _ui.Sans, Theme.FontSmall, at + new float2(0, Kit.Px(16)), tint, info);
         EndEditorPanel();
+    }
+
+    internal static void WorkshopSearch(PartWorkshop w, ImInputString search)
+    {
+        if (ImGui.InputTextWithHint("##worksearch"u8, "Search parts"u8, search.Buffer, ImGuiInputTextFlags.NoUndoRedo))
+        { search.EvaluateLength(); w.Search = search.ToString().Trim(); }
     }
 
     private void WorkshopPalette(PartWorkshop w, HudRect rect)
@@ -183,8 +190,7 @@ internal sealed partial class ScreenHost
         }
         Kit.Space(6);
         ImGui.SetNextItemWidth(width);
-        if (ImGui.InputTextWithHint("##worksearch"u8, "Search parts"u8, _workSearch.Buffer, ImGuiInputTextFlags.NoUndoRedo))
-        { _workSearch.EvaluateLength(); w.Search = _workSearch.ToString().Trim(); }
+        WorkshopSearch(w, _workSearch);
         Kit.Space(6);
         Kit.Caption(w.Search.Length == 0 ? Kit.F($"{groups[w.Group].Title}") : "SEARCH RESULTS"u8, Theme.Accent);
         Kit.Space(6);
@@ -267,11 +273,13 @@ internal sealed partial class ScreenHost
         EndEditorPanel();
     }
 
-    private void Card(PartWorkshop w, PartDefinition part, bool clicked, bool shift)
+    internal static void Card(PartWorkshop w, PartDefinition part, bool clicked, bool shift)
     {
-        if (w.Draft.Holding || w.Dialog != default || w.Dragging) return;
-        if (ImGui.IsItemActive() && ImGui.IsMouseDragging(ImGuiMouseButton.Left, Kit.Px(w.Look.DragPixels)))
-        { w.Hold(part, shift); w.CardDrag = true; }
+        // ImGui keeps the originating item active through cancellation and may click it on release.
+        if (ImGui.IsItemActivated()) w.CardConsumed = false;
+        if (w.CardConsumed || w.Draft.Holding || w.Dialog != default || w.Dragging) return;
+        if (ImGui.IsItemActive() && ImGui.IsMouseDragging(ImGuiMouseButton.Left, w.Scale * w.Look.DragPixels))
+        { w.Hold(part, shift); w.CardConsumed = w.CardDrag = true; }
         else if (EditorPalette.HandBack(clicked)) w.Hold(part, shift);
     }
 
