@@ -29,7 +29,7 @@ internal sealed partial class ScreenHost
         for (int i = 0; i < _workKeys.Length; i++)
         {
             var keys = _app.Actions.Bindings((InputAction)i);
-            _workKeys[i] = keys.IsEmpty ? "–" : keys[0].DisplayName;
+            _workKeys[i] = keys.IsEmpty ? "–" : ActionGroupKeys.Short(keys[0].DisplayName);
         }
         _tips.Clear();
         if (!_workTip) { _tips.Fire(TipTriggers.WorkshopOpened); _workTip = true; }
@@ -156,7 +156,7 @@ internal sealed partial class ScreenHost
         {
             WorkshopTool.Move => "Click to move   /   Alt copies   /   Shift repeats"u8,
             WorkshopTool.Select => "Click to select   /   Shift adds or removes"u8,
-            _ => "Select a part and drag a handle"u8
+            _ => w.Selected >= 0 ? "Drag a handle   /   Shift for fine steps"u8 : "Select a part and drag a handle"u8
         };
         Kit.Text(ImGui.GetWindowDrawList(), _ui.Sans, Theme.FontSmall, at + new float2(0, Kit.Px(16)), tint, info);
         EndEditorPanel();
@@ -175,10 +175,13 @@ internal sealed partial class ScreenHost
         if (Kit.TextField("DESIGN NAME"u8, "##workname"u8, w.Name, width / Kit.Scale, ImGuiInputTextFlags.NoUndoRedo)) w.Save(w.Name.ToString());
     }
 
+    // A row as wide as its panel, less the pixel its right border needs inside the clip.
+    private static float RowWidth() => MathF.Floor(ImGui.GetContentRegionAvail().X) - 1;
+
     private void WorkshopPalette(PartWorkshop w, HudRect rect)
     {
         BeginEditorPanel("##workparts"u8, "##workcards"u8, rect);
-        var width = ImGui.GetContentRegionAvail().X;
+        var width = RowWidth();
         var draw = ImGui.GetWindowDrawList();
         var d = w.Draft;
         var groups = w.Look.Groups;
@@ -200,7 +203,7 @@ internal sealed partial class ScreenHost
         Kit.Caption(w.Search.Length == 0 ? Kit.F($"{groups[w.Group].Title}") : "SEARCH RESULTS"u8, Theme.Accent);
         Kit.Space(6);
         ImGui.BeginChild("##catalog"u8, default, ImGuiChildFlags.None, ImGuiWindowFlags.NoBackground);
-        width = ImGui.GetContentRegionAvail().X;
+        width = RowWidth();
         var parts = w.Catalog.Parts;
         bool shift = _app.Devices.KeyDown(GlfwKey.LeftShift) || _app.Devices.KeyDown(GlfwKey.RightShift);
         bool any = false;
@@ -293,7 +296,7 @@ internal sealed partial class ScreenHost
         Kit.Caption("RAW ORE"u8, Theme.Info);
         foreach (var ore in w.Ores) Kit.Body(Kit.F($"{ore.Key}   {ore.Value:0.##} t"));
         Kit.Space(14);
-        float width = ImGui.GetContentRegionAvail().X;
+        float width = RowWidth();
         Kit.Caption("HAND"u8, Theme.Info);
         if (d.Holding)
         {
@@ -312,7 +315,7 @@ internal sealed partial class ScreenHost
         Kit.Caption(Kit.F($"Shift  Fine    {K(InputAction.WorkshopReset)}  Reset"), Theme.TextDim);
         Kit.Caption("Right drag  Orbit"u8, Theme.TextDim);
         Kit.Caption("Middle drag  Pan"u8, Theme.TextDim);
-        Kit.Caption("Right click  Variants"u8, Theme.TextDim);
+        Kit.Caption(d.Holding ? "Right click  Cancel"u8 : "Right click  Variants"u8, Theme.TextDim);
         Kit.Space(14);
         Kit.Caption("WARNINGS"u8, Theme.Accent);
         if (d.Warnings.IsEmpty) Kit.Body("None"u8);
@@ -331,8 +334,8 @@ internal sealed partial class ScreenHost
     {
         var size = new float2(Kit.Px(360), Math.Min(_ui.DisplaySize.Y - Kit.Px(32), Kit.Px(w.Dialog == WorkshopDialog.Load ? 380 : 232)));
         var corner = (_ui.DisplaySize - size) * .5f;
-        BeginEditorPanel("##workdialog"u8, "##workdialogbody"u8, new(corner.X, corner.Y, corner.X + size.X, corner.Y + size.Y));
-        float width = ImGui.GetContentRegionAvail().X;
+        BeginEditorPanel("##workdialog"u8, "##workdialogbody"u8, new(corner.X, corner.Y, corner.X + size.X, corner.Y + size.Y), scroll: true);
+        float width = RowWidth();
         if (WorkButton("Back"u8, Kit.Px(80))) w.Back();
         Kit.Space(8);
         if (w.Saving) Kit.Body("Saving…"u8);

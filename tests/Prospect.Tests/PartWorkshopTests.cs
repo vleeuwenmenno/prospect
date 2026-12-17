@@ -288,6 +288,14 @@ public sealed class PartWorkshopTests
     }
 
     [Fact]
+    public void RawOreIsListedLargestFirst()
+    {
+        var w = new PartWorkshop();
+        w.Measure();
+        Assert.Equal(["iron", "nickel", "titanium", "copper"], w.Ores.Select(ore => ore.Key));
+    }
+
+    [Fact]
     public void AResizeBakesTheFontsAFewTimesAtMost()
     {
         var look = new PartWorkshop().Look;

@@ -78,7 +78,7 @@ internal sealed partial class PartWorkshop
         var fills = new double[sums.TankCount];
         Array.Fill(fills, 1d);
         Full = sums.Refresh(alive, fills).Mass;
-        Ores = Draft.Ores.ToArray();
+        Ores = [.. Draft.Ores.OrderByDescending(ore => ore.Value).ThenBy(ore => ore.Key, StringComparer.Ordinal)];
     }
 
     internal static readonly PartWarningKind[] WarningKinds = Enum.GetValues<PartWarningKind>();
