@@ -375,6 +375,7 @@ internal sealed class AppOptions
     public string? PartRole { get; set; }
     /// <summary>Capture only: <c>--part-ship file</c> draws a part design assembled from its poses instead of the world's hulls and rocks.</summary>
     public string? PartShip { get; set; }
+    internal PartPreview Preview { get; } = new();
     /// <summary>Capture only: <c>--part-camera metres,yaw,pitch</c> holds the command camera on the part sheet or ship (degrees; pitch -90 to 89).</summary>
     public System.Numerics.Vector3? PartCamera { get; set; }
     /// <summary>Capture only: <c>--hover-container stowed|free</c> puts the scripted pointer on such a container.</summary>
@@ -505,6 +506,7 @@ internal sealed class App : IDisposable
                     return;
                 }
                 showcase = PartShowcase.Ship(catalog, look, tree!, Path.GetFileName(file));
+                showcase.Preview(tree!, _options.Preview);
             }
             else
                 showcase = PartShowcase.Sheet(catalog, look, _options.PartClass, roleFilter: _options.PartRole);

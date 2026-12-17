@@ -1,5 +1,4 @@
 using System.Numerics;
-using Brutal.Concurrency.Jobs;
 using Prospect.Client.Render;
 using Prospect.Engine.IO;
 using Prospect.Game.World;
@@ -8,26 +7,13 @@ namespace Prospect.Client.World;
 
 /// <summary>
 /// The render-only capture fixture of the ship rework's parts (<c>--part-sheet</c>, <c>--part-ship</c>): every part of the
-/// industrial set laid out in rows, one grid per size class, or a part design assembled from its poses. Its models are built
-/// on a worker (<see cref="PropulsionModels.BuildShipPart"/>) and drawn through <see cref="SceneRenderer.AddTriangles"/>
-/// in place of the world's hulls and rocks. Nothing here is simulated, sent or saved; the catalogue is read for this alone.
+/// industrial set laid out in rows or a part design assembled from its poses.
 /// </summary>
-internal sealed class PartShowcase : IJob
+internal sealed partial class PartShowcase
 {
-    /// <summary>One part where it is drawn, relative to <see cref="Anchor"/>.</summary>
-    public struct Item
-    {
-        public ResolvedPart Part;
-        public Vector3 Position;
-        public Quaternion Rotation;
-        public MeshVertex[] Vertices;
-    }
-
-    private readonly PartCatalog _catalog;
-    private readonly ShipPartLook _look;
-
-    /// <summary>The parts, in drawing order.</summary>
-    public readonly Item[] Items;
+    internal readonly PartCatalog Catalog;
+    internal readonly ShipPartLook Look;
+    internal readonly ShipPartDraw[] Items;
 
     /// <summary>Where the showcase is in the world; set when it is shown.</summary>
     public Double3 Anchor;
@@ -41,10 +27,10 @@ internal sealed class PartShowcase : IJob
     /// <summary>What was laid out, for the capture's log.</summary>
     public readonly string Description;
 
-    private PartShowcase(PartCatalog catalog, ShipPartLook look, Item[] items, string description)
+    private PartShowcase(PartCatalog catalog, ShipPartLook look, ShipPartDraw[] items, string description)
     {
-        _catalog = catalog;
-        _look = look;
+        Catalog = catalog;
+        Look = look;
         Items = items;
         Description = description;
         var low = new Vector3(float.MaxValue);
@@ -78,7 +64,7 @@ internal sealed class PartShowcase : IJob
     public static PartShowcase Sheet(PartCatalog catalog, ShipPartLook look, string? only = null, int steps = 3, string? roleFilter = null)
     {
         const int Columns = 5;
-        var items = new List<Item>();
+        var items = new List<ShipPartDraw>();
         var classes = catalog.Sizes.OrderBy(s => s.Value.WidthMm).Select(s => s.Key).Where(s => only is null || s == only).ToArray();
         // A quarter turn about y takes a part's +z (nose to tail) to +x.
         var turn = Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.PI / 2f);
@@ -117,8 +103,8 @@ internal sealed class PartShowcase : IJob
                 var middle = .5f * (near + far);
                 var z = -(i / Columns) * 1.9f * width;
                 items.Add(part.Definition.Module is null
-                    ? new Item { Part = part, Position = new Vector3(x - middle, 0f, z), Rotation = turn }
-                    : new Item { Part = part, Position = new Vector3(x, -middle, z), Rotation = upright });
+                    ? new ShipPartDraw { Part = part, Position = new Vector3(x - middle, 0f, z), Rotation = turn }
+                    : new ShipPartDraw { Part = part, Position = new Vector3(x, -middle, z), Rotation = upright });
                 count++;
             }
             blockX += Columns * column + width;
@@ -131,20 +117,8 @@ internal sealed class PartShowcase : IJob
     /// <summary>A part design assembled from its poses: ship space is the command part's.</summary>
     public static PartShowcase Ship(PartCatalog catalog, ShipPartLook look, PartTree tree, string name)
     {
-        var items = new Item[tree.Parts.Length];
-        for (var i = 0; i < items.Length; i++)
-        {
-            var pose = tree.Poses[i];
-            // The pose's columns are where the part's axes go: the rows of a row-vector matrix.
-            var m = new Matrix4x4((float)pose.X.X, (float)pose.X.Y, (float)pose.X.Z, 0f, (float)pose.Y.X, (float)pose.Y.Y, (float)pose.Y.Z, 0f,
-                (float)pose.Z.X, (float)pose.Z.Y, (float)pose.Z.Z, 0f, 0f, 0f, 0f, 1f);
-            items[i] = new Item
-            {
-                Part = tree.Resolved[i],
-                Position = new Vector3((float)pose.Origin.X, (float)pose.Origin.Y, (float)pose.Origin.Z),
-                Rotation = Quaternion.Normalize(Quaternion.CreateFromRotationMatrix(m)),
-            };
-        }
+        var items = new ShipPartDraw[tree.Parts.Length];
+        for (var i = 0; i < items.Length; i++) items[i] = ShipPartDraw.From(tree, i);
         return new PartShowcase(catalog, look, items, $"part-ship: {name}, {items.Length} parts");
     }
 
@@ -194,20 +168,6 @@ internal sealed class PartShowcase : IJob
         {
             near = MathF.Min(near, part.Box(b).Min.Z / 1000f);
             far = MathF.Max(far, part.Box(b).Max.Z / 1000f);
-        }
-    }
-
-    /// <summary>Builds every part's model. Run on a worker; the frame reads <see cref="Items"/> only once it is complete.</summary>
-    public void Run()
-    {
-        var vertices = new List<MeshVertex>();
-        var indices = new List<uint>();
-        for (var i = 0; i < Items.Length; i++)
-        {
-            vertices.Clear();
-            indices.Clear();
-            PropulsionModels.BuildShipPart(Items[i].Part, _catalog.Sizes, _look, vertices, indices);
-            Items[i].Vertices = PartModels.Soup(vertices, indices);
         }
     }
 }

@@ -34,6 +34,13 @@ public sealed class ShipPartModelTests
         return built;
     }
 
+    private static MeshVertex[] Triangles(ShipPartDraw item)
+    {
+        var mesh = new MeshData();
+        Assert.True(PropulsionModels.BuildShipPart(item.Part, Catalog.Sizes, Look, mesh.Vertices, mesh.Indices));
+        return PartModels.Soup(mesh.Vertices, mesh.Indices);
+    }
+
     private static float Half(in ResolvedPart part) => Catalog.Sizes[part.Definition.Size].WidthMm / 2000f;
 
     private static string Name(in ResolvedPart part) => $"{part.Definition.Id} {part.Definition.Size}";
@@ -48,8 +55,7 @@ public sealed class ShipPartModelTests
         Assert.True(PartBytes.TryJson(Catalog, bytes, out var tree, out var error), error);
         Assert.Equal(count, tree!.Parts.Length);
         var ship = PartShowcase.Ship(Catalog, Look, tree, file);
-        ship.Run();
-        Assert.All(ship.Items, item => Assert.NotEmpty(item.Vertices));
+        Assert.All(ship.Items, item => Assert.NotEmpty(Triangles(item)));
     }
 
     [Fact]
@@ -84,7 +90,7 @@ public sealed class ShipPartModelTests
             ];
             Assert.True(PartRules.TryCreate(Catalog, parts, out var tree, out var error), error);
             var ship = PartShowcase.Ship(Catalog, Look, tree!, role);
-            ship.Run();
+            var bayVertices = Triangles(ship.Items[1]);
             var bay = ship.Items[1];
             var module = ship.Items[2];
             var intoBay = Quaternion.Conjugate(bay.Rotation);
@@ -98,18 +104,18 @@ public sealed class ShipPartModelTests
             var low = new Vector3(slot == "S2" ? 0 : -.63f * h, socket.Y, centre - .7f * h);
             var high = new Vector3(baySize != size && slot == "S1" ? 0 : .63f * h, h, centre + .7f * h);
             const float Epsilon = 1e-5f;
-            foreach (var vertex in module.Vertices)
+            foreach (var vertex in Triangles(module))
             {
                 var p = socket + Vector3.Transform(P(vertex), rotation);
                 for (int axis = 0; axis < 3; axis++)
                     Assert.InRange(p[axis], low[axis] - Epsilon, high[axis] + Epsilon);
             }
             // Even the bounding box of each bay triangle must stay out of that space.
-            for (int i = 0; i < bay.Vertices.Length; i += 3)
+            for (int i = 0; i < bayVertices.Length; i += 3)
             {
-                var a = P(bay.Vertices[i]);
-                var b = P(bay.Vertices[i + 1]);
-                var c = P(bay.Vertices[i + 2]);
+                var a = P(bayVertices[i]);
+                var b = P(bayVertices[i + 1]);
+                var c = P(bayVertices[i + 2]);
                 var min = Vector3.Min(a, Vector3.Min(b, c));
                 var max = Vector3.Max(a, Vector3.Max(b, c));
                 bool outside = false;

@@ -563,6 +563,16 @@ internal static class Program
                 case "--part-role" when hasValue:
                     options.PartRole = args[++i];
                     break;
+                case "--part-nodes": options.Preview.Nodes = true; break;
+                case "--part-com": options.Preview.Mass = true; break;
+                case "--part-mirror": options.Preview.Mirror = true; break;
+                case "--part-refused": options.Preview.Refused = true; break;
+                case "--part-ghost" when hasValue: options.Preview.Ghost = args[++i]; break;
+                case "--part-target" when hasValue: options.Preview.Target = args[++i]; break;
+                case "--part-select" when hasValue && int.TryParse(args[i + 1], out var selectedPart) && selectedPart >= 0:
+                    options.Preview.Selected = selectedPart; i++; break;
+                case "--part-hover" when hasValue && int.TryParse(args[i + 1], out var hoveredPart) && hoveredPart >= 0:
+                    options.Preview.Hovered = hoveredPart; i++; break;
                 case "--part-ship" when hasValue:
                     options.PartShip = args[i + 1];
                     i++;
@@ -820,6 +830,8 @@ internal static class Program
         if (options.ContainerSheet is not null && options.CapturePath is null && options.BenchSeconds <= 0)
             return Fail("--container-sheet works only with --capture or --bench.");
 
+        if (options.Preview.Active && options.PartShip is null) return Fail("Part previews require --part-ship.");
+        if ((options.Preview.Mirror || options.Preview.Refused || options.Preview.Target is not null) && options.Preview.Ghost is null) return Fail("--part-mirror, --part-target and --part-refused require --part-ghost id[:size].");
         if ((options.PartSheet || options.PartShip is not null || options.PartCamera is not null || options.PartClass is not null) && options.CapturePath is null && options.BenchSeconds <= 0)
             return Fail("--part-sheet, --part-class, --part-ship and --part-camera work only with --capture or --bench.");
         if ((options.PartClass is not null || options.PartRole is not null) && !options.PartSheet)

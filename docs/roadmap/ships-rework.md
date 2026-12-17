@@ -155,6 +155,11 @@ The industrial set, classes S and M, as code-built models. Capture-only: nothing
   the class width.
 - **Seen.** `--part-sheet [--part-class S|M]` and `--part-ship <file>`, with `--part-camera`. Tests: `ShipPartModelTests`.
 
+The renderer takes part poses from a tree or draft and groups instances by model.
+Workers build each size and length once per cache entry. Missing models stay hidden until ready.
+Captures show selection, hover, accepted and refused branches, symmetry and dry centre of mass.
+Free compatible nodes show as rings for stack joints, diamonds for surfaces and squares for slots.
+
 Choices made here, not by an earlier decision:
 
 - **Section.** Every hull part is a square with cut corners (`chamfer`), the same outline for a whole class.
