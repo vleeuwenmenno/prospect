@@ -25,7 +25,7 @@ public readonly record struct PartPose(Double3 Origin, Double3 X, Double3 Y, Dou
     /// <summary>Expresses a local point in the enclosing frame.</summary>
     public Double3 Point(Double3 p) => Origin + Turn(p);
 
-    private Double3 Turn(Double3 v) => X * v.X + Y * v.Y + Z * v.Z;
+    internal Double3 Turn(Double3 v) => X * v.X + Y * v.Y + Z * v.Z;
 
     internal PartPose Compose(in PartPose b) => new(Point(b.Origin), Turn(b.X), Turn(b.Y), Turn(b.Z));
 
@@ -56,6 +56,6 @@ public readonly record struct PartPose(Double3 Origin, Double3 X, Double3 Y, Dou
         return pose with { Origin = aligned.Origin - pose.Turn(child.Origin) };
     }
 
-    private static Double3 Cross(Double3 a, Double3 b) =>
+    internal static Double3 Cross(Double3 a, Double3 b) =>
         new(a.Y * b.Z - a.Z * b.Y, a.Z * b.X - a.X * b.Z, a.X * b.Y - a.Y * b.X);
 }

@@ -279,7 +279,7 @@ Not built yet:
 ## Stage 2b as built (mass)
 
 `PartMassSums.Refresh` gives live tonnes, centre from the command pivot and all six inertia entries.
-Only tests use it. Flight still uses block figures.
+Only tests use it. Playable ships still use block figures.
 
 - Each hidden box carries its catalogue mass share. Its pose turns its inertia into design axes.
 - A changed owner bit rebuilds one group of 64 parts and its ancestors. Fuel is added in tank order.
@@ -296,6 +296,22 @@ Release timings from `PartMassTests.RefreshCost` with `PROSPECT_MASS_COST` set t
 
 - 1,000 parts, 8 tanks. Full rebuild 19.01 µs, one owner change with drain 1.63 µs, drain alone 0.20 µs.
 - 5,000 parts, 40 tanks. Full rebuild 95.20 µs, one owner change with drain 2.24 µs, drain alone 0.95 µs.
+
+## Stage 3 as built
+
+`PartFlight.Step` flies a part tree in tests. Block flight, sessions, saves and content identity are unchanged.
+
+- `PartDrives` compiles each nozzle from its part pose. Local +Z is exhaust. The engine has one outlet and the thruster block five.
+- Each tick uses the surviving parts and tank levels. The lever runs from the live centre to the nozzle.
+- `PartAllocator` fits force and torque together in eight alternating passes. No previous throttle is needed for replay.
+- Actual throttles set the push, turn, power and proportional tank drain. Rotation carries angular momentum into the new axes.
+- `PartFlightTests` checks two 10,000-tick records, losses, steady orders, conservation and zero tick allocations.
+
+Release, one core, 8 / 32 / 128 jets. Median microseconds per tick across two runs of `FlightCost`.
+Set `PROSPECT_FLIGHT_COST` to a file and `DOTNET_TieredCompilation` to 0.
+
+- Allocation alone took 1.17–1.64 / 4.26–6.66 / 16.61–27.04.
+- The full step took 1.96–2.77 / 5.73–8.20 / 21.08–34.44.
 
 ## Decided: the tree, bays and cost
 
@@ -350,3 +366,15 @@ Not decided. Ask; do not guess and build.
 2. How joints are rated, and which loads count (impact, thrust, turning).
 3. The largest thruster count a ship may have (the study proposes 128).
 4. When the computer cannot give both the push and the turn asked: which gives way.
+
+Working assumptions for stage 3 only
+
+- Allow up to 128 independent nozzles. Reject a larger layout when compiling it for flight.
+- Favour turning. Divide torque error by the longest live lever (at least 1 µm), then weight it four times as much as force error before squaring.
+  A lone off-axis engine still pushes and turns.
+- With the computer off, project the movement keys onto the push direction and the turn keys onto the unit moment about the intact dry centre.
+  Add the positive shares, capped at one. Damage never changes these groups.
+- Give each nozzle its part's full thrust (kN), burn (kg/s) and power (MW).
+  The sample uses bipropellant. A tank defaults to it. A jet without fuel runs on electricity alone.
+- Gyros take idle power and supply their rated torque (kN·m) independently per axis.
+  Boost covers every firing jet during a commanded push. Speed and turn ratings use the block rules and live directional limits.
