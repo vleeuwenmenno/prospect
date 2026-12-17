@@ -483,13 +483,7 @@ public sealed partial class PartDraft
             if (copy.Result == PartEdit.Done)
             {
                 for (int j = 0; j < held.Planned - 1; j++)
-                {
-                    var prior = held.Plan[j];
-                    if (prior.Result != PartEdit.Done) continue;
-                    // Reject a second claim on the same joint here so ghosts and Drop agree.
-                    if (SameJoint(copy.Parent, copy.Join, prior.Parent, prior.Join)) { copy.Result = PartEdit.Taken; break; }
-                    if (copy.Branch.Meets(prior.Branch)) copy.Result = PartEdit.Collides;
-                }
+                    if (held.Plan[j].Result == PartEdit.Done && copy.Branch.Meets(held.Plan[j].Branch)) copy.Result = PartEdit.Collides;
             }
             else if (copy.Join.On == null) copy.Branch.Place(desired);
             if (copy.Result != PartEdit.Done) continue;
@@ -500,52 +494,28 @@ public sealed partial class PartDraft
     }
 
     // Only the ship is searched, never an earlier copy, so no copy can hang on another.
-    // Among nodes within tolerance the nearest wins so nodes 1 or 2 mm apart are not mixed up.
+    // The nearest joint wins, so nodes a millimetre or two apart are not mixed up. At the same distance one that fits does.
     private void Find(Placement copy, int leadParent, in PartNode on, in PartPose sourceFrame, in PartPose joint,
         in PartPose desired, string? face, int axis, int parts, int boxes)
     {
         var held = _held!;
         double best = double.PositiveInfinity;
-        int bestParent = -1, ties = 0;
-        PartAttachment bestJoin = default;
         foreach (ref readonly var target in _current.Site.Targets.AsSpan())
         {
             if (target.Node.Kind != on.Kind || target.Node.Size != on.Size ||
                 held.Mode.Radial != 0 && Ancestor(target.Parent, held.Up - 1) != axis) continue;
             PartPose? source = target.Parent != leadParent || target.Node.Id != on.Id ? sourceFrame : null;
-            if (!Match(target.Node, target.Frame, joint, desired, copy.Branch.Resolved[0], face, out var join, out double distance, source))
-                continue;
-            if (distance < best - 1e-9)
-            {
-                best = distance;
-                bestParent = target.Parent;
-                bestJoin = join;
-                ties = 1;
-            }
-            else if (distance <= best + 1e-9) ties++;
+            if (!Match(held.Mode, target.Node, target.Frame, joint, desired, copy.Branch.Resolved[0], face,
+                out var join, out double distance, source) || distance > best + 1e-9) continue;
+            bool tie = distance >= best - 1e-9;
+            if (tie && copy.Result == PartEdit.Done) continue;
+            var result = _current.Site.Check(copy.Branch, target.Parent, join, parts, boxes).Result;
+            // Two copies on one joint: the ghosts must say so, as Drop would refuse the whole ship.
+            if (result == PartEdit.Done && Claimed(held, target.Parent, join)) result = PartEdit.Taken;
+            if (tie && result != PartEdit.Done) continue;
+            best = distance;
+            (copy.Result, copy.Parent, copy.Join) = (result, target.Parent, join);
         }
-        if (bestParent < 0) return;
-        if (ties > 1)
-        {
-            // On an exact distance tie, prefer an unclaimed joint that fits.
-            foreach (ref readonly var target in _current.Site.Targets.AsSpan())
-            {
-                if (target.Node.Kind != on.Kind || target.Node.Size != on.Size ||
-                    held.Mode.Radial != 0 && Ancestor(target.Parent, held.Up - 1) != axis) continue;
-                PartPose? source = target.Parent != leadParent || target.Node.Id != on.Id ? sourceFrame : null;
-                if (!Match(target.Node, target.Frame, joint, desired, copy.Branch.Resolved[0], face, out var join, out double distance, source) ||
-                    Math.Abs(distance - best) > 1e-9) continue;
-                var result = _current.Site.Check(copy.Branch, target.Parent, join, parts, boxes).Result;
-                if (result == PartEdit.Done && !Claimed(held, target.Parent, join))
-                {
-                    copy.Result = result;
-                    (copy.Parent, copy.Join) = (target.Parent, join);
-                    return;
-                }
-            }
-        }
-        copy.Result = _current.Site.Check(copy.Branch, bestParent, bestJoin, parts, boxes).Result;
-        (copy.Parent, copy.Join) = (bestParent, bestJoin);
     }
 
     private int Ancestor(int i, int up)

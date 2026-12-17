@@ -109,7 +109,7 @@ public sealed partial class PartDraft
                 if (slides)
                 {
                     PartPose? source = p.Parent != lead.Parent || p.Join.On != lead.Join.On ? transform.Pose(leadFrame) : null;
-                    follows = Match(node, Tree.Poses[p.Parent].Compose(node.Frame()), transform.Pose(joint), transform.Pose(pose),
+                    follows = Match(link.Mode, node, Tree.Poses[p.Parent].Compose(node.Frame()), transform.Pose(joint), transform.Pose(pose),
                         part.Resolve(p.Steps), p.Join.Using, out var join, out _, source);
                     p = p with { Join = join };
                 }
@@ -118,7 +118,7 @@ public sealed partial class PartDraft
                     // Pure rotation keeps each peer's millimetre coordinates so repeated rotations cannot creep.
                     var at = Tree.Poses[p.Parent].Compose(node.Frame(p.Join.U, p.Join.V));
                     follows = MatchPose(at, transform.Pose(joint), transform.Pose(pose), part.Resolve(p.Steps),
-                        p.Join.Using, TwoRounded, out var peerAngles, out _);
+                        p.Join.Using, Slack(link.Mode), out var peerAngles, out _);
                     p = p with { Join = p.Join with { Angles = peerAngles } };
                 }
                 // To the millimetre where a part stands that does not move along.

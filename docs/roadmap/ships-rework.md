@@ -417,7 +417,7 @@ Symmetry:
 - Mirror looks across a command plane. Radial turns round the parent's local Z axis for 2, 3, 4, 6 or 8 placements.
 - A group lives on the ship or in one parked assembly. Each member has its own ordinal; none sits inside another's branch.
 - When part of a group breaks or moves away, each subset of two or more that still holds stays linked. Leftovers become single.
-- A turn can remap a mirror plane on the ship. Two rounded nodes match within √3 mm with the nearest winning; a joint already claimed by an earlier copy is `Taken`.
+- A turn can remap a mirror plane on the ship. Mirrored parts and rings of 2 or 4 match to the millimetre; rings of 3, 6 and 8 round both ends and match within √3 mm. The nearest node wins; a joint already claimed by an earlier copy is `Taken`.
 - Copied children link without taking a live peer's group and ordinal. Each copy keeps its own inner groups.
 
 Keeping parts:

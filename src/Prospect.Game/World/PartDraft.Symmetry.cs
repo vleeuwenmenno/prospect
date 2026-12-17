@@ -44,8 +44,6 @@ public sealed partial class PartDraft
             : new(Axis.Origin + Turn(p.Origin - Axis.Origin), Turn(p.X), Turn(p.Y), Turn(p.Z));
     }
 
-    private static readonly MirrorAxes[] Planes = [MirrorAxes.X, MirrorAxes.Y, MirrorAxes.Z];
-
     private static double Dot(Double3 a, Double3 b) => a.X * b.X + a.Y * b.Y + a.Z * b.Z;
     private static Double3 Local(in PartPose frame, Double3 v) => new(Dot(frame.X, v), Dot(frame.Y, v), Dot(frame.Z, v));
     private static bool Near(Double3 a, Double3 b) => (a - b).Length < 0.00001;
@@ -53,9 +51,12 @@ public sealed partial class PartDraft
     // One point rounded to whole millimetres against an exact point can differ by half a millimetre per axis:
     // sqrt(0.5^2 + 0.5^2 + 0.5^2) = sqrt(3)/2 mm (~0.866 mm).
     private const double OneRounded = 0.00087;
-    // Two independently millimetre-rounded points (fixed catalogue nodes against a copy of a rounded node, and Settle)
-    // can each be sqrt(3)/2 mm from the ideal, so up to sqrt(3) mm (~1.732 mm) apart by the triangle inequality.
+    // Two points rounded on their own can each be that far from the ideal, so twice as far from each other.
     private const double TwoRounded = 0.00174;
+
+    // Reflections and quarter turns take whole millimetres to whole millimetres. Only the other rings are rounded
+    // at every member, and a wider limit elsewhere would link parts that stand a millimetre off.
+    private static double Slack(PartSymmetry mode) => mode.Radial is 0 or 2 or 4 ? OneRounded : TwoRounded;
 
     private static bool SamePoint(Double3 a, Double3 b, double limit = OneRounded) => (a - b).Length <= limit;
 
@@ -88,20 +89,19 @@ public sealed partial class PartDraft
     }
 
     // The join on this node that puts a child's pivot at the desired pose and its face in the desired joint.
-    // Fixed catalogue nodes and counterpart pads on rounded parents compare two independently rounded points.
-    private static bool Match(in PartNode node, in PartPose frame, in PartPose joint, in PartPose desired,
+    private static bool Match(PartSymmetry mode, in PartNode node, in PartPose frame, in PartPose joint, in PartPose desired,
         in ResolvedPart child, string? face, out PartAttachment join, out double distance, in PartPose? sourceFrame = null)
     {
         join = default;
         distance = double.PositiveInfinity;
         if (!Near(frame.Z, joint.Z)) return false;
         int u = 0, v = 0;
-        double limit = TwoRounded;
+        double limit = Slack(mode);
         if (node.Kind == PartJoin.Surface)
         {
             // On a counterpart pad whose parent was independently rounded, project the slide from the transformed
             // pad centre so parent-node rounding does not shift U or V and make repeated edits creep.
-            bool counterpart = sourceFrame is { } src && SamePoint(src.Origin, frame.Origin, TwoRounded);
+            bool counterpart = sourceFrame is { } src && SamePoint(src.Origin, frame.Origin, limit);
             var uv = Local(frame, joint.Origin - (counterpart ? sourceFrame!.Value.Origin : frame.Origin));
             u = (int)Math.Clamp(Math.Round(uv.X * 1000), -node.HalfU, node.HalfU);
             v = (int)Math.Clamp(Math.Round(uv.Y * 1000), -node.HalfV, node.HalfV);
@@ -110,7 +110,7 @@ public sealed partial class PartDraft
                 double du = uv.X - u / 1000d, dv = uv.Y - v / 1000d;
                 if (Math.Sqrt(du * du + dv * dv) > OneRounded) return false;
             }
-            limit = counterpart ? TwoRounded : OneRounded;
+            if (!counterpart) limit = OneRounded;
         }
         var at = frame with { Origin = frame.Point(new(u / 1000d, v / 1000d, 0)) };
         if (!MatchPose(at, joint, desired, child, face, limit, out var angles, out distance)) return false;
@@ -142,8 +142,8 @@ public sealed partial class PartDraft
             for (int k = 0; k < parent.Definition.Nodes.Length; k++)
             {
                 var node = parent.Node(k);
-                if (node.Kind != on.Kind || node.Size != on.Size || !Match(node, pivot.Compose(node.Frame()), joint,
-                    desired, source.Resolved[i], p.Join.Using, out var join, out double distance,
+                if (node.Kind != on.Kind || node.Size != on.Size || !Match(mirror.Mode, node, pivot.Compose(node.Frame()),
+                    joint, desired, source.Resolved[i], p.Join.Using, out var join, out double distance,
                     node.Id != on.Id ? sourceFrame : null)) continue;
                 if (distance < best) (best, bestJoin) = (distance, join);
             }
@@ -273,11 +273,6 @@ public sealed partial class PartDraft
                     }
                     if (bucket.Count < 2 || bucket.Count < best.Count) continue;
                     var axisPose = axis < 0 ? parkedAxis!.Value : poses[axis];
-                    if (AllFit(bucket, mode, axisPose, axis < 0, poses))
-                    {
-                        if (Better(bucket, best)) (best, bestMode, bestHeight) = ([.. bucket], mode, step);
-                        continue;
-                    }
                     int m = bucket.Count;
                     var ok = new bool[m, m];
                     for (int a = 0; a < m; a++)
@@ -302,7 +297,7 @@ public sealed partial class PartDraft
                             int bit = 1 << links[bucket[j]].Ordinal;
                             if ((usedOrds & bit) == 0 && Fits(j)) avail |= bit;
                         }
-                        if (current.Count + BitOperations.PopCount((uint)avail) < Math.Max(2, bucketBest.Count)) return;
+                        if (current.Count + BitOperations.PopCount((uint)avail) <= Math.Max(1, bucketBest.Count)) return;
                         for (int j = start; j < m; j++)
                         {
                             int bit = 1 << links[bucket[j]].Ordinal;
@@ -322,24 +317,6 @@ public sealed partial class PartDraft
             }
         }
 
-        bool AllFit(List<int> bucket, PartSymmetry mode, in PartPose axisPose, bool parked, ReadOnlySpan<PartPose> poses)
-        {
-            if (bucket.Count > mode.Count) return false;
-            int used = 0;
-            for (int a = 0; a < bucket.Count; a++)
-            {
-                int bit = 1 << links[bucket[a]].Ordinal;
-                if ((used & bit) != 0) return false;
-                used |= bit;
-            }
-            if (parked && !SpansBranches(bucket, null)) return false;
-            for (int a = 0; a < bucket.Count; a++)
-                for (int b = a + 1; b < bucket.Count; b++)
-                    if (!PairMatches(poses[bucket[a]], links[bucket[a]].Ordinal, poses[bucket[b]], links[bucket[b]].Ordinal, mode, axisPose))
-                        return false;
-            return true;
-        }
-
         bool Nested(int a, int b)
         {
             for (int up = parents[a]; up >= 0; up = parents[up]) if (up == b) return true;
@@ -348,14 +325,14 @@ public sealed partial class PartDraft
         }
 
         // Only members on separate parked branches can turn about an axis outside those branches.
-        bool SpansBranches(List<int> items, List<int>? map)
+        bool SpansBranches(List<int> items, List<int> map)
         {
-            int root = map == null ? items[0] : map[items[0]], depth = 0;
+            int root = map[items[0]], depth = 0;
             while (parents[root] >= 0) { root = parents[root]; depth++; }
             bool other = false;
             for (int k = 0; k < items.Count; k++)
             {
-                int r = Above(map == null ? items[k] : map[items[k]], depth);
+                int r = Above(map[items[k]], depth);
                 if (r < 0 || parents[r] >= 0) return false;
                 if (r != root) other = true;
             }
@@ -379,14 +356,9 @@ public sealed partial class PartDraft
 
     private static bool MirrorPlane(in PartPose a, in PartPose b, MirrorAxes preferred, out MirrorAxes plane)
     {
-        if (preferred != MirrorAxes.None && PairMatches(a, 0, b, 1, PartSymmetry.Mirror(preferred), default))
+        ReadOnlySpan<MirrorAxes> planes = [preferred, MirrorAxes.X, MirrorAxes.Y, MirrorAxes.Z];
+        foreach (var candidate in planes)
         {
-            plane = preferred;
-            return true;
-        }
-        foreach (var candidate in Planes)
-        {
-            if (candidate == preferred) continue;
             if (!PairMatches(a, 0, b, 1, PartSymmetry.Mirror(candidate), default)) continue;
             plane = candidate;
             return true;
@@ -399,7 +371,7 @@ public sealed partial class PartDraft
     {
         int ordinal = (ordB - ordA + mode.Count) % mode.Count;
         var across = new Transform(mode, axis, ordinal).Pose(a);
-        return SamePoint(across.Origin, b.Origin, TwoRounded) && Near(across.X, b.X) && Near(across.Y, b.Y);
+        return SamePoint(across.Origin, b.Origin, Slack(mode)) && Near(across.X, b.X) && Near(across.Y, b.Y);
     }
 
     // The links of every placed copy, in the plan's order. A moved group keeps its own. Where copies are made, each

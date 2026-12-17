@@ -485,8 +485,8 @@ public sealed class PartDraftTests
             ["size"] = "S",
             ["at"] = new JsonObject
             {
-                ["x"] = (int)Math.Round(radius * Math.Cos(a)),
-                ["y"] = (int)Math.Round(radius * Math.Sin(a)),
+                ["x"] = Whole(radius * Math.Cos(a)),
+                ["y"] = Whole(radius * Math.Sin(a)),
                 ["z"] = 1000
             }
         };
@@ -949,12 +949,40 @@ public sealed class PartDraftTests
             ["size"] = "S",
             ["at"] = new JsonObject
             {
-                ["x"] = (int)Math.Round(radius * Math.Cos(a)),
-                ["y"] = (int)Math.Round(radius * Math.Sin(a)),
+                ["x"] = Whole(radius * Math.Cos(a)),
+                ["y"] = Whole(radius * Math.Sin(a)),
                 ["z"] = 1000
             }
         };
     }
+
+    /// <summary>A mirrored part nudged one millimetre while its twin is blocked leaves the twin: it can never take it off later.</summary>
+    [Fact]
+    public void ABlockedMillimetreEndsTheLink()
+    {
+        Assert.True(PartRules.TryCreate(Industrial, [new("cockpit", "S")], out var tree, out _));
+        var d = new PartDraft(tree!);
+        Done(d.Attach(0, new("tail", "nose"), "fuselage", "S", 2));
+        Done(d.Attach(1, new("starboardAft", "base", U: 200, V: -500), "thruster", "S"));
+        Done(d.Attach(1, new("portFore", "base"), "thruster", "S", symmetry: PartSymmetry.Mirror()));
+        Assert.Equal(0, d.Skipped);
+        int lead = On(d, "portFore");
+        Done(d.BeginAdjust(lead));
+        Done(d.Adjust(u: 1));
+        Assert.Equal(1, d.Skipped);
+        Done(d.EndAdjust());
+
+        lead = On(d, "portFore");
+        Assert.Equal(1, d.Symmetry(lead).Count);
+        var own = d.Tree.Parts[lead].Join;
+        int count = d.Count;
+        Done(d.Grab(lead));
+        Assert.Equal(PartEdit.Unchanged, d.Drop(1, own));
+        Assert.Equal((count, 0), (d.Count, d.LooseCount));
+    }
+
+    // Ties round the same way on every side, so nodes a quarter turn apart stay exact images of each other.
+    private static int Whole(double v) => (int)Math.Round(Math.Round(v, 6), MidpointRounding.AwayFromZero);
 
     /// <summary>Every member of a whole-millimetre ring attaches, rotates, and grabs back unchanged at any offset angle.</summary>
     [Theory]

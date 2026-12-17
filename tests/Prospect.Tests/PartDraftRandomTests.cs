@@ -126,8 +126,9 @@ public sealed class PartDraftRandomTests
             return v * Math.Cos(angle) + PartPose.Cross(z, v) * Math.Sin(angle) + z * (dot * (1 - Math.Cos(angle)));
         }
         var origin = axis.Origin + Turn(a.Origin - axis.Origin);
-        // Two independently millimetre-rounded poses can be up to sqrt(3) mm (~1.732 mm) apart.
-        return (origin - b.Origin).Length <= 0.00174 && (Turn(a.Z) - b.Z).Length < 1e-5 && (Turn(a.Y) - b.Y).Length < 1e-5;
+        // The editor's own limits: quarter turns take whole millimetres to whole millimetres, other rings round both ends.
+        double limit = mode.Radial is 0 or 2 or 4 ? 0.00087 : 0.00174;
+        return (origin - b.Origin).Length <= limit && (Turn(a.Z) - b.Z).Length < 1e-5 && (Turn(a.Y) - b.Y).Length < 1e-5;
     }
 
     // No two parts in one place, whatever edit put them there. A bay holds its modules and a tilted foot bites its pad.
