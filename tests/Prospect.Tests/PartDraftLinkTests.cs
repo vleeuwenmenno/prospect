@@ -121,6 +121,17 @@ public sealed class PartDraftLinkTests
         Assert.Equal(default, d.Symmetry(1));
     }
 
+    /// <summary>A part can hang on the plane by a socket beside it. Its copy would be itself there as well.</summary>
+    [Fact]
+    public void CentredByAnOuterSocket()
+    {
+        var d = Twin();
+        Done(d.Attach(1, new("tailStarboard", "tailPort"), "truss", "M", 2, PartSymmetry.Mirror()));
+        Assert.Equal((3, 0), (d.Count, d.Skipped));
+        Assert.Equal(0, d.Tree.Poses[2].Origin.X, 9);
+        Assert.Equal(default, d.Symmetry(2));
+    }
+
     /// <summary>A pair moved onto the plane becomes one part. Nothing is parked inside it.</summary>
     [Fact]
     public void PairOntoThePlane()

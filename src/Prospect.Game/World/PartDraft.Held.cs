@@ -404,8 +404,10 @@ public sealed partial class PartDraft
         return new(PartEdit.Miss, -1, default, pose, pose);
     }
 
-    // The one place copies are worked out: what Snap and Check show is what Drop commits. A copy whose joint is the
-    // leading one is no copy. The others get a pose and a result of their own, or the leading branch's refusal.
+    private static bool Same(in PartPose a, in PartPose b) => SamePoint(a.Origin, b.Origin) && Near(a.Z, b.Z);
+
+    // The one place copies are worked out: what Snap and Check show is what Drop commits. A copy on the leading joint,
+    // or in the leading part's own place by another joint, is no copy. The others get a pose and a result of their own, or the leading branch's refusal.
     private PartSnap Plan(PartSnap lead)
     {
         var held = _held!;
@@ -434,9 +436,9 @@ public sealed partial class PartDraft
             var copy = held.Copies[i];
             Transform transform = new(held.Mode, axis < 0 ? held.Own.Axis : Tree.Poses[axis], i);
             var joint = transform.Pose(lead.Joint);
-            if (SamePoint(joint.Origin, lead.Joint.Origin) && Near(joint.Z, lead.Joint.Z)) continue;
-            held.Plan[held.Planned++] = copy;
             var desired = transform.Pose(lead.Pose);
+            if (Same(joint, lead.Joint) || Same(desired, lead.Pose)) continue;
+            held.Plan[held.Planned++] = copy;
             copy.Result = !placing ? lead.Result : copy.Possible ? PartEdit.Miss : PartEdit.BadSymmetry;
             if (copy.Result == PartEdit.Miss && placing) Find(copy, on, joint, desired, lead.Join.Using, axis, parts, boxes);
             if (copy.Result == PartEdit.Done)
