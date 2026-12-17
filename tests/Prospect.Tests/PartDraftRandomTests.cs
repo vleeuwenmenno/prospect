@@ -103,8 +103,10 @@ public sealed class PartDraftRandomTests
                 Assert.True(root >= 0 || parked.HasValue);
                 axis = root < 0 ? parked!.Value : poses[root];
             }
-            Assert.Contains(group, a => group.All(b => a == b || Across(poses[a.Index], poses[b.Index], axis,
-                first.Mode, b.Item.Ordinal - a.Item.Ordinal)));
+            // Parked mirror pairs keep their structure across rigid moves; the mirror plane is judged on landing.
+            if (!parked.HasValue || first.Mode.Radial != 0)
+                Assert.Contains(group, a => group.All(b => a == b || Across(poses[a.Index], poses[b.Index], axis,
+                    first.Mode, b.Item.Ordinal - a.Item.Ordinal)));
             foreach (var (i, _) in group)
                 for (int up = parents[i]; up >= 0; up = parents[up])
                     Assert.True(links[up].Group != group.Key, "A member is inside another's branch.");
@@ -124,7 +126,8 @@ public sealed class PartDraftRandomTests
             return v * Math.Cos(angle) + PartPose.Cross(z, v) * Math.Sin(angle) + z * (dot * (1 - Math.Cos(angle)));
         }
         var origin = axis.Origin + Turn(a.Origin - axis.Origin);
-        return (origin - b.Origin).Length <= 0.00087 && (Turn(a.Z) - b.Z).Length < 1e-5 && (Turn(a.Y) - b.Y).Length < 1e-5;
+        // Two independently millimetre-rounded poses can be up to sqrt(3) mm (~1.732 mm) apart.
+        return (origin - b.Origin).Length <= 0.00174 && (Turn(a.Z) - b.Z).Length < 1e-5 && (Turn(a.Y) - b.Y).Length < 1e-5;
     }
 
     // No two parts in one place, whatever edit put them there. A bay holds its modules and a tilted foot bites its pad.
@@ -274,8 +277,8 @@ public sealed class PartDraftRandomTests
                     case 0: history = d.Undo(); result = PartEdit.Unchanged; break;
                     case 1: history = d.Redo(); result = PartEdit.Unchanged; break;
                     case 2 when d.Count > 10 || Chance(20): result = Delete(ids); break;
-                    case 3: result = Change(ids, () => d.Rotate(Peer(), Turn())); break;
-                    case 4: result = Change(ids, () => d.Resize(Peer(), _random.Next(0, 8))); break;
+                    case 3: result = Change(ids, () => InPlace(Peer(), i => d.Rotate(i, Turn()))); break;
+                    case 4: result = Change(ids, () => InPlace(Peer(), i => d.Resize(i, _random.Next(0, 8)))); break;
                     case 5: result = Change(ids, Adjust); break;
                     case 6: result = Change(ids, Replace); break;
                     case 7: result = Choose(ref chosen); break;
@@ -358,9 +361,44 @@ public sealed class PartDraftRandomTests
             return result;
         }
 
+        private (int LeadId, (int Id, PartInstance Part)[] Peers) GroupOf(int i)
+        {
+            if ((uint)i >= (uint)d.Count || d.Links[i].Group == 0) return (0, []);
+            int group = d.Links[i].Group;
+            return (d.Links[i].Id, Enumerable.Range(0, d.Count)
+                .Where(j => j != i && d.Links[j].Group == group)
+                .Select(j => (d.Links[j].Id, d.Tree.Parts[j]))
+                .ToArray());
+        }
+
+        private void FollowedStayLinked(int leadId, (int Id, PartInstance Part)[] peers, PartEdit result)
+        {
+            if (result != PartEdit.Done || d.Skipped == 0 || leadId == 0) return;
+            var byId = Enumerable.Range(0, d.Count).ToDictionary(k => d.Links[k].Id);
+            int leadIdx = byId[leadId];
+            var leadLink = d.Links[leadIdx];
+            foreach (var (peerId, oldPart) in peers)
+            {
+                int peerIdx = byId[peerId];
+                var nowPart = d.Tree.Parts[peerIdx];
+                if (nowPart.Join == oldPart.Join && nowPart.Steps == oldPart.Steps) continue;
+                Assert.True(leadLink.Group != 0 && d.Links[peerIdx].Group == leadLink.Group,
+                    $"Followed peer {peerId} lost its link to leader {leadId}.");
+            }
+        }
+
+        private PartEdit InPlace(int i, Func<int, PartEdit> edit)
+        {
+            var (leadId, peers) = GroupOf(i);
+            var result = edit(i);
+            FollowedStayLinked(leadId, peers, result);
+            return result;
+        }
+
         private PartEdit Adjust()
         {
             int i = Peer();
+            var (leadId, peers) = GroupOf(i);
             if (d.BeginAdjust(i) != PartEdit.Done) return PartEdit.UnknownPart;
             for (int n = _random.Next(4); n >= 0; n--)
             {
@@ -368,10 +406,16 @@ public sealed class PartDraftRandomTests
                 var result = d.Adjust(Chance(50) ? Turn() : null, Chance(30) ? _random.Next(0, 8) : null,
                     Chance(30) ? _random.Next(-500, 500) : null, Chance(30) ? _random.Next(-500, 500) : null);
                 if (result is not (PartEdit.Done or PartEdit.Unchanged)) shown.Same(Read(d));
+                else FollowedStayLinked(leadId, peers, result);
                 Assert.Equal(d.Links[d.Adjusting].Id, shown.Links[i].Id);
                 i = d.Adjusting;
             }
-            if (Chance(80)) return d.EndAdjust();
+            if (Chance(80))
+            {
+                var end = d.EndAdjust();
+                FollowedStayLinked(leadId, peers, end);
+                return end;
+            }
             d.Cancel();
             return PartEdit.Unchanged;
         }
@@ -397,6 +441,33 @@ public sealed class PartDraftRandomTests
 
         private PartEdit Drag(HashSet<int> ids)
         {
+            var beforeLinks = d.Links.ToArray();
+            var beforeTree = d.Tree;
+            var result = DragBody(ids, out var taken);
+            if (taken != null)
+            {
+                var afterById = d.Links.ToArray().ToDictionary(l => l.Id);
+                foreach (var group in beforeLinks.Index().Where(l => l.Item.Group != 0).GroupBy(l => l.Item.Group))
+                {
+                    if (group.Any(m => Touched(beforeTree, beforeLinks, m.Index, taken))) continue;
+                    foreach (var (_, oldLink) in group) Assert.Equal(oldLink, afterById[oldLink.Id]);
+                }
+            }
+            return result;
+        }
+
+        private static bool Touched(PartTree tree, Link[] links, int index, HashSet<int> moved)
+        {
+            for (int up = index; up >= 0; up = tree.Parts[up].Parent)
+                if (moved.Contains(links[up].Id)) return true;
+            for (int k = index + 1, end = index + tree.Branch(index).Length; k < end; k++)
+                if (moved.Contains(links[k].Id)) return true;
+            return false;
+        }
+
+        private PartEdit DragBody(HashSet<int> ids, out HashSet<int>? moved)
+        {
+            moved = null;
             var types = d.Tree.Catalog.Parts;
             int action = _random.Next(10);
             int roots = 0;
@@ -431,7 +502,7 @@ public sealed class PartDraftRandomTests
             else if ((result = d.Copy(Peer())) == PartEdit.Done) result = d.Paste();
             if (result != PartEdit.Done) return result;
             var own = d.HeldSymmetry;
-            var taken = ids.Except(Ids(d)).ToHashSet();
+            var taken = moved = ids.Except(Ids(d)).ToHashSet();
             Assert.True(d.GhostCount >= roots);
             if (Chance(d.HeldSymmetry == default ? 70 : 20)) d.SetSymmetry(Mode());
             if (Chance(40)) d.HeldAngles = Turn();

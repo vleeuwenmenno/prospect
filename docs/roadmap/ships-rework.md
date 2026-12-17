@@ -414,18 +414,19 @@ Snapping:
 
 Symmetry:
 
-- Mirror looks across a command plane. Radial looks round the parent's local Z axis for 2, 3, 4, 6 or 8 placements.
-- A group lives on the ship or in one parked assembly. Each member has its own ordinal.
-- At least two members must share a plane or axis. None can be inside another's branch.
-- A turn can change the mirror plane. Links that no longer fit the geometry end.
-- Copied children link too. Each copy keeps its own inner rings.
+- Mirror looks across a command plane. Radial turns round the parent's local Z axis for 2, 3, 4, 6 or 8 placements.
+- A group lives on the ship or in one parked assembly. Each member has its own ordinal; none sits inside another's branch.
+- When part of a group breaks or moves away, each subset of two or more that still holds stays linked. Leftovers become single.
+- A turn can remap a mirror plane on the ship. Two rounded nodes match within √3 mm with the nearest winning; a joint already claimed by an earlier copy is `Taken`.
+- Copied children link without taking a live peer's group and ordinal. Each copy keeps its own inner groups.
 
 Keeping parts:
 
 - `Park` keeps every branch taken up together, even where two coincide.
+- Parked mirror pairs keep their link by structure across rigid moves; the plane is checked when they land.
 - `Drop` parks each real peer without a place of its own and counts it in `Skipped`.
 - Changing symmetry makes fresh copies. Returning to the original setting restores the peers and their axis.
-- A new copy on its original does not count as skipped.
+- A new copy on its original does not count as skipped. Taking up a parked branch picks a free face if the stored one is gone or taken.
 
 Editing in place:
 

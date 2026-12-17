@@ -622,4 +622,105 @@ public sealed class PartDraftHeldTests
         Assert.True(d.Holding);
         Assert.Equal("engine", d.GhostParts()[0].Definition.Id);
     }
+
+    /// <summary>Parking a branch off the plane keeps its inner mirror pair; landing judges the plane.</summary>
+    [Fact]
+    public void ParkedBranchKeepsInnerMirror()
+    {
+        var d = Pair();
+        Done(d.Grab(1));
+        d.Snap(new(10, 0, 20), -Vector3.UnitZ, 0.02f, new(10, 0, 5));
+        Done(d.Park());
+        var looseLinks = d.LooseLinks(0, 0);
+        Assert.True(looseLinks[1].Group != 0 && looseLinks[1].Group == looseLinks[2].Group);
+        Assert.Equal(PartSymmetry.Mirror(), looseLinks[1].Mode);
+
+        // Back on the centreline: linked again as before.
+        Done(d.Attach(0, Tail, "serviceBay", "S"));
+        Done(d.TakeLoose(0));
+        Done(d.Drop(1, Tail));
+        Assert.Equal(PartSymmetry.Mirror(MirrorAxes.X), d.Symmetry(3));
+        Assert.Equal(PartSymmetry.Mirror(MirrorAxes.X), d.Symmetry(4));
+
+        // Turned a quarter: mirror plane remaps to Y.
+        Assert.True(d.Undo());
+        Done(d.TakeLoose(0));
+        Done(d.Drop(1, Tail with { Angles = new(Z: 90) }));
+        Assert.Equal(PartSymmetry.Mirror(MirrorAxes.Y), d.Symmetry(3));
+        Assert.Equal(PartSymmetry.Mirror(MirrorAxes.Y), d.Symmetry(4));
+
+        // At an odd angle: link ends on landing.
+        Assert.True(d.Undo());
+        Done(d.TakeLoose(0));
+        Done(d.Drop(1, Tail with { Angles = new(Z: 45) }));
+        Assert.Equal(default, d.Symmetry(3));
+        Assert.Equal(default, d.Symmetry(4));
+
+        // Off the command plane: link ends on landing.
+        var d2 = Draft(size: "M");
+        Done(d2.Attach(0, new("tail", "tail"), "adapter", "S"));
+        Done(d2.Attach(1, new("nose", "nose"), "fuselage", "S", 4));
+        Done(d2.Attach(2, PortFore, "thruster", "S", symmetry: PartSymmetry.Mirror()));
+        Done(d2.Grab(2));
+        d2.Snap(new(10, 0, 20), -Vector3.UnitZ, 0.02f, new(10, 0, 5));
+        Done(d2.Park());
+        Done(d2.Delete(1));
+        Done(d2.Attach(0, Tail, "truss", "M", 2));
+        Done(d2.TakeLoose(0));
+        Done(d2.Drop(1, new("tailPort", "nose")));
+        int portFuselage = Array.FindIndex(d2.Tree.Parts.ToArray(), p => p.Join.On == "tailPort");
+        Assert.Equal(default, d2.Symmetry(portFuselage + 1));
+        Assert.Equal(default, d2.Symmetry(portFuselage + 2));
+    }
+
+    /// <summary>Taking up a parked branch validates its stored face when occupied or removed by a variant swap.</summary>
+    [Fact]
+    public void StartValidatesStoredFace()
+    {
+        // Occupied face carried by Alone().
+        var d = Draft(size: "M");
+        Done(d.Attach(0, Tail, "truss", "M", 2));
+        Done(d.Attach(1, new("tailPort", "nose"), "fuselage", "S", 2, PartSymmetry.Mirror()));
+        int port = Array.FindIndex(d.Tree.Parts.ToArray(), p => p.Join.On == "tailPort");
+        int stbd = Array.FindIndex(d.Tree.Parts.ToArray(), p => p.Join.On == "tailStarboard");
+        Done(d.Attach(stbd, Tail, "engine", "S"));
+        Done(d.Grab(port));
+        Done(d.SetSymmetry(default));
+        Done(d.Drop(1, new("tailPort", "tail")));
+        Assert.Equal(1, d.LooseCount);
+        Done(d.TakeLoose(0));
+        Assert.Equal("nose", d.HeldFace);
+        Done(d.SetFace(d.HeldFace!));
+        Done(d.Check(1, new("tailStarboard", d.HeldFace)).Result);
+
+        // Nonexistent face after ReplaceSelected() parks a cut branch.
+        var fixture = JsonNode.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "fixtures/part-catalog.json")))!;
+        var tube = fixture["parts"]![4]!;
+        tube["nodes"]!.AsArray().Add(new JsonObject
+        {
+            ["id"] = "east",
+            ["kind"] = "stack",
+            ["size"] = "S",
+            ["at"] = new JsonObject { ["x"] = 2000, ["y"] = 0, ["z"] = 500 }
+        });
+        foreach (string ax in new[] { "x", "y" }) (tube["boxes"]![0]!["min"]![ax], tube["boxes"]![0]!["max"]![ax]) = (-100, 100);
+        var alt = tube.DeepClone();
+        alt["id"] = "closedFore";
+        alt["variant"] = "closedFore";
+        alt["nodes"]![0]!["id"] = "fore";
+        alt["nodes"]!.AsArray().RemoveAt(2);
+        fixture["parts"]!.AsArray().Add(alt);
+        var cat = PartCatalog.Load(fixture.ToJsonString());
+        Assert.True(PartRules.TryCreate(cat, [new("cab", "S")], out var tree, out var err), err);
+        var d2 = new PartDraft(tree!);
+        Done(d2.Attach(0, new("tail", "tail"), "tube", "S", 1));
+        Done(d2.Attach(1, new("east", "nose"), "tube", "S", 1));
+        Assert.True(d2.SelectBranch(1));
+        Done(d2.ReplaceSelected("closedFore"));
+        Assert.Equal(1, d2.LooseCount);
+        Done(d2.TakeLoose(0));
+        Assert.Equal("fore", d2.HeldFace);
+        Done(d2.SetFace(d2.HeldFace!));
+        Done(d2.Check(1, new("fore", d2.HeldFace)).Result);
+    }
 }
