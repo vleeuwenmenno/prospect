@@ -420,16 +420,26 @@ public sealed class PartDraftTests
         Assert.False(d.Dirty);
     }
 
-    /// <summary>A deep chain has two nodes per part. Time the complete pick, snap and ghost check together.</summary>
+    /// <summary>
+    /// The complete pick, snap and ghost check of a pointer move, alone, mirrored and eight times round: no memory, the
+    /// copies included. A deep chain has two nodes per part.
+    /// </summary>
     [Theory]
-    [InlineData(100)]
-    [InlineData(2000)]
-    public void PointerCost(int count)
+    [InlineData(20, 1)]
+    [InlineData(20, 2)]
+    [InlineData(20, 8)]
+    [InlineData(128, 1)]
+    [InlineData(128, 2)]
+    [InlineData(128, 8)]
+    [InlineData(2000, 1)]
+    public void PointerCost(int count, int copies)
     {
         var data = JsonNode.Parse(Fixture)!;
         var limits = data["limits"]!;
         foreach (string key in new[] { "maxParts", "maxBoxes", "maxDepth" }) limits[key] = 3000;
         foreach (string key in new[] { "maxBytes", "maxJsonBytes", "maxExtentMm" }) limits[key] = 3000000;
+        var ring = Parts(data)[0]!["nodes"]!.AsArray();
+        for (int i = 0; i < 8; i++) ring.Add(RingNode(i, 8));
         var catalog = PartCatalog.Load(data.ToJsonString());
         var parts = new PartInstance[count];
         parts[0] = new("cab", "S");
@@ -437,12 +447,18 @@ public sealed class PartDraftTests
         Assert.True(PartRules.TryCreate(catalog, parts, out var tree, out var error), error);
         var draft = new PartDraft(tree!);
         Done(draft.Hold("tube", "S", 1));
+        if (copies > 1) Done(draft.SetSymmetry(copies == 2 ? PartSymmetry.Mirror() : new(Radial: copies)));
+        var origin = copies == 1 ? new Vector3(4, 0, count) : new Vector3(5, 0, 9);
+        var direction = copies == 1 ? -Vector3.UnitX : -Vector3.UnitZ;
         bool Frame()
         {
-            Vector3 origin = new(4, 0, count);
-            var snap = draft.Snap(origin, -Vector3.UnitX, 0.05f, default);
-            return draft.Pick(origin, -Vector3.UnitX, out var hit) && hit.Part == count - 1 &&
-                snap.Result == PartEdit.Done && snap.Parent == count - 1 && draft.Check(snap.Parent, snap.Join).Result == PartEdit.Done;
+            var snap = draft.Snap(origin, direction, 0.05f, default);
+            bool picked = draft.Pick(origin, direction, out var hit);
+            bool ok = snap.Result == PartEdit.Done && draft.Check(snap.Parent, snap.Join).Result == PartEdit.Done &&
+                (copies == 1 ? picked && hit.Part == count - 1 && snap.Parent == count - 1 : snap.Parent == 0);
+            for (int i = 0; i < draft.GhostCount; i++)
+                ok &= draft.GhostResult(i) == PartEdit.Done && draft.GhostParts(i).Length == draft.GhostPoses(i).Length;
+            return ok && draft.GhostCount == copies;
         }
         for (int i = 0; i < 30; i++) Assert.True(Frame());
         var probe = new AllocationProbe();
@@ -455,7 +471,24 @@ public sealed class PartDraftTests
         Assert.True(ok);
         Assert.Equal(0, probe.Bytes);
         if (Environment.GetEnvironmentVariable("PROSPECT_DRAFT_COST") is { } path)
-            File.AppendAllText(path, $"{count} parts: {us:F2} us/frame, {probe.Bytes} bytes\n");
+            File.AppendAllText(path, $"{count} parts, {copies} copies: {us:F2} us/frame, {probe.Bytes} bytes\n");
+    }
+
+    private static JsonObject RingNode(int i, int count)
+    {
+        var a = i * Math.Tau / count;
+        return new()
+        {
+            ["id"] = $"n{i}",
+            ["kind"] = "stack",
+            ["size"] = "S",
+            ["at"] = new JsonObject
+            {
+                ["x"] = (int)Math.Round(5000 * Math.Cos(a)),
+                ["y"] = (int)Math.Round(5000 * Math.Sin(a)),
+                ["z"] = 1000
+            }
+        };
     }
 
     /// <summary>Radial copies round their points to the nearest millimetre, retaining exact whole degrees.</summary>
@@ -470,22 +503,7 @@ public sealed class PartDraftTests
         var data = JsonNode.Parse(Fixture)!;
         var nodes = Parts(data)[0]!["nodes"]!.AsArray();
         nodes.Clear();
-        for (int i = 0; i < count; i++)
-        {
-            var a = i * Math.Tau / count;
-            nodes.Add(new JsonObject
-            {
-                ["id"] = $"n{i}",
-                ["kind"] = "stack",
-                ["size"] = "S",
-                ["at"] = new JsonObject
-                {
-                    ["x"] = (int)Math.Round(5000 * Math.Cos(a)),
-                    ["y"] = (int)Math.Round(5000 * Math.Sin(a)),
-                    ["z"] = 1000
-                }
-            });
-        }
+        for (int i = 0; i < count; i++) nodes.Add(RingNode(i, count));
         var d = Draft(PartCatalog.Load(data.ToJsonString()));
         Done(d.Attach(0, new("n0", "nose"), "tube", "S", 1, new(Radial: count)));
         Assert.Equal(count + 1, d.Count);
