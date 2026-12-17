@@ -1127,7 +1127,12 @@ internal sealed class App : IDisposable
             if (_window.ShouldClose)
             {
                 _window.ShouldClose = false;
-                if (ScreenHost.CloseAsksFirst(World.Editor))
+                if (World.Workshop is {Shown:true,Dirty:true} workshop)
+                {
+                    workshop.Quit=true;
+                    workshop.Dialog=WorkshopDialog.Leave;
+                }
+                else if (ScreenHost.CloseAsksFirst(World.Editor))
                     _screens.ExpectQuitOnDiscard();
                 else
                     _quit = true;
@@ -1208,12 +1213,12 @@ internal sealed class App : IDisposable
             _pointer.Update(pointerFrame);
             // Escape closes a tip before any other surface takes it.
             _screens.HandleTipShortcut(inSpace && focused);
-            _screens.HandleControlsShortcut(inSpace && focused);
-            _screens.HandleSocialShortcuts(inSpace && focused);
-            _screens.HandleSectorInfoShortcut(inSpace && focused);
+            _screens.HandleControlsShortcut(inSpace && focused && !World.BuildingParts);
+            _screens.HandleSocialShortcuts(inSpace && focused && !World.BuildingParts);
+            _screens.HandleSectorInfoShortcut(inSpace && focused && !World.BuildingParts);
             // B and Escape for the ship editor, before flight reads the keys; the editor itself opens only when the
             // server allows it, inside the world's update.
-            _screens.HandleEditorShortcut(inSpace && focused, snapshot, Session?.Client.Input);
+            _screens.HandleEditorShortcut(inSpace && focused && !World.BuildingParts, snapshot, Session?.Client.Input);
             // A shortcut can open or close a surface after NewFrame; its cursor change belongs to this frame.
             pointerFrame.SurfaceOpen = !_screens.WorldInputEnabled;
             pointerFrame.InterfaceMode = _screens.InterfaceCameraDragAllowed;
@@ -1227,6 +1232,8 @@ internal sealed class App : IDisposable
                 && !Actions.Pressed(Devices, InputAction.ToggleMap, true)
                 && !Actions.Pressed(Devices, InputAction.ShipInfo, true);
 
+            if (World.BuildingParts)
+                worldInput=inSpace && focused && !_ui.WantsTextInput && !Actions.Pressed(Devices,InputAction.Pause,true);
             if (inSpace)
             {
                 // Pixels for the GPU; the window size is the pointer's and the interface's space (points on Retina).
@@ -1589,7 +1596,9 @@ internal sealed class App : IDisposable
             _viewOpened = true;
             if (_options.MapCell is { } mapCell && view != "galaxy")
                 _screens.SetMapCell(mapCell);
-            if (Devices.Muted && view is "exhaust-shield" or "exhaust-shield-cold")
+            if(Devices.Muted && view.StartsWith("part-edit",StringComparison.Ordinal))
+                _screens.OpenWorkshop(view);
+            else if (Devices.Muted && view is "exhaust-shield" or "exhaust-shield-cold")
             {
                 ScriptedThrust.TryParse(view == "exhaust-shield-cold" ? "right" : "forward", out var exhaustThrust);
                 _options.Thrust = exhaustThrust;
@@ -2103,7 +2112,7 @@ internal sealed class App : IDisposable
                 World.SetLaserCapturePose(laserCamera.X, laserCamera.Y * (MathF.PI / 180f), laserCamera.Z * (MathF.PI / 180f));
             if (_capturesTaken < count && rtsReady && (_options.CaptureHitAge is not { } hitAge || World.Own.ShieldHit.Strength > 0 && World.Own.ShieldHitAge >= hitAge) && captureClock >= due && !_screenshotJob.Busy && !_renderer.ScreenshotPending)
             {
-                ShowPerformance |= Session is not null && World.Parts is null && _options.MountSize is null && _options.Snap is null && _options.OpenView is not ("controls" or "players" or "social" or "friends" or "chat" or "hud" or "interface" or "charts" or "pinned-charts" or "inventory" or "edit-tank-fuel" or "edit-laser-group");
+                ShowPerformance |= !World.BuildingParts && Session is not null && World.Parts is null && _options.MountSize is null && _options.Snap is null && _options.OpenView is not ("controls" or "players" or "social" or "friends" or "chat" or "hud" or "interface" or "charts" or "pinned-charts" or "inventory" or "edit-tank-fuel" or "edit-laser-group");
                 var file = Path.GetFullPath(path);
                 if (count > 1)
                 {

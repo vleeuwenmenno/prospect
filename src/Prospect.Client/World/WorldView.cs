@@ -487,7 +487,20 @@ internal sealed partial class WorldView
     /// True while the pointer is shown over the world and the world uses it: the command view, and the ship editor.
     /// The pointer router treats both alike (<see cref="PointerFrame.CommandView"/>).
     /// </summary>
-    public bool PointerView => Mode == ViewMode.Command || Editor.Shown;
+    internal PartWorkshop? Workshop { get; private set; }
+    internal bool BuildingParts => Workshop is { Shown: true };
+
+    internal PartWorkshop OpenWorkshop()
+    {
+        var w=Workshop??=new();
+        _scene?.PrepareShipParts(_jobs,w.Catalog,ShipPartLook.Current);
+        w.Shown=true;
+        w.Camera.Frame=true;
+        SetMode(ViewMode.Pilot);
+        return w;
+    }
+
+    public bool PointerView => BuildingParts || Mode == ViewMode.Command || Editor.Shown;
 
     /// <summary>True while flight ignores flight keys that were held when the editor closed, until they are let go.</summary>
     public bool FlightHeld => _flightHeld;
@@ -505,7 +518,7 @@ internal sealed partial class WorldView
     /// The same holds for a press on a row of the editor's context menu: a surface over the world would close the
     /// menu, and the row, which acts when the button is let go, would never see its release.
     /// </summary>
-    public bool HoldsInterfacePress => Editor.Carry == EditorCarry.Part || Editor.Menu.Pressing;
+    public bool HoldsInterfacePress => Workshop is {Shown:true,CardDrag:true} || Editor.Carry == EditorCarry.Part || Editor.Menu.Pressing;
 
     /// <summary>The point the editor's camera orbits, in the hull's own frame, and its distance from it, in metres.</summary>
     public Vector3 EditorFocus => _editPan;
@@ -1021,7 +1034,7 @@ internal sealed partial class WorldView
         if (!inputEnabled || _devices.SuppressMouse)
             _leftDragging = _rightDragging = false;
         var keyboard = inputEnabled;
-        var editing = Editor.Shown;
+        var editing = Editor.Shown || BuildingParts;
         if (inputEnabled && !editing && _actions.Pressed(_devices, InputAction.ToggleCommand, true))
             SetMode(Mode == ViewMode.Pilot ? ViewMode.Command : ViewMode.Pilot);
 
@@ -1034,7 +1047,7 @@ internal sealed partial class WorldView
             HoveredRock = null;
             if (_captureEditKind != 0)
                 RunEditCapture(dt, bridge);
-            UpdateEditorControls(inputEnabled, pointerOverUi, dt);
+            if (!BuildingParts) UpdateEditorControls(inputEnabled, pointerOverUi, dt);
         }
         else if (inputEnabled)
         {
@@ -1243,7 +1256,16 @@ internal sealed partial class WorldView
 
         bridge.Submit(controls);
         UpdateJump(dt);
-        UpdateCamera(dt);
+        if(Workshop is {Shown:true} w)
+        {
+            _tanHalfFov=MathF.Tan(CommandFov/2);
+            w.Update(this,_devices,_actions,inputEnabled,pointerOverUi,_tanHalfFov,_screen,dt);
+            CameraPosition=OwnDrawnPosition+w.Camera.Position;
+            _right=w.Camera.Right;
+            _up=w.Camera.Up;
+            _forward=w.Camera.Forward;
+        }
+        else UpdateCamera(dt);
         if (_devices.Muted && GasView is { } gasView && gasView is not ("pilot" or "pilot-absent"))
         {
             var gasCoord = galaxy.SectorOf(OwnPosition);
@@ -1377,6 +1399,7 @@ internal sealed partial class WorldView
             ref var hull = ref snapshot.Hulls[i];
             ref readonly var visual = ref visuals[i];
 
+            if (BuildingParts && hull.IsOwn) continue;
             // A hull whose design has no mesh yet is left out, never drawn as another design.
             if (hull.Design >= InstalledDesigns || hull.Design >= _designs.Length)
                 continue;
@@ -1486,6 +1509,7 @@ internal sealed partial class WorldView
         }
 
         DrawPartShowcase(camera);
+        if (BuildingParts) Workshop!.Draw(_scene.ShipParts!,OwnDrawnPosition,camera);
 
         if (ExhaustRock is { } capture)
         {

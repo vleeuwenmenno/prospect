@@ -21,6 +21,7 @@ internal static class TipTriggers
     public const string CommandViewOpened = "commandViewOpened";
 
     /// <summary>The ship editor opened on a ship.</summary>
+    public const string WorkshopOpened="workshopOpened";
     public const string EditorOpened = "editorOpened";
 
     /// <summary>The map's sector card was pinned on the player's own sector, where Scan sector is.</summary>
@@ -66,7 +67,7 @@ internal static class TipTriggers
     public const string LaserNoPower = "laserNoPower";
 
     /// <summary>Every trigger, for validation.</summary>
-    public static readonly string[] All = [MapOpened, CommandViewOpened, EditorOpened, ScanAvailable, UnchartedSector, ShieldOffline, EnergyLow, DroneEditHint, InterfaceOpened, GasScannerReady, AsteroidScannerReady, LocatorReady, ActionGroupReady, LaserOverheated, LaserNoPower];
+    public static readonly string[] All = [WorkshopOpened, MapOpened, CommandViewOpened, EditorOpened, ScanAvailable, UnchartedSector, ShieldOffline, EnergyLow, DroneEditHint, InterfaceOpened, GasScannerReady, AsteroidScannerReady, LocatorReady, ActionGroupReady, LaserOverheated, LaserNoPower];
 }
 
 /// <summary>What a tip is placed against: the screen, a panel the editor or flight view draws, or a point.</summary>

@@ -1,5 +1,18 @@
 {
   "actions": {
+    "WorkshopPitchUp": ["Key:W"],
+    "WorkshopPitchDown": ["Key:S"],
+    "WorkshopYawLeft": ["Key:A"],
+    "WorkshopYawRight": ["Key:D"],
+    "WorkshopRollLeft": ["Key:Q"],
+    "WorkshopRollRight": ["Key:E"],
+    "WorkshopReset": ["Key:Space"],
+    "WorkshopSnap": ["Key:C"],
+    "WorkshopCount": ["Key:X"],
+    "WorkshopMode": ["Key:R"],
+    "WorkshopFace": ["Key:G"],
+    "WorkshopFrame": ["Key:F"],
+    "WorkshopDelete": ["Key:Delete"],
     "ToggleControls": ["Key:F1"],
     "ReleasePointer": ["Key:LeftShift", "Key:RightShift"],
     "Pause": ["Key:Escape", "Pad:Start"],

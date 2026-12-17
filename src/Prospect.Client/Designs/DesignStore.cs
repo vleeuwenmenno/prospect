@@ -159,10 +159,15 @@ internal sealed class DesignStore
             return new DesignSaveResult(DesignSaveStatus.Invalid, "The draft cannot be saved: " + Trimmed(e.Message));
         }
 
+        return WriteFile(_root, path, bytes, overwrite);
+    }
+
+    internal static DesignSaveResult WriteFile(string root, string path, byte[] bytes, bool overwrite)
+    {
         var temp = path + TempMark + Guid.NewGuid().ToString("N");
         try
         {
-            Directory.CreateDirectory(_root);
+            Directory.CreateDirectory(root);
             if (!overwrite && File.Exists(path))
                 return new DesignSaveResult(DesignSaveStatus.Exists, "");
             using (var file = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
@@ -171,7 +176,7 @@ internal sealed class DesignStore
                 file.Flush(true);
             }
 
-            File.Move(temp, path, overwrite: true);
+            File.Move(temp, path, overwrite);
             return new DesignSaveResult(DesignSaveStatus.Saved, "");
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or NotSupportedException or System.Security.SecurityException)
@@ -187,23 +192,7 @@ internal sealed class DesignStore
     /// </summary>
     public DesignEntry[] List()
     {
-        if (!Directory.Exists(_root))
-            return [];
-        var files = new List<string>();
-        try
-        {
-            foreach (var path in Directory.EnumerateFiles(_root, "*" + Extension, new EnumerationOptions { IgnoreInaccessible = true, RecurseSubdirectories = false }))
-                if (path.EndsWith(Extension, StringComparison.OrdinalIgnoreCase))
-                    files.Add(path);
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-        {
-            return [];
-        }
-
-        files.Sort(StringComparer.OrdinalIgnoreCase);
-        if (files.Count > MaxListed)
-            files.RemoveRange(MaxListed, files.Count - MaxListed);
+        var files = Files(_root);
         var entries = new DesignEntry[files.Count];
         for (var i = 0; i < entries.Length; i++)
         {
@@ -235,8 +224,42 @@ internal sealed class DesignStore
     /// <summary>Whether a design of this name has a file already; for tests and the capture hook, since the save asks for itself.</summary>
     public bool Exists(string name) => FileStem(name) is { Length: > 0 } stem && File.Exists(PathOf(stem));
 
+    internal static List<string> Files(string root)
+    {
+        if (!Directory.Exists(root))
+            return [];
+        var files = new List<string>();
+        try
+        {
+            foreach (var path in Directory.EnumerateFiles(root, "*" + Extension, new EnumerationOptions { IgnoreInaccessible = true, RecurseSubdirectories = false }))
+                if (path.EndsWith(Extension, StringComparison.OrdinalIgnoreCase))
+                    files.Add(path);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return [];
+        }
+
+        files.Sort(StringComparer.OrdinalIgnoreCase);
+        if (files.Count > MaxListed)
+            files.RemoveRange(MaxListed, files.Count - MaxListed);
+        return files;
+    }
+
     // The file as a design, or null with the reason. Never throws for anything a file can contain.
     private BoxDesign? ReadFile(string path, out string problem)
+    {
+        var bytes = ReadBytes(path, out problem);
+        if (bytes == null) return null;
+        try { return BoxDesign.Read(bytes, _content.Blocks, Path.GetFileName(path)); }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            problem = "This file is not a design this version can read.";
+            return null;
+        }
+    }
+
+    internal static byte[]? ReadBytes(string path, out string problem)
     {
         problem = "";
         try
@@ -257,7 +280,7 @@ internal sealed class DesignStore
             using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
             var bytes = new byte[(int)Math.Min(stream.Length, MaxFileBytes + 1L)];
             stream.ReadExactly(bytes);
-            return BoxDesign.Read(bytes, _content.Blocks, Path.GetFileName(path));
+            return bytes;
         }
         catch (Exception e) when (e is not OutOfMemoryException)
         {
@@ -267,14 +290,14 @@ internal sealed class DesignStore
     }
 
     // A name longer than a ship's, or with a control character, is not saved: the file would not load as a ship name.
-    private static bool NameProblems(string name)
+    internal static bool NameProblems(string name)
     {
         ShipName probe = default;
         return !probe.Set(name);
     }
 
     // What a list or a notice shows of a stored name: control characters out, cut to a readable length.
-    private static string Shown(string name)
+    internal static string Shown(string name)
     {
         var text = new StringBuilder();
         var count = 0;

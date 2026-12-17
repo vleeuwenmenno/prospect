@@ -87,6 +87,8 @@ internal sealed class UiContext : IDisposable, IInterfacePointer
     /// <summary>True while a text field has keyboard focus, so game key bindings must not fire.</summary>
     public bool WantsTextInput => ImGui.GetIO().WantTextInput;
 
+    internal void SetPanelScale(float scale) => ImGui.GetStyle().FontScaleMain = Scale = scale;
+
     public void SetUserScale(float scale) => _userScale = scale;
 
     /// <summary>Hands the pointer to flight controls or back to the interface.</summary>

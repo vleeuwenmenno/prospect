@@ -70,7 +70,7 @@ internal sealed unsafe class ShipPartRenderer : IDisposable
     }
 
     internal bool Draw(ReadOnlySpan<ShipPartDraw> parts, Double3 origin, Quaternion turn, Double3 camera,
-        int selected = -1, int hovered = -1, bool ghost = false, bool refused = false)
+        int selected = -1, int hovered = -1, bool ghost = false, bool refused = false, ReadOnlySpan<bool> selection = default, float[]? loose = null)
     {
         var at = origin.RelativeTo(camera);
         bool complete = true;
@@ -84,18 +84,18 @@ internal sealed unsafe class ShipPartRenderer : IDisposable
                 slot = _cache.Nearest(part.Part);
                 if (slot < 0) continue;
             }
-            var color = ghost ? (refused ? _look.Refused : _look.Ghost) : selected == i ? _look.Selected : hovered == i ? _look.Hovered : null;
+            var color = loose != null ? loose : ghost ? (refused ? _look.Refused : _look.Ghost) : selected == i || (!selection.IsEmpty && selection[i]) ? _look.Selected : hovered == i ? _look.Hovered : null;
             var tint = color is null ? new Vector3(.5f) : new Vector3(color) * _look.TintGain;
-            complete &= Add(slot, at + Vector3.Transform(part.Position, turn), turn * part.Rotation, tint);
+            complete &= Add(slot, at + Vector3.Transform(part.Position, turn), turn * part.Rotation, tint, loose != null);
         }
         return complete;
     }
 
-    private bool Add(int slot, Vector3 position, Quaternion turn, Vector3 tint)
+    private bool Add(int slot, Vector3 position, Quaternion turn, Vector3 tint, bool loose)
     {
         if (_count >= Limit) return false;
         _ends[slot]++;
-        _pending[_count] = WorldView.MeshTransform(position, turn, Vector3.One, tint, WorldView.Material(false, -1), 1);
+        _pending[_count] = WorldView.MeshTransform(position, turn, Vector3.One, tint, loose ? 1.25f : WorldView.Material(false, -1), 1);
         _slots[_count++] = slot;
         return true;
     }
