@@ -48,7 +48,7 @@ internal sealed partial class ScreenHost
                 }
                 if (snapshot.OwnHull < 0 || snapshot.Galaxy is null)
                     break;
-                if (_app.World.Workshop is {Shown:true} workshop)
+                if (_app.World.Workshop is { Shown: true } workshop)
                 {
                     DrawWorkshop(workshop);
                     break;
@@ -322,8 +322,8 @@ internal sealed partial class ScreenHost
 
         if (Kit.MenuItem("Resume"u8, 360))
             _sessionMenuOpen = false;
-        if (_app.Session is {IsLocal:true} && snapshot.Visibility==ServerVisibility.Private && !_app.World.Editor.Shown &&
-            Kit.MenuItem("Part workshop"u8,360)) OpenWorkshop();
+        if (_app.Session is { IsLocal: true } && snapshot.Visibility == ServerVisibility.Private && !_app.World.Editor.Shown &&
+            Kit.MenuItem("Part workshop"u8, 360)) OpenWorkshop();
         if (Kit.MenuItem("World Settings"u8, 360))
             OpenWorldSettings(snapshot);
         if (Kit.MenuItem("Settings"u8, 360))

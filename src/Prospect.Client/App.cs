@@ -1127,10 +1127,10 @@ internal sealed class App : IDisposable
             if (_window.ShouldClose)
             {
                 _window.ShouldClose = false;
-                if (World.Workshop is {Shown:true,Dirty:true} workshop)
+                if (World.Workshop is { Shown: true, Dirty: true } workshop)
                 {
-                    workshop.Quit=true;
-                    workshop.Dialog=WorkshopDialog.Leave;
+                    workshop.Quit = true;
+                    workshop.Dialog = WorkshopDialog.Leave;
                 }
                 else if (ScreenHost.CloseAsksFirst(World.Editor))
                     _screens.ExpectQuitOnDiscard();
@@ -1233,7 +1233,7 @@ internal sealed class App : IDisposable
                 && !Actions.Pressed(Devices, InputAction.ShipInfo, true);
 
             if (World.BuildingParts)
-                worldInput=inSpace && focused && !_ui.WantsTextInput && !Actions.Pressed(Devices,InputAction.Pause,true);
+                worldInput = inSpace && focused && !_ui.WantsTextInput && !Actions.Pressed(Devices, InputAction.Pause, true);
             if (inSpace)
             {
                 // Pixels for the GPU; the window size is the pointer's and the interface's space (points on Retina).
@@ -1596,7 +1596,7 @@ internal sealed class App : IDisposable
             _viewOpened = true;
             if (_options.MapCell is { } mapCell && view != "galaxy")
                 _screens.SetMapCell(mapCell);
-            if(Devices.Muted && view.StartsWith("part-edit",StringComparison.Ordinal))
+            if (Devices.Muted && view.StartsWith("part-edit", StringComparison.Ordinal))
                 _screens.OpenWorkshop(view);
             else if (Devices.Muted && view is "exhaust-shield" or "exhaust-shield-cold")
             {
@@ -2183,7 +2183,7 @@ internal sealed class App : IDisposable
 
         // Editor fixtures fill cargo through 2.2 s and resize at 2 s; their worker rebuilds must settle
         // before steady-state allocation is measured.
-        var warmup = _options.OpenView?.StartsWith("edit", StringComparison.Ordinal) == true ? 4f : BenchWarmupSeconds;
+        var warmup = _options.OpenView == "part-edit-full" || _options.OpenView?.StartsWith("edit", StringComparison.Ordinal) == true ? 4f : BenchWarmupSeconds;
         if (_sinceSplash < warmup)
             return;
 

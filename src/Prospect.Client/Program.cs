@@ -711,8 +711,8 @@ internal static class Program
             }
         }
 
-        if(options.OpenView?.StartsWith("part-edit",StringComparison.Ordinal)==true &&
-            (!options.StartLocalGame || options.JoinHost!=null || options.Hosting.Visibility!=ServerVisibility.Private || (options.CapturePath==null && options.BenchSeconds<=0)))
+        if (options.OpenView?.StartsWith("part-edit", StringComparison.Ordinal) == true &&
+            (!options.StartLocalGame && options.BenchSeconds <= 0 || options.JoinHost != null || options.Hosting.Visibility != ServerVisibility.Private || (options.CapturePath == null && options.BenchSeconds <= 0)))
             return Fail("Part workshop samples require a private local capture or benchmark.");
         if (options.OpenView == "rock-interior" && options.CapturePath is null)
             return Fail("--open rock-interior works only with --capture.");

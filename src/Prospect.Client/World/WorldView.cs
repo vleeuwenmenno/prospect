@@ -492,10 +492,10 @@ internal sealed partial class WorldView
 
     internal PartWorkshop OpenWorkshop()
     {
-        var w=Workshop??=new();
-        _scene?.PrepareShipParts(_jobs,w.Catalog,ShipPartLook.Current);
-        w.Shown=true;
-        w.Camera.Frame=true;
+        var w = Workshop ??= new();
+        _scene?.PrepareShipParts(_jobs, w.Catalog, ShipPartLook.Current);
+        w.Shown = true;
+        w.Camera.Frame = true;
         SetMode(ViewMode.Pilot);
         return w;
     }
@@ -518,7 +518,7 @@ internal sealed partial class WorldView
     /// The same holds for a press on a row of the editor's context menu: a surface over the world would close the
     /// menu, and the row, which acts when the button is let go, would never see its release.
     /// </summary>
-    public bool HoldsInterfacePress => Workshop is {Shown:true,CardDrag:true} || Editor.Carry == EditorCarry.Part || Editor.Menu.Pressing;
+    public bool HoldsInterfacePress => Workshop is { Shown: true, CardDrag: true } || Editor.Carry == EditorCarry.Part || Editor.Menu.Pressing;
 
     /// <summary>The point the editor's camera orbits, in the hull's own frame, and its distance from it, in metres.</summary>
     public Vector3 EditorFocus => _editPan;
@@ -1256,14 +1256,14 @@ internal sealed partial class WorldView
 
         bridge.Submit(controls);
         UpdateJump(dt);
-        if(Workshop is {Shown:true} w)
+        if (Workshop is { Shown: true } w)
         {
-            _tanHalfFov=MathF.Tan(CommandFov/2);
-            w.Update(this,_devices,_actions,inputEnabled,pointerOverUi,_tanHalfFov,_screen,dt);
-            CameraPosition=OwnDrawnPosition+w.Camera.Position;
-            _right=w.Camera.Right;
-            _up=w.Camera.Up;
-            _forward=w.Camera.Forward;
+            _tanHalfFov = MathF.Tan(CommandFov / 2);
+            w.Update(this, _devices, _actions, inputEnabled, pointerOverUi, _tanHalfFov, _screen, dt);
+            CameraPosition = OwnDrawnPosition + w.Camera.Position;
+            _right = w.Camera.Right;
+            _up = w.Camera.Up;
+            _forward = w.Camera.Forward;
         }
         else UpdateCamera(dt);
         if (_devices.Muted && GasView is { } gasView && gasView is not ("pilot" or "pilot-absent"))
@@ -1509,7 +1509,7 @@ internal sealed partial class WorldView
         }
 
         DrawPartShowcase(camera);
-        if (BuildingParts) Workshop!.Draw(_scene.ShipParts!,OwnDrawnPosition,camera);
+        if (BuildingParts) Workshop!.Draw(_scene.ShipParts!, OwnDrawnPosition, camera);
 
         if (ExhaustRock is { } capture)
         {

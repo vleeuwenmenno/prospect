@@ -308,9 +308,9 @@ public sealed partial class PartDraft
     /// <summary>The joint of an attached part, including its slide, in command space for editor handles.</summary>
     public PartFreeNode JointOf(int index)
     {
-        var part=Tree.Parts[index];
-        var parent=Tree.Resolved[part.Parent];
-        var node=parent.Node(parent.Definition.Index(part.Join.On));
-        return new(part.Parent,node,Tree.Poses[part.Parent].Compose(node.Frame(part.Join.U,part.Join.V)));
+        var part = Tree.Parts[index];
+        var parent = Tree.Resolved[part.Parent];
+        var node = parent.Node(parent.Definition.Index(part.Join.On));
+        return new(part.Parent, node, Tree.Poses[part.Parent].Compose(node.Frame(part.Join.U, part.Join.V)));
     }
 }

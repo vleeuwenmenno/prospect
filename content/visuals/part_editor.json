@@ -4,7 +4,7 @@
   "snapPixels": 24, "dragPixels": 5, "ringPixels": 62, "handlePixels": 9,
   "turn": 15, "fine": 5, "stepPixels": 30, "slideMm": 5,
   "paletteWidth": 246, "statsWidth": 214, "barHeight": 90, "cardHeight": 62,
-  "looseTint": [0.27, 0.75, 1.0],
+  "markScale": 0.6, "looseTint": [0.27, 0.75, 1.0],
   "groups": [
     {"title":"All parts","icon":"grid","roles":[]},
     {"title":"Structure","icon":"cube","roles":["cockpit","fuselage","truss","adapter","tailCap","serviceBay"]},

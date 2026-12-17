@@ -21,7 +21,7 @@ internal static class TipTriggers
     public const string CommandViewOpened = "commandViewOpened";
 
     /// <summary>The ship editor opened on a ship.</summary>
-    public const string WorkshopOpened="workshopOpened";
+    public const string WorkshopOpened = "workshopOpened";
     public const string EditorOpened = "editorOpened";
 
     /// <summary>The map's sector card was pinned on the player's own sector, where Scan sector is.</summary>
