@@ -56,6 +56,7 @@ public sealed class PartDraftTests
         Assert.Equal(4, d.Tree.Poses[2].Origin.Z);
         Assert.Equal(9, d.Dry.Mass, 10);
         Assert.Equal(new PartMassSums(d.Tree).Refresh([7]), d.Dry);
+        Assert.Equal(["iron", "nickel"], d.Ores.Keys);
         Assert.Equal(7.2, d.Ores["iron"], 9);
         Assert.Equal(5, d.Bounds.Max.Z, 4);
         Assert.True(d.Bounds.Max.X > 1.4f);
@@ -474,7 +475,7 @@ public sealed class PartDraftTests
             File.AppendAllText(path, $"{count} parts, {copies} copies: {us:F2} us/frame, {probe.Bytes} bytes\n");
     }
 
-    private static JsonObject RingNode(int i, int count)
+    private static JsonObject RingNode(int i, int count, int radius = 5000)
     {
         var a = i * Math.Tau / count;
         return new()
@@ -484,8 +485,8 @@ public sealed class PartDraftTests
             ["size"] = "S",
             ["at"] = new JsonObject
             {
-                ["x"] = (int)Math.Round(5000 * Math.Cos(a)),
-                ["y"] = (int)Math.Round(5000 * Math.Sin(a)),
+                ["x"] = (int)Math.Round(radius * Math.Cos(a)),
+                ["y"] = (int)Math.Round(radius * Math.Sin(a)),
                 ["z"] = 1000
             }
         };
@@ -571,5 +572,257 @@ public sealed class PartDraftTests
         Done(d.Drop(snap.Parent, snap.Join));
         Assert.Equal(5, d.Count);
         Assert.Equal(new Double3(-3, 0, 2), d.Tree.Poses[4].Origin);
+    }
+
+    private static JsonObject Socket(string name, int x, int y, int z) => new()
+    {
+        ["id"] = name,
+        ["kind"] = "stack",
+        ["size"] = "S",
+        ["at"] = new JsonObject { ["x"] = x, ["y"] = y, ["z"] = z }
+    };
+
+    private static JsonNode Arms(int count, int radius = 5000)
+    {
+        var data = JsonNode.Parse(Fixture)!;
+        var nodes = Parts(data)[0]!["nodes"]!.AsArray();
+        for (int i = 0; i < count; i++) nodes.Add(RingNode(i, count, radius));
+        var tube = Parts(data)[4]!;
+        var sides = tube["nodes"]!.AsArray();
+        sides.Add(Socket("east", 2000, 0, 1000));
+        sides.Add(Socket("west", -2000, 0, 1000));
+        sides.Add(Socket("north", 0, 2000, 1000));
+        sides.Add(Socket("south", 0, -2000, 1000));
+        foreach (string axis in new[] { "x", "y" })
+        {
+            tube["boxes"]![0]!["min"]![axis] = -100;
+            tube["boxes"]![0]!["max"]![axis] = 100;
+        }
+        return data;
+    }
+
+    private static readonly PartAttachment First = new("n0", "nose");
+
+    private static void PlaceRing(PartDraft d, int count)
+    {
+        Done(d.Attach(0, First, "tube", "S", 1));
+        int arm = d.Placed;
+        Done(d.Attach(arm, Tail, "tube", "S", 1));
+        Done(d.Grab(arm));
+        Done(d.SetSymmetry(new(Radial: count)));
+        Done(d.Drop(0, First));
+        Assert.Equal(0, d.Skipped);
+    }
+
+    /// <summary>Millimetre rounding on a diagonal can exceed half a millimetre along a rotated tangent.</summary>
+    [Theory]
+    [InlineData(3, 5001)]
+    [InlineData(6, 5001)]
+    [InlineData(8, 5000)]
+    public void DiagonalNodes(int count, int radius)
+    {
+        var d = Draft(PartCatalog.Load(Arms(count, radius).ToJsonString()));
+        PlaceRing(d, count);
+        Done(d.Rotate(2, new(Z: 30)));
+        Assert.Equal(0, d.Skipped);
+        Assert.Equal(1 + 2 * count, d.Count);
+    }
+
+    /// <summary>Returning to the original symmetry also restores the axis above the parent.</summary>
+    [Fact]
+    public void RestoreAxis()
+    {
+        var d = Draft(PartCatalog.Load(Arms(2).ToJsonString()));
+        PlaceRing(d, 2);
+        Done(d.Grab(2));
+        Done(d.SetSymmetry(default));
+        Done(d.SetSymmetry(new(Radial: 2)));
+        Done(d.Check(1, Tail).Result);
+        Assert.Equal(2, d.GhostCount);
+        Assert.Equal(PartEdit.Unchanged, d.Drop(1, Tail));
+    }
+
+    /// <summary>The shorter of two linked tubes rules out a variant that only fits the longer one.</summary>
+    [Fact]
+    public void ShortPeer()
+    {
+        var data = Arms(2);
+        var longer = Parts(data)[4]!.DeepClone();
+        longer["id"] = "longTube";
+        longer["variant"] = "long";
+        longer["length"]!["minSteps"] = 4;
+        Parts(data).Add(longer);
+        Parts(data)[0]!["nodes"]!.AsArray().Add(Socket("block", -5000, 0, 4000));
+        var d = Draft(PartCatalog.Load(data.ToJsonString()));
+        Done(d.Attach(0, new("block", "nose"), "tube", "S", 1));
+        Done(d.Attach(0, First, "tube", "S", 2, PartSymmetry.Mirror()));
+        Done(d.Resize(d.Placed, 5));
+        Assert.Equal(1, d.Skipped);
+        Done(d.Delete(1));
+        Done(d.Grab(1));
+        Assert.Equal(PartEdit.BadLength, d.ReplaceHeld("longTube"));
+    }
+
+    private static int On(PartDraft d, string name) => Enumerable.Range(1, d.Count - 1).First(i => d.Tree.Parts[i].Join.On == name);
+
+    /// <summary>Rebuilding a missing arm does not duplicate the ordinal of its former child.</summary>
+    [Fact]
+    public void MissingArm()
+    {
+        var d = Draft(PartCatalog.Load(Arms(4).ToJsonString()));
+        PlaceRing(d, 4);
+        Done(d.Grab(2));
+        Done(d.Park());
+        Done(d.Delete(1));
+        Done(d.Attach(0, new("n1", "nose"), "tube", "S", 1));
+        Done(d.Attach(0, First, "tube", "S", 1, new(Radial: 4)));
+        Done(d.TakeLoose(0));
+        Done(d.Drop(On(d, "n0"), Tail));
+        Assert.Equal(0, d.Skipped);
+        Done(d.Grab(On(d, "n1")));
+        Done(d.Drop(0, Tail));
+        Done(d.Grab(On(d, "n0")));
+        Done(d.Drop(0, First));
+        foreach (var group in d.Links.ToArray().Where(l => l.Group != 0).GroupBy(l => l.Group))
+            Assert.Equal(group.Count(), group.Select(l => l.Ordinal).Distinct().Count());
+    }
+
+    /// <summary>Cutting a ring in half ends its link across the cut, even when each half has two members.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SplitRing(bool replace)
+    {
+        var data = Arms(4);
+        var closed = Parts(data)[4]!.DeepClone();
+        closed["id"] = "closed";
+        closed["variant"] = "closed";
+        while (closed["nodes"]!.AsArray().Count > 2) closed["nodes"]!.AsArray().RemoveAt(2);
+        Parts(data).Add(closed);
+        var d = Draft(PartCatalog.Load(data.ToJsonString()));
+        Done(d.Attach(0, Tail, "tube", "S", 1));
+        Done(d.Attach(1, new("east", "nose"), "tube", "S", 1));
+        Done(d.Attach(1, new("west", "nose"), "tube", "S", 1));
+        PlaceRing(d, 4);
+        Done(d.Grab(On(d, "n0") + 1));
+        Done(d.Drop(On(d, "east"), new("north", "nose")));
+        Assert.Equal(0, d.Skipped);
+        if (replace) Done(d.Replace(d.Tree.Parts[On(d, "east")].Parent, "closed"));
+        else
+        {
+            Done(d.Grab(On(d, "east")));
+            Done(d.Park());
+        }
+        Assert.Equal(replace ? 2 : 1, d.LooseCount);
+        for (int i = 0; i < d.LooseCount; i++)
+            Assert.All(d.LooseLinks(i, 0).ToArray(), l => Assert.Equal(0, l.Group));
+    }
+
+    /// <summary>A ring moved onto a single parent turns about that parent in every copy.</summary>
+    [Fact]
+    public void InnerAxis()
+    {
+        var d = Draft(PartCatalog.Load(Arms(2).ToJsonString()));
+        PlaceRing(d, 2);
+        Done(d.Attach(0, Tail, "tube", "S", 1));
+        Done(d.Grab(2));
+        Done(d.Drop(d.Count - 1, new("north", "nose")));
+        Assert.Equal(0, d.Skipped);
+        Done(d.Delete(1));
+        Done(d.Grab(1));
+        Done(d.SetSymmetry(new(Radial: 2)));
+        Done(d.Drop(0, First));
+        int north = On(d, "north");
+        Assert.Equal(1, d.Links[north].Up);
+        Assert.Equal(2, d.Symmetry(north).Radial);
+        Done(d.Rotate(north, new(Z: 90)));
+        Assert.Equal(0, d.Skipped);
+    }
+
+    /// <summary>Quarter turns carry the mirror plane inside a branch with them.</summary>
+    [Fact]
+    public void InnerPlane()
+    {
+        var d = Draft(PartCatalog.Load(Arms(4).ToJsonString()));
+        Done(d.Attach(0, First, "tube", "S", 1));
+        Done(d.Attach(1, new("north", "nose"), "tube", "S", 1, PartSymmetry.Mirror(MirrorAxes.Y)));
+        Done(d.Grab(1));
+        Done(d.SetSymmetry(new(Radial: 4)));
+        Done(d.Drop(0, First));
+        int child = On(d, "n1") + 1;
+        Assert.Equal(PartSymmetry.Mirror(), d.Symmetry(child));
+        Done(d.Rotate(child, new(Z: 90)));
+        Assert.Equal(0, d.Skipped);
+    }
+
+    /// <summary>A blocked peer can leave another peer without a free joint on the next pass.</summary>
+    [Fact]
+    public void BlockedSlide()
+    {
+        var data = Arms(2);
+        var nodes = Parts(data)[0]!["nodes"]!.AsArray();
+        var pad = Socket("pad", 0, 0, 1000);
+        pad["kind"] = "surface";
+        pad["halfU"] = 900;
+        pad["halfV"] = 900;
+        nodes.Add(pad);
+        nodes.Add(Socket("block", 0, -500, 2500));
+        Parts(data)[4]!["nodes"]![0]!["onSurface"] = true;
+        var d = Draft(PartCatalog.Load(data.ToJsonString()));
+        Done(d.Attach(0, new("block", "nose"), "tube", "S", 1));
+        Done(d.Attach(0, new("pad", "nose", U: 500), "tube", "S", 1, new(Radial: 4)));
+        int At(int u) => Enumerable.Range(1, d.Count - 1).First(i => d.Tree.Parts[i].Join.U == u);
+        Done(d.Attach(At(-500), Tail, "tube", "S", 1));
+        Done(d.BeginAdjust(At(500)));
+        Assert.Equal(PartEdit.Taken, d.Adjust(u: 0, v: 500));
+    }
+
+    /// <summary>The largest authored pad still accepts a mirror near its centre.</summary>
+    [Fact]
+    public void WidePad()
+    {
+        var data = JsonNode.Parse(Fixture)!;
+        var pad = Parts(data)[0]!["nodes"]![1]!;
+        pad["halfU"] = int.MaxValue;
+        pad["halfV"] = int.MaxValue;
+        var d = Draft(PartCatalog.Load(data.ToJsonString()));
+        Done(d.Hold("cell", "S"));
+        Done(d.SetSymmetry(PartSymmetry.Mirror()));
+        Done(d.Check(0, Deck with { U = 200 }).Result);
+        Assert.Equal(PartEdit.Collides, d.GhostResult(1));
+        Done(d.Drop(0, Deck with { U = 1200 }));
+        Assert.Equal((3, 0), (d.Count, d.Skipped));
+    }
+
+    /// <summary>Opposite faces of the command part can mirror through its XY plane.</summary>
+    [Fact]
+    public void ForeAndAft()
+    {
+        var data = Arms(2);
+        var fore = Socket("fore", 5000, 0, -1000);
+        fore["angles"] = new JsonObject { ["y"] = 180 };
+        Parts(data)[0]!["nodes"]!.AsArray().Add(fore);
+        var d = Draft(PartCatalog.Load(data.ToJsonString()));
+        var mode = PartSymmetry.Mirror(MirrorAxes.Z);
+        Done(d.Attach(0, First, "tube", "S", 1, mode));
+        Assert.Equal(mode, d.Symmetry(On(d, "fore")));
+        Done(d.Rotate(d.Placed, new(Z: 30)));
+        Assert.Equal(0, d.Skipped);
+        Assert.Equal(mode, d.Symmetry(On(d, "fore")));
+    }
+
+    /// <summary>The parked arms and their children still share the original axis.</summary>
+    [Fact]
+    public void ParkRing()
+    {
+        var d = Draft(PartCatalog.Load(Arms(4).ToJsonString()));
+        PlaceRing(d, 4);
+        Done(d.Grab(1));
+        Done(d.Park());
+        Done(d.TakeLoose(0));
+        Done(d.Drop(0, First));
+        Done(d.Grab(2));
+        Assert.Equal(5, d.Count);
+        Assert.Equal(4, d.GhostCount);
     }
 }

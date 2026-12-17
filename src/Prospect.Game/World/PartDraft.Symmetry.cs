@@ -73,10 +73,15 @@ public sealed partial class PartDraft
     {
         join = default;
         if (!Near(frame.Z, joint.Z)) return false;
-        var uv = Local(frame, joint.Origin - frame.Origin);
-        if (Math.Abs(uv.X * 1000) > node.HalfU + 1 || Math.Abs(uv.Y * 1000) > node.HalfV + 1) return false;
-        int u = (int)Math.Round(uv.X * 1000), v = (int)Math.Round(uv.Y * 1000);
-        if (u < -node.HalfU || u > node.HalfU || v < -node.HalfV || v > node.HalfV) return false;
+        // Test the nearest legal point once in ship space. Rounding error along a rotated tangent can
+        // exceed half a millimetre even at a fixed socket.
+        int u = 0, v = 0;
+        if (node.Kind == PartJoin.Surface)
+        {
+            var uv = Local(frame, joint.Origin - frame.Origin);
+            u = (int)Math.Clamp(Math.Round(uv.X * 1000), -node.HalfU, node.HalfU);
+            v = (int)Math.Clamp(Math.Round(uv.Y * 1000), -node.HalfV, node.HalfV);
+        }
         var at = frame with { Origin = frame.Point(new(u / 1000d, v / 1000d, 0)) };
         if (!SamePoint(at.Origin, joint.Origin)) return false;
         PartAngles angles = default;
@@ -121,17 +126,95 @@ public sealed partial class PartDraft
         return new(Catalog, parts, source.Links);
     }
 
-    // A group needs two members, none of them in the branch of another. Anything else is no group.
-    private static Link[] Settle(int[] parents, Link[] links)
+    private Revision Settled(Revision revision) => revision with
+    {
+        Links = Settle(Array.ConvertAll(revision.Tree.Parts.ToArray(), p => p.Parent), revision.Links, revision.Tree.Poses)
+    };
+
+    // A link describes the finished geometry. Moving a parent, leaving a blocked peer behind or cutting
+    // a branch can invalidate it even if the members themselves were never edited.
+    private Link[] Settle(int[] parents, Link[] links, ReadOnlySpan<PartPose> poses, PartPose? parkedAxis = null)
     {
         var result = (Link[])links.Clone();
-        for (int i = 0; i < links.Length; i++)
-            for (int up = parents[i]; up >= 0 && links[i].Group != 0; up = parents[up])
-                if (links[up].Group == links[i].Group) result[i] = new(links[i].Id);
-        var count = result.CountBy(l => l.Group).ToDictionary();
-        for (int i = 0; i < links.Length; i++)
-            if (result[i].Group != 0 && count[result[i].Group] < 2) result[i] = new(links[i].Id);
-        return result.AsSpan().SequenceEqual(links) ? links : result;
+        foreach (var group in Enumerable.Range(0, links.Length).Where(i => links[i].Group != 0).GroupBy(i => links[i].Group))
+        {
+            int[] members = group.ToArray();
+            var first = links[members[0]];
+            bool valid = members.Length >= 2 && members.All(i => links[i].Mode == first.Mode &&
+                links[i].Up == first.Up && (uint)links[i].Ordinal < first.Mode.Count) &&
+                members.DistinctBy(i => links[i].Ordinal).Count() == members.Length;
+            foreach (int i in members)
+                for (int up = parents[i]; up >= 0; up = parents[up])
+                    if (links[up].Group == first.Group) valid = false;
+
+            var mode = first.Mode;
+            int height = first.Up;
+            if (valid && mode.Radial == 0)
+            {
+                // A quarter turn can exchange command planes. An oblique plane has no editor setting.
+                foreach (var plane in new[] { MirrorAxes.X, MirrorAxes.Y, MirrorAxes.Z })
+                {
+                    mode = PartSymmetry.Mirror(plane);
+                    valid = Matches(members, links, poses, mode, default);
+                    if (valid) break;
+                }
+            }
+            else if (valid)
+            {
+                // Prefer the nearest shared axis. A parked assembly may carry the axis it came off.
+                valid = false;
+                for (int step = 1; step <= height; step++)
+                {
+                    int axis = Above(members[0], step);
+                    if (axis < 0 && (parkedAxis == null || step != height || !SpansBranches(members))) continue;
+                    if (!members.All(i => Above(i, step) == axis)) continue;
+                    if (!Matches(members, links, poses, mode, axis < 0 ? parkedAxis.GetValueOrDefault() : poses[axis])) continue;
+                    height = step;
+                    valid = true;
+                    break;
+                }
+            }
+            // A parked group has its own identity, even when enough peers remain on the ship for a group there.
+            int id = parkedAxis != null ? ++_next : first.Group;
+            foreach (int i in members)
+                result[i] = valid ? links[i] with { Group = id, Mode = mode, Up = height } : new(links[i].Id);
+        }
+        return result;
+
+        // Only members on separate parked branches can turn about an axis outside those branches.
+        bool SpansBranches(int[] members)
+        {
+            int root = members[0], depth = 0;
+            while (parents[root] >= 0) { root = parents[root]; depth++; }
+            return members.All(i => Above(i, depth) is >= 0 and var r && parents[r] < 0) &&
+                members.Any(i => Above(i, depth) != root);
+        }
+
+        int Above(int i, int steps)
+        {
+            while (steps-- > 0 && i >= 0) i = parents[i];
+            return i;
+        }
+    }
+
+    // Any ordinal can have been the original. Its neighbours were rounded independently to millimetres.
+    private static bool Matches(int[] members, Link[] links, ReadOnlySpan<PartPose> poses, PartSymmetry mode, PartPose axis)
+    {
+        foreach (int i in members)
+        {
+            bool matches = true;
+            foreach (int j in members)
+            {
+                if (i == j) continue;
+                int ordinal = (links[j].Ordinal - links[i].Ordinal + mode.Count) % mode.Count;
+                var across = new Transform(mode, axis, ordinal).Pose(poses[i]);
+                if (SamePoint(across.Origin, poses[j].Origin) && Near(across.X, poses[j].X) && Near(across.Y, poses[j].Y)) continue;
+                matches = false;
+                break;
+            }
+            if (matches) return true;
+        }
+        return false;
     }
 
     // The links of every placed copy, in the plan's order. A moved group keeps its own. Where copies are made, each
@@ -156,8 +239,11 @@ public sealed partial class PartDraft
             return result;
         }
         int group = held.Regroups ? lead[0].Group : ++_next, start = held.Regroups ? lead[0].Ordinal : 0;
-        var inner = new bool[lead.Length];
-        if (copied) Inner(held.Own.Members[0], lead, inner, held.Regroups);
+        // Only links that still hold within this branch can be repeated inside each new copy.
+        // A link to another branch survives only when the original peers come along too.
+        var branch = held.Own.Members[0];
+        var inner = copied ? Settle(Array.ConvertAll(branch.Parts, p => p.Parent), lead, branch.Poses) : [];
+        if (copied && !held.Regroups) inner.CopyTo(lead, 0);
         lead[0] = new(lead[0].Id, group, held.Mode, start, held.Up);
         for (int i = 1; i < held.Planned; i++)
         {
@@ -174,7 +260,7 @@ public sealed partial class PartDraft
                     ref var link = ref lead[j];
                     if (link.Group == 0) link = new(link.Id, ++_next, held.Mode, start, held.Up + depth[j]);
                     links[j] = new(++_next);
-                    if (inner[j])
+                    if (inner[j].Group != 0)
                     {
                         if (!fresh.TryGetValue(link.Group, out int own)) fresh.Add(link.Group, own = ++_next);
                         // A reflection turns a ring the other way round.
@@ -190,32 +276,5 @@ public sealed partial class PartDraft
             result.Add(links);
         }
         return result;
-    }
-
-    // Which children belong to a group inside the branch. Unless peers move along, a link to a part elsewhere ends
-    // here, and so does a mirror pair whose plane is no longer between its halves: its members are then free to pair
-    // with the copy's, as they would have been placed one at a time.
-    private static void Inner(Branch branch, Link[] links, bool[] inner, bool regroups)
-    {
-        links[0] = new(links[0].Id);
-        for (int i = 1; i < links.Length; i++)
-        {
-            int group = links[i].Group;
-            if (group == 0 || inner[i]) continue;
-            int other = Array.FindIndex(links, i + 1, l => l.Group == group);
-            bool stands = other >= 0;
-            if (stands && !regroups && links[i].Mode.Plane != MirrorAxes.None)
-            {
-                var across = new Transform(links[i].Mode, default, 1).Pose(branch.Poses[i]);
-                var pose = branch.Poses[other];
-                stands = SamePoint(across.Origin, pose.Origin) && Near(across.X, pose.X) && Near(across.Y, pose.Y);
-            }
-            for (int j = i; j < links.Length; j++)
-            {
-                if (links[j].Group != group) continue;
-                if (stands) inner[j] = true;
-                else if (!regroups) links[j] = new(links[j].Id);
-            }
-        }
     }
 }

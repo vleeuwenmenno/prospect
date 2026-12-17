@@ -190,8 +190,8 @@ public static class PartRules
             return PartEdit.BadRotation;
         if (join.U < -node.HalfU || join.U > node.HalfU || join.V < -node.HalfV || join.V > node.HalfV)
             return PartEdit.Outside;
-        if (taken) return PartEdit.Taken;
-        return slot && join.Using != null ? PartEdit.WrongKind : Joins(node, child.Definition, face, layout);
+        var fit = slot && join.Using != null ? PartEdit.WrongKind : Joins(node, child.Definition, face, layout);
+        return fit == PartEdit.Done && taken ? PartEdit.Taken : fit;
     }
 
     internal static bool Within(ResolvedPart part, in PartPose pose, double limit)

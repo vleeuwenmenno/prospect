@@ -202,6 +202,15 @@ public sealed partial class PartDraft
         return Plan(lead.Pose != default ? lead : lead with { Joint = _previous.Pose, Pose = _previous.Pose });
     }
 
+    // Each joint takes the freedoms it has: a slot none, a stack the twist, a surface all three.
+    private PartAttachment Wanted(in PartNode node, int u, int v)
+    {
+        var held = _held!;
+        string? face = held.Own.Members[0].Face(node, held.Face, out _);
+        var angles = node.Kind == PartJoin.Slot ? default : node.Kind == PartJoin.Stack ? new(Z: held.Angles.Z) : held.Angles;
+        return new(node.Id, face, angles, u, v);
+    }
+
     // Interfaces that could never meet, as against a fitting joint that refuses this time.
     private static bool Alien(PartEdit result) => result is PartEdit.WrongKind or PartEdit.WrongClass or PartEdit.NeedsBay or PartEdit.UnknownNode;
 
@@ -270,10 +279,7 @@ public sealed partial class PartDraft
             bool nearer = cost < score || cost == score && along < depth;
             if (rank == 4 && !nearer) continue;
 
-            string? face = branch.Face(node, _held.Face, out _);
-            // Each joint takes the freedoms it has: a slot none, a stack the twist, a surface all three.
-            var angles = node.Kind == PartJoin.Slot ? default : node.Kind == PartJoin.Stack ? new(Z: _held.Angles.Z) : _held.Angles;
-            var candidate = site.Check(branch, target.Parent, new(node.Id, face, angles, u, v));
+            var candidate = site.Check(branch, target.Parent, Wanted(node, u, v));
             bool fits = candidate.Result == PartEdit.Done;
             int priority = Alien(candidate.Result) ? 1 : pointed || Seen(target, origin) ? fits ? 4 : 3 : fits ? 2 : 1;
             if (priority < rank || priority == rank && !nearer) continue;

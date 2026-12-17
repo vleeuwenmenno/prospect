@@ -132,7 +132,7 @@ public sealed class PartDraftLinkTests
         Assert.Equal(default, d.Symmetry(2));
     }
 
-    /// <summary>A pair moved onto the plane becomes one part. Nothing is parked inside it.</summary>
+    /// <summary>Only one member fits on the plane. Its peer stays in the workspace.</summary>
     [Fact]
     public void PairOntoThePlane()
     {
@@ -140,7 +140,8 @@ public sealed class PartDraftLinkTests
         Done(d.Attach(1, new("portFore", "base"), "thruster", "S", symmetry: PartSymmetry.Mirror()));
         Done(d.Grab(2));
         Done(d.Drop(0, new("top", "base")));
-        Assert.Equal((3, 0, 0), (d.Count, d.LooseCount, d.Skipped));
+        Assert.Equal((3, 1, 1), (d.Count, d.LooseCount, d.Skipped));
+        Assert.Equal(4, Total(d));
         Assert.Equal(default, d.Symmetry(Find(d, "top", 0)));
         Assert.True(d.Undo());
         Assert.Equal(4, d.Count);
@@ -155,7 +156,8 @@ public sealed class PartDraftLinkTests
         Done(d.Attach(1, port, "thruster", "S", symmetry: PartSymmetry.Mirror()));
         Done(d.Grab(2));
         Done(Place(d, 1, new("portAft", "base"), default));
-        Assert.Equal((3, 0, 0), (d.Count, d.LooseCount, d.Skipped));
+        Assert.Equal((3, 1, 1), (d.Count, d.LooseCount, d.Skipped));
+        Assert.Equal(4, Total(d));
         Assert.Equal(default, d.Symmetry(2));
 
         d = Pads();

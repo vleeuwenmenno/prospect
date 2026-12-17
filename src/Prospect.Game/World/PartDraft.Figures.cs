@@ -56,7 +56,7 @@ public sealed partial class PartDraft
                 max = Vector3.Max(max, box.Center + extent);
             }
             Bounds = (min, max);
-            Dictionary<string, double> ores = new(StringComparer.Ordinal);
+            SortedDictionary<string, double> ores = new(StringComparer.Ordinal);
             List<PartWarning> warnings = [];
             HashSet<FuelKind> fuels = [];
             bool engine = false, power = false;
