@@ -8,6 +8,9 @@ internal sealed partial class PartWorkshop
     private string? _sample;
     private int _bay;
     private Vector3 _benchTarget;
+
+    /// <summary>Part id whose card is held hovered by a scripted capture (<c>--open part-edit-hover</c>); null otherwise.</summary>
+    internal string? ScriptedHoverPart;
     private int Find(string id, string? on = null)
     {
         for (int i = 0; i < Draft.Count; i++) if (Draft.Tree.Parts[i].Type == id && (on == null || Draft.Tree.Parts[i].Join.On == on)) return i;
@@ -60,6 +63,7 @@ internal sealed partial class PartWorkshop
             case "part-edit-length": Select(Find("tank")); Tool = WorkshopTool.Length; break;
             case "part-edit-search": Search = "thr"; break;
             case "part-edit-load": Dialog = WorkshopDialog.Load; break;
+            case "part-edit-hover": ScriptedHoverPart = "engine"; break;
         }
     }
 

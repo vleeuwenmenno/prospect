@@ -8,6 +8,16 @@
   "dialogWidth": 360, "loadDialogHeight": 380, "smallDialogHeight": 232,
   "markScale": 0.6, "looseTint": [0.27, 0.75, 1.0],
   "feedbackSeconds": 2.5,
+  "preview": {
+    "cardPixels": 48, "cardAtlasPixels": 96,
+    "hoverPixels": 112, "hoverAtlasPixels": 224,
+    "maxAtlasPixels": 4096, "cellPadding": 2,
+    "supersample": 2,
+    "yaw": 58, "pitch": 25, "fov": 24, "margin": 0.08,
+    "lightYaw": 20, "lightPitch": 34,
+    "keyLight": 1.3, "fillLight": 0.11, "rimLight": 0.08,
+    "hoverDelaySeconds": 0.25, "hoverPanelWidth": 280, "hoverGap": 8
+  },
   "cards": {
     "cockpit": {"title":"Cockpit","description":"Command nose section","color":"B8A97C"},
     "adapter": {"title":"Adapter","description":"Joins S and M hull sections","color":"9D9A8E"},

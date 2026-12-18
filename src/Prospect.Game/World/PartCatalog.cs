@@ -72,6 +72,9 @@ public sealed record PartDefinition(string Id, string Role, string Variant, stri
     }
 
     internal ResolvedPart Resolve(int steps) => new(this, steps, checked((Length?.StepMm ?? 0) * steps));
+
+    /// <summary>Resolves this part at its default length (its minimum steps, or zero for a fixed-length part).</summary>
+    public ResolvedPart ResolveDefault() => Resolve(Length?.MinSteps ?? 0);
 }
 
 /// <summary>Validated geometry and figures evaluated from the same length, without temporary arrays.</summary>

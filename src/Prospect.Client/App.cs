@@ -486,6 +486,7 @@ internal sealed class App : IDisposable
     private readonly ScreenHost _screens;
     private readonly SceneRenderer _scene;
     private readonly Texture2D _galaxyImage;
+    private readonly Texture2D _partPreviewTexture;
     private long _lastFrameTimestamp;
     private bool _viewOpened;
     private bool _partsOpened;
@@ -648,6 +649,8 @@ internal sealed class App : IDisposable
 
         var galaxyJob = new GalaxyImageJob(Content.Galaxy.Shape);
         Jobs.Schedule(galaxyJob, 20);
+        var partPreviewJob = new PartPreviewJob();
+        Jobs.Schedule(partPreviewJob, 20);
         for (var shape = 0; shape <= (int)BlockShape.WedgeZMinusMinus; shape++)
         {
             var block = (BlockShape)shape;
@@ -710,6 +713,9 @@ internal sealed class App : IDisposable
         BrutalLogoRef = _ui.Register(BrutalLogo);
         _galaxyImage = Texture2D.FromRgba(_gpu, GalaxyImage.Size, GalaxyImage.Size, galaxyJob.Pixels);
         GalaxyImageRef = _ui.Register(_galaxyImage);
+        var partAtlas = partPreviewJob.Atlas!;
+        _partPreviewTexture = Texture2D.FromRgba(_gpu, partAtlas.Width, partAtlas.Height, partAtlas.Pixels);
+        PartPreviews = new PartPreviewSheet(partAtlas.Entries, _ui.Register(_partPreviewTexture));
 
         var shaders = new Dictionary<string, byte[]>();
         foreach (var job in shaderJobs)
@@ -795,6 +801,9 @@ internal sealed class App : IDisposable
 
     /// <summary>The galaxy seen from above, the backdrop of the galaxy map.</summary>
     public ImTextureRef GalaxyImageRef { get; }
+
+    /// <summary>The part workshop's rasterised thumbnail atlas, built once on a worker at startup.</summary>
+    public PartPreviewSheet? PartPreviews { get; }
     public string GpuLabel { get; }
     /// <summary>
     /// The session the frame reads, or null. A session that is closing, saving or being opened is never this:
@@ -1329,6 +1338,7 @@ internal sealed class App : IDisposable
         _gpu.Device.WaitIdle();
         BrutalLogo.Dispose();
         _galaxyImage.Dispose();
+        _partPreviewTexture.Dispose();
         _scene.Dispose();
         _ui.Dispose();
         _renderer.Dispose();
@@ -2182,7 +2192,7 @@ internal sealed class App : IDisposable
 
         // Editor fixtures fill cargo through 2.2 s and resize at 2 s; their worker rebuilds must settle
         // before steady-state allocation is measured.
-        var warmup = _options.OpenView == "part-edit-full" || _options.OpenView?.StartsWith("edit", StringComparison.Ordinal) == true ? 4f : BenchWarmupSeconds;
+        var warmup = _options.OpenView?.StartsWith("part-edit", StringComparison.Ordinal) == true || _options.OpenView?.StartsWith("edit", StringComparison.Ordinal) == true ? 4f : BenchWarmupSeconds;
         if (_sinceSplash < warmup)
             return;
 
@@ -2326,6 +2336,19 @@ internal sealed class App : IDisposable
         public byte[] Pixels { get; private set; } = [];
 
         public void Run() => Pixels = GalaxyImage.Generate(shape);
+    }
+
+    private sealed class PartPreviewJob : IJob
+    {
+        public PartPreviewAtlas? Atlas { get; private set; }
+
+        public void Run()
+        {
+            var catalog = PartShowcase.LoadCatalog();
+            var look = WorkshopLook.Load(catalog);
+            var shipLook = ShipPartLook.Current;
+            Atlas = PartPreviewAtlas.Build(catalog, shipLook, look.Preview);
+        }
     }
 
     private sealed class ShaderJob(string fileName) : IJob

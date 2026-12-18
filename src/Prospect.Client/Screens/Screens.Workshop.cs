@@ -14,14 +14,24 @@ namespace Prospect.Client.Screens;
 
 internal sealed partial class ScreenHost
 {
+    internal const ImGuiWindowFlags HoverPanelFlags =
+        RootFlags
+        | ImGuiWindowFlags.NoInputs
+        | ImGuiWindowFlags.NoNav
+        | ImGuiWindowFlags.NoFocusOnAppearing
+        | ImGuiWindowFlags.NoScrollbar
+        | ImGuiWindowFlags.NoScrollWithMouse;
+
     private readonly ImInputString _workSearch = new(64);
     private readonly string[] _workKeys = new string[(int)InputAction.Count];
+    private readonly WorkshopCardHover _workshopHover = new();
     private byte[]? _workshopHints;
     private byte[]? _workshopHeldHints;
     private byte[]? _workshopTurnHint;
     private byte[]? _workshopResetHint;
     private bool _workTip;
     private bool _palettePress;
+    private bool _workshopHoverScrolled;
 
     private struct SizeChip
     {
@@ -35,6 +45,8 @@ internal sealed partial class ScreenHost
     internal void OpenWorkshop(string? sample = null)
     {
         _sessionMenuOpen = false;
+        _workshopHover.Reset();
+        _workshopHoverScrolled = false;
         var w = _app.World.OpenWorkshop();
         if (_app.Designs.Store is { } store) w.Store = new(Path.Combine(store.Root, "parts"), w.Catalog);
         if (sample != null) w.Setup(sample);
@@ -85,7 +97,7 @@ internal sealed partial class ScreenHost
         w.Palette = layout.Parts;
         bool dialog = w.Dialog != default;
         if (dialog) ImGui.BeginDisabled();
-        WorkshopPalette(w, layout.Parts);
+        WorkshopPalette(w, layout.Parts, out var hoveredCard, out var hoveredVariant, out var hoveredTop, out var scriptedHover);
         WorkshopFigures(w, layout.Details);
         WorkshopBottomBar(w, layout.Bar);
         if (dialog) ImGui.EndDisabled();
@@ -96,7 +108,22 @@ internal sealed partial class ScreenHost
             w.QuitNow = false;
             _app.Quit();
         }
-        if (!w.Shown) { _tips.Withdraw(TipTriggers.WorkshopOpened); return; }
+        if (!w.Shown)
+        {
+            _workshopHover.Reset();
+            _tips.Withdraw(TipTriggers.WorkshopOpened);
+            return;
+        }
+        var mouseDown = _app.Devices.RawMouseDown(GlfwMouseButton.Left)
+            || _app.Devices.RawMouseDown(GlfwMouseButton.Right)
+            || _app.Devices.RawMouseDown(GlfwMouseButton.Middle);
+        var hoverSuppressed = dialog || w.Draft.Holding || w.Dragging || w.CardDrag || mouseDown;
+        if (scriptedHover && !hoverSuppressed)
+            _workshopHover.ShowScripted(hoveredCard, hoveredVariant, hoveredTop, w.Look.Preview.HoverDelaySeconds);
+        else
+            _workshopHover.Update(hoveredCard, hoveredVariant, hoveredTop, _ui.DeltaTime, w.Look.Preview.HoverDelaySeconds, hoverSuppressed);
+        if (_workshopHover.Visible)
+            DrawWorkshopCardHover(w, layout, _workshopHover.VariantIndex, _workshopHover.CardTop, scriptedHover);
         PlanTip(world);
         DrawTip();
     }
@@ -218,8 +245,12 @@ internal sealed partial class ScreenHost
         DrawRailTooltip(tipMin, groups[tipped].NameText, groups[tipped].TipText);
     }
 
-    private void WorkshopPalette(PartWorkshop w, in HudRect rect)
+    private void WorkshopPalette(PartWorkshop w, in HudRect rect, out int hoveredCard, out int hoveredVariant, out float hoveredTop, out bool scriptedHover)
     {
+        hoveredCard = -1;
+        hoveredVariant = -1;
+        hoveredTop = 0f;
+        scriptedHover = false;
         BeginEditorPanel("##workparts"u8, "##workcards"u8, rect);
         var origin = ImGui.GetCursorScreenPos();
         var whole = ImGui.GetContentRegionAvail();
@@ -265,7 +296,14 @@ internal sealed partial class ScreenHost
             for (int j = 0; j < i; j++) if (parts[j].Id == p.Id) seen = true;
             if (seen) continue;
             any = true;
-            DrawWorkshopCard(w, parts, i, cardWidth, cardHeight, shift);
+            DrawWorkshopCard(w, parts, i, cardWidth, cardHeight, shift, out var cardHot, out var shownIndex, out var cardTop, out var cardScripted);
+            if (cardHot)
+            {
+                hoveredCard = i;
+                hoveredVariant = shownIndex;
+                hoveredTop = cardTop;
+                scriptedHover = cardScripted;
+            }
             Kit.Space(Theme.Space1);
         }
 
@@ -288,12 +326,14 @@ internal sealed partial class ScreenHost
         EndEditorPanel();
     }
 
-    private void DrawWorkshopCard(PartWorkshop w, ReadOnlySpan<PartDefinition> parts, int first, float cardWidth, float cardHeight, bool shift)
+    private void DrawWorkshopCard(PartWorkshop w, ReadOnlySpan<PartDefinition> parts, int first, float cardWidth, float cardHeight, bool shift,
+        out bool hovered, out int shownIndex, out float cardTop, out bool scriptedHot)
     {
         var d = w.Draft;
         var p = parts[first];
         var card = w.Look.Cards[p.Id];
         var start = ImGui.GetCursorScreenPos();
+        cardTop = start.Y;
         var size = new float2(cardWidth, cardHeight);
         var draw = ImGui.GetWindowDrawList();
         var chipW = Kit.Px(w.Look.SizeChipWidth);
@@ -305,6 +345,7 @@ internal sealed partial class ScreenHost
         int chipCount = 0;
         bool anyChipHot = false;
         var shown = p;
+        shownIndex = first;
         for (int j = parts.Length - 1; j >= first; j--)
         {
             var variant = parts[j];
@@ -318,7 +359,11 @@ internal sealed partial class ScreenHost
             Card(w, variant, pressed, shift);
             ImGui.PopID();
             bool chosen = d.Holding && d.GhostParts()[0].Definition == variant;
-            if (chosen || chipHot) shown = variant;
+            if (chosen || chipHot)
+            {
+                shown = variant;
+                shownIndex = j;
+            }
             anyChipHot |= chipHot;
             if (chipCount < chips.Length)
                 chips[chipCount++] = new SizeChip { Min = chipMin, Size = new float2(chipW, chipH), PartIndex = j, Chosen = chosen, Hot = chipHot };
@@ -331,10 +376,56 @@ internal sealed partial class ScreenHost
         var bodyClick = ImGui.InvisibleButton("##part"u8, new float2(Math.Max(1f, chipLeft - start.X), cardHeight));
         var bodyHot = ImGui.IsItemHovered();
         Card(w, shown, bodyClick, shift);
+        var tailW = Math.Max(0f, start.X + cardWidth - chipLeft);
+        var tailH = Math.Max(0f, start.Y + cardHeight - (chipY + chipH));
+        var tailHot = false;
+        if (tailW > 1f && tailH > 1f)
+        {
+            ImGui.SetCursorScreenPos(new float2(chipLeft, chipY + chipH));
+            var tailClick = ImGui.InvisibleButton("##parttail"u8, new float2(tailW, tailH));
+            tailHot = ImGui.IsItemHovered();
+            Card(w, shown, tailClick, shift);
+        }
         ImGui.PopID();
 
+        scriptedHot = _app.Devices.Muted && w.ScriptedHoverPart is { } scriptedId && p.Id == scriptedId;
+        if (scriptedHot && !_workshopHoverScrolled)
+        {
+            var winTop = ImGui.GetWindowPos().Y;
+            var winBottom = winTop + ImGui.GetWindowHeight();
+            if (start.Y < winTop || start.Y + cardHeight > winBottom)
+                ImGui.SetScrollHereY(0.25f);
+            else
+                _workshopHoverScrolled = true;
+        }
+
+        hovered = bodyHot || tailHot || anyChipHot || scriptedHot;
         bool cardChosen = d.Holding && d.GhostParts()[0].Definition.Id == p.Id;
-        DrawPartCardFrame(draw, start, size, cardChosen, bodyHot || anyChipHot, cardChosen, card.Swatch, w.Look.SwatchPixels);
+        var previews = _app.PartPreviews;
+        float2 uvMin = default, uvMax = default;
+        var hasPicture = previews is not null && previews.TryGetCard(shownIndex, shown, out uvMin, out uvMax);
+        float left;
+        if (hasPicture)
+        {
+            var max = start + size;
+            Kit.ChamferFill(draw, start, max, Kit.Color(cardChosen || hovered ? Theme.PanelRaised : Theme.Panel, cardChosen ? 0.95f : 0.8f), Kit.Px(5));
+            Kit.ChamferOutline(draw, start, max, Kit.Color(cardChosen ? Theme.Accent : hovered ? Theme.LineStrong : Theme.Line), Kit.Px(5));
+            var picSize = MathF.Min(Kit.Px(w.Look.Preview.CardPixels), MathF.Max(1f, cardHeight - Kit.Px(8)));
+            var picPadX = Kit.Px(6);
+            var picPadY = MathF.Round((cardHeight - picSize) * 0.5f);
+            var picMin = start + new float2(picPadX, picPadY);
+            var picMax = picMin + new float2(picSize, picSize);
+            var wellChamfer = Kit.Px(3);
+            Kit.ChamferFill(draw, picMin, picMax, Kit.Color(Theme.Backdrop, 0.9f), wellChamfer);
+            Kit.ChamferOutline(draw, picMin, picMax, Kit.Color(cardChosen ? Theme.Accent : hovered ? Theme.LineStrong : Theme.Line, 0.85f), wellChamfer);
+            draw.AddImage(previews!.Texture, picMin, picMax, uvMin, uvMax, Kit.Color(0xFFFFFF));
+            left = picPadX + picSize + Kit.Px(7);
+        }
+        else
+        {
+            DrawPartCardFrame(draw, start, size, cardChosen, hovered, cardChosen, card.Swatch, w.Look.SwatchPixels);
+            left = Kit.Px(26);
+        }
 
         var chipChamfer = Kit.Px(3);
         for (int c = 0; c < chipCount; c++)
@@ -349,7 +440,6 @@ internal sealed partial class ScreenHost
             Kit.Text(draw, _ui.SansMedium, Theme.FontCaption, chip.Min + (chip.Size - measured) * 0.5f, tone, label);
         }
 
-        var left = Kit.Px(26);
         var titleRoom = Math.Max(0f, chipLeft - (start.X + left) - Kit.Px(4));
         var fullRoom = Math.Max(0f, cardWidth - left - Kit.Px(6));
         Kit.ClippedText(draw, _ui.SansMedium, Theme.FontSmall, start + new float2(left, Kit.Px(4)), cardChosen ? Theme.Text : Theme.TextDim, card.TitleText, titleRoom);
@@ -378,6 +468,187 @@ internal sealed partial class ScreenHost
         Kit.ClippedText(draw, _ui.Mono, Theme.FontCaption, start + new float2(left, Kit.Px(40)), Theme.TextDim, figures, fullRoom);
         ImGui.SetCursorScreenPos(new float2(start.X, start.Y + cardHeight));
         ImGui.Dummy(default);
+    }
+
+    /// <summary>
+    /// Hover info panel beside the workshop's left panel: larger part picture, name, class sizes, description and
+    /// aligned label/value rows of every real catalogue figure through <see cref="StatRow"/>. Never takes input.
+    /// </summary>
+    private void DrawWorkshopCardHover(PartWorkshop w, in EditorLayout layout, int variantIndex, float cardTop, bool scripted)
+    {
+        var parts = w.Catalog.Parts;
+        if ((uint)variantIndex >= (uint)parts.Length)
+            return;
+        var part = parts[variantIndex];
+        var spec = w.Specs[variantIndex];
+        var card = w.Look.Cards[part.Id];
+        var preview = w.Look.Preview;
+        var display = _ui.DisplaySize;
+        var scale = Kit.Scale;
+        var gap = Kit.Px(preview.HoverGap);
+        var margin = MathF.Min(MathF.Round(HudLayout.Margin * scale), MathF.Round(display.X * 0.02f));
+        var desiredWidth = Kit.Px(preview.HoverPanelWidth);
+        var availableRight = MathF.Max(0f, display.X - margin - MathF.Round(layout.Parts.Right + gap));
+        var panelWidth = MathF.Min(MathF.Round(desiredWidth), availableRight);
+        if (panelWidth < Kit.Px(140))
+            return;
+
+        var pad = Kit.Px(EditorLayout.Pad);
+        var innerWidth = MathF.Max(1f, panelWidth - pad * 2);
+        var space1 = Kit.Px(Theme.Space1);
+        var space2 = Kit.Px(Theme.Space2);
+        var rowH = Kit.Px(18);
+        var rowsH = spec.Rows.Length * rowH;
+        var dividerH = space2 + 1f + space2;
+        var titleH = MathF.Ceiling(Kit.Measure(_ui.SansMedium, Theme.FontBody, spec.TitleText).Y);
+        var badgeH = Kit.Px(18);
+        var descHFull = MeasureWrapped(_ui.Sans, Theme.FontCaption, spec.DescriptionText, innerWidth);
+        var fullPic = MathF.Min(Kit.Px(preview.HoverPixels), innerWidth);
+        var stackedH = pad * 2 + fullPic + space2 + MathF.Max(titleH, badgeH) + space1 + descHFull + dividerH + rowsH;
+
+        WorkshopCardHover.VerticalBounds(layout.Parts, layout.Bar, display, scale, gap, out var minTop, out var aboveBarBottom, out var screenBottom);
+        var availAboveBar = aboveBarBottom - minTop;
+        var availScreen = screenBottom - minTop;
+
+        var compact = stackedH > availAboveBar;
+        var picSize = fullPic;
+        var headerH = 0f;
+        var clipSideDesc = false;
+        var panelHeight = stackedH;
+        if (compact)
+        {
+            // In short windows, place the preview beside the title and description so the whole panel stays on screen.
+            picSize = Math.Clamp(Kit.Px(preview.HoverPixels * 0.68f), Kit.Px(48), MathF.Floor(innerWidth * 0.36f));
+            var textW = MathF.Max(1f, innerWidth - picSize - space2);
+            var descHSide = MeasureWrapped(_ui.Sans, Theme.FontCaption, spec.DescriptionText, textW);
+            var textBlockH = titleH + space1 + badgeH + space1 + descHSide;
+            headerH = MathF.Max(picSize, textBlockH);
+            panelHeight = pad * 2 + headerH + dividerH + rowsH;
+            if (panelHeight > availScreen)
+            {
+                var roomForHeader = MathF.Max(Kit.Px(44), availScreen - (pad * 2 + dividerH + rowsH));
+                picSize = MathF.Min(picSize, roomForHeader);
+                headerH = MathF.Max(picSize, MathF.Min(textBlockH, roomForHeader));
+                clipSideDesc = textBlockH > headerH;
+                panelHeight = pad * 2 + headerH + dividerH + rowsH;
+            }
+        }
+
+        if (!WorkshopCardHover.Place(layout.Parts, layout.Bar, display, scale, cardTop, panelWidth, panelHeight, gap,
+                _app.Devices.MousePosition, out var rect, checkPointer: !scripted))
+            return;
+
+        ImGui.SetNextWindowPos(new float2(rect.Left, rect.Top));
+        ImGui.SetNextWindowSize(new float2(rect.Width, rect.Height));
+        ImGui.Begin("##workhover"u8, HoverPanelFlags);
+        ImGui.Internal.BringWindowToDisplayFront(ImGui.Internal.GetCurrentWindow());
+        var draw = ImGui.GetWindowDrawList();
+        var min = new float2(rect.Left, rect.Top);
+        var max = new float2(rect.Right, rect.Bottom);
+        Kit.PanelFrame(draw, min, max);
+
+        var cursor = min + new float2(pad, pad);
+        var wellChamfer = Kit.Px(4);
+        var previews = _app.PartPreviews;
+        float2 uvMin = default, uvMax = default;
+        var hasPicture = previews is not null && previews.TryGetHover(variantIndex, part, out uvMin, out uvMax);
+
+        if (!compact)
+        {
+            var wellMax = cursor + new float2(innerWidth, picSize);
+            Kit.ChamferFill(draw, cursor, wellMax, Kit.Color(Theme.Backdrop, 0.92f), wellChamfer);
+            Kit.ChamferOutline(draw, cursor, wellMax, Kit.Color(Theme.Line), wellChamfer);
+            var imgMin = cursor + new float2(MathF.Round((innerWidth - picSize) * 0.5f), 0f);
+            var imgMax = imgMin + new float2(picSize, picSize);
+            if (hasPicture)
+                draw.AddImage(previews!.Texture, imgMin, imgMax, uvMin, uvMax, Kit.Color(0xFFFFFF));
+            else
+                draw.AddRectFilled(imgMin + new float2(Kit.Px(12), Kit.Px(12)), imgMax - new float2(Kit.Px(12), Kit.Px(12)), Kit.Color(card.Swatch));
+
+            cursor.Y += picSize + space2;
+            var badgesW = DrawSizeBadges(draw, spec, new float2(cursor.X + innerWidth, cursor.Y), badgeH, rightAligned: true);
+            var titleRoom = MathF.Max(0f, innerWidth - badgesW - space2);
+            Kit.ClippedText(draw, _ui.SansMedium, Theme.FontBody, cursor, Theme.Text, spec.TitleText, titleRoom);
+            cursor.Y += MathF.Max(titleH, badgeH) + space1;
+            DrawWrappedText(draw, _ui.Sans, Theme.FontCaption, cursor, Theme.TextDim, spec.DescriptionText, innerWidth);
+            cursor.Y += descHFull;
+        }
+        else
+        {
+            var wellMax = cursor + new float2(picSize, picSize);
+            Kit.ChamferFill(draw, cursor, wellMax, Kit.Color(Theme.Backdrop, 0.92f), wellChamfer);
+            Kit.ChamferOutline(draw, cursor, wellMax, Kit.Color(Theme.Line), wellChamfer);
+            if (hasPicture)
+                draw.AddImage(previews!.Texture, cursor, wellMax, uvMin, uvMax, Kit.Color(0xFFFFFF));
+            else
+                draw.AddRectFilled(cursor + new float2(Kit.Px(8), Kit.Px(8)), wellMax - new float2(Kit.Px(8), Kit.Px(8)), Kit.Color(card.Swatch));
+
+            var textX = cursor.X + picSize + space2;
+            var textW = MathF.Max(1f, innerWidth - picSize - space2);
+            var textY = cursor.Y;
+            Kit.ClippedText(draw, _ui.SansMedium, Theme.FontBody, new float2(textX, textY), Theme.Text, spec.TitleText, textW);
+            textY += titleH + space1;
+            DrawSizeBadges(draw, spec, new float2(textX, textY), badgeH, rightAligned: false);
+            textY += badgeH + space1;
+            if (clipSideDesc)
+                Kit.ClippedText(draw, _ui.Sans, Theme.FontCaption, new float2(textX, textY), Theme.TextDim, spec.DescriptionText, textW);
+            else
+                DrawWrappedText(draw, _ui.Sans, Theme.FontCaption, new float2(textX, textY), Theme.TextDim, spec.DescriptionText, textW);
+            cursor.Y += headerH;
+        }
+
+        cursor.Y += space2;
+        draw.AddLine(cursor, cursor + new float2(innerWidth, 0f), Kit.Color(Theme.Line), 1f);
+        cursor.Y += 1f + space2;
+
+        var rowY = cursor.Y;
+        for (var i = 0; i < spec.Rows.Length; i++)
+        {
+            ImGui.SetCursorScreenPos(new float2(cursor.X, rowY));
+            ref readonly var row = ref spec.Rows[i];
+            StatRow(row.Label, row.Value, row.Tone, innerWidth);
+            rowY += rowH;
+        }
+
+        ImGui.End();
+    }
+
+    private float DrawSizeBadges(ImDrawListPtr draw, WorkshopPartSpec spec, float2 anchor, float height, bool rightAligned)
+    {
+        var chipW = Kit.Px(22);
+        var gap = Kit.Px(Theme.Space1);
+        var chamfer = Kit.Px(3);
+        var count = spec.SizeLabels.Length;
+        var totalW = count > 0 ? count * chipW + (count - 1) * gap : 0f;
+        var x = rightAligned ? anchor.X - totalW : anchor.X;
+        for (var i = 0; i < count; i++)
+        {
+            var bMin = new float2(x, anchor.Y);
+            var bMax = bMin + new float2(chipW, height);
+            var active = i == spec.ActiveSizeIndex;
+            Kit.ChamferFill(draw, bMin, bMax, Kit.Color(active ? Theme.PanelRaised : Theme.Panel, active ? 0.95f : 0.7f), chamfer);
+            Kit.ChamferOutline(draw, bMin, bMax, Kit.Color(active ? Theme.Accent : Theme.Line), chamfer);
+            var label = spec.SizeLabels[i];
+            var measured = Kit.Measure(_ui.SansMedium, Theme.FontCaption, label);
+            Kit.Text(draw, _ui.SansMedium, Theme.FontCaption, bMin + (new float2(chipW, height) - measured) * 0.5f, active ? Theme.Accent : Theme.TextMute, label);
+            x += chipW + gap;
+        }
+        return totalW;
+    }
+
+    private static float MeasureWrapped(ImFontPtr font, float size, ReadOnlySpan<byte> text, float wrapWidth)
+    {
+        ImGui.PushFont(font, size);
+        var measured = ImGui.CalcTextSize(text, false, wrapWidth);
+        ImGui.PopFont();
+        return MathF.Ceiling(measured.Y);
+    }
+
+    private static void DrawWrappedText(ImDrawListPtr draw, ImFontPtr font, float size, float2 pos, uint tone, ReadOnlySpan<byte> text, float wrapWidth)
+    {
+        ImGui.PushFont(font, size);
+        draw.AddText(font, ImGui.GetFontSize(), new float2(MathF.Round(pos.X), MathF.Round(pos.Y)), Kit.Color(tone), text, wrapWidth);
+        ImGui.PopFont();
     }
 
     private void DrawWorkshopControls(PartWorkshop w, float width, float gap, float buttonHeight)

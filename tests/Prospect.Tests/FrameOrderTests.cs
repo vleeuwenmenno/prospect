@@ -323,6 +323,144 @@ public sealed class FrameOrderTests : IDisposable
     }
 
     [Fact]
+    public void WorkshopCardHoverFollowsRealPointerAndIgnoresInput()
+    {
+        var w = _world.OpenWorkshop();
+        var parts = w.Catalog.Parts.ToArray();
+        int engineM = -1, engineS = -1, tankM = -1;
+        for (int i = 0; i < parts.Length; i++)
+        {
+            if (parts[i].Id == "engine" && parts[i].Size == "M") engineM = i;
+            if (parts[i].Id == "engine" && parts[i].Size == "S") engineS = i;
+            if (parts[i].Id == "tank" && parts[i].Size == "M") tankM = i;
+        }
+        Assert.True(engineM >= 0 && engineS >= 0 && tankM >= 0);
+
+        var layout = EditorLayout.Of(Screen, 1f);
+        var hover = new WorkshopCardHover();
+        var panelRect = default(HudRect);
+        var panelDrawn = false;
+        var cardX = layout.Parts.Left + 54f;
+        var card1Top = layout.Parts.Top + 80f;
+        var card2Top = card1Top + 70f;
+        var chipSMin = new float2(cardX + 168f, card1Top + 4f);
+        var chipMMin = new float2(cardX + 140f, card1Top + 4f);
+
+        _drawOver = () =>
+        {
+            ImGui.SetNextWindowPos(new float2(layout.Parts.Left, layout.Parts.Top));
+            ImGui.SetNextWindowSize(new float2(layout.Parts.Width, layout.Parts.Height));
+            ImGui.Begin("##workhovertest"u8, ImGuiWindowFlags.NoDecoration | ImGuiWindowFlags.NoMove | ImGuiWindowFlags.NoSavedSettings);
+            w.Palette = layout.Parts;
+
+            int hotCard = -1, hotVariant = -1;
+            float hotTop = 0f;
+
+            // Card 1: engine with M and S chips, matching Screens.Workshop's hit-testing order.
+            int engineShown = engineM;
+            bool chipHot = false;
+            ImGui.SetCursorScreenPos(chipSMin);
+            ImGui.PushID(engineS);
+            bool sClick = ImGui.InvisibleButton("##class"u8, new float2(24, 18));
+            if (ImGui.IsItemHovered()) { chipHot = true; engineShown = engineS; }
+            ScreenHost.Card(w, parts[engineS], sClick, false);
+            ImGui.PopID();
+
+            ImGui.SetCursorScreenPos(chipMMin);
+            ImGui.PushID(engineM);
+            bool mClick = ImGui.InvisibleButton("##class"u8, new float2(24, 18));
+            if (ImGui.IsItemHovered()) { chipHot = true; engineShown = engineM; }
+            ScreenHost.Card(w, parts[engineM], mClick, false);
+            ImGui.PopID();
+
+            ImGui.SetCursorScreenPos(new float2(cardX, card1Top));
+            ImGui.PushID(engineM);
+            bool eClick = ImGui.InvisibleButton("##part"u8, new float2(136, 62));
+            bool eHot = ImGui.IsItemHovered();
+            ScreenHost.Card(w, parts[engineShown], eClick, false);
+            ImGui.PopID();
+            if (eHot || chipHot) { hotCard = engineM; hotVariant = engineShown; hotTop = card1Top; }
+
+            // Card 2: tank.
+            ImGui.SetCursorScreenPos(new float2(cardX, card2Top));
+            ImGui.PushID(tankM);
+            bool tClick = ImGui.InvisibleButton("##part"u8, new float2(192, 62));
+            bool tHot = ImGui.IsItemHovered();
+            ScreenHost.Card(w, parts[tankM], tClick, false);
+            ImGui.PopID();
+            if (tHot) { hotCard = tankM; hotVariant = tankM; hotTop = card2Top; }
+
+            ImGui.End();
+
+            bool down = _devices.RawMouseDown(GlfwMouseButton.Left)
+                || _devices.RawMouseDown(GlfwMouseButton.Right)
+                || _devices.RawMouseDown(GlfwMouseButton.Middle);
+            bool suppressed = w.Dialog != default || w.Draft.Holding || w.Dragging || w.CardDrag || down;
+            hover.Update(hotCard, hotVariant, hotTop, ImGui.GetIO().DeltaTime, w.Look.Preview.HoverDelaySeconds, suppressed);
+
+            panelDrawn = false;
+            if (hover.Visible && WorkshopCardHover.Place(layout.Parts, layout.Bar, Screen, 1f, hover.CardTop,
+                w.Look.Preview.HoverPanelWidth, 240f, w.Look.Preview.HoverGap, _devices.MousePosition, out panelRect))
+            {
+                panelDrawn = true;
+                ImGui.SetNextWindowPos(new float2(panelRect.Left, panelRect.Top));
+                ImGui.SetNextWindowSize(new float2(panelRect.Width, panelRect.Height));
+                ImGui.Begin("##workhover"u8, ScreenHost.HoverPanelFlags);
+                ImGui.End();
+            }
+            EscapeWorkshop(w);
+        };
+
+        // 1. Move pointer onto the engine card: hidden before rest delay elapses.
+        var onEngine = new float2(cardX + 40f, card1Top + 30f);
+        Frame(() => Move(onEngine));
+        Assert.False(hover.Visible);
+        Assert.False(panelDrawn);
+
+        // 2. Rest pointer on the engine card across enough 60 Hz frames for the hover panel to appear.
+        int frames = (int)MathF.Ceiling(w.Look.Preview.HoverDelaySeconds * 60f) + 2;
+        for (int i = 0; i < frames; i++) Frame();
+        Assert.True(hover.Visible);
+        Assert.True(panelDrawn);
+        Assert.Equal(engineM, hover.VariantIndex);
+        Assert.True(panelRect.Left >= layout.Parts.Right + w.Look.Preview.HoverGap - 0.5f);
+        Assert.False(panelRect.Contains(onEngine));
+
+        // 3. The hover panel window never takes input: OverWindow ignores it completely.
+        var panelMid = new float2((panelRect.Left + panelRect.Right) * 0.5f, (panelRect.Top + panelRect.Bottom) * 0.5f);
+        Assert.False(UiPointerInput.OverWindow(panelMid));
+
+        // 4. Steady-state hovering allocates zero managed bytes.
+        var probe = new AllocationProbe();
+        for (int i = 0; i < 30; i++) while (probe.Measuring()) Frame();
+        Assert.Equal(0, probe.Bytes);
+
+        // 5. Sliding onto the S size chip on the same card keeps the panel open and switches to S immediately.
+        Frame(() => Move(chipSMin + new float2(12f, 9f)));
+        Frame();
+        Assert.True(hover.Visible);
+        Assert.Equal(engineS, hover.VariantIndex);
+
+        // 6. Moving to a different card resets the rest timer and hides until the pointer rests again.
+        Frame(() => Move(new float2(cardX + 40f, card2Top + 30f)));
+        Assert.False(hover.Visible);
+        for (int i = 0; i < frames; i++) Frame();
+        Assert.True(hover.Visible);
+        Assert.Equal(tankM, hover.VariantIndex);
+
+        // 7. Clicking the card to hold a part hides the hover panel immediately.
+        Frame(() => Button(GlfwMouseButton.Left, true));
+        Assert.False(hover.Visible);
+        Frame(() => Button(GlfwMouseButton.Left, false));
+        Assert.True(w.Draft.Holding);
+        Assert.False(hover.Visible);
+
+        Frame(() => Key(GlfwKey.Escape, true));
+        Frame(() => Key(GlfwKey.Escape, false));
+        _drawOver = null;
+    }
+
+    [Fact]
     public void WorkshopLeavingWithAFlightKeyHeld()
     {
         var w = _world.OpenWorkshop();
