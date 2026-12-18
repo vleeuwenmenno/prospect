@@ -26,30 +26,46 @@ internal sealed partial class WorldView
 
     /// <summary>
     /// Readies the drawing of the part ships among <paramref name="designs"/>: what each draws, and the part
-    /// renderer under the catalogue they were read with. Called where a catalogue's meshes are installed, never
-    /// from a frame's drawing: it takes memory, and a renderer made anew waits for the frames in flight.
+    /// renderer under the catalogue their trees were read with. Called where a catalogue's meshes are installed,
+    /// never from a frame's drawing: it takes memory, and a renderer made anew waits for the frames in flight.
     /// </summary>
     internal void InstallPartHulls(HullDesign[] designs)
     {
+        _partHulls = ListPartHulls(designs, out var catalog, out var longest);
+        if (_partsLeft.Length < longest)
+            _partsLeft = new ShipPartDraw[longest];
+        if (catalog is not null)
+            _scene?.PrepareShipParts(_jobs, catalog, ShipPartLook.Current);
+    }
+
+    /// <summary>
+    /// What each part design among <paramref name="designs"/> draws, by design number, and the one catalogue the
+    /// part renderer must be made under: the first part design's own (<see cref="PartTree.Catalog"/>), never a
+    /// copy read again from the file. The renderer finds a model by its definition, which is an object of the
+    /// tree's catalogue, and builds it from that catalogue's sizes; given another copy it would build a session's
+    /// parts from figures the session's designs were not read with. A session's designs all come from one
+    /// content, so they share a catalogue; a design read with another is left out (a null list, nothing drawn of
+    /// its parts) rather than built from the wrong one. <paramref name="longest"/> is the longest list.
+    /// </summary>
+    internal static ShipPartDraw[]?[] ListPartHulls(HullDesign[] designs, out PartCatalog? catalog, out int longest)
+    {
         var lists = new ShipPartDraw[]?[designs.Length];
-        var longest = 0;
-        PartCatalog? catalog = null;
+        longest = 0;
+        catalog = null;
         for (var i = 0; i < designs.Length; i++)
         {
             if (designs[i].Parts is not { } tree)
+                continue;
+            catalog ??= tree.Catalog;
+            if (!ReferenceEquals(catalog, tree.Catalog))
                 continue;
             var list = lists[i] = new ShipPartDraw[tree.Parts.Length];
             for (var part = 0; part < list.Length; part++)
                 list[part] = ShipPartDraw.From(tree, part);
             longest = Math.Max(longest, list.Length);
-            catalog = PartShowcase.LoadCatalog();
         }
 
-        _partHulls = lists;
-        if (_partsLeft.Length < longest)
-            _partsLeft = new ShipPartDraw[longest];
-        if (catalog is not null)
-            _scene?.PrepareShipParts(_jobs, catalog, ShipPartLook.Current);
+        return lists;
     }
 
     // One part ship: the parts its alive bits name, at the hull's drawn pose. A part's model that is not built yet

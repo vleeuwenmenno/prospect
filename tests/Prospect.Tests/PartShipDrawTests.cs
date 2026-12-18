@@ -1,5 +1,6 @@
 using System.Numerics;
 using Prospect.Client.Render;
+using Prospect.Client.World;
 using Prospect.Game.World;
 using Xunit;
 
@@ -72,6 +73,46 @@ public sealed class PartShipDrawTests(ITestOutputHelper output)
         }
 
         output.WriteLine($"{mesh.Nozzles.Length} nozzles, the furthest {worst:0.000} m outside its part's bounds");
+    }
+
+    [Fact]
+    public void ThePartRendererIsReadiedUnderTheCatalogueTheDesignsWereReadWith()
+    {
+        var lists = WorldView.ListPartHulls(Content.Designs, out var catalog, out var longest);
+
+        // The tree's own catalogue, which is the content's: a second copy of the file is another set of definitions
+        // and sizes, and the renderer finds a model by the definition object.
+        Assert.Same(Ship.Parts!.Catalog, catalog);
+        Assert.Same(Content.Parts, catalog);
+        Assert.Equal(Content.Designs.Length, lists.Length);
+        for (var i = 0; i < lists.Length - 1; i++)
+            Assert.Null(lists[i]);
+        var draws = lists[^1];
+        Assert.NotNull(draws);
+        Assert.Equal(Ship.Parts.Parts.Length, draws!.Length);
+        Assert.Equal(draws.Length, longest);
+        for (var i = 0; i < draws.Length; i++)
+        {
+            var definition = draws[i].Part.Definition;
+            var found = false;
+            foreach (var own in catalog!.Parts)
+                found |= ReferenceEquals(own, definition);
+            Assert.True(found, $"part {i} is drawn by a definition of another catalogue");
+        }
+
+        // Block ships alone ready no part renderer.
+        var blocks = WorldView.ListPartHulls(GameContent.Load().Designs, out var none, out var nothing);
+        Assert.Null(none);
+        Assert.Equal(0, nothing);
+        Assert.All(blocks, Assert.Null);
+
+        // One renderer, one catalogue: a design read with another copy is left out, never built from the first's.
+        var other = GameContent.Load().WithPartShip().Designs[^1];
+        Assert.NotSame(Ship.Parts.Catalog, other.Parts!.Catalog);
+        var mixed = WorldView.ListPartHulls([Ship, other], out var first, out _);
+        Assert.Same(Ship.Parts.Catalog, first);
+        Assert.NotNull(mixed[0]);
+        Assert.Null(mixed[1]);
     }
 
     [Fact]
