@@ -368,6 +368,60 @@ public sealed class PartAdmissionTests(ITestOutputHelper output)
         Assert.True(most < 100, $"decoding a design at the box limit took {most:0.0} ms at best");
     }
 
+    [Fact]
+    public void ADesignOfTiltedPlatesWhoseBoundsAllOverlapIsAdmittedInBoundedTime()
+    {
+        // The costliest case for the overlap test is not the most parts but the most pairs of boxes whose bounds
+        // meet while the boxes do not: every such pair reaches the exact test. Here a catalogue allows a plate of
+        // four thin boxes, the most a part may have, and 64 of them hang in a stack off one pad, each tilted 45
+        // degrees to the hull's axes, so the bounds of each box take in its neighbours' while the plates stand apart.
+        using var files = new ContentCopy();
+        var catalog = System.Text.Json.Nodes.JsonNode.Parse(files.Read("parts/industrial.json"))!.AsObject();
+        var limits = catalog["limits"]!.AsObject();
+        limits["maxBoxes"] = 260;
+        limits["maxDepth"] = 80;
+        limits["maxJsonBytes"] = 400000;
+        var boxes = new System.Text.Json.Nodes.JsonArray();
+        foreach (var (x, y) in new[] { (-1600, 0), (0, 0), (-1600, 1600), (0, 1600) })
+            boxes.Add(System.Text.Json.Nodes.JsonNode.Parse($$"""{"min": {"x": {{x}}, "y": {{y}}, "z": 0}, "max": {"x": {{x + 1600}}, "y": {{y + 1600}}, "z": 10}, "massShare": 2500}"""));
+        var plate = System.Text.Json.Nodes.JsonNode.Parse("""
+            {"id": "plate", "role": "truss", "variant": "industrial", "size": "S",
+             "nodes": [{"id": "nose", "kind": "stack", "size": "S", "at": {}, "angles": {"y": 180}, "onSurface": true},
+                       {"id": "tail", "kind": "stack", "size": "S", "at": {"y": 12, "z": 12}}],
+             "figures": {"mass": {"fixed": 0.1}}, "materials": {"iron": 10000}}
+            """u8)!.AsObject();
+        plate["boxes"] = boxes;
+        catalog["parts"]!.AsArray().Add(plate);
+        files.Write("parts/industrial.json", catalog.ToJsonString());
+        var content = files.Load();
+
+        var parts = new List<PartInstance> { Part("cockpit", "S"), Part("fuselage", "S", 0, "tail", "nose", steps: 3) };
+        // Tilted away from the body, so the first plate clears it; each next one stands 12 mm further off and
+        // 12 mm higher, which keeps the plates apart and their bounds within each other's.
+        parts.Add(Part("plate", "S", 1, "portFore", "nose", angles: new(X: 315)));
+        while (parts.Count < 66) parts.Add(Part("plate", "S", parts.Count - 1, "tail", "nose"));
+        Assert.True(PartRules.TryCreate(content.Parts, [.. parts], preorder: false, out var tree, out _, out var error), error);
+        Assert.True(PartAdmission.Check(tree!, out var problem) == PartRefusal.None, problem);
+
+        // Pairs of boxes of different parts whose bounds meet: each one is an exact test.
+        var solids = PartSolid.Expand(tree!);
+        var pairs = 0;
+        for (var i = 0; i < solids.Length; i++)
+            for (var j = i + 1; j < solids.Length; j++)
+            {
+                if (solids[i].Owner == solids[j].Owner) continue;
+                var (a, b) = (solids[i].Bounds(), solids[j].Bounds());
+                var d = solids[i].Center - solids[j].Center;
+                if (Math.Abs(d.X) <= a.X + b.X && Math.Abs(d.Y) <= a.Y + b.Y && Math.Abs(d.Z) <= a.Z + b.Z) pairs++;
+            }
+
+        var (best, worst, design) = Time(content, [.. parts]);
+        Assert.Equal(256, design.Collision.Boxes.Count(box => box.Owner >= 2));
+        output.WriteLine($"tilted plates: {design.BlockCount} parts, {design.Collision.Boxes.Length} boxes, {pairs} pairs whose bounds meet: decode and admit {best:0.00} ms at best, {worst:0.00} ms at worst of twenty");
+        Assert.True(pairs > 20000, $"{pairs} pairs");
+        Assert.True(best < 100, $"decoding the tilted plates took {best:0.0} ms at best");
+    }
+
     // A long body with every pad filled: thrusters while the nozzle limit lets them through, then modules.
     private static PartInstance[] Dense(PartCatalog catalog, int bodies)
     {

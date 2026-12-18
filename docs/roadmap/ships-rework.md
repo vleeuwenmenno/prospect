@@ -770,8 +770,12 @@ The bytes are the attacker's. Nothing is decoded on the tick.
 - **Before a decode:** the first four bytes must claim the kind the edited hull is. Else `WrongKind`.
 - **On the worker:** hash, canonical bytes, the tree's rules (a tree, known ids and sizes, lengths, angles, a
   command part at the root), then the admission rule, then finite figures.
-- **Measured** (debug build, best and worst of twenty): the shipped limits all at once (128 parts, 130 boxes, 126
-  nozzles, 3,109 bytes) 5.2 to 8.9 ms. A catalogue enlarged to the box limit (253 parts, 255 boxes) 13.3 to 14.3 ms.
+- **Measured** (best and worst of twenty, debug then release):
+  - the shipped limits all at once (128 parts, 130 boxes, 126 nozzles, 3,109 bytes): 5.0 to 5.2 ms, 4.1 to 4.2 ms;
+  - a catalogue enlarged to the box limit (253 parts, 255 boxes): 11.9 to 13.0 ms, 9.6 to 18.3 ms;
+  - the overlap test's worst case, 64 four-box plates tilted 45 degrees, so 24,196 pairs of boxes whose bounds
+    meet reach the exact test: 27 to 31 ms, 7.6 to 11 ms (`PartAdmissionTests`; it fails over 100 ms).
+- A design admitted keeps the tree of boxes admission built as its collision tree: nothing is built twice.
 - A refusal leaves the edit open and the connection alive: 32 hostile uploads in a row, then the same client
   builds and flies with no correction (`PartShipUploadTests`).
 - A refused announcement takes no memory on the tick.

@@ -1339,7 +1339,10 @@ A player builds a ship of parts through the ship editor's own messages. No messa
   4. Admission (`PartAdmission.Check`): 910 parts, 127 tanks, 128 nozzles, no parts inside each other.
   5. Finite figures. A design need not fly.
 - **Bounded work.** An upload is at most 128 parts and 256 hidden boxes, so at most 65,280 box pairs.
-  Measured: 5 to 9 ms for the shipped limits all at once, on a worker, one check per held design.
+  Measured on a worker, one check per held design, best and worst of twenty:
+  - the shipped limits all at once: 5.0 to 5.2 ms debug, 4.1 to 4.2 ms release;
+  - the worst case for the overlap test, 64 four-box plates tilted 45 degrees (256 plate boxes, 24,196 pairs of
+    boxes whose bounds meet, each an exact test): 27 to 31 ms debug, 7.6 to 11 ms release. The test fails over 100 ms.
 - **Applied** as a block edit is: the owner's client ready (`DesignReady`), other clients after `peerWaitSeconds`.
   A client is sent hulls of the design only once it has it.
   - The new hull keeps the place and velocity of the point where the old hull's mass centre was.
