@@ -67,5 +67,5 @@ The owner wants a way back for stations and ships: without one the game is very 
 - **The blueprint survives.** A destroyed ship or station leaves its plan as holograms. Rebuilding costs materials
   and projector time, not design work.
 - **Wreckage keeps value.** Part of the materials can be salvaged from the wreck and go into the rebuild.
-- **Insurance.** A station or shipyard rebuilds an insured ship for a share of its cost.
+- **Insurance (the owner leans this way).** A station or shipyard rebuilds an insured ship for a share of its cost.
 - **A world setting** for how much is lost: nothing, some, all.
