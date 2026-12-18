@@ -857,6 +857,7 @@ internal sealed partial class ShipEditor(JobSystem jobs)
         _partPressUsed = false;
         Draft = null;
         DraftKept = false;
+        Parts = null;
         Carry = EditorCarry.None;
         ClearSelection();
         Notice = EditorReason.None;
@@ -876,6 +877,7 @@ internal sealed partial class ShipEditor(JobSystem jobs)
         Draft = null;
         Source = null;
         Content = null;
+        Parts = null;
         Carry = EditorCarry.None;
         ClearSelection();
         _clipCount = 0;
@@ -1014,6 +1016,7 @@ internal sealed partial class ShipEditor(JobSystem jobs)
                     _partPressUsed = false;
                     Draft = null;
                     DraftKept = false;
+                    Parts = null;
                     ClearSelection();
                     Notice = EditorReason.None;
                     NoticeApplied = true;
@@ -2500,6 +2503,7 @@ internal sealed partial class ShipEditor(JobSystem jobs)
         Stage = EditorStage.Closed;
         _partPressUsed = false;
         Notice = reason;
+        Parts = null;
         NoticeWait = wait;
         NoticeAt = _time;
         NoticeApplied = false;

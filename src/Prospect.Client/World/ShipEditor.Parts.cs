@@ -13,7 +13,7 @@ internal sealed partial class ShipEditor
 {
     /// <summary>
     /// The tree of the hull being edited when it is built of parts, as its design has it: what the part workshop
-    /// starts from. Null for a ship of blocks, and meaningful only while an edit is open.
+    /// starts from. Null for a ship of blocks and whenever no edit is open: every way an edit ends lets go of it.
     /// </summary>
     public PartTree? Parts { get; private set; }
 

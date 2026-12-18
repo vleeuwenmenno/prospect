@@ -7091,6 +7091,7 @@ public sealed class FrameOrderTests : IDisposable
         PartFrame();
         Assert.True(editor.NoticeApplied);
         Assert.True(editor.NoticeBuilt);
+        Assert.Null(editor.Parts);
         Assert.Equal(1, Enumerable.Range(0, board.Visible).Count(r => board.NoticeAt(r).Id == NoticeKinds.ShipFlown));
         Assert.False(w.Shown);
         Assert.False(w.Bound);
@@ -7129,6 +7130,7 @@ public sealed class FrameOrderTests : IDisposable
         w.Discard();
         PartFrame();
         Assert.Equal(EditorStage.Closed, editor.Stage);
+        Assert.Null(editor.Parts);
         Assert.False(w.Bound);
         Assert.False(_partLink.Active);
         Assert.True(PlayPartUntil(() => _snapshot.Editor.Phase == EditorPhase.Closed));
@@ -7145,6 +7147,22 @@ public sealed class FrameOrderTests : IDisposable
         Assert.Equal(EditorStage.Closed, editor.Stage);
         Assert.False(w.Shown);
         Assert.Equal(WorkshopDialog.None, w.Dialog);
+        Assert.Null(editor.Parts);
+
+        // An edit the server ends, and one the session forgets, leave no tree behind either.
+        PartKey(GlfwKey.B);
+        Assert.True(PlayPartUntil(() => _world.Workshop is { Shown: true, Bound: true }), $"{editor.Stage} {_snapshot.Editor.Phase}/{_snapshot.Editor.Reason}");
+        Assert.NotNull(editor.Parts);
+        ServerHulls.Info((int)(ship & 0xFFFF)).DamageTick = long.MaxValue;
+        Assert.True(PlayPartUntil(() => editor.Stage == EditorStage.Closed), $"{_snapshot.Editor.Phase}/{_snapshot.Editor.Reason}");
+        Assert.Equal(EditorReason.Damaged, editor.Notice);
+        Assert.Null(editor.Parts);
+        ServerHulls.Info((int)(ship & 0xFFFF)).DamageTick = long.MinValue;
+        PartKey(GlfwKey.B);
+        Assert.True(PlayPartUntil(() => _world.Workshop is { Shown: true, Bound: true }), $"{editor.Stage} {_snapshot.Editor.Phase}/{_snapshot.Editor.Reason}");
+        Assert.NotNull(editor.Parts);
+        editor.Reset();
+        Assert.Null(editor.Parts);
     }
 
     [Fact]
