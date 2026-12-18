@@ -113,6 +113,10 @@ public sealed partial class ServerHost
     private void CreateNewShip(Connection connection, byte design)
     {
         var shape = _content.Designs[design];
+
+        // A new ship is the one block the server made for it. Asked where the hull is made, as a replacement asks:
+        // an edit is opened on the hull below, and none may be open on a ship of parts.
+        if (shape.Parts is not null) { EndEdit(connection, EditorReason.PartShip); return; }
         var reason = CanCreateShip(connection, shape.Name);
         if (reason != EditorReason.None) { EndEdit(connection, reason); return; }
         // Recheck after DesignReady: both the drone and obstacles may have moved while the client loaded.

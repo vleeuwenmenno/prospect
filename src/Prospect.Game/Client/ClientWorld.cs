@@ -350,7 +350,7 @@ internal sealed partial class ClientWorld : IDisposable
         if (_hasOwnState)
         {
             // The sums do not depend on a world's rules; the figures read off them do.
-            OwnDesign.Figures(_blocks.Sums(_ownBlocks), out _flight, out _stats, _blocks.Cargo(_ownBlocks), _blocks.Bins(_ownBlocks));
+            _blocks.Figures(OwnDesign, _ownBlocks, out _flight, out _stats);
         }
         else
         {
@@ -645,7 +645,7 @@ internal sealed partial class ClientWorld : IDisposable
         if (ApplyLosses(_ownBlocks, _replica.Losses(own.Id)))
         {
             // The hull has lost blocks: it flies on what is left.
-            OwnDesign.Figures(_blocks.Sums(_ownBlocks), out _flight, out _stats, _blocks.Cargo(_ownBlocks), _blocks.Bins(_ownBlocks));
+            _blocks.Figures(OwnDesign, _ownBlocks, out _flight, out _stats);
         }
 
         ApplyCargo();
@@ -655,8 +655,21 @@ internal sealed partial class ClientWorld : IDisposable
 
         // Records carry no tanks; the header has those of the hull the player flies, one figure for each tank of
         // its design. Prediction burns from them, and what the hull has of a fuel is those tanks added up.
-        ReadOnlySpan<float> levels = header.OwnTanks;
-        _blocks.SetTanks(_ownBlocks, levels[..header.OwnTankCount]);
+        if (header.OwnTanksExact)
+        {
+            // A part ship: its tanks to the last bit, as its mass, and so its next tick, hangs on them.
+            ReadOnlySpan<double> exact = header.OwnTankKilograms;
+            _blocks.SetTanks(_ownBlocks, exact[..header.OwnTankCount]);
+        }
+        else
+        {
+            ReadOnlySpan<float> levels = header.OwnTanks;
+            _blocks.SetTanks(_ownBlocks, levels[..header.OwnTankCount]);
+        }
+
+        // What a part ship weighs and can do follows its fuel: the figures shown are those of the tanks just heard of.
+        if (OwnDesign.Parts is not null)
+            _blocks.Figures(OwnDesign, _ownBlocks, out _flight, out _stats);
         own.State.Fuel = TankFuel.Total(_blocks.Tanks(_ownBlocks), OwnDesign.Tanks);
         _ownLasers = header.Lasers();
         Reconcile(own.State, own.Order, header.ServerTick, header.AppliedOrderId);
@@ -872,8 +885,16 @@ internal sealed partial class ClientWorld : IDisposable
             _near.Info(i).Cold = (record.Environment & HullEnvironment.InColdCloud) != 0;
             _near.Flight(i).Cold = _near.Info(i).Cold;
             var age = Math.Clamp(_predictionTick - serverTick, 0, NearStaleTicks);
+            var parts = _field.IsPartHull(i);
             for (var step = 0; step < age; step++)
             {
+                // A ship of parts flies by its own step alone, here as in the ticks that follow (see BuildNear).
+                if (parts)
+                {
+                    _field.AgeParts(i, mine ? Hold : Coast, serverTick + step + 1);
+                    continue;
+                }
+
                 HullSim.AdvanceShieldClock(ref _near.State(i));
                 HullSim.Step(ref _near.State(i), ref _near.Info(i).Order, mine ? Hold : Coast, _near.Flight(i), serverTick + step + 1);
             }
@@ -911,7 +932,7 @@ internal sealed partial class ClientWorld : IDisposable
         _ownBlocks = TakeBlocks(OwnDesign, _replica.Losses(record.Id));
         _appliedHoldSerial = 0;
         _appliedOreSerial = 0;
-        OwnDesign.Figures(_blocks.Sums(_ownBlocks), out _flight, out _stats, _blocks.Cargo(_ownBlocks), _blocks.Bins(_ownBlocks));
+        _blocks.Figures(OwnDesign, _ownBlocks, out _flight, out _stats);
         _hasOwnState = false;
         _correction = Vector3.Zero;
         SetOrder(default);
@@ -1076,11 +1097,11 @@ internal sealed partial class ClientWorld : IDisposable
                 ReleaseBlocks(remote.Blocks);
             remote.Design = design;
             remote.Blocks = TakeBlocks(_content.Designs[design], _replica.Losses(record.Id));
-            _content.Designs[design].Figures(_blocks.Sums(remote.Blocks), out remote.Flight, out remote.Stats);
+            _blocks.Figures(_content.Designs[design], remote.Blocks, out remote.Flight, out remote.Stats, loads: false);
         }
         else if (ApplyLosses(remote.Blocks, _replica.Losses(record.Id)))
         {
-            _content.Designs[design].Figures(_blocks.Sums(remote.Blocks), out remote.Flight, out remote.Stats);
+            _blocks.Figures(_content.Designs[design], remote.Blocks, out remote.Flight, out remote.Stats, loads: false);
             ReadHealth(remote.Blocks, record);
             RefitNear(remote.Blocks, record, serverTick);
             remote.Count = 0;
@@ -1176,9 +1197,19 @@ internal sealed partial class ClientWorld : IDisposable
             // The player's other hulls are flown by the server, and how is known: fly them the same way up to
             // now. Somebody else's hull may have a pilot; all that can be said of it is that it keeps going.
             // Nothing is run into on the way: what the hull met before the snapshot's tick the server has
-            // settled, and told of.
+            // settled, and told of. A ship of parts is brought forward by the part step, from the parts and the
+            // tanks its slot holds: StepNear flies it by that step from here on, and the step a block ship takes
+            // is another model, a centimetre and a third of a degree off within the two ticks between the
+            // snapshots that carry other hulls.
+            var parts = _field.IsPartHull(index);
             for (var age = snapshotTick - sample.Tick; age > 0; age--)
             {
+                if (parts)
+                {
+                    _field.AgeParts(index, mine ? Hold : Coast, snapshotTick - age + 1);
+                    continue;
+                }
+
                 HullSim.AdvanceShieldClock(ref state);
                 HullSim.Step(ref state, ref info.Order, mine ? Hold : Coast, flight, snapshotTick - age + 1);
             }
@@ -1224,7 +1255,7 @@ internal sealed partial class ClientWorld : IDisposable
             && _near.State(0).Jump == JumpPhase.None)
         {
             ref var own = ref _near.Info(0);
-            OwnDesign.Figures(_near.BlockStates.Sums(own.BlockState), out _, out var stats, _near.BlockStates.Cargo(own.BlockState), _near.BlockStates.Bins(own.BlockState));
+            _near.BlockStates.Figures(OwnDesign, own.BlockState, out _, out var stats);
             ModuleScanRules.Spend(ref _near.State(0).Energy, stats.Module(scan.Family), ref own.Power);
         }
         order = _near.Info(0).Order;

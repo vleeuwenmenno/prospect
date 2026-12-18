@@ -8,6 +8,7 @@
     "maxJsonBytes": 65536,
     "maxExtentMm": 100000
   },
+  "hullPerTonne": 100,
   "ores": ["iron", "copper", "nickel", "titanium", "silver", "gold", "ice"],
   "sizes": {
     "S": {"widthMm": 2000, "fits": {"S": 1}},

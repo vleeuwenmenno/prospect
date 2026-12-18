@@ -27,9 +27,13 @@ public sealed class GameContent
         DroneRules drones,
         int workDrone,
         RockEditing.RockEditRules rockEdits,
-        MiningRules mining
+        MiningRules mining,
+        PartCatalog parts,
+        PartShipFile? partShip
     )
     {
+        Parts = parts;
+        PartShip = partShip;
         RockEdits = rockEdits;
         Mining = mining;
         Drones = drones;
@@ -130,6 +134,18 @@ public sealed class GameContent
     public HullDesign Pod => Designs[PodDesign];
 
     /// <summary>
+    /// The catalogue of ship parts (<c>content/parts/industrial.json</c>): what a part design is read under and a
+    /// part ship flies by. Shared content, so in <see cref="Identity"/>.
+    /// </summary>
+    public PartCatalog Parts { get; }
+
+    /// <summary>
+    /// The example part ship <c>fleet.json</c> names (<c>partShip</c>), or null when it names none. It is no design
+    /// of the catalogue until <see cref="WithPartShip"/> makes it one.
+    /// </summary>
+    public PartShipFile? PartShip { get; }
+
+    /// <summary>
     /// This content as a world with the given settings plays by it: the same blocks, designs and galaxy rules,
     /// with every figure that a setting touches worked out again. Nothing here is changed, so one process can
     /// hold several worlds: a server and its client in a local game, or one server after another. The settings
@@ -146,12 +162,12 @@ public sealed class GameContent
         var designs = new HullDesign[Designs.Length];
         for (var i = 0; i < designs.Length; i++)
             designs[i] = Designs[i].WithRules(rules);
-        return new GameContent(Galaxy.Under(SettingCatalog, clean), Blocks, SettingCatalog, clean, rules, designs, PodDesign, DroneDesign, StartingFleet, Social, Identity, BlockTransfers, Editor, Exploration, Cargo, SaveIdentity, Drones, WorkDroneDesign, RockEdits, Mining);
+        return new GameContent(Galaxy.Under(SettingCatalog, clean), Blocks, SettingCatalog, clean, rules, designs, PodDesign, DroneDesign, StartingFleet, Social, Identity, BlockTransfers, Editor, Exploration, Cargo, SaveIdentity, Drones, WorkDroneDesign, RockEdits, Mining, Parts, PartShip);
     }
 
     internal GameContent WithCatalogue(HullDesign[] designs, int pod, int drone, int[] fleet, int workDrone) =>
         new(Galaxy, Blocks, SettingCatalog, Settings, Rules, (HullDesign[])designs.Clone(), pod, drone,
-            (int[])fleet.Clone(), Social, Identity, BlockTransfers, Editor, Exploration, Cargo, SaveIdentity, Drones, workDrone, RockEdits, Mining);
+            (int[])fleet.Clone(), Social, Identity, BlockTransfers, Editor, Exploration, Cargo, SaveIdentity, Drones, workDrone, RockEdits, Mining, Parts, PartShip);
 
     /// <summary>
     /// This content with one more design at the end of the catalogue. Every design it had keeps its number and is
@@ -163,7 +179,25 @@ public sealed class GameContent
         var designs = new HullDesign[Designs.Length + 1];
         Designs.CopyTo(designs, 0);
         designs[^1] = design;
-        return new GameContent(Galaxy, Blocks, SettingCatalog, Settings, Rules, designs, PodDesign, DroneDesign, StartingFleet, Social, Identity, BlockTransfers, Editor, Exploration, Cargo, SaveIdentity, Drones, WorkDroneDesign, RockEdits, Mining);
+        return new GameContent(Galaxy, Blocks, SettingCatalog, Settings, Rules, designs, PodDesign, DroneDesign, StartingFleet, Social, Identity, BlockTransfers, Editor, Exploration, Cargo, SaveIdentity, Drones, WorkDroneDesign, RockEdits, Mining, Parts, PartShip);
+    }
+
+    /// <summary>
+    /// This content with its example part ship (<see cref="PartShip"/>) as one more design at the end of the
+    /// catalogue, admitted the way a received design is: encoded and taken back through
+    /// <see cref="DesignBytes.Decode"/>. A server that gives players a part ship
+    /// (<see cref="Server.ServerConfig.PartShips"/>) starts from this; the shipped catalogue and every saved world
+    /// are without it. Throws <see cref="InvalidDataException"/> when the content names no part ship.
+    /// </summary>
+    public GameContent WithPartShip()
+    {
+        if (PartShip is not { } ship)
+            throw new InvalidDataException("fleet.json names no part ship (partShip).");
+        var built = HullDesign.OfParts(ship.Name, ship.Class, ship.Color, ship.Tree, Rules, Blocks.Limits, "part ship");
+        var bytes = DesignBytes.Encode(built);
+        if (bytes.Length > BlockTransfers.MaxBytes)
+            throw new InvalidDataException("The part ship exceeds the bulk transfer limit.");
+        return WithDesign(DesignBytes.Decode(bytes, System.Security.Cryptography.SHA256.HashData(bytes), this, parts: true));
     }
 
     /// <summary>Loads the content shipped beside the executable.</summary>
@@ -187,7 +221,10 @@ public sealed class GameContent
         {
             var name = folder + "/" + file;
             var bytes = identity.Add(name, At(folder, file));
-            if (name == "blocks/cargo.json") return bytes;
+
+            // Cargo tuning has its own migration. No saved world holds a part ship yet, so the part catalogue is
+            // not in a save's identity either: a world saved before the catalogue was shared still loads.
+            if (name is "blocks/cargo.json" or "parts/industrial.json") return bytes;
             if (name == "blocks/blocks.json")
             {
                 var node = System.Text.Json.Nodes.JsonNode.Parse(bytes)!;
@@ -248,6 +285,11 @@ public sealed class GameContent
             if (cargo.Density(resource.Id) <= 0)
                 throw new InvalidDataException("Every galaxy resource needs a cargo density.");
 
+        // The part catalogue: a part design names its parts by their place in it, and both sides fly a part ship
+        // by its figures. The example part ship is a design file like those of ships/, read under the catalogue.
+        var parts = PartCatalog.Load(System.Text.Encoding.UTF8.GetString(Shared("parts", "industrial.json")).TrimStart('\uFEFF'));
+        var partShip = root.TryGetProperty("partShip"u8, out var named) ? PartShipFile.Read(named, parts, directory) : null;
+
         // Not shared: the server enforces its own social limits and the wire's bounds are fixed in code, so a
         // client with other numbers shows another party size or chat counter and nothing in the simulation moves.
         var social = SocialRules.Load(Path.Combine(directory, "net", "social.json"));
@@ -278,7 +320,9 @@ public sealed class GameContent
             drones,
             WorkDrone(Index(root.GetProperty("workDrone"u8).GetString()!)),
             rockEdits,
-            mining
+            mining,
+            parts,
+            partShip
         );
 
         // The drone a bay launches is a small craft of drone parts with no drive to leave its base behind with.
@@ -289,6 +333,36 @@ public sealed class GameContent
                 throw new InvalidDataException("fleet.json: workDrone must be a small craft without a jump drive");
             return index;
         }
+    }
+}
+
+/// <summary>
+/// A part ship as the files give it: the tree of a design file under <c>content/parts/</c>, and the name, class and
+/// colour <c>fleet.json</c> gives it, which a part design file does not carry.
+/// </summary>
+public sealed record PartShipFile(string Name, HullClass Class, Vector3 Color, PartTree Tree)
+{
+    /// <summary>Reads the <c>partShip</c> entry of <c>fleet.json</c> and the design file it names.</summary>
+    internal static PartShipFile Read(System.Text.Json.JsonElement entry, PartCatalog parts, string directory)
+    {
+        var file = entry.GetProperty("file"u8).GetString()!;
+        if (file.Length == 0 || file.AsSpan().IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 || file.Contains('.'))
+            throw new InvalidDataException("fleet.json: partShip.file is a design's name under parts/, without a folder or an extension");
+        var kind = entry.GetProperty("class"u8).GetString() switch
+        {
+            "ship" => HullClass.Ship,
+            "fighter" => HullClass.Fighter,
+            "station" => HullClass.Station,
+            _ => throw new InvalidDataException("fleet.json: partShip has an unknown class"),
+        };
+        var color = entry.GetProperty("color"u8);
+        if (color.GetArrayLength() != 3)
+            throw new InvalidDataException("fleet.json: partShip.color is three numbers");
+        var path = Path.Combine(directory, "parts", file + ".json");
+        if (!PartBytes.TryJson(parts, File.ReadAllBytes(path), out var tree, out var error))
+            throw new InvalidDataException($"{path}: {error}");
+        return new PartShipFile(entry.GetProperty("name"u8).GetString()!, kind,
+            new Vector3(color[0].GetSingle(), color[1].GetSingle(), color[2].GetSingle()), tree!);
     }
 }
 
@@ -336,6 +410,20 @@ public ref struct HullBody
 
     /// <summary>Live branch counts borrowed from the block state, including on prediction.</summary>
     internal ReadOnlySpan<int> CollisionCounts;
+
+    /// <summary>
+    /// For the hull of a part ship, the flight scratch of its design: the step then flies it with
+    /// <see cref="PartHull.Step"/> in place of <see cref="FlightModel.Step"/>. Null for a block ship, and for a part
+    /// ship stepped with nothing to run into (<see cref="HullSim.Step(ref HullState, ref HullOrder, in FlightInput, in FlightParams, long)"/>),
+    /// which is then flown from its figures alone.
+    /// </summary>
+    internal PartFlight? Parts;
+
+    /// <summary>
+    /// The one set of flight figures of a hull with <see cref="Parts"/>, to write to: a burn moves its mass, centre
+    /// and moments within the tick, and its contacts later in that tick read them.
+    /// </summary>
+    internal Span<FlightParams> Figures;
 
     /// <summary>
     /// Set by <see cref="HullSim.Damage"/> when the body took damage, absorbed by its shield or not. A contact
@@ -395,7 +483,9 @@ public static class HullSim
         var ftl = (energyBefore - state.Energy) / Dt;
         PowerFlow flow;
         FuelFlow fuel;
-        if (body.Tanks.IsEmpty)
+        if (body.Parts is { } parts)
+            PartHull.Step(parts, ref state, input, body.Alive, body.Tanks, ref body.Figures[0], out flow, out fuel);
+        else if (body.Tanks.IsEmpty)
             FlightModel.Step(ref state, input, flight, Dt, out flow, out fuel);
         else
             FlightModel.Step(ref state, input, flight, Dt, body.Tanks, body.Design.Tanks, out flow, out fuel);
@@ -403,14 +493,19 @@ public static class HullSim
         body.Power = flow;
         body.Fuel = fuel;
 
+        // A part ship's mass, centre and moments are those its step ended with; a block ship's did not move.
+        ref readonly var live = ref flight;
+        if (body.Parts is not null)
+            live = ref body.Figures[0];
+
         // How far the hull came this tick, for finding what it would otherwise have flown straight through.
         var travel = state.Velocity * Dt;
         // A part ship's contacts are worked out with plain arithmetic; a block ship's as they always were.
         if (rocks is not null && (body.Design.Collision.Oriented
-            ? Collide<PartFrame>(ref state, flight, ref body, rocks, tick, impulses)
-            : Collide<GridFrame>(ref state, flight, ref body, rocks, tick, impulses)))
+            ? Collide<PartFrame>(ref state, live, ref body, rocks, tick, impulses)
+            : Collide<GridFrame>(ref state, live, ref body, rocks, tick, impulses)))
             return true;
-        return hulls is not null && Collide(ref state, flight, ref body, hulls, travel);
+        return hulls is not null && Collide(ref state, live, ref body, hulls, travel);
     }
 
     /// <summary>

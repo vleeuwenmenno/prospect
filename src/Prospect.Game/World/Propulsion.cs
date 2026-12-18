@@ -168,6 +168,13 @@ public static class TankFuel
     /// </summary>
     public const int MaxTanks = byte.MaxValue;
 
+    /// <summary>
+    /// The most tanks a part ship's design may have. A part ship's mass moves with its fuel, so a snapshot tells its
+    /// pilot the kilograms in each tank in double precision: eight bytes a tank, which for this many is no more than
+    /// the four bytes a tank of <see cref="MaxTanks"/>, so the snapshot's header is no larger for it.
+    /// </summary>
+    public const int MaxPartTanks = 127;
+
     /// <summary>What the tanks hold of each fuel, added up in tank order.</summary>
     public static FuelTanks Total(ReadOnlySpan<double> levels, ReadOnlySpan<DesignTank> tanks)
     {

@@ -16,7 +16,12 @@ public sealed class PartTree
     private readonly ResolvedPart[] _resolved;
     private readonly PartPose[] _poses;
     private readonly int[] _ends;
-    internal readonly PartCatalog Catalog;
+
+    /// <summary>
+    /// The catalogue this tree was read with: its parts' definitions and sizes are that catalogue's own objects, so
+    /// whatever builds or draws the tree's parts must be given this one and no other copy of the same file.
+    /// </summary>
+    public PartCatalog Catalog { get; }
 
     internal PartTree(PartCatalog catalog, PartInstance[] parts, ResolvedPart[] resolved, PartPose[] poses, int boxCount)
     {

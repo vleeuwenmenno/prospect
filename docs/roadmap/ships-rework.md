@@ -312,7 +312,8 @@ Release timings from `PartMassTests.RefreshCost` with `PROSPECT_MASS_COST` set t
 
 ## Stage 3 as built
 
-`PartFlight.Step` flies a part tree in tests. Block flight, sessions, saves and content identity are unchanged.
+`PartFlight.Step` flies a part tree. Block flight is unchanged.
+Since P1 it also flies part ships in sessions: see "P1 as built".
 
 - `PartDrives` compiles each nozzle from its part pose. Local +Z is exhaust. The engine has one outlet and the thruster block five.
 - Each tick uses the surviving parts and tank levels. The lever runs from the live centre to the nozzle.
@@ -516,6 +517,150 @@ Agreed 2026-12-18. The owner tried the workshop: it feels good, and its basics s
   Then the starting ship is a part ship. Then the workshop replaces the block editor. Then research and more parts.
 - **Later, not now:** parts to build up and sideways, more and better parts, the research questions below.
 
+## Decided: loss, sensing and building
+
+Agreed 2026-12-19. The owner said yes to all six recommendations. None is built: each belongs to its stage.
+
+Loss:
+
+- **A lost part takes its branch with it.** The branch leaves as one wreck. Wreck splitting follows the part tree,
+  not touching faces. (P4)
+- **Losing the command part ends the ship.** Each branch below it becomes a wreck. The pilot is in the escape
+  drone, as after any loss. (P4)
+- **A part has 100 hit points a tonne** (`hullPerTonne`) until the damage stage. Then a figure a part. (P12)
+
+Sensing and building:
+
+- **The command part carries a 5 km sensor.** Longer reach is a part of its own, later. (P6)
+- **A player starts a part ship in the New ship dialog:** a "built of parts" choice.
+  It opens the workshop on a lone cockpit. (P3)
+- **Building is free in P3.** It stays free until mining works with parts. (P8)
+
+## Into play: stages
+
+How a part ship becomes a hull the server owns. Twelve stages, in the order agreed above.
+Each is seen working before the next starts. P1 is built; the rest is the plan.
+
+What every stage stands on:
+
+- A part design is a `HullDesign` with a part tree (`HullDesign.Parts`). A part's index is its block index, everywhere.
+- Its collision solids are the tree's hidden boxes. Its mass, thrust and step come from the parts.
+- Between ticks a part hull is an ordinary hull: `HullState`, alive bits and tank kilograms.
+  So snapshots, prediction and saves carry it as they carry any hull.
+- Block ships take none of this code. Every determinism record of theirs passes unchanged.
+
+### Flight and persistence
+
+**P1. Flies in a session. Built.**
+
+- See: `--open part-fly`. The server spawns the Skiff through `CreateHull` and flies it with `PartFlight.Step`.
+  The client predicts it with the same code, draws it from its parts with plumes, and it strikes rocks and block ships.
+  A second client is sent the design and sees it fly.
+- Changes: protocol 81. The network identity gains `parts/industrial.json`.
+  Save codec 23, the save identity and evaluator 28 are unchanged.
+- Only where no world is kept: a scripted local run, or a dedicated server with `--part-ships`.
+- Risk: a choice made on a rounded value parts server and client. Found and fixed: the wire normalises an
+  attitude, so a step starts and ends on one that normalising leaves alone to the bit (`PartHull.Settle`).
+- Left out: shield, FTL, sensors, every role, saving, editing, repair and break-up. "P1 as built" has the list.
+
+**P2. Saved, and the computer's switch.**
+
+- See: fly off, quit, continue. The same ship, place, spin, fuel and lost parts.
+- Changes: save codec 24. The saved catalogue holds part design bytes. The save identity gains the part catalogue.
+- Load rule: the bytes pass the one validator, and alive bits and tanks fit the design. Else the save is refused.
+- The computer's off switch comes here: a key, a bit in the pilot record (protocol), a tag on the HUD.
+- Risk: a retuned part file refuses every saved world, as `blocks.json` does.
+
+**P3. Built by the player.**
+
+- See: build in the workshop, launch, fly it. Another client is sent the design.
+- Changes: protocol. An editor request carries part design bytes. One validator admits them on a worker, as
+  `DesignBytes.Decode` does for blocks. Limits go in `EditorRules`, `net/editor.json` and hosting.md.
+- The validator gains the workshop's overlap check. Today only the workshop refuses parts inside each other.
+- An applied edit replaces the hull, as today. Fuel is carried tank to tank, by part.
+- Started from the New ship dialog's "built of parts" choice, and free: decided above.
+- Risks: a hostile design at every limit at once; the catalogue only grows (255 designs).
+
+**P4. Loss follows the tree.**
+
+- See: ram a rock until a branch breaks off. It drifts as a wreck. The ship pulls to one side.
+- Changes: none expected on the wire or in the save. A wreck is the same design with its branch alive, as today.
+- `PartFlight.Lose` already moves mass, centre and velocity. Repair rebuilds lost parts with empty tanks.
+- Risk: a predicting client must lose the same parts on the same tick, or wait to be told.
+- The rule is decided: "Decided: loss, sensing and building".
+
+### Roles
+
+Each role is a part or a module. Its rule is the one its block has today, fed from the hidden boxes.
+
+1. **P5. Shield.** The emitter module and a shell round the hidden boxes. See: the bubble, `--break-shield`.
+2. **P6. Sensors and FTL.** The drive module, sensing, sector scans. See: `--open jump` in a part ship.
+3. **P7. Cargo.** Racks, tractor beams, containers. See: `--open cargo` in a part ship.
+4. **P8. Mining.** Lasers, action groups, hopper, bins. See: `--open ore` in a part ship.
+5. **P9. Drones and scanners.** Bays, work drones, module scanners. See: `--open drones`, then a scan.
+
+What they change, and their risks:
+
+- Each bumps the protocol. Each adds to the save codec only where a part holds new state, and asks `HasRoom` first.
+- P5: `ShieldSurface` works on cells. Rotated boxes need a shell builder of their own, held to the same limits.
+- All: one rule a role, not two. While block ships live, a role's rule takes its boxes from either kind of design.
+- P6: the command part's 5 km sensor is decided above.
+
+### Handover
+
+1. **P10. The starting ship is a part ship.** See: a new game starts in one, and every capture view flies it.
+2. **P11. The workshop replaces the block editor.** See: the editor key opens the workshop; no block is left.
+3. **P12. Damage in full.** See: a hit cracks a part, a joint tears, every player sees the same dent.
+
+What they change, and their risks:
+
+- P10: `fleet.json` and the ship's file only; ship files are in no identity. Risk: every scripted view and
+  benchmark flies the starting ship, so each must pass in the part ship first.
+- P11: the two drones become part designs first. Then block ships, the block editor, their messages and their
+  design encoding are deleted: protocol, save codec and evaluator all move, and every older world is refused.
+- P12: protocol and save codec gain a crack stage and dents a part. Needs Open 1 and 2.
+- After P12: research and the sleek family.
+
+## P1 as built
+
+A ship built of parts is a real hull in a real session. How to work on it is in `AGENTS.md`, "Part ships in play".
+
+What is there:
+
+- The Skiff, [content/parts/skiff.json](../../content/parts/skiff.json): 20 parts, 23 hidden boxes, 65.7 t full.
+- `ServerConfig.PartShips` gives every player one in place of the Prospector. Escorts stay block ships.
+- The step is `PartHull.Step`: `HullState` in, `PartFlight` in doubles, rounded back once. Authority and prediction share it.
+- A session test flies 4,110 snapshots of hard manoeuvre. None corrects the client.
+- A lost part is gone alone. A hull with no part left is destroyed.
+
+Rules the review of P1 added:
+
+- **No edit makes or replaces a part hull.** A commit that names a part design's bytes is refused (`WrongKind`).
+  `ReplaceHull` and `CreateNewShip` refuse one too.
+- **An attitude is kept only if normalising leaves it alone to the bit.** Normalising four times did not get there:
+  single precision has pairs that swap for ever.
+- **A nearby part ship is flown forward by the part step,** as the server flies it (`HullField.AgeParts`).
+- **A part hull with no owner is a wreck:** nothing of it works, and it drifts and turns freely.
+- **Parts lost in mid-manoeuvre** cost one corrected snapshot each, with the client three ticks ahead. Then none.
+
+What is not, each named in `README.md`:
+
+1. No shield, FTL, sensor (the proximity radius only), cargo, tractor, laser, bay or scanner.
+2. No saved world, no edit, no repair, no break-up into wrecks.
+3. No switch for the flight computer: it is always on.
+4. Plumes show net thrust along the hull's axes only. Jets that only turn the ship show none.
+5. A client knows another part ship's fuel only as full tanks. Nobody is sent another hull's tanks.
+   Its copy of that ship is off by what the burned fuel weighs: 0.0007 m and 0.007 m/s with 20 to 40 kg gone.
+   Only contact prediction reads that copy; what is shown is the snapshots.
+   A strike on another player's part ship was corrected by 0.006 m/s at most.
+
+Limits of a part ship in play:
+
+- At most 1,024 parts, 127 tanks and 128 nozzles.
+- 127 tanks is the room of the snapshot header: a part ship's own tanks are sent as doubles.
+- Contact turns a part ship by the diagonal of its inertia only.
+- A capture cannot join a dedicated server. The second client is shown by a session test, not a picture.
+
 ## Decided: the gap
 
 - Block ships stay playable beside part ships until cargo, scanners, drone bays and mining exist as parts.
@@ -532,7 +677,6 @@ Background, not decisions. Where a study and this page differ, this page wins.
 
 Technical recommendations. Each needs a yes before it is built.
 
-- Wreck splitting follows the part tree, not touching faces.
 - If a crumpled part's unchanged collision shape shows, a part may swap to a "crushed" box set in steps.
 
 ## Open

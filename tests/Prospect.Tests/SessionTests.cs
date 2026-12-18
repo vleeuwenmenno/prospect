@@ -137,7 +137,7 @@ public sealed class ProtocolTests
             reader = new NetReader(writer.Written[..length]);
             Assert.False(HullRecord.TryRead(ref reader, out _));
         }
-        Assert.Equal(80u, ProtocolInfo.Version);
+        Assert.Equal(81u, ProtocolInfo.Version);
     }
 
     [Fact]
@@ -246,7 +246,7 @@ public sealed class ProtocolTests
         reader = new NetReader(wrong.AsSpan(1));
         Assert.True(EditorStateMessage.TryRead(ref reader, out state));
         Assert.True(state.DebugFill);
-        wrong[2] = (byte)EditorReason.CargoFull + 1;
+        wrong[2] = (byte)EditorReason.PartShip + 1;
         reader = new NetReader(wrong.AsSpan(1));
         Assert.False(EditorStateMessage.TryRead(ref reader, out _));
         wrong[18] = 0;

@@ -40,7 +40,7 @@ Use the Makefile, not raw `dotnet` commands.
 | --- | --- |
 | `make setup` | First run on a machine: system packages for the OS (Vulkan; MoltenVK on macOS), the .NET SDK into `~/.dotnet`, restore. `make doctor` checks the toolchain and GPU. |
 | `make check` | Formatting, warnings-as-errors build and all tests. Must pass before work is called done. Takes about two minutes. |
-| `make bench` | Release benchmarks: an empty scene, resizing (`--bench-resize`), then editor cargo, Fuel menu, fuel-on-apply and mirror ghosts (four measured seconds each, after four seconds for scripted edits and workers to settle). Then, on the build as it is (the shipped ship carries tractor beams, racks and a drone bay), 25 s of cargo: jettison, drift, tractor pull and stow (`--open cargo --jettison 5`); it also fails unless the container was seen loose and is back in the hold. Then 25 s of drones: launch, hold station, recall and dock (`--open drones --drone-recall 12`); it also fails unless a drone was seen out and the bay is full again. Then 30 s of a drone scan (`--open drone-scan`); it also fails unless the result arrived. Then 14 s of a rock being scraped thirty passes (`--open rock-scrape`): edits, bricks and patch rebuilds on every thread; it also fails unless all 480 edits came back from the server and the patch was rebuilt and is drawn. Last, again on the shipped build (its two lasers in group 1 face forward), 16 s of a laser cutting a 199 m rock (`--open laser`); it also fails unless a beam was seen, eight scrapes came back and a chunk broke off. Then 20 s of ore collection (`--open ore`): the same cut with the tractor beams leading chunks into the hopper; it also fails unless a beam held a chunk and a bin holds ore. Last, the sky: 24 s of rebakes on one worker and 16 s on the machine's own (`--bench-sky drift`), then 28 s through a jump (`--bench-sky jump`); see "The sky" for what they fail on. Fails under 144 fps or on any managed allocation in the frame loop. Run it after touching anything that executes every frame or every tick. |
+| `make bench` | Release benchmarks: an empty scene, resizing (`--bench-resize`), then editor cargo, Fuel menu, fuel-on-apply and mirror ghosts (four measured seconds each, after four seconds for scripted edits and workers to settle). Then, on the build as it is (the shipped ship carries tractor beams, racks and a drone bay), 25 s of cargo: jettison, drift, tractor pull and stow (`--open cargo --jettison 5`); it also fails unless the container was seen loose and is back in the hold. Then 25 s of drones: launch, hold station, recall and dock (`--open drones --drone-recall 12`); it also fails unless a drone was seen out and the bay is full again. Then 30 s of a drone scan (`--open drone-scan`); it also fails unless the result arrived. Then 14 s of a rock being scraped thirty passes (`--open rock-scrape`): edits, bricks and patch rebuilds on every thread; it also fails unless all 480 edits came back from the server and the patch was rebuilt and is drawn. Last, again on the shipped build (its two lasers in group 1 face forward), 16 s of a laser cutting a 199 m rock (`--open laser`); it also fails unless a beam was seen, eight scrapes came back and a chunk broke off. Then 20 s of ore collection (`--open ore`): the same cut with the tractor beams leading chunks into the hopper; it also fails unless a beam held a chunk and a bin holds ore. Then 12 s of a ship built of parts under boost (`--open part-fly --thrust forward,boost`): the server's part step, the client's prediction, its parts and plumes drawn; it also fails unless every part was drawn from a built model and the ship moved. Last, the sky: 24 s of rebakes on one worker and 16 s on the machine's own (`--bench-sky drift`), then 28 s through a jump (`--bench-sky jump`); see "The sky" for what they fail on. Fails under 144 fps or on any managed allocation in the frame loop. Run it after touching anything that executes every frame or every tick. |
 | `make bench-scans` | Release benchmark with each module scan type repeating (gas, asteroid, locator), on a copy of the build whose scans and cooldowns are short (`tools/prepare_scan_bench.py`; the shipped ship carries every scanner). Fails on any managed allocation on any thread, or under five completed scans. Run it after touching module scans, their server worker or the module interface. |
 | `make bench-gas` | Release benchmark inside gas clouds (ordinary from inside, pilot and command view, huge, lightning, cold, inside a pair). Fails under 144 fps or on any managed allocation. Run it after touching the gas shaders or how gas is drawn. |
 | `make run ARGS="..."` | The client. `make server` is the dedicated server. |
@@ -1669,8 +1669,8 @@ shield and the server know the design's blocks.
 
 The industrial parts of `docs/roadmap/ships-rework.md` as code-built models. Nothing in play draws them yet.
 
-- Data: catalogue `content/parts/industrial.json` (loaded with `PartCatalog.Load` by `PartShowcase.LoadCatalog`,
-  client only: never put it through `Shared(...)` in `GameContent.Load` until parts are simulated), example ship
+- Data: catalogue `content/parts/industrial.json` (shared content since part ships fly: `GameContent.Parts`, in the
+  network identity; `PartShowcase.LoadCatalog` hands out that one instance once `PartShowcase.Share` has it), example ship
   `content/parts/prospector.json` and module example `content/parts/modules.json`, look `content/visuals/ship_parts.json` (`ShipPartLook`, validated; linear colours).
 - Models: `PropulsionModels.BuildShipPart` (`PropulsionModels.ShipParts.cs`, one builder a role; `ShipPartLook.Roles`
   lists them), shared pieces in `PropulsionModels.ShipKit.cs` (outline, `Flange`/`JointFace`, `Plate`,
@@ -1708,6 +1708,82 @@ Scripted captures with `--start local --sector 290,0,100` and `--capture-after 6
 - Add `--part-nodes --part-ghost reactor:M --part-target 4.starboard --part-mirror` for a held pair on the bow view.
   `--part-refused` turns ghosts red. Target defaults to the first compatible node. Size defaults to S.
   Nodes alone assume a held S thruster. For empty bay slots use `prospector.json` and `--part-nodes --part-ghost gyro:S`.
+
+## Part ships in play (P1)
+
+A ship built of parts is a real hull in a session. The plan, what is built and what is not:
+`docs/roadmap/ships-rework.md`, "Into play: stages" and "P1 as built". Wire: `docs/hosting.md`, "Part ships (protocol 81)".
+
+- **The design.** `HullDesign.OfParts` makes a `HullDesign` with `Parts` (the `PartTree`) and its drives. It has one
+  stand-in block a part (`PartHull.Carrier`), so a part's index is its block index everywhere: alive bits, hit points,
+  `BlockOffsets` / `BlockHalfExtents` (the part's real bounds in the hull's frame, `PartHull.Bounds`), nozzles, drawing.
+  Never read a part design's `Boxes` for geometry: they are stand-ins on a grid. Ask `design.Parts is not null`.
+- **Collision** is the tree's hidden boxes as oriented solids (`BoxCollision(HullCollider.Expand(tree), oriented: true)`,
+  `Collide<PartFrame>`). A block ship's path (`GridFrame`) is untouched, and its records pass unchanged: keep it so.
+- **The step** is `PartHull.Step`, reached only through `HullSim.Step` with a `HullBody` whose `Parts` is set
+  (`HullField.Body`): `HullState` in, `PartFlight` in doubles, rounded back once. Server and client run the same lines.
+  - Figures are read again from the alive bits and the tank kilograms at the start of every `HullField.Step`
+    (`PartHull.Figures`); the step writes mass, centre and inertia back. Never keep a part hull's `FlightParams`
+    across a tick.
+  - An attitude goes through `PartHull.Settle` before and after the step. `HullRecord.TryRead` normalises every
+    attitude and normalising is not idempotent: without it server and client parted by 0.0004 rad/s where a spin came
+    to rest. Any new float a part step starts from must be a fixed point of what the wire does to it.
+  - `Settle` ends only on an attitude `Quaternion.Normalize` leaves alone to the bit (`Kept`: the squares, summed in
+    pairs as the runtime sums them, round to a root of exactly one). It normalises once in doubles, then steps the
+    largest component a float at a time, nearest first, at most `SettleSteps` either way. Never "normalise a few
+    times": single precision has pairs that swap for ever, and 27 of 3,600 turning ticks ended on one.
+    `HullRecord.TryRead` is unchanged. An attitude written outside a step (a scripted fixture) is settled by the
+    hull's next step, not before.
+  - A hull with no owner is a wreck and inert: `FlightParams.MakeWreck` sets `FlightParams.Wreck`, and the part step
+    then drifts (`PartFlight.Drift`): no reactor, battery, wheel or jet works, whatever the input asks; it keeps its
+    speed, turns freely, cools and burns nothing. A block wreck needs no flag, its figures being zero; a part hull
+    flies by its parts' figures, so any new part system must be off in `Drift` too.
+  - Any hull flown forward outside `HullField.Step` goes through `HullField.AgeParts` when `HullField.IsPartHull`
+    says so (`ClientWorld.BuildNear`, `RefitNear`: nearby hulls brought from their sample to the snapshot's tick).
+    The five-argument `HullSim.Step` is block arithmetic: on the Skiff it was 0.026 m and 0.28 m/s off in 12 ticks.
+  - Tanks are doubles (`BlockStateStore.TankLevels`); the own hull's go out to the last bit
+    (`SnapshotHeader.SetTanks(..., exact: true)`, at most `TankFuel.MaxPartTanks` 127).
+- **Server.** `ServerConfig.PartShips` (`ServerPartShips.cs`): `GameContent.WithPartShip` appends the content's example
+  (`partShip` in `fleet.json`, `content/parts/skiff.json`) through `DesignBytes.Decode(parts: true)`, and `SpawnFleet`
+  gives each player one through `CreateHull` and `SetHull`. Refused with a world. `BeginEdit` answers
+  `EditorReason.PartShip`. `SplitWreckage` leaves a part ship whole: a lost part is gone alone. `DesignCatalogue` and
+  `CatalogueMeshes` skip shield admission for a part design: it has no shield, and `ShieldSurface` reads cells.
+  - No edit makes, replaces or becomes a part hull. A `Commit` may name a design already in the catalogue by its
+    hash, the part ship's included, and that path decodes nothing: `ServerEditor.SameKind` therefore asks that both
+    designs are of blocks (`WrongKind`), and `ReplaceHull` and `CreateNewShip` ask again where the hull is made
+    (`EditorReason.PartShip`). A new way for a client to name a catalogue design must ask it too.
+- **Bytes.** A part design's bytes start with `DesignBytes.PartsVersion` (-1) and carry the tree (`PartBytes`).
+  `Decode` takes them only with `parts: true`: from a server's catalogue (`DesignDownload`, `DesignAppend`), never from
+  an editor upload or a save.
+- **Content.** `parts/industrial.json` goes through `Shared(...)` into the network identity, not the save identity.
+  Its `hullPerTonne` (100 hit points a tonne) stays until the damage stage, as decided in the rework page. Ship
+  files are not in the identity, the Skiff included.
+- **Client.** `PartShowcase.Share(Content.Parts)` makes one catalogue instance the renderer, the workshop and a
+  session's designs share. `MeshBuilder.PartHull` is the design's catalogue mesh: no geometry, one `ThrustNozzle` a jet
+  (`HullDesign.PartNozzles`), so `ThrustEffects` draws its plumes from `HullView.Thrust` as for any hull.
+  `WorldView.InstallPartHulls` (called where meshes are installed, never in a frame) lists each design's
+  `ShipPartDraw`s (`ListPartHulls`) and readies the part renderer under the trees' own catalogue (`PartTree.Catalog`),
+  never a copy read again: the renderer finds a model by its definition object and builds it from that catalogue's
+  sizes. `WorldView.DrawPartHull` draws the parts a hull still has through `ShipPartRenderer.Draw`.
+  `ShieldVisuals` skips part designs.
+  - A client is told the tanks of the hull it flies and of no other, and takes another hull's as full. Its copy of
+    another part ship is off by what the burned fuel weighs (0.0007 m, 0.007 m/s with 20 to 40 kg gone). A test of
+    such a copy fills the server's tanks first (`PartShipRig.Refuel`, `NearWatch.KeepFull`), so it measures the step.
+- **Not built** is listed in the rework page and README. A new role must not reach a part design by accident: the
+  design lists no mount, laser, tractor, bay, rack, bin or sensor block, and `PartShipSessionTests` asks for each.
+- **Tests:** `PartShipTests` (design, figures, step, bytes, header, settled attitudes, a hull with no owner),
+  `PartShipSessionTests` (a real server and clients ticked by hand: a long manoeuvre with no correction, a knock
+  corrected, a rock, a block ship, a lost part, parts lost in mid-manoeuvre with the client ahead, the drone and back
+  with an order between, the client's copy of a nearby part ship against the server's (`NearWatch`: its own under an
+  order, another player's coasting, one with no owner), a commit that names the part ship's bytes, every role
+  refused, a second client, no memory), `PartShipDrawTests`, `ContentIdentityTests`, `DedicatedWorldTests`.
+- **Capture:** `--open part-fly` (scripted runs only, unsaved private local game): the Skiff in the pilot view.
+  `--thrust`, `--look`, `--zoom`, `--ram` and `--target` work as for any ship; `--sector -5,0,0` is open space.
+  `part-fly-info` opens the Ship window on it, `part-fly-command` the command view. Each capture prints the parts and
+  hulls drawn, whether every model was built, speed, hull points and fuel. The views wait for the hull: its design is
+  downloaded first, so it arrives later than a shipped ship's. `make bench` runs `part-fly` for 12 s under boost.
+- A capture cannot join a dedicated server (the sign-in), so another player's part ship is held by the two-client
+  session test, not by a picture.
 
 ## Free containers: cargo step 2
 

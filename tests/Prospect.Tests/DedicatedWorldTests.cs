@@ -53,6 +53,21 @@ public sealed class DedicatedWorldTests : IDisposable
     }
 
     [Fact]
+    public void PartShipsAreForAServerThatKeepsNoWorld()
+    {
+        Assert.False(Build(out _).PartShips);
+        Assert.True(Build(out _, "--part-ships").PartShips);
+
+        // Refused before the folder is looked at: nothing is created there.
+        var command = new ServerCommand();
+        var result = command.Parse(["--listing", "off", "--part-ships", "--world", Folder("parts"), "--create-world"], TextWriter.Null, TextWriter.Null, out var code);
+        Assert.Equal(0, code);
+        var refusal = Assert.Throws<InvalidDataException>(() => command.BuildConfig(result!, Shipped, null, _ => { }));
+        Assert.Contains("--part-ships", refusal.Message);
+        Assert.False(Directory.Exists(Folder("parts")));
+    }
+
+    [Fact]
     public void WithoutAWorldTheServerIsAsItWasAndTheWorldOptionsNeedAWorld()
     {
         var plain = Build(out var command, "--seed", "7");

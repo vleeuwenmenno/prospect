@@ -1384,6 +1384,8 @@ internal sealed partial class WorldView
         _scene.ShipParts?.Begin(frameIndex);
         _cargoHoldDrawn = false;
         VisibleHulls = DrawnDents = DamageFallbacks = GeneratedRocks = VisibleRocks = 0;
+        DrawnPartHulls = DrawnParts = 0;
+        PartHullsBuilt = true;
         foreach (var slot in _slots)
             if (slot.State == SectorSlot.Ready && ReferenceEquals(slot.Galaxy, galaxy)) GeneratedRocks += slot.Content.AsteroidCount;
         _sparks.Begin(snapshot.Hulls.AsSpan(0, snapshot.HullCount));
@@ -1454,6 +1456,13 @@ internal sealed partial class WorldView
             _shields.Add(hull.Id, position, orientation, stretch, material, shieldInstances, shieldVertices, shieldIndices);
             var pixels = design.Flight.Radius * _viewport.Y / (Math.Max(position.Length(), 1f) * _tanHalfFov);
             _scanWaves.Offer(position, design.Flight.Radius * stretch, pixels);
+            // A part ship is drawn from the parts it still has, each as its own model.
+            if (design.Parts is not null)
+            {
+                DrawPartHull(hull, DrawnPosition(visual), orientation, camera);
+                continue;
+            }
+
             // A work drone is its own model, whatever its blocks have been through, with its lights over it.
             if (IsModelledDrone(snapshot, hull, design))
             {

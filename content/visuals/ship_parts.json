@@ -66,6 +66,10 @@
 
   "thrusterBody": 0.61,
   "thrusterNozzle": 0.3,
+  "thrusterAxialNozzle": 1.6,
+
+  "enginePlume": "engine",
+  "thrusterPlume": "hot",
 
   "bayWall": 0.12,
 

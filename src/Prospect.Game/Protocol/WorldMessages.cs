@@ -348,12 +348,13 @@ public struct SnapshotHeader
 {
     /// <summary>
     /// The fixed fields, the count of the own hull's tanks and four bytes for each of them, then the count of its
-    /// lasers, two bytes of heat for each and a bit for each that is shut down.
+    /// lasers, two bytes of heat for each and a bit for each that is shut down. A part ship's tanks take eight bytes
+    /// each and there are at most <see cref="TankFuel.MaxPartTanks"/> of them, which is no more.
     /// </summary>
     public const int MaxWireSize = 25 + 1 + TankFuel.MaxTanks * sizeof(float) + 1 + LaserHeat.MaxLasers * sizeof(ushort) + LaserHeat.MaxLasers / 8;
 
     // The bits of the header's one byte of flags.
-    private const byte DroneBit = 1, AwaitingPowerBit = 2;
+    private const byte DroneBit = 1, AwaitingPowerBit = 2, ExactTanksBit = 4;
     public long ServerTick;
     public uint ControlEpoch;
     public ushort AppliedOrderId;
@@ -384,6 +385,40 @@ public struct SnapshotHeader
     /// <summary>Room for the kilograms in each tank of one hull.</summary>
     [System.Runtime.CompilerServices.InlineArray(TankFuel.MaxTanks)]
     public struct TankLevels { private float _element0; }
+
+    /// <summary>
+    /// True when <see cref="OwnHull"/> is a part ship: its tanks then travel in double precision, eight bytes each
+    /// and at most <see cref="TankFuel.MaxPartTanks"/> of them, in <see cref="OwnTankKilograms"/>. A part ship's mass
+    /// moves with its fuel, so the receiver's next tick is the server's only if it starts from the very kilograms the
+    /// server holds. <see cref="OwnTanks"/> holds the same figures rounded, for whoever only shows them. The third bit
+    /// of the header's flags.
+    /// </summary>
+    public bool OwnTanksExact;
+
+    /// <summary>The kilograms in each tank as the server keeps them, when <see cref="OwnTanksExact"/> is set.</summary>
+    public ExactTankLevels OwnTankKilograms;
+
+    /// <summary>Room for the kilograms in each tank of one part ship, in double precision.</summary>
+    [System.Runtime.CompilerServices.InlineArray(TankFuel.MaxPartTanks)]
+    public struct ExactTankLevels { private double _element0; }
+
+    /// <summary>
+    /// Takes what each tank of the hull holds as it is sent: rounded to single precision, and for a part ship
+    /// (<paramref name="exact"/>) to the last bit as well. Tanks beyond what the header has room for are left out;
+    /// no design has them.
+    /// </summary>
+    public void SetTanks(ReadOnlySpan<double> kilograms, bool exact)
+    {
+        var count = Math.Min(kilograms.Length, exact ? TankFuel.MaxPartTanks : TankFuel.MaxTanks);
+        OwnTankCount = (byte)count;
+        OwnTanksExact = exact;
+        for (var tank = 0; tank < count; tank++)
+        {
+            OwnTanks[tank] = (float)kilograms[tank];
+            if (exact)
+                OwnTankKilograms[tank] = kilograms[tank];
+        }
+    }
 
     /// <summary>
     /// How many lasers the design of <see cref="OwnHull"/> has heat for, at most <see cref="LaserHeat.MaxLasers"/>,
@@ -427,7 +462,7 @@ public struct SnapshotHeader
     }
 
     /// <summary>The bytes this header takes: fewer than <see cref="MaxWireSize"/> for a hull with fewer tanks or lasers.</summary>
-    public readonly int WireSize => 25 + 1 + OwnTankCount * sizeof(float) + 1 + OwnLaserCount * sizeof(ushort) + (OwnLaserCount + 7) / 8;
+    public readonly int WireSize => 25 + 1 + OwnTankCount * (OwnTanksExact ? sizeof(double) : sizeof(float)) + 1 + OwnLaserCount * sizeof(ushort) + (OwnLaserCount + 7) / 8;
 
     public readonly void Write(ref NetWriter writer)
     {
@@ -438,10 +473,15 @@ public struct SnapshotHeader
         writer.WriteUInt32(AckedInput);
         writer.WriteUInt32(OwnHull);
         writer.WriteByte(HullCount);
-        writer.WriteByte((byte)((OwnIsDrone ? DroneBit : 0) | (OwnLasersAwaitingPower ? AwaitingPowerBit : 0)));
+        writer.WriteByte((byte)((OwnIsDrone ? DroneBit : 0) | (OwnLasersAwaitingPower ? AwaitingPowerBit : 0) | (OwnTanksExact ? ExactTanksBit : 0)));
         writer.WriteByte(OwnTankCount);
         for (var i = 0; i < OwnTankCount; i++)
-            writer.WriteSingle(OwnTanks[i]);
+        {
+            if (OwnTanksExact)
+                writer.WriteDouble(OwnTankKilograms[i]);
+            else
+                writer.WriteSingle(OwnTanks[i]);
+        }
         writer.WriteByte(OwnLaserCount);
         for (var i = 0; i < OwnLaserCount; i++)
             writer.WriteUInt16(OwnLaserHeat[i]);
@@ -461,15 +501,31 @@ public struct SnapshotHeader
         var flags = reader.ReadByte();
         header.OwnIsDrone = (flags & DroneBit) != 0;
         header.OwnLasersAwaitingPower = (flags & AwaitingPowerBit) != 0;
+        header.OwnTanksExact = (flags & ExactTanksBit) != 0;
         header.OwnTankCount = reader.ReadByte();
 
-        // Each figure a number that is not negative; whether it fits its tank is for whoever knows the design.
+        // Each figure a number that is not negative; whether it fits its tank is for whoever knows the design. A
+        // part ship has no more tanks than there is room for at eight bytes each.
         var tanks = true;
-        for (var i = 0; i < header.OwnTankCount; i++)
+        if (header.OwnTanksExact)
         {
-            var kilograms = reader.ReadSingle();
-            header.OwnTanks[i] = kilograms;
-            tanks &= float.IsFinite(kilograms) && kilograms >= 0f;
+            if (header.OwnTankCount > TankFuel.MaxPartTanks) return false;
+            for (var i = 0; i < header.OwnTankCount; i++)
+            {
+                var kilograms = reader.ReadDouble();
+                header.OwnTankKilograms[i] = kilograms;
+                header.OwnTanks[i] = (float)kilograms;
+                tanks &= double.IsFinite(kilograms) && kilograms >= 0d;
+            }
+        }
+        else
+        {
+            for (var i = 0; i < header.OwnTankCount; i++)
+            {
+                var kilograms = reader.ReadSingle();
+                header.OwnTanks[i] = kilograms;
+                tanks &= float.IsFinite(kilograms) && kilograms >= 0f;
+            }
         }
 
         // Lasers: no more than a hull has heat for, and no bit for a laser that was not sent.
@@ -482,7 +538,7 @@ public struct SnapshotHeader
         var lasers = (header.OwnLaserCount == LaserHeat.MaxLasers || header.OwnLasersLocked >> header.OwnLaserCount == 0)
             && (header.OwnLaserCount > 0 || !header.OwnLasersAwaitingPower);
 
-        return reader.IsValid && flags <= (DroneBit | AwaitingPowerBit) && header.ServerTick >= 0 && header.ServerTick <= long.MaxValue - 256 && tanks && lasers;
+        return reader.IsValid && flags <= (DroneBit | AwaitingPowerBit | ExactTanksBit) && header.ServerTick >= 0 && header.ServerTick <= long.MaxValue - 256 && tanks && lasers;
     }
 }
 

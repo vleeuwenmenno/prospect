@@ -451,6 +451,38 @@ public sealed unsafe partial class BlockStateStore : IDisposable
     }
 
     /// <summary>
+    /// As the single-precision form, for the hull of a part ship: its mass moves with its fuel, so a client that
+    /// predicts it is told each tank to the last bit and gets the tick the server got.
+    /// </summary>
+    public bool SetTanks(BlockStateHandle handle, ReadOnlySpan<double> kilograms)
+    {
+        var header = Find(handle);
+        var levels = TanksOf(header);
+        if (kilograms.Length != levels.Length)
+            return false;
+
+        var tanks = _slots[handle.Index].Design!.Tanks;
+        var alive = AliveOf(header);
+        for (var i = 0; i < levels.Length; i++)
+            levels[i] = BlockSet.Has(alive, tanks[i].Block) ? PartHull.Level(kilograms[i], tanks[i].Capacity) : 0.0;
+        return true;
+    }
+
+    /// <summary>
+    /// The flight figures and data sheet of the hull this state is of, whichever kind of ship
+    /// <paramref name="design"/> is: a block ship's off its running sums, with what its racks and bins hold when
+    /// <paramref name="loads"/> is set; a part ship's from the parts it still has and what its tanks hold
+    /// (<see cref="HullDesign.PartFigures"/>). The one way to ask a hull's figures. Takes no memory.
+    /// </summary>
+    public void Figures(HullDesign design, BlockStateHandle handle, out FlightParams flight, out HullStats stats, bool loads = true)
+    {
+        var header = Find(handle);
+        if (design.Parts is not null) design.PartFigures(AliveOf(header), TanksOf(header), out flight, out stats);
+        else if (loads) design.Figures(SumsOf(header), out flight, out stats, Cargo(handle), Bins(handle));
+        else design.Figures(SumsOf(header), out flight, out stats);
+    }
+
+    /// <summary>
     /// Takes hit points from a block, and the block from the hull if it has none left. The total falls by what
     /// the block lost. Returns true if the block was lost by this. Only for a state that has hit points.
     /// </summary>

@@ -328,6 +328,9 @@ internal sealed class ShieldVisuals
         {
             ref readonly var hull = ref hulls[i];
             var design = Math.Min((int)hull.Design, designs.Length - 1);
+            // A part ship has no shield yet, and its stand-in blocks are no shape to build a shell from.
+            if (designs[design].Parts is not null)
+                continue;
             ref var shield = ref HullFor(hull.Id, out var known);
             var shell = known && !fresh && _shells[shield.Shell].Used && _shells[shield.Shell].Design == design
                 ? shield.Shell : ShellFor(ref shield, known, designs, design, hull.Blocks.Span, hull.Revision);

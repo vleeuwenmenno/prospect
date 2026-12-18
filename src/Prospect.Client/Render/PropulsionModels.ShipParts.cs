@@ -400,7 +400,7 @@ internal static partial class PropulsionModels
             var u = i == 4 ? Vector3.UnitX : Cardinal(i + 1);
             var centre = i == 4 ? end * n : Vector3.UnitZ * (.56f * end) + n * h;
             var reach = i == 4 ? .2f * end : h - head;
-            var radius = i == 4 ? 1.6f * exit : exit;
+            var radius = i == 4 ? k.L.ThrusterAxialNozzle * exit : exit;
             var g = new Geometry(k.V, k.I, new Frame(centre, n, u, Vector3.Cross(n, u), reach));
             Polygon(baseRing, Vector2.Zero, .62f * radius, 0);
             Polygon(lip, Vector2.Zero, radius, 0);

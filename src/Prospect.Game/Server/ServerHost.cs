@@ -92,6 +92,14 @@ public sealed class ServerConfig
     public bool AllowDebugFill { get; init; }
 
     /// <summary>
+    /// Every player starts in the content's example part ship (<see cref="GameContent.PartShip"/>) in place of the
+    /// pod: the first stage of ships built of parts as hulls in play (docs/roadmap/ships-rework.md, "Into play:
+    /// stages"). Only on a server that keeps no world, as a saved world cannot hold a part ship yet. A scripted
+    /// local game sets it (<c>--open part-fly</c>), a dedicated server is started with <c>--part-ships</c>.
+    /// </summary>
+    public bool PartShips { get; init; }
+
+    /// <summary>
     /// The name the host chose, shown to players and on the list. It must pass
     /// <see cref="ServerNames.TryNormalize"/>: 1 to 48 characters once cleaned, as the listing server demands.
     /// </summary>
@@ -675,9 +683,18 @@ public sealed partial class ServerHost : ITickHandler, ITransportHandler, IDispo
 
             // From here on the server only knows the content as its own world's settings make it. A saved world
             // brings its settings and its whole catalogue; what the files say about either is not asked.
+            if (config.PartShips && world is not null)
+                throw new InvalidDataException("Part ships need a server that keeps no world: a saved world cannot hold one yet.");
             if (world is null)
             {
                 _content = content.WithSettings(config.Settings ?? content.SettingCatalog.Defaults);
+                if (config.PartShips)
+                {
+                    // The server's catalogue alone has the part ship: every client is sent its design and reads
+                    // it through the one validator, the host's own client included.
+                    _content = _content.WithPartShip();
+                    _partShip = _content.Designs.Length - 1;
+                }
             }
             else
             {
@@ -1694,13 +1711,12 @@ public sealed partial class ServerHost : ITickHandler, ITransportHandler, IDispo
             OwnIsDrone = _hulls.IsAlive(connection.Hull) && _hulls.Info(connection.Hull.Index).EscapeDrone,
         };
 
-        // What each tank of the hull the player flies holds, in single precision: the client burns from these.
+        // What each tank of the hull the player flies holds, in single precision: the client burns from these. A
+        // part ship's mass moves with its fuel, so its tanks go out to the last bit.
         if (_hulls.IsAlive(connection.Hull))
         {
             var levels = _hulls.BlockStates.Tanks(_hulls.Info(connection.Hull.Index).BlockState);
-            header.OwnTankCount = (byte)levels.Length;
-            for (var tank = 0; tank < levels.Length; tank++)
-                header.OwnTanks[tank] = (float)levels[tank];
+            header.SetTanks(levels, exact: _content.Designs[_hulls.Info(connection.Hull.Index).Design].Parts is not null);
 
             // The heat of its lasers, which the client steps on with the same rule between snapshots.
             ref readonly var ownInfo = ref _hulls.Info(connection.Hull.Index);
@@ -1982,7 +1998,7 @@ public sealed partial class ServerHost : ITickHandler, ITransportHandler, IDispo
     private void SpawnFleet(Connection connection, int lane)
     {
         var origin = SpawnPoint + new Double3((lane + 1) / 2 * 160.0 * (lane % 2 == 0 ? 1 : -1), 0, 0);
-        SetHull(connection, CreateHull(connection.PlayerId, (byte)_content.PodDesign, origin, fullTanks: true));
+        SetHull(connection, CreateHull(connection.PlayerId, (byte)(_partShip >= 0 ? _partShip : _content.PodDesign), origin, fullTanks: true));
         _hulls.Info(connection.Hull.Index).Piloted = true;
         // A diagnostic scene places its own population; only then is the ordinary fleet left out.
         var count = _visualBenchmark is null ? _content.StartingFleet.Length + _scriptedEscorts : 0;

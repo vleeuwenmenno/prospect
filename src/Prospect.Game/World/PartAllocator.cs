@@ -87,6 +87,20 @@ internal sealed class PartAllocator(int count)
         _weight = Math.Sqrt(16 / Math.Max(1e-12, longest));
     }
 
+    /// <summary>
+    /// In place of <see cref="Prepare"/> for a hull with no working system: no jet and no wheel can give anything,
+    /// and none is asked to.
+    /// </summary>
+    internal void Idle()
+    {
+        _limit = 0;
+        _direct = false;
+        Steps = 0;
+        _wanted = Gyro = Positive = Negative = TurnPositive = TurnNegative = default;
+        Array.Clear(_columns);
+        Array.Clear(Throttles);
+    }
+
     internal void Direct(PartDrives drives, Double3 push, Double3 turn)
     {
         _direct = true;

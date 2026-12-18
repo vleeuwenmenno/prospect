@@ -189,7 +189,7 @@ public sealed class ContentIdentityTests
             return;
 
         using var copy = new ContentCopy();
-        string[] shared = ["blocks/cargo.json", "blocks/blocks.json", "rules/settings.json", "rules/exploration.json", "ships/fleet.json", "ships/prospector.json", "ships/drone.json", "ships/work_drone.json", "blocks/drones.json", "galaxy/galaxy.json", "galaxy/interiors.json", "net/blocks.json", "rules/rock_edits.json"];
+        string[] shared = ["blocks/cargo.json", "blocks/blocks.json", "rules/settings.json", "rules/exploration.json", "ships/fleet.json", "ships/prospector.json", "ships/drone.json", "ships/work_drone.json", "blocks/drones.json", "galaxy/galaxy.json", "galaxy/interiors.json", "net/blocks.json", "rules/rock_edits.json", "parts/industrial.json"];
         var writers = new List<Task>();
         foreach (var file in shared)
         {
@@ -250,6 +250,8 @@ public sealed class ContentIdentityTests
     [InlineData("blocks/blocks.json", "\"maxBoxSide\": 64", "\"maxBoxSide\": 63")]
     [InlineData("blocks/cargo.json", "\"hull\": 50", "\"hull\": 51")]
     [InlineData("blocks/blocks.json", "\"Hull plating\"", "\"Hull plate\"")]
+    // The part catalogue: what a ship built of parts weighs, pushes and takes, on the server and in prediction.
+    [InlineData("parts/industrial.json", "\"hullPerTonne\": 100", "\"hullPerTonne\": 101")]
     // The drone figures: how many a player may have out, and how they come home.
     [InlineData("blocks/drones.json", "\"maxPerPlayer\": 12", "\"maxPerPlayer\": 13")]
     [InlineData("blocks/drones.json", "\"dockRadiusMetres\": 0.6", "\"dockRadiusMetres\": 0.7")]
@@ -283,6 +285,9 @@ public sealed class ContentIdentityTests
     // A shipped design: one block of another type, and one block elsewhere.
     [InlineData("ships/prospector.json", "{\"at\": [0, -1, 2], \"type\": \"hull\"", "{\"at\": [0, -1, 2], \"type\": \"battery\"")]
     [InlineData("ships/prospector.json", "{\"at\": [-1, 0, 3], \"type\": \"hull\"}", "{\"at\": [-1, 1, 3], \"type\": \"hull\"}")]
+    // The example part ship: a server sends its design, as it does every design.
+    [InlineData("parts/skiff.json", "{ \"type\": \"tank\", \"size\": \"M\", \"steps\": 2,", "{ \"type\": \"tank\", \"size\": \"M\", \"steps\": 3,")]
+    [InlineData("ships/fleet.json", "\"name\": \"Skiff\"", "\"name\": \"Sloop\"")]
     // The fleet list: the order of the designs, which is what a design number means, and what a player starts with.
     [InlineData("ships/fleet.json", "\"prospector\", \"drone\", \"work_drone\"", "\"drone\", \"prospector\", \"work_drone\"")]
     [InlineData("ships/fleet.json", "\"startingFleet\": []", "\"startingFleet\": [\"prospector\"]")]
@@ -290,6 +295,26 @@ public sealed class ContentIdentityTests
     {
         using var copy = new ContentCopy();
         Assert.Equal(Content.Identity, copy.Replace(file, old, replacement).Load().Identity);
+    }
+
+    [Fact]
+    public void ThePartCatalogueIsSharedContentThatNoSavedWorldHoldsYet()
+    {
+        // Both sides read a part design under the catalogue and fly it by its figures, so it is in the identity a
+        // server lets a client in by. No saved world can hold a part ship yet, so a world saved before the catalogue
+        // was shared, or under other figures, still loads.
+        using var copy = new ContentCopy();
+        var changed = copy.Replace("parts/industrial.json", "\"hullPerTonne\": 100", "\"hullPerTonne\": 250").Load();
+        Assert.NotEqual(Content.Identity, changed.Identity);
+        Assert.Equal(Content.SaveIdentity, changed.SaveIdentity);
+        Assert.Equal(250, changed.Parts.HullPerTonne);
+        Assert.NotNull(Content.PartShip);
+        Assert.All(Content.Designs, design => Assert.Null(design.Parts));
+
+        // A catalogue that names no hit points is still a catalogue; only a ship of it is refused as a hull.
+        using var bare = new ContentCopy();
+        var without = bare.Replace("parts/industrial.json", "\"hullPerTonne\": 100,", "").Load();
+        Assert.Throws<InvalidDataException>(() => without.WithPartShip());
     }
 
     [Fact]

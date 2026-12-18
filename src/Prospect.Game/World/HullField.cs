@@ -105,6 +105,11 @@ public sealed class HullField
     private ulong[] _touching;
     private ContactScratch _scratch;
     private readonly int[] _lost = new int[MaxContacts];
+
+    // The flight scratch of each part design, by design number; null for a block design. One hull steps at a time,
+    // and a part hull's tick starts from its own state alone, so every hull of a design shares the one scratch. It
+    // has room for every design number there can be, so a catalogue that grows by block designs takes no memory.
+    private PartFlight?[] _partFlights = new PartFlight?[byte.MaxValue + 1];
     private int _impulseCount;
     private int _lostCount;
     private bool _collecting;
@@ -142,9 +147,25 @@ public sealed class HullField
         _touchWords = BlockSet.WordCount(blocks);
         _touching = new ulong[MaxContacts * _touchWords];
         _scratch = new ContactScratch(blocks);
+        PrepareParts();
     }
 
     public HullStore Hulls => _hulls;
+
+    // Gives every part design a flight scratch of its own design and rules; one it already has is kept.
+    private void PrepareParts()
+    {
+        if (_designs.Length > _partFlights.Length)
+            Array.Resize(ref _partFlights, _designs.Length);
+        for (var i = 0; i < _partFlights.Length; i++)
+        {
+            var drives = i < _designs.Length ? _designs[i].Drives : null;
+            if (drives is null)
+                _partFlights[i] = null;
+            else if (_partFlights[i] is not { } has || has.Drives != drives || has.Rules != _designs[i].CollisionRules)
+                _partFlights[i] = new PartFlight(drives, _designs[i].CollisionRules);
+        }
+    }
 
     /// <summary>
     /// Gives the field a catalogue that has grown: the designs it had, at the numbers they had, and more after
@@ -163,6 +184,7 @@ public sealed class HullField
         }
 
         _designs = grown;
+        PrepareParts();
     }
 
     /// <summary>Every hull design, indexed by the design number the stored hulls carry.</summary>
@@ -273,6 +295,11 @@ public sealed class HullField
         var inTransit = own.Jump == JumpPhase.Tunnel;
         IsFirstStep = info.Round != _round;
         Refit(index);
+
+        // A part ship's figures move with its fuel, so each tick starts from the figures of the parts and tanks it
+        // has now, whatever an earlier tick left: the server and a client that hold the same hull read the same.
+        if (_partFlights[info.Design] is not null)
+            ReadFigures(index, ref info);
         _hulls.Flight(index).TractorPower = info.TractorDemand;
         _hulls.Flight(index).LaserPower = info.LaserDemand;
         _hulls.Flight(index).Cold = info.Cold;
@@ -329,11 +356,42 @@ public sealed class HullField
         return destroyed;
     }
 
+    /// <summary>Whether the hull in a slot is a ship of parts, which flies by <see cref="PartHull.Step"/> alone.</summary>
+    internal bool IsPartHull(int index) => _partFlights[_hulls.Info(index).Design] is not null;
+
+    /// <summary>
+    /// Advances the stored ship of parts in a slot one tick with nothing to run into, exactly as <see cref="Step"/>
+    /// flies it: its shield clock, the figures of the parts and tanks it has now, then the part step under its order.
+    /// A client brings a hull it was last told of some ticks ago forward to a snapshot's tick with this. A ship of
+    /// blocks is brought forward from its state alone; a ship of parts has no flight but its own step, and brought
+    /// forward as blocks it left the server's hull within a tick, which the ticks that follow then carried on.
+    /// </summary>
+    internal void AgeParts(int index, in FlightInput input, long tick)
+    {
+        ref var info = ref _hulls.Info(index);
+        ref var state = ref _hulls.State(index);
+        HullSim.AdvanceShieldClock(ref state);
+        ReadFigures(index, ref info);
+        _hulls.Flight(index).Cold = info.Cold;
+        var body = Body(index);
+        HullSim.Step(ref state, ref info.Order, input, _hulls.Flight(index), ref body, tick: tick);
+    }
+
+    // Reads a hull's figures off its block state as it is, with nothing that a change of them brings about.
+    private void ReadFigures(int index, ref HullInfo info)
+    {
+        _hulls.BlockStates.Figures(_designs[info.Design], info.BlockState, out _hulls.Flight(index), out _);
+        if (info.Wreck) _hulls.Flight(index).MakeWreck();
+    }
+
     internal HullBody Body(int index)
     {
         ref var info = ref _hulls.Info(index);
+        var parts = _partFlights[info.Design];
         return new HullBody
         {
+            Parts = parts,
+            Figures = parts is null ? default : System.Runtime.InteropServices.MemoryMarshal.CreateSpan(ref _hulls.Flight(index), 1),
             Design = _designs[info.Design],
             Visual = _authoritative ? System.Runtime.InteropServices.MemoryMarshal.CreateSpan(ref info.Visual, 1) : default,
             Alive = _hulls.Blocks(index),
@@ -358,7 +416,7 @@ public sealed class HullField
         info.FittedRevision = _hulls.Revision(index);
         info.FittedCargoRevision = _hulls.BlockStates.CargoRevision(info.BlockState);
         info.FittedOreRevision = _hulls.BlockStates.OreRevision(info.BlockState);
-        _designs[info.Design].Figures(_hulls.BlockStates.Sums(info.BlockState), out _hulls.Flight(index), out _, _hulls.BlockStates.Cargo(info.BlockState), _hulls.BlockStates.Bins(info.BlockState));
+        _hulls.BlockStates.Figures(_designs[info.Design], info.BlockState, out _hulls.Flight(index), out _);
         if (info.Wreck) _hulls.Flight(index).MakeWreck();
         _hulls.State(index).Fuel = TankFuel.Total(_hulls.BlockStates.Tanks(info.BlockState), _designs[info.Design].Tanks);
     }
@@ -382,7 +440,7 @@ public sealed class HullField
         info.FittedOreRevision = _hulls.BlockStates.OreRevision(info.BlockState);
         var hadShield = _hulls.Flight(index).ShieldCapacity > 0f;
         var oldCenter = _hulls.Flight(index).CenterOfMass;
-        _designs[info.Design].Figures(_hulls.BlockStates.Sums(info.BlockState), out _hulls.Flight(index), out _, _hulls.BlockStates.Cargo(info.BlockState), _hulls.BlockStates.Bins(info.BlockState));
+        _hulls.BlockStates.Figures(_designs[info.Design], info.BlockState, out _hulls.Flight(index), out _);
         ref var flight = ref _hulls.Flight(index);
         if (info.Wreck) flight.MakeWreck();
         ref var state = ref _hulls.State(index);

@@ -58,6 +58,24 @@ public sealed partial class ServerHost
         var source = _hulls.Info(index).BlockState;
         var designIndex = _hulls.Info(index).Design;
         var design = _content.Designs[designIndex];
+        if (design.Parts is not null)
+        {
+            // A part ship does not break up yet: a part that is lost is gone alone, and what was joined through it
+            // stays with the hull. Its stand-in blocks' places mean nothing, so they are never asked what touches
+            // what. The hull is gone when its last part is.
+            if (BlockSet.Count(_hulls.Blocks(index)) == 0)
+            {
+                var flown = PilotOf(_hulls.HandleAt(index));
+                if (flown is not null) LoseHull(flown); else _hulls.Destroy(_hulls.HandleAt(index));
+                return;
+            }
+
+            _field.Refit(index);
+            _hulls.State(index).Hull = (float)_hulls.BlockStates.HitTotal(source);
+            _hulls.Info(index).ConnectivityRevision = _hulls.Revision(index);
+            return;
+        }
+
         _wreckPieces.Find(design, _hulls.Blocks(index));
         if (_wreckPieces.Count == 0)
         {

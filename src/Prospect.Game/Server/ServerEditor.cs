@@ -216,6 +216,15 @@ public sealed partial class ServerHost
         }
 
         ref var info = ref _hulls.Info(connection.Hull.Index);
+
+        // A part ship's blocks are stand-ins for its parts: there is nothing in them to edit or to rebuild. With no
+        // edit open, no commit, repair, fill or container request can name the hull either.
+        if (_content.Designs[info.Design].Parts is not null)
+        {
+            RefuseEdit(connection, hull, EditorReason.PartShip, 0);
+            return;
+        }
+
         if (_hulls.State(connection.Hull.Index).Jump != JumpPhase.None || info.Order.Kind == OrderKind.Jump || (connection.Order.Kind == OrderKind.Jump && connection.OrderId != info.OrderId))
         {
             RefuseEdit(connection, hull, EditorReason.Jumping, 0);
@@ -627,6 +636,14 @@ public sealed partial class ServerHost
         var from = _content.Designs[oldInfo.Design];
         var to = _content.Designs[design];
 
+        // Asked again where the hull is made, so that no way to a replacement skips it: a hull of blocks is never
+        // rebuilt as one of parts, nor one of parts as anything. What follows reads both designs as grids of blocks.
+        if (from.Parts is not null || to.Parts is not null)
+        {
+            EndEdit(connection, EditorReason.PartShip);
+            return;
+        }
+
         Span<HoldContainer> planned = stackalloc HoldContainer[BlockStateStore.MaxContainers];
         var cargo = _hulls.BlockStates.Cargo(oldInfo.BlockState);
         if (!CargoTransfer.TryPlan(_content, from, to, cargo, planned, CargoScratch))
@@ -709,9 +726,16 @@ public sealed partial class ServerHost
         return TankFuel.Total(levels, to.Tanks);
     }
 
-    /// <summary>Whether a design may stand in for a hull's: the same name, class, block size and colour.</summary>
+    /// <summary>
+    /// Whether a design may stand in for a hull's: the same name, class, block size and colour, and both built of
+    /// blocks. A design of parts is never what an edit makes and never what it starts from: its blocks are stand-ins
+    /// on a grid of their own, so nothing a replacement carries over (the shared grid, tanks, cargo, bins, bays)
+    /// means anything between the two. A commit may name any design the catalogue holds by its hash, the part
+    /// ships' included, and a player may give a ship any name, so the four figures alone do not keep them apart.
+    /// </summary>
     private static bool SameKind(HullDesign design, HullDesign current) =>
-        design.Class == current.Class && design.BlockSize == current.BlockSize && design.Color == current.Color && design.Name == current.Name;
+        design.Parts is null && current.Parts is null
+        && design.Class == current.Class && design.BlockSize == current.BlockSize && design.Color == current.Color && design.Name == current.Name;
 
     private static ushort WaitSeconds(long ticks) => (ushort)Math.Clamp((ticks + TickLoop.SimulationHz - 1) / TickLoop.SimulationHz, 1, ushort.MaxValue);
 

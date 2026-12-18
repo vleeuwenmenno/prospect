@@ -524,6 +524,13 @@ public sealed class BlockCatalog
     }
 }
 
+/// <summary>
+/// One nozzle of a part ship in the hull's frame: the part it is on, where its exit is in metres, the way its gas
+/// leaves as a unit vector (the hull is pushed the other way), what it burns, and the width in metres of its part's
+/// size class, which a model's proportions are shares of.
+/// </summary>
+public readonly record struct HullNozzle(int Part, Vector3 Exit, Vector3 Out, FuelKind Fuel, float ClassWidth);
+
 /// <summary>The figures on a hull's data sheet. All of them follow from its blocks.</summary>
 public struct HullStats
 {
@@ -640,12 +647,49 @@ public sealed class HullDesign
         return design;
     }
 
+    /// <summary>
+    /// The part tree of a part ship, or null for a block ship. A part ship's blocks are stand-ins, one a part in the
+    /// tree's order (<see cref="PartHull"/>): block <c>i</c> is part <c>i</c> wherever a block is named, and nothing
+    /// may read a stand-in's place, size, faces or type as if it were built of them.
+    /// </summary>
+    public PartTree? Parts { get; }
+
+    /// <summary>The nozzles, tanks and modules of a part ship, laid out once; null for a block ship.</summary>
+    internal PartDrives? Drives { get; }
+
+    /// <summary>A part ship's mass by part, compiled once and only ever read; null for a block ship.</summary>
+    internal PartMassSums? PartSums { get; }
+
+    /// <summary>The box a part ship's solids lie in, in metres; zero for a block ship.</summary>
+    internal Vector3 PartExtent { get; }
+
+    private readonly HullNozzle[] _nozzles = [];
+
+    /// <summary>
+    /// A part ship's nozzles in the hull's frame, in the order flight fires them, for whoever draws their exhaust;
+    /// empty for a block ship.
+    /// </summary>
+    public ReadOnlySpan<HullNozzle> PartNozzles => _nozzles;
+
+    /// <summary>
+    /// A part ship as a design a hull can be made of: the tree's hidden boxes as its solids, a stand-in block a part
+    /// for the block state, and its figures from the parts. Refused when the tree has more parts, tanks or nozzles
+    /// than a part ship in play may, or its catalogue names no hit points. It need not fly, like any design.
+    /// </summary>
+    internal static HullDesign OfParts(string name, HullClass kind, Vector3 color, PartTree tree, FlightRules rules, DesignLimits limits, string source = "part ship")
+    {
+        PartDrives drives;
+        try { drives = new PartDrives(tree); }
+        catch (ArgumentException error) { throw new InvalidDataException($"{source}: {error.Message}", error); }
+        return new HullDesign(PartHull.Carrier(name, kind, color, tree, drives, limits, source), rules, tree, drives);
+    }
+
     internal FlightRules CollisionRules => _rules;
     private float[] _hitPoints = [];
     private readonly ulong[] _fullSet;
     private readonly ulong[] _coreSet;
 
-    private HullDesign(BoxDesign boxes, FlightRules rules)
+    private HullDesign(BoxDesign boxes, FlightRules rules, PartTree? parts = null, PartDrives? drives = null)
     {
         _boxes = boxes;
         var blocks = boxes.Blocks;
@@ -774,6 +818,36 @@ public sealed class HullDesign
         }
         _bins = [.. bins];
         Hoppers = [.. hoppers];
+        if (parts is not null)
+        {
+            // The stand-ins gave the block state its layout; where the hull is, what it weighs and what it can do
+            // come from the parts.
+            Parts = parts;
+            Drives = drives!;
+            PartSums = new PartMassSums(parts);
+            Collision = new BoxCollision(HullCollider.Expand(parts), oriented: true);
+            PartHull.Bounds(Collision.Boxes, BlockOffsets, BlockHalfExtents);
+            var low = new Vector3(float.PositiveInfinity);
+            var high = new Vector3(float.NegativeInfinity);
+            for (var i = 0; i < BlockOffsets.Length; i++)
+            {
+                low = Vector3.Min(low, BlockOffsets[i] - BlockHalfExtents[i]);
+                high = Vector3.Max(high, BlockOffsets[i] + BlockHalfExtents[i]);
+            }
+
+            PartExtent = high - low;
+            _nozzles = new HullNozzle[drives!.Jets.Length];
+            for (var i = 0; i < _nozzles.Length; i++)
+            {
+                ref readonly var jet = ref drives.Jets[i];
+                _nozzles[i] = new HullNozzle(jet.Owner, jet.Position.RelativeTo(default), new Vector3((float)-jet.Push.X, (float)-jet.Push.Y, (float)-jet.Push.Z), jet.Fuel,
+                    parts.Catalog.Sizes[parts.Resolved[jet.Owner].Definition.Size].WidthMm / 1000f);
+            }
+
+            _tanks = [.. drives.Tanks];
+            UsesRoundedUnitShell = false;
+        }
+
         Apply(rules);
     }
 
@@ -799,7 +873,7 @@ public sealed class HullDesign
     /// <summary>The blocks that are drone bays, in block order. At most <see cref="DroneBayRules.MaxBays"/>.</summary>
     public int[] Bays { get; }
 
-    private readonly DesignTank[] _tanks;
+    private DesignTank[] _tanks;
 
     /// <summary>
     /// The design's tanks in block order: which block each is, its fuel and what it holds when full. A hull keeps
@@ -1019,14 +1093,21 @@ public sealed class HullDesign
         if (Collision.Oriented) flight.Radius = Collision.Radius;
     }
 
+    /// <summary>
+    /// A part ship's flight figures and data sheet, from the parts it still has (<paramref name="alive"/>) and the
+    /// kilograms in its tanks, in the world the design was evaluated for; an empty <paramref name="kilograms"/> is
+    /// full tanks. A part ship's figures are never read off its stand-in blocks' sums: ask
+    /// <see cref="BlockStateStore.Figures"/>, which knows which kind of ship a hull is.
+    /// </summary>
+    internal void PartFigures(ReadOnlySpan<ulong> alive, ReadOnlySpan<double> kilograms, out FlightParams flight, out HullStats stats) =>
+        PartHull.Figures(this, _rules, alive, kilograms, out flight, out stats);
+
     private void Apply(FlightRules rules)
     {
         _rules = rules;
-        Figures(Sums.Intact, out var flight, out var stats);
-        Flight = flight;
-        Stats = stats;
 
-        // A block's hit points follow from its type and size, times the world's hull strength.
+        // A block's hit points follow from its type and size, times the world's hull strength. A part's are its
+        // stand-in's, and its figures count them, so they come first.
         var points = new float[BlockCount];
         var total = 0.0;
         for (var i = 0; i < points.Length; i++)
@@ -1037,5 +1118,11 @@ public sealed class HullDesign
 
         _hitPoints = points;
         IntactHitTotal = total;
+        FlightParams flight;
+        HullStats stats;
+        if (Parts is null) Figures(Sums.Intact, out flight, out stats);
+        else PartFigures(_fullSet, default, out flight, out stats);
+        Flight = flight;
+        Stats = stats;
     }
 }
