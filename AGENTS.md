@@ -712,7 +712,7 @@ scenario run with `Run`, `Start` and `Stop`. `TEST_ENV` in the Makefile keeps co
   `HoverPanelFlags` with `NoInputs`) to the right of the left panel, top-aligned with the card and clamped inside the screen (never under
   the pointer, hidden while holding or dragging), showing the larger picture, name, class sizes, description and real catalogue stats
   through `StatRow`. Capture it with `--open part-edit-hover`.
-  Figures, `preview` settings and card/group copy live in `content/visuals/part_editor.json` (`WorkshopLook`, `WorkshopPreviewLook`). Keep the workshop out of flight, wire and world saves.
+  Figures, `preview` settings and card/group copy live in `content/visuals/part_editor.json` (`WorkshopLook`, `WorkshopPreviewLook`). The free-standing workshop stays out of flight, wire and world saves; bound to an edit it is the view of a real ship ("Built by the player (P3)").
   `PartStore` uses the design folder's `parts` subfolder and `PartBytes`. Tests: `PartWorkshopTests`, `PartPreviewTests`, `FrameOrderTests`.
   Saves, loads and the window's close request are in `PartWorkshop.Files.cs`: work on workers, taken by `Follow` in
   `Update`. Nothing may wait for a disk, and `Quit` ends with its dialog (the `Dialog` setter).
@@ -1715,10 +1715,10 @@ Scripted captures with `--start local --sector 290,0,100` and `--capture-after 6
   `--part-refused` turns ghosts red. Target defaults to the first compatible node. Size defaults to S.
   Nodes alone assume a held S thruster. For empty bay slots use `prospector.json` and `--part-nodes --part-ghost gyro:S`.
 
-## Part ships in play (P1, P2)
+## Part ships in play (P1, P2, P3)
 
 A ship built of parts is a real hull in a session and in a saved world. The plan, what is built and what is not:
-`docs/roadmap/ships-rework.md`, "Into play: stages", "P1 as built" and "P2 as built". Wire: `docs/hosting.md`,
+`docs/roadmap/ships-rework.md`, "Into play: stages", "P1 as built", "P2 as built" and "P3 as built". Wire: `docs/hosting.md`,
 "Part ships (protocol 82)". Saves: `docs/save-foundation.md`, "Part ships (codec 24)".
 
 - **The design.** `HullDesign.OfParts` makes a `HullDesign` with `Parts` (the `PartTree`) and its drives. It has one
@@ -1775,13 +1775,11 @@ A ship built of parts is a real hull in a session and in a saved world. The plan
   `CatalogueMeshes` skip shield admission for a part design: it has no shield, and `ShieldSurface` reads cells.
   - With a saved world (`WithWorldPartShip`) the ship is found in the world's catalogue by its bytes, or appended
     once. The flag is asked at every start and nothing in a save says it: it only decides what a new owner is given.
-  - No edit makes, replaces or becomes a part hull. A `Commit` may name a design already in the catalogue by its
-    hash, the part ship's included, and that path decodes nothing: `ServerEditor.SameKind` therefore asks that both
-    designs are of blocks (`WrongKind`), and `ReplaceHull` and `CreateNewShip` ask again where the hull is made
-    (`EditorReason.PartShip`). A new way for a client to name a catalogue design must ask it too.
+  - Kinds never cross: no edit turns a ship of blocks into one of parts or back. "Built by the player (P3)"
+    below has every place that asks.
 - **Bytes.** A part design's bytes start with `DesignBytes.PartsVersion` (-1) and carry the tree (`PartBytes`).
-  `Decode` takes them only with `parts: true`: from a server's catalogue (`DesignDownload`, `DesignAppend`) or a
-  saved world's (`ServerSave.RestoreContent`), never from an editor upload.
+  `Decode` takes them only with `parts: true`: from a server's catalogue (`DesignDownload`, `DesignAppend`), a
+  saved world's (`ServerSave.RestoreContent`), or an editor upload for a hull that is of parts.
 - **Saved worlds (codec 24).** A part hull is saved as any hull: no field of its own. What changed is around it.
   - The pod, the drone, the work drone and the starting fleet must be block designs: a save that names a part
     design for one is refused. A role asked of a design is asked of blocks.
@@ -1849,6 +1847,64 @@ A ship built of parts is a real hull in a session and in a saved world. The plan
     `--start continue --open part-fly` opens it again: the same place, attitude and fuel in the printed line.
 - A capture cannot join a dedicated server (the sign-in), so another player's part ship is held by the two-client
   session test, not by a picture.
+
+### Built by the player (P3)
+
+A player makes a ship of parts from the drone, launches it and edits it again. Wire: `docs/hosting.md`, "Part ships
+built by players (protocol 83)". What the player sees and every figure: the rework page, "P3 as built".
+
+- **One admission rule.** `PartAdmission.Check` (`World/PartAdmission.cs`), called by `HullDesign.OfParts`, so an
+  upload, a saved catalogue, a downloaded catalogue and the content's own ship all pass it. Limits there:
+  `MaxParts` 910, `MaxTanks` 127, `MaxNozzles` 128. A new limit of the wire or the field goes there and nowhere else.
+  - Overlap is `PartOverlap` (same file): `First` for a whole tree, and the calls `PartDraft` makes while a part is
+    held. Never write a second test of parts inside each other.
+  - A design need not fly, and may have several command parts (Open 10 in the rework page).
+- **Bytes.** `PartDesigns` (`World/PartDesigns.cs`): `Encode`, `Claims` (the first int32 says the kind, read before
+  any decode), `Length`, `MaxBytes`, `TryLone` (the lone command part a new ship starts as).
+- **Limits** are `EditorRules` and `content/net/editor.json`: `newPartShipRoot`, `newPartShipSize`,
+  `partDesignBytes`. The last must hold a 255-byte name and the catalogue's `maxParts` records, or loading refuses.
+  Change all three places with `docs/hosting.md`.
+- **Server** (`ServerEditor.cs`, `ServerNewShip.cs`). `EditorRequestKind.NewPartShip` (8) makes the lone command
+  part through `CreateHull`, by the block path's checks (`CheckNewShip`). `BeginEdit` opens a part hull that has
+  every part, else `PartDamaged` (30); `RepairEdit` on one answers `PartShip`.
+  - `CommitEdit` holds the announced size to `partDesignBytes` for a part hull before it takes a buffer.
+  - `ReceiveEditorData` asks `PartDesigns.Claims` against the hull's kind before the worker decodes: `WrongKind`.
+  - Kinds are asked again at `SameKind` (a commit by hash decodes nothing), `ReplaceHull`, `ReplacePartHull` and
+    `CreateNewShip`. A new way for a client to name a design must ask too.
+  - `ReplacePartHull` places the new hull so the old mass centre's point keeps its place and velocity, then carries
+    fuel with `PartFuel.Transfer`. `FinishReplace` is the tail both kinds share.
+- **Fuel across an edit** is `PartFuel` (`World/PartFuel.cs`). A tank is the same part when its path of attachments
+  from the command part is the same (node, U, V at each step). Same part first, then spill in tree order, then dump.
+  `Plan` gives the totals for a preview nobody draws yet (Open 12).
+- **A replaced hull's first tick** runs on the fallback input (computer on, dampeners on), as a block ship's does.
+  With fuel aboard it burns a little and changes velocity. A test of an exact carry uses a dry ship.
+- **Client: the editor keeps the protocol.** `ShipEditor.Parts.cs`: `Parts` (the hull's tree), `Building`,
+  `BuildingNew`, `CanBuild`, `PartsProblem`, `ApplyParts`, `Unchanged`, `CanFillParts`, `FillParts`.
+  `ShipEditor.Enter` goes there when the design has parts. There is no block draft then, and `Shown` is false, so
+  no block editor code runs. Grant, commit, answers, notices and `FollowHull` are the block path's own.
+- **Client: the workshop has the draft and the view.** `PartWorkshop.Bind` / `Unbind` / `Bound` / `Fresh`. Bound,
+  `Saved` is the hull's tree, so `Dirty` and the leave question measure against the ship; a file save or load does
+  not move it. The free-standing draft is set aside and comes back.
+  - It is drawn where the hull is: `WorldView.WorkshopAnchor` / `WorkshopTurn` (`EditedPosition`,
+    `EditedOrientation`). The workshop's camera stays in the draft's frame. Never read `Own*` for a bound workshop.
+  - `PartBuildLink` (font-free) is the one rule that joins them: `Opens`, `Begin`, `Track`, `Apply`. Leaving the
+    workshop cancels the edit; an edit that ends takes the workshop away. `ScreenHost.TrackPartBuild` only opens
+    the workshop for it. The bar's buttons are `ScreenHost.WorkshopBuildButtons` (static; `FrameOrderTests` draws it).
+  - While a tree is being sent the draft takes no input. `App.Run` reads no editor key while a workshop is shown;
+    a bound workshop reads the editor key itself, as Escape.
+- **The dialog.** `NewShipDialog.Parts` / `Choose`; the buttons are in `NewShipPanel.DrawBody`. Everything after
+  the name is the block path: `AwaitCreated`, then `Enter` finds the design is of parts.
+- **Saved worlds:** no codec change. A player-built design is catalogue bytes; `PartShipBuildTests` saves and loads one.
+- **Tests:** `PartAdmissionTests` (with `HostileParts`, which writes design bytes by hand), `PartFuelTests`,
+  `PartShipBuildTests` (with `PartYard`, the rig: drone, new ship, raw uploads, apply, levels), `PartShipUploadTests`,
+  and `ThePartsChoiceBuildsACockpit...` in `FrameOrderTests`.
+- **Capture** (scripted runs only, unsaved private local game; `--sector -5,0,0` is open space):
+  - `--open new-part-ship --capture-after 5`: the dialog with Parts chosen.
+  - `--open part-build --capture-after 7`: the workshop on the new cockpit, the example ship loaded, Launch lit.
+  - `--open part-build-edit --capture-after 12`: launched, flown, the workshop on it again, tanks filled (Apply).
+  - `--open part-build-fly --thrust forward,boost --thrust-at 16 --look 60 --zoom 2 --capture-after 14
+    --capture-count 4 --capture-every 2.5`: flying the ship built in the session.
+  - Each capture prints the workshop's hull and draft, the edit's stage, what is flown, parts drawn, speed and fuel.
 
 ## Free containers: cargo step 2
 

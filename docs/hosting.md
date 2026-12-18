@@ -910,12 +910,13 @@ while other tests were running; earlier runs reached 1,456/885 FPS. Vulkan valid
 - Names are trimmed, 1–32 printable Unicode scalar values, unique among the owner's living ships,
   compared ordinally without case. Controls, formatting characters, invalid Unicode and unassigned characters are refused.
 - The initial blueprint contains one unit-sized `newShipRoot` (`core`), with the pod's class, cell size and colour.
+  A ship of parts starts as one `newPartShipRoot` instead: "Part ships built by players (protocol 83)".
 - One candidate is tested 50 m ahead of the drone. It must fit wholly within the current sector and clear
   hull and asteroid bounding spheres by 5 m, including displaced rocks. No clear spot means refusal.
 
 ### Contract
 
-`PlayerInputBridge.RequestNewShip(ReadOnlySpan<char> name)` returns false for invalid text; true queues an intent.
+`PlayerInputBridge.RequestNewShip(ReadOnlySpan<char> name, bool parts = false)` returns false for invalid text; true queues an intent.
 `SessionSnapshot.NewShip` exposes `Status` (None/Pending/Created/Refused), `Reason`, `Hull`, and `Serial`.
 Created gives the new hull id and an ordinary Open grant in `SessionSnapshot.Editor`, with a fresh token.
 The hull snapshot may follow the reliable grant: the UI must wait until that hull is present before opening its draft.
@@ -1242,19 +1243,18 @@ A ship built of parts is a hull like any other on the wire. Rules and limits: [s
 - **Design bytes.** A part design starts with the int32 -1 where a block design has its encoding (7). Then the name,
   class and colour as ever, the length of the tree's records, and the records (`PartBytes`), which name each part by
   its place in the part catalogue. Collision solids, mass and figures are worked out from the tree and never sent.
-- **Who may send one.** Only a server, in its catalogue after welcome (`DesignDownload`, `DesignAppend`). The client
+- **Who may send one.** A server, in its catalogue after welcome (`DesignDownload`, `DesignAppend`). The client
   holds it to the same hash, canonical bytes and finite figures as any design, and to the part rules.
-  An editor upload that starts with -1 is "Unknown design encoding".
+  A client, only as the edit of a hull that is of parts: "Part ships built by players (protocol 83)" below.
 - **Limits.** The part catalogue's `maxParts` (128 in the shipped content), 127 tanks and 128 nozzles. One more
   refuses the design.
   - Whatever the content says, a server's catalogue admits at most 910 parts (`GeometryAdmission.Count`, which
     `DesignCatalogue` asks of every design: 36 surface vertices a block in 32,768). That is also the most blocks
     a record carries the health of (`HullRecord.MaxHealth`).
   - `PartHull.MaxParts` (1,024) is a bound of the part step's buffers. The catalogue refuses a design long before it.
-- **Refused.** An edit or a repair of a part ship answers `EditorReason.PartShip` (29). With no edit open, no commit,
-  fill or container request can name the hull.
-  - A commit of a block ship's edit that names a part design's hash answers `WrongKind`: a design known by its hash
-    is not decoded again, so the server asks that both designs are of blocks. No edit makes or replaces a part hull.
+- **Refused.** A repair of a part ship answers `EditorReason.PartShip` (29). An edit of one is in the section below.
+  - A commit that names a design of the other kind by its hash answers `WrongKind`: a design known by its hash
+    is not decoded again, so the server asks that both designs are of one kind.
 - **Content identity** gains `parts/industrial.json`. Evaluator 28 is unchanged: a block design evaluates as before.
 - **Saved.** Codec 24: [saved worlds](save-foundation.md), "Part ships (codec 24)".
 
@@ -1305,3 +1305,41 @@ Other part ships' tanks (`SnapshotTanks`), after the last hull record of a snaps
   figure that is no number or below nothing.
 - **Disclosure.** Whoever may see a part hull (`MaySeeHull`) is told what its tanks hold and whether its pilot has
   the computer off. Both can be seen from how the ship flies; neither is told of a block ship.
+
+### Part ships built by players (protocol 83)
+
+A player builds a ship of parts through the ship editor's own messages. No message gained or lost a byte:
+`MaxWireSize` constants are unchanged. Two values are new, so the version is 83.
+
+- **New values.** `EditorRequestKind.NewPartShip` (8): a new ship of parts, with the name a new ship carries.
+  `EditorReason.PartDamaged` (30): the part ship has lost a part and cannot be edited yet.
+- **Limits** (`content/net/editor.json`, `EditorRules`):
+  - `newPartShipRoot` (`cockpit`) and `newPartShipSize` (`S`): the lone command part a new ship starts as.
+    Loading refuses a part the catalogue lacks or one that is no command part.
+  - `partDesignBytes` (4,373): the most bytes a part design upload may announce. It is the header with a 255-byte
+    name and `maxParts` (128) records of 24 bytes. Loading refuses a figure that cannot hold that.
+  - Every other limit is the block editor's: `uploads`, `uploadSeconds`, `commitSeconds`, `readySeconds`,
+    `peerWaitSeconds`, `maxOwnedShips`, `quietSeconds`.
+- **A new ship.** The drone's pilot only, by the checks of "New ships from a drone": name, ship limit, clear spot,
+  catalogue room. The server makes the lone command part through `CreateHull` with the pod's class and colour and
+  grants its edit. Its tanks, when it has any, are empty.
+- **Begin.** A part hull is edited as any hull is, when it has every part. With one lost: `PartDamaged`.
+- **Commit.** Announced size over `partDesignBytes`: `TooLarge`, before a buffer is taken. A hash already in the
+  catalogue: that design, if it is of parts, decoded no more. Otherwise the chunks, as for blocks.
+- **Checked** in this order. Each refusal leaves the edit open.
+  1. On the tick, when the last chunk is in: the first int32 must be -1. Else `WrongKind`. Nothing is decoded.
+  2. On a worker: hash, canonical bytes, name, class and colour of the edited hull.
+  3. The tree: one root that is a command part, every parent before its child, known part ids and sizes,
+     lengths and angles in range, at most `maxParts` parts and `maxBoxes` hidden boxes.
+  4. Admission (`PartAdmission.Check`): 910 parts, 127 tanks, 128 nozzles, no parts inside each other.
+  5. Finite figures. A design need not fly.
+- **Bounded work.** 4,373 bytes are at most 128 parts and 256 hidden boxes, so at most 65,280 box pairs.
+  Measured: 5 to 9 ms for the shipped limits all at once, on a worker, one check per held design.
+- **Applied** as a block edit is: the owner's client ready (`DesignReady`), other clients after `peerWaitSeconds`.
+  A client is sent hulls of the design only once it has it.
+  - The new hull keeps the place and velocity of the point where the old hull's mass centre was.
+  - Fuel goes tank to tank by part (same path of attachments from the command part), then into same-fuel room in
+    tree order. What finds no room is dumped and logged.
+- **Kinds never cross.** By upload, by hash or by New ship: `WrongKind` or `PartShip`. Both ways.
+- **A full catalogue** (255 designs) answers `CatalogueFull` to a new ship and to a new design. Nothing is lost.
+- **Saved.** No codec change: the design is in the world's catalogue, the hull is a hull.

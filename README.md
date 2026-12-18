@@ -15,7 +15,22 @@ or that local game opened to other players. There is one simulation and one code
 Build a part tree in place, or start from an S or M cockpit under Load.
 Part cards show a preview picture of each part, and resting the pointer on a card opens a hover panel beside the list with a larger view and its figures.
 Save and load designs in the config folder under `designs/parts`. Only the attached ship is saved.
-A ship you build in the workshop cannot fly yet. The workshop leaves your flying ship alone.
+Opened from the menu it builds designs, not ships, and leaves your flying ship alone.
+
+**Build a ship of parts and fly it.** In the escape drone, `B` opens New ship: choose **Parts**, type a name, `Enter`.
+The server places a lone cockpit ahead of the drone and the part workshop opens on it, where it floats.
+
+- Build, then **Launch**. The server checks the design, replaces the cockpit by your ship and you fly it.
+  Other players are sent the design and see it.
+- In your ship, `B` opens the workshop on it again. **Apply** rebuilds it where it flies, at the speed it had.
+  Fuel stays in each tank that is still in its place; the rest is pumped into the room other tanks have.
+- Leave, `Esc` or `B` ends the edit. With changes the workshop asks "Discard changes?" first.
+- Building is free. A new ship's tanks are empty and nothing refuels: a private local game has a debug
+  **Fill tanks** button in the workshop's bar.
+- The server refuses a design that is too large, has parts inside each other, or has more than 128 parts, 127 tanks
+  or 128 engine and thruster nozzles, and says why. A ship need not be able to fly.
+- Not built: repairing a part ship, or editing one that has lost a part. No warning before Apply dumps fuel.
+- A ship of blocks never becomes one of parts, nor the other way round.
 
 **Ships built of parts fly and are saved, in one place only.** A dedicated server started with `--part-ships` gives
 every new player the example part ship, the Skiff (`content/parts/skiff.json`: a cockpit, a fuselage, three service
@@ -34,14 +49,15 @@ bays with a reactor, a gyro and two batteries, eight thruster blocks of five noz
 - It strikes rocks and block ships and takes damage part by part. A part at zero is gone; with none left the hull is.
 - Other players are sent its design and see it. You can step out into the escape drone, order it to a point and step
   back in.
-- Not built: flying a ship of your own from the workshop, editing or repairing one, a shield, a jump drive, a
+- Not built: repairing one, a shield, a jump drive, a
   sensor (it sees only as far as a hull with no sensor does), cargo, tractor beams, lasers, drone bays and scanners.
   A lost part goes alone: what hung on it stays, and nothing breaks off as a wreck.
 - Not built: keys for pitch and yaw with the computer off. Plumes show only where the ship is pushed along its own
   axes, so jets that only turn it show none. The Ship window lists its parts as "Blocks" and its volume as 0.
 - No world remembers that it hands out part ships: a server asks for them with `--part-ships` each time it starts,
   and without it a new player gets the Prospector. Ships already in the world stay what they are.
-- A local game has it only in a scripted run (`--open part-fly` with `--capture` or `--bench`).
+- A local game has the Skiff only in a scripted run (`--open part-fly` with `--capture` or `--bench`). A ship of
+  parts of your own you can build in any game, from the drone.
 
 Ships split into unowned wrecks when block loss disconnects shared faces. Wrecks retain HP, fuel and spin,
 collide, split again, and survive saves. Cleanup is configurable; salvage and reclaiming fuel are not built.
@@ -281,8 +297,9 @@ network transfer, collision and drawing. Shared resource budgets replace the old
 See [docs/blocks-at-scale.md](docs/blocks-at-scale.md#final-admission-evidence-and-limits) for current limits,
 measurements and the remaining stages.
 
-**New ships from the drone.** In the escape drone, `B` opens a **New ship** dialog: type a name (1 to 32
-characters, different from your other ships; the field checks it as you type), then `Enter` or Build ship. The
+**New ships from the drone.** In the escape drone, `B` opens a **New ship** dialog: choose Blocks or Parts, type a
+name (1 to 32 characters, different from your other ships; the field checks it as you type), then `Enter` or Build
+ship. For Parts see "Build a ship of parts and fly it" above. For Blocks the
 server places a one-block ship just ahead of the drone and the ship editor opens on it. When you close that editor
 you are put in control of the new ship, the way `T` takes control of a target (the drone is removed): Apply rebuilds
 the ship from your design and you fly the result; Cancel, `Esc` or `B` leaves the ship as a single block and you fly
@@ -775,7 +792,8 @@ This works with middle mouse in pilot view and left-click in command view; movin
 | Chat: open, send, close | `Enter`; `Enter` sends, `Esc` closes | |
 | Leave interface mode (hides the windows that are not pinned) | `Esc` (never closes a pinned window) | |
 | Ship editor: ask to edit / cancel (in the drone: `B` is New ship, `Ctrl`+`B` edits the drone) | `B`; `Esc` also cancels | |
-| New ship dialog (drone only): build / close | `Enter` / `Esc` | |
+| New ship dialog (drone only): build / close; Blocks or Parts with the mouse | `Enter` / `Esc` | |
+| Part workshop on a ship (New ship, Parts; or `B` in a ship of parts): leave | `Esc` or `B`; Launch and Apply are buttons | |
 
 On menu screens the arrow keys or the D-pad move between rows, left and right change the focused setting, and
 `Enter` or `A` selects. The mouse works too: click a row's arrows, or drag a slider. In the server browser, the
@@ -828,7 +846,7 @@ Command view (the cursor is always shown):
 | Focus the camera on the selection | `Space` or `F`, or double-click a row in the fleet list |
 | Halt the selection | `H` or `Backspace` |
 
-Part workshop (private local game, `Esc`, **Part workshop**):
+Part workshop (private local game, `Esc`, **Part workshop**; or on a ship of parts, see above):
 
 - Right drag orbits, middle drag pans, wheel zooms. `F` frames the selection or the whole ship.
 - `1` Move, `2` Slide, `3` Rotate, `4` Length, `5` Select.
