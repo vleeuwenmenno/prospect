@@ -282,6 +282,11 @@ internal static class PartHull
     /// the tick ends with, since a burn moves them and the velocity is that of the new centre. The server and a
     /// predicting client both call exactly this. Takes no memory.
     /// </summary>
+    /// <remarks>
+    /// Figures that <see cref="FlightParams.MakeWreck"/> has run on (a hull with no owner) make the tick a wreck's:
+    /// it drifts and turns freely, and nothing of it works, whatever <paramref name="input"/> asks. A server makes
+    /// no wreck of a part ship yet, but a client is told a hull's owner by a server and must not fly on trust.
+    /// </remarks>
     internal static void Step(PartFlight ship, ref HullState state, in FlightInput input, ReadOnlySpan<ulong> alive, Span<double> tanks,
         ref FlightParams flight, out PowerFlow power, out FuelFlow fuel)
     {
@@ -292,7 +297,7 @@ internal static class PartHull
         var before = Pose(state.Orientation);
         ship.Restore(new PartMotion(state.Position, Double(state.Velocity), Double(state.AngularVelocity), before,
             state.Energy, state.Heat, state.Boosting, state.BoostLocked), alive, tanks);
-        ship.Step(input, computerOff: false, cold: flight.Cold);
+        ship.Step(input, computerOff: false, cold: flight.Cold, wreck: flight.Wreck);
 
         state.Position = ship.Position;
         state.Velocity = Single(ship.Velocity);
@@ -336,24 +341,85 @@ internal static class PartHull
     }
 
     /// <summary>
-    /// An attitude that bringing it to unit length in single precision leaves as it is. A hull record's reader does
-    /// that to every attitude it takes (<c>HullRecord.TryRead</c>), and normalising is not its own fixed point: an
-    /// attitude rounded from doubles came back a rounding away on the pilot's client, which then stepped from other
-    /// floats than the server had, and where a discrete choice hung on them (a spin coming to rest) the two parted
-    /// by half a milliradian a second. So a step starts from and leaves only attitudes the wire carries unchanged.
-    /// A few rounds reach one; past them the attitude is kept as it is, a rounding apart at worst.
+    /// How many floats either way the largest component of an attitude is tried before <see cref="Settle"/> gives
+    /// up. Eight are enough by the argument there; where the component lies just under a half its floats are half as
+    /// far apart, so twice that. Two were the most any of the attitudes <c>PartShipTests</c> settles needed.
+    /// </summary>
+    private const int SettleSteps = 16;
+
+    /// <summary>
+    /// The attitude <paramref name="q"/> as one that bringing it to unit length in single precision leaves exactly as
+    /// it is. A hull record's reader does that to every attitude it takes (<c>HullRecord.TryRead</c>), and
+    /// normalising is not its own fixed point: an attitude rounded from doubles came back a rounding away on the
+    /// pilot's client, which then stepped from other floats than the server had, and where a discrete choice hung on
+    /// them (a spin coming to rest) one side came to rest while the other fired. So a step starts from and leaves
+    /// only attitudes the wire carries unchanged.
+    /// <para>
+    /// Normalising again until nothing changes does not get there: it can end in two attitudes a rounding apart that
+    /// turn into each other for ever. What it leaves alone is known exactly (<see cref="Kept"/>), so one is looked
+    /// for: the attitude brought to unit length in doubles and rounded once, then its largest component moved a
+    /// float at a time, down and up. That finds one, because the sum of the squares rises with that component, never
+    /// by more than three of its roundings a float, and the sums that are kept span three and a half of them: it
+    /// cannot step over them, and the first try is within four roundings of them. The same plain arithmetic on the
+    /// server and on a client, so both end on the same floats.
+    /// </para>
+    /// <para>
+    /// What is no attitude (no length, or no number) settles as none, as the record's reader takes it. The last
+    /// line is a kept attitude too; by the argument above it is never reached.
+    /// </para>
     /// </summary>
     internal static Quaternion Settle(Quaternion q)
     {
-        for (var round = 0; round < 4; round++)
+        // What a step or the wire left: nearly always.
+        if (Kept(q)) return q;
+
+        double x = q.X, y = q.Y, z = q.Z, w = q.W;
+        var length = Math.Sqrt(x * x + y * y + z * z + w * w);
+        if (!(length > 0) || double.IsPositiveInfinity(length)) return Quaternion.Identity;
+        q = new Quaternion((float)(x / length), (float)(y / length), (float)(z / length), (float)(w / length));
+        if (Kept(q)) return q;
+
+        // The largest component: a half at least, so a float of it moves the sum by one to two of its roundings.
+        var axis = 0;
+        var largest = MathF.Abs(q.X);
+        if (MathF.Abs(q.Y) > largest) (axis, largest) = (1, MathF.Abs(q.Y));
+        if (MathF.Abs(q.Z) > largest) (axis, largest) = (2, MathF.Abs(q.Z));
+        if (MathF.Abs(q.W) > largest) (axis, largest) = (3, MathF.Abs(q.W));
+        var sign = Component(q, axis) < 0f ? -1f : 1f;
+        var (down, up) = (largest, largest);
+        for (var step = 0; step < SettleSteps; step++)
         {
-            var next = Quaternion.Normalize(q);
-            if (next == q) break;
-            q = next;
+            down = MathF.BitDecrement(down);
+            var lower = With(q, axis, sign * down);
+            if (Kept(lower)) return lower;
+
+            // At one the sum is one at least: nothing above it is ever wanted.
+            if (up >= 1f) continue;
+            up = MathF.BitIncrement(up);
+            var higher = With(q, axis, sign * up);
+            if (Kept(higher)) return higher;
         }
 
-        return q;
+        return Quaternion.Identity;
     }
+
+    /// <summary>
+    /// Whether bringing <paramref name="q"/> to unit length in single precision leaves it exactly as it is: its
+    /// squares, summed in pairs as the runtime sums them (x64 and ARM64 alike), come to a float whose root is one,
+    /// which is one itself or the float after it. Every component is then divided by one. Plain arithmetic in a fixed
+    /// order, so it is the same answer on every machine; <c>PartShipTests</c> holds it against the runtime's own.
+    /// </summary>
+    private static bool Kept(Quaternion q) => MathF.Sqrt(q.X * q.X + q.Y * q.Y + (q.Z * q.Z + q.W * q.W)) == 1f;
+
+    private static float Component(Quaternion q, int axis) => axis switch { 0 => q.X, 1 => q.Y, 2 => q.Z, _ => q.W };
+
+    private static Quaternion With(Quaternion q, int axis, float value) => axis switch
+    {
+        0 => new Quaternion(value, q.Y, q.Z, q.W),
+        1 => new Quaternion(q.X, value, q.Z, q.W),
+        2 => new Quaternion(q.X, q.Y, value, q.W),
+        _ => new Quaternion(q.X, q.Y, q.Z, value),
+    };
 
     private static float Share(double force, double plus, double minus) =>
         force > 0 && plus > 0 ? (float)(force / plus) : force < 0 && minus > 0 ? (float)(force / minus) : 0f;

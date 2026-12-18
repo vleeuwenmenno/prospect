@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Security.Cryptography;
 using Prospect.Engine.Net;
 using Prospect.Engine.Time;
 using Prospect.Game.Client;
@@ -321,6 +322,54 @@ public sealed class PartShipSessionTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void ACommitThatNamesThePartShipsBytesNeverTurnsABlockShipIntoOne()
+    {
+        // A commit that names bytes the catalogue already has is checked against the edited hull by name, class,
+        // block size and colour alone. In the shipped content the example differs from the pod in name and colour;
+        // a player may name a ship anything, so here the two agree in all four.
+        using var copy = new ContentCopy();
+        var content = copy.Replace(
+            "ships/fleet.json",
+            "\"name\": \"Skiff\", \"class\": \"ship\", \"color\": [0.46, 0.48, 0.52]",
+            "\"name\": \"Prospector\", \"class\": \"ship\", \"color\": [0.42, 0.38, 0.30]").Load();
+        using var rig = new PartShipRig(configure: (clock, players) => new ServerConfig { MaxPlayers = players, Clock = clock, PartShips = true, ScriptedEscorts = 1 }, content: content);
+        var escort = rig.Escort();
+        var block = rig.Hulls.HandleAt(escort).Packed;
+        var blocks = rig.Hulls.Info(escort).Design;
+        var pod = rig.Field.Designs[blocks];
+        Assert.Null(pod.Parts);
+        Assert.Equal((pod.Name, pod.Class, pod.BlockSize, pod.Color), (rig.Design.Name, rig.Design.Class, rig.Design.BlockSize, rig.Design.Color));
+
+        // The player takes the block ship beside the part ship and opens an edit of it, as anyone may.
+        rig.Clients[0].Input.RequestControl(block);
+        for (var n = 0; n < 240 && (rig.Snap().OwnHull < 0 || rig.View().Id != block); n++) rig.Step();
+        Assert.Equal(block, rig.View().Id);
+        rig.Clients[0].Input.RequestEdit(block);
+        for (var n = 0; n < 240 && rig.Snap().Editor.Phase != EditorPhase.Open; n++) rig.Step();
+        Assert.Equal((EditorPhase.Open, EditorReason.None), (rig.Snap().Editor.Phase, rig.Snap().Editor.Reason));
+
+        // Then it commits the part ship's bytes by their hash and length: nothing is uploaded, nothing is decoded.
+        var bytes = DesignBytes.Encode(rig.Design);
+        var request = new byte[EditorRequestMessage.MaxWireSize];
+        var writer = new NetWriter(request);
+        new EditorRequestMessage { Kind = EditorRequestKind.Commit, Token = rig.Snap().Editor.Token, Total = bytes.Length }.Write(ref writer, SHA256.HashData(bytes));
+        rig.Raw(0, NetChannel.Reliable, writer.Written);
+        for (var n = 0; n < 600 && rig.Snap().Editor.Reason == EditorReason.None; n++)
+        {
+            rig.Step();
+            rig.Clients[0].Input.ReportInstalledDesigns(rig.Snap().Content.Designs.Length);
+        }
+
+        // The block ship is the hull it was, of the design it had, and the edit is still open for a real design.
+        Assert.Equal((EditorPhase.Open, EditorReason.WrongKind), (rig.Snap().Editor.Phase, rig.Snap().Editor.Reason));
+        Assert.True(rig.Hulls.IsAlive(new HullHandle(escort, (int)(block >> 16))), "the block ship was replaced");
+        Assert.Equal(blocks, rig.Hulls.Info(escort).Design);
+        for (var i = 0; i < rig.Hulls.Slots; i++)
+            Assert.True(i == rig.Slot || !rig.Hulls.IsAliveAt(i) || rig.Field.Designs[rig.Hulls.Info(i).Design].Parts is null, $"hull {i} became a part ship");
+        rig.Step(120);
+    }
+
+    [Fact]
     public void ASecondClientIsSentTheDesignAndSeesTheFirstPlayersPartShipFly()
     {
         using var rig = new PartShipRig(clients: 2);
@@ -408,6 +457,193 @@ public sealed class PartShipSessionTests(ITestOutputHelper output)
         rig.Fly(default, 300);
         rig.AssertNeverCorrected("back in the ship");
         output.WriteLine($"drone and back: at rest {resting:0.000} m/s; the order took {ticks} ticks and ended {left:0.0} m off; {rig.Figures}");
+    }
+
+    [Fact]
+    public void TheClientsCopyOfItsOwnNearbyPartShipKeepsToTheServersWhileItSteadiesItselfAndFliesAnOrder()
+    {
+        using var rig = new PartShipRig();
+
+        // Out into the drone, which the server sets just above the ship: the ship is now a hull near the one flown,
+        // the player's own, so the client flies it forward as the server does, dampeners on and under its order.
+        rig.Clients[0].Input.RequestControl(0);
+        for (var n = 0; n < 200 && !rig.Snap().OwnIsDrone; n++) rig.Step();
+        Assert.True(rig.Snap().OwnIsDrone, "the client flies the drone");
+        rig.Step(180);
+        rig.Refuel(rig.Slot);
+        var watch = new NearWatch(rig, rig.Slot);
+
+        // Thrown away from the drone and set spinning, where only the server knows of it: left alone the ship brakes
+        // and steadies itself on its jets and wheels.
+        rig.State.Velocity = Vector3.Transform(new Vector3(3, -4, -2), rig.State.Orientation);
+        rig.State.AngularVelocity = new Vector3(0.5f, -0.7f, 0.4f);
+        watch.Skip(12);
+        for (var n = 0; n < 240; n++) watch.Step();
+        watch.AssertAgreed("steadying itself", least: 200);
+        output.WriteLine($"own part ship, steadying itself: {watch.Figures}");
+
+        // An order: the autopilot turns the ship and flies it off on its engine until it is too far to meet the drone
+        // soon. The engine burns a fifth of a kilogram a tick, and the copy burns on through the ticks it is flown
+        // ahead while the server's tanks are topped up behind it: that kilogram of a small ship is the millimetres
+        // a second allowed here. Flown without its order the copy would be most of a metre a second off.
+        watch = new NearWatch(rig, rig.Slot) { KeepFull = true };
+        var target = rig.State.Position + Vector3.Transform(new Vector3(40, -60, -300), rig.State.Orientation);
+        rig.Clients[0].Input.IssueFleetOrder(rig.Own, new HullOrder { Kind = OrderKind.MoveTo, Target = target });
+        watch.Skip(20);
+        for (var n = 0; n < 300; n++) watch.Step();
+        Assert.True(rig.State.Velocity.Length() > 5, $"the ship flew off under its order: {rig.State.Velocity.Length():0.0} m/s");
+        watch.AssertAgreed("under an order", least: 60, metresPerSecond: 4e-3f);
+        output.WriteLine($"own part ship, under an order: {watch.Figures}");
+    }
+
+    [Fact]
+    public void TheClientsCopyOfAnotherPlayersCoastingPartShipKeepsToTheServers()
+    {
+        using var rig = new PartShipRig(clients: 2);
+        var other = (int)(rig.View(1).Id & 0xFFFF);
+        Assert.NotNull(rig.Field.Designs[rig.Hulls.Info(other).Design].Parts);
+
+        // The second player's ship is set near the first's, well clear of it, and its pilot lets go of everything
+        // with the dampeners off: all a client can say of another player's hull is that it keeps going.
+        var right = Vector3.Transform(Vector3.UnitX, rig.State.Orientation);
+        rig.Hulls.State(other).Orientation = rig.State.Orientation;
+        rig.Hulls.State(other).Position = rig.State.Position + right * 30f;
+        rig.Hulls.State(other).Velocity = Vector3.Zero;
+        rig.Hulls.State(other).AngularVelocity = Vector3.Zero;
+        rig.Clients[1].Input.Submit(new PlayerControls { ToggleDampeners = true });
+        rig.Step(4);
+        rig.Clients[1].Input.Submit(default);
+        rig.Step(60);
+
+        // Its flight computer still stops a tumble, on wheels and jets, and the jets burn: the tanks are kept full.
+        var watch = new NearWatch(rig, other) { KeepFull = true };
+        var drift = Vector3.Transform(new Vector3(0, 0.5f, -0.4f), rig.State.Orientation);
+        for (var round = 0; round < 3; round++)
+        {
+            // Drifting past and tumbling, where only the server knows of it.
+            rig.Hulls.State(other).Velocity = drift;
+            rig.Hulls.State(other).AngularVelocity = new Vector3(0.6f, 0.5f, -0.4f) * (round + 1);
+            watch.Skip(12);
+            for (var n = 0; n < 120; n++) watch.Step();
+        }
+
+        Assert.True(rig.Hulls.State(other).Velocity.Length() > 0.3f, $"nothing braked the ship: {rig.Hulls.State(other).Velocity.Length():0.00} m/s");
+        watch.AssertAgreed("coasting and tumbling", least: 300);
+        output.WriteLine($"another player's part ship, coasting: {watch.Figures}");
+
+        // Its engine is shot away: the copy is made again from the parts that are left, and brought forward as they fly.
+        var design = rig.Field.Designs[rig.Hulls.Info(other).Design];
+        var engine = Array.FindIndex(design.Parts!.Resolved.ToArray(), part => part.Definition.Role == "engine");
+        Assert.True(engine > 0);
+        Assert.True(rig.Hulls.BlockStates.Hit(rig.Hulls.Info(other).BlockState, engine, 1e9f));
+        watch = new NearWatch(rig, other) { KeepFull = true };
+        rig.Hulls.State(other).Velocity = -drift;
+        rig.Hulls.State(other).AngularVelocity = new Vector3(-0.8f, 0.3f, 0.6f);
+        watch.Skip(12);
+        for (var n = 0; n < 120; n++) watch.Step();
+        Assert.False(BlockSet.Has(rig.Near.Blocks(1), engine), "the client's copy has lost the engine too");
+        watch.AssertAgreed("without its engine", least: 100);
+        output.WriteLine($"another player's part ship, without its engine: {watch.Figures}");
+    }
+
+    [Fact]
+    public void APartShipWithNoOwnerDriftsOnTheServerAndInTheClientsCopyOfItWithNothingWorking()
+    {
+        using var rig = new PartShipRig();
+        rig.Clients[0].Input.RequestControl(0);
+        for (var n = 0; n < 200 && !rig.Snap().OwnIsDrone; n++) rig.Step();
+        Assert.True(rig.Snap().OwnIsDrone, "the client flies the drone");
+        rig.Step(180);
+        rig.Refuel(rig.Slot);
+
+        // A server makes no wreck of a part ship yet, so the owner is taken away by hand: what a client is told is
+        // a hull with no owner, and it must fly what it is told, as the server does, whoever made the hull so.
+        rig.Info.Owner = 0;
+        rig.Info.Wreck = true;
+        rig.State.Velocity = Vector3.Transform(new Vector3(1.5f, -2f, -1f), rig.State.Orientation);
+        rig.State.AngularVelocity = new Vector3(0.5f, -0.7f, 0.4f);
+        var velocity = rig.State.Velocity;
+        var spin = rig.State.AngularVelocity.Length();
+        var fuel = rig.Hulls.BlockStates.Tanks(rig.Info.BlockState).ToArray();
+        var watch = new NearWatch(rig, rig.Slot);
+        watch.Skip(12);
+        for (var n = 0; n < 240; n++) watch.Step();
+
+        // Left alone with an owner the ship would have braked and steadied itself (the test of its order above).
+        Assert.Equal(velocity, rig.State.Velocity);
+        Assert.InRange(rig.State.AngularVelocity.Length(), 0.5f * spin, 2f * spin);
+        Assert.Equal(0f, rig.State.Energy);
+        Assert.Equal(default, rig.State.Thrust);
+        Assert.True(fuel.AsSpan().SequenceEqual(rig.Hulls.BlockStates.Tanks(rig.Info.BlockState)), "a hull with no owner burns nothing");
+        watch.AssertAgreed("with no owner", least: 200);
+        output.WriteLine($"a part ship with no owner: {watch.Figures}");
+    }
+
+    [Fact]
+    public void PartsLostInTheMiddleOfAManoeuvreAreReplayedByAClientThatFliesAheadAndTheTwoAgreeAgain()
+    {
+        using var rig = new PartShipRig();
+        var design = rig.Design;
+        var states = rig.Hulls.BlockStates;
+        int PartOf(string role, int skip = 0)
+        {
+            for (var i = 0; i < design.BlockCount; i++)
+                if (design.Parts!.Resolved[i].Definition.Role == role && skip-- == 0) return i;
+            throw new InvalidOperationException($"no {role}");
+        }
+
+        // The controls are held across each loss: the client has flown some ticks on with the part when it hears.
+        // Returns the least number of ticks it was ahead of a snapshot in the stretch.
+        int Hold(PlayerControls controls, int ticks)
+        {
+            rig.Clients[0].Input.Submit(controls);
+            var least = int.MaxValue;
+            for (var n = 0; n < ticks; n++)
+            {
+                var seen = rig.LastCorrection.Count;
+                rig.Step();
+                if (rig.LastCorrection.Count != seen) least = Math.Min(least, rig.LastCorrection.Ahead);
+            }
+
+            return least;
+        }
+
+        void Lose(string what, int part, PlayerControls held, PlayerControls after)
+        {
+            var lead = Hold(held, 90);
+            rig.AssertNeverCorrected($"before the {what} went");
+            Assert.True(lead >= 3, $"the client flew {lead} ticks ahead of the server");
+            var parts = BlockSet.Count(rig.Hulls.Blocks(rig.Slot));
+
+            // Shot away between two ticks, with the manoeuvre going on: every input the client had sent for the
+            // ticks after the snapshot that tells it is flown again, without the part.
+            Assert.True(states.Hit(rig.Info.BlockState, part, 1e9f));
+            rig.Reset();
+            lead = Hold(held, 12);
+            output.WriteLine($"the {what} went: {rig.Figures}, {lead} ticks ahead at least");
+            Assert.True(lead >= 3, $"the client flew {lead} ticks ahead of the server as it heard");
+            Assert.True(rig.Corrected >= 1, $"the client had flown on with its {what}: {rig.Figures}");
+            Assert.True(rig.Corrected <= 4, $"the loss was taken in at once: {rig.Figures}");
+            Assert.Equal(parts - 1, BlockSet.Count(rig.Hulls.Blocks(rig.Slot)));
+            Assert.Equal(rig.Hulls.Blocks(rig.Slot).ToArray(), rig.View().Blocks.ToArray());
+
+            // From then on both fly what is left, the manoeuvre still going on.
+            rig.Reset();
+            lead = Math.Min(Hold(held, 120), Hold(after, 180));
+            Assert.True(lead >= 3);
+            rig.AssertNeverCorrected($"after the {what} went");
+            output.WriteLine($"after the {what}: {rig.Figures}");
+        }
+
+        // A fore thruster, lost while the ship slides and rolls on its thrusters; the gyro, lost in a turn the
+        // wheels were making; the engine, lost under boost; and the tank with all the fuel, lost while it burns.
+        Lose("thruster", PartOf("thruster"), new PlayerControls { Strafe = 1, Roll = 1 }, new PlayerControls { Strafe = -1, Vertical = 1, Forward = 1 });
+        Lose("gyro", PartOf("gyro"), new PlayerControls { Align = true, Aim = rig.Aim(2.4f, 0.5f), Forward = 1 }, new PlayerControls { Roll = -1, Forward = 1 });
+        Lose("engine", PartOf("engine"), new PlayerControls { Forward = 1, Boost = true, Roll = 1 }, new PlayerControls { Forward = -1, Strafe = 1 });
+        Lose("tank", PartOf("tank"), new PlayerControls { Vertical = -1, Strafe = -1, Roll = -1 }, new PlayerControls { Align = true, Aim = rig.Aim(-1.6f, -0.3f), Forward = 1 });
+        rig.Fly(default, 300);
+        rig.AssertNeverCorrected("coming to rest on what is left");
+        Assert.Equal(0, rig.Contacts);
     }
 
     [Fact]

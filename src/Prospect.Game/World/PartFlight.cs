@@ -125,10 +125,15 @@ internal sealed class PartFlight
         Velocity += Orientation.Turn(Cross(Spin, Mass.Center - previous));
     }
 
-    internal void Step(in FlightInput input, bool computerOff = false, bool cold = false)
+    internal void Step(in FlightInput input, bool computerOff = false, bool cold = false, bool wreck = false)
     {
         Span<double> held = stackalloc double[Fuels.Count + 1];
         TankFuel.Sum(_kilograms, _drives.Tanks, held);
+        if (wreck)
+        {
+            Drift(held, cold);
+            return;
+        }
 
         double generated = 0, storage = 0, gyro = 0, gyroPower = 0;
         foreach (var m in _drives.Modules)
@@ -182,6 +187,26 @@ internal sealed class PartFlight
         // The state at a tick boundary belongs to the fuel that is left, as Lose sees to for the parts,
         // so a replay never needs an older centre.
         if (burn.ContainsAnyExcept(0d)) Refit();
+    }
+
+    // A tick of a wreck, which has no working system, as a block wreck has none (FlightParams.MakeWreck): no
+    // reactor, battery, wheel or jet does anything, whatever the input asks and whatever parts are left. It keeps
+    // its speed and turns freely, holds no charge, cools, and burns nothing: its tanks stay as they are to the bit.
+    private void Drift(ReadOnlySpan<double> held, bool cold)
+    {
+        _allocator.Idle();
+        Energy = 0;
+        Power = default;
+        Boosting = false;
+        SpeedLimit = 0;
+        Heat = Math.Clamp(Heat - Dt * (cold ? _rules.ColdCloudCooling : 1d) / _rules.CoolSeconds, 0, 1);
+        if (Heat == 1) Locked = true;
+        else if (Heat <= FlightModel.BoostUnlockHeat) Locked = false;
+        Force = Torque = default;
+        Span<double> burn = stackalloc double[Fuels.Count + 1];
+        burn.Clear();
+        Drain(held, burn, boost: false);
+        if (Mass.Mass > 0) Integrate(damp: false, strongest: 0);
     }
 
     private static bool Asked(double key, double plus, double minus) => key > 0 && plus > 0 || key < 0 && minus > 0;

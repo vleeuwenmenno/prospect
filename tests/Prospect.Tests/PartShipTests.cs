@@ -246,6 +246,133 @@ public sealed class PartShipTests(ITestOutputHelper output)
         }
     }
 
+    private static bool SameBits(Quaternion a, Quaternion b) =>
+        BitConverter.SingleToInt32Bits(a.X) == BitConverter.SingleToInt32Bits(b.X) && BitConverter.SingleToInt32Bits(a.Y) == BitConverter.SingleToInt32Bits(b.Y)
+        && BitConverter.SingleToInt32Bits(a.Z) == BitConverter.SingleToInt32Bits(b.Z) && BitConverter.SingleToInt32Bits(a.W) == BitConverter.SingleToInt32Bits(b.W);
+
+    // The turn between two attitudes, by the vector part: an arc cosine cannot tell a hundredth of a degree from none.
+    private static float Between(Quaternion a, Quaternion b)
+    {
+        var turn = Quaternion.Conjugate(Quaternion.Normalize(a)) * b;
+        return 2f * MathF.Asin(MathF.Min(1f, new Vector3(turn.X, turn.Y, turn.Z).Length()));
+    }
+
+    [Fact]
+    public void ASettledAttitudeIsOneThatNormalisingLeavesAloneToTheBit()
+    {
+        var random = new Random(11);
+        float Tiny() => (random.NextSingle() - 0.5f) * MathF.Pow(10f, -random.Next(1, 30));
+        float Wide() => random.NextSingle() * 2f - 1f;
+        var checkedCount = 0;
+        var moved = 0f;
+        void Check(Quaternion q)
+        {
+            // What the settling is proved for: the runtime brings a quaternion to unit length by the root of its
+            // squares summed in pairs. A machine that sums them otherwise fails here, not in a session.
+            var root = MathF.Sqrt(q.X * q.X + q.Y * q.Y + (q.Z * q.Z + q.W * q.W));
+            Assert.True(SameBits(Quaternion.Normalize(q), new Quaternion(q.X / root, q.Y / root, q.Z / root, q.W / root)), $"{q} is normalised another way here");
+
+            var settled = PartHull.Settle(q);
+            Assert.True(SameBits(Quaternion.Normalize(settled), settled), $"{q} settled as {settled}, which normalising makes {Quaternion.Normalize(settled)}");
+            Assert.True(SameBits(PartHull.Settle(settled), settled), $"{settled} did not stay settled");
+            var off = Between(q, settled);
+            Assert.True(off < 2e-6f, $"{q} settled {off} rad away, as {settled}");
+            moved = Math.Max(moved, off);
+            checkedCount++;
+        }
+
+        for (var n = 0; n < 600_000; n++)
+        {
+            // Any attitude, as a step leaves one: rounded from doubles, a rounding from unit length.
+            double x = Wide(), y = Wide(), z = Wide(), w = Wide();
+            var length = Math.Sqrt(x * x + y * y + z * z + w * w);
+            if (length < 0.05) continue;
+            Check(new Quaternion((float)(x / length), (float)(y / length), (float)(z / length), (float)(w / length)));
+            if (n % 4 != 0) continue;
+
+            // As the wire may carry one: anything from half to twice unit length.
+            var scale = 0.75f + random.NextSingle();
+            Check(new Quaternion((float)(x / length) * scale, (float)(y / length) * scale, (float)(z / length) * scale, (float)(w / length) * scale));
+
+            // A hull nearly on its axes, and one a hair from where it lay.
+            var axis = random.Next(4);
+            var one = random.Next(2) == 0 ? 1f : -1f;
+            Check(Quaternion.Normalize(new Quaternion(axis == 0 ? one : Tiny(), axis == 1 ? one : Tiny(), axis == 2 ? one : Tiny(), axis == 3 ? one : Tiny())));
+            Check(new Quaternion(axis == 0 ? one : Tiny(), axis == 1 ? one : Tiny(), axis == 2 ? one : Tiny(), axis == 3 ? one : Tiny()));
+
+            // Every component a half, where the largest sits on the edge of its binade, and two of them at the root of a half.
+            Check(Quaternion.Normalize(new Quaternion(0.5f + Tiny() * 1e-3f, -0.5f + Tiny() * 1e-3f, 0.5f + Tiny() * 1e-3f, 0.5f + Tiny() * 1e-3f)));
+            var half = MathF.Sqrt(0.5f);
+            Check(Quaternion.Normalize(new Quaternion(half + Tiny() * 1e-3f, Tiny(), -half + Tiny() * 1e-3f, Tiny())));
+            Check(Quaternion.Normalize(new Quaternion(Tiny(), half + Tiny() * 1e-3f, Tiny(), half + Tiny() * 1e-3f)));
+        }
+
+        foreach (var q in new[]
+        {
+            Quaternion.Identity, new Quaternion(1, 0, 0, 0), new Quaternion(0, -1, 0, 0), new Quaternion(0.5f, 0.5f, 0.5f, 0.5f), new Quaternion(-0.5f, 0.5f, -0.5f, 0.5f),
+            new Quaternion(MathF.Sqrt(0.5f), 0, 0, MathF.Sqrt(0.5f)), new Quaternion(0, 0.6f, 0.8f, 0), new Quaternion(0, 0, 0, MathF.BitDecrement(1f)), new Quaternion(float.Epsilon, 0, 0, 1),
+        })
+            Check(q);
+
+        // What is no attitude settles as none, as a record that carries one is read.
+        foreach (var q in new[]
+        {
+            default, new Quaternion(float.NaN, 0, 0, 1), new Quaternion(float.PositiveInfinity, 0, 0, 1), new Quaternion(0, float.NegativeInfinity, 0, 0),
+        })
+            Assert.Equal(Quaternion.Identity, PartHull.Settle(q));
+        output.WriteLine($"{checkedCount} attitudes settled, {moved * 180 / MathF.PI:0.0000000} degrees from where they were at most");
+    }
+
+    private static FlightInput Turning(int tick) => (tick / 47 % 11) switch
+    {
+        0 => new FlightInput { Yaw = 127, Dampeners = true },
+        1 => new FlightInput { Pitch = -90, Roll = 60, Forward = 127, Dampeners = true },
+        2 => new FlightInput { Dampeners = true },
+        3 => new FlightInput { Roll = -127, Yaw = 30 },
+        4 => new FlightInput { Pitch = 127, Yaw = -127, Strafe = 60, Dampeners = true },
+        5 => default,
+        6 => new FlightInput { Yaw = 7, Pitch = 3, Dampeners = true },
+        7 => new FlightInput { Roll = 127, Pitch = 127, Yaw = 127, Boost = true, Forward = 127, Dampeners = true },
+        8 => new FlightInput { Dampeners = true },
+        9 => new FlightInput { Yaw = -1, Dampeners = true },
+        _ => new FlightInput { Pitch = -127, Vertical = 100, Dampeners = true },
+    };
+
+    [Fact]
+    public void EveryAttitudeAPartHullEndsATickWithIsOneTheWireCarriesUnchanged()
+    {
+        using var flown = new Flown();
+        var bytes = new byte[HullRecord.MaxWireSize];
+        var loose = 0;
+        var changed = 0;
+        var turned = 0;
+        var last = flown.State.Orientation;
+        const int Ticks = 12_000;
+        for (var tick = 0; tick < Ticks; tick++)
+        {
+            // The tanks are kept from running dry, so the jets turn the hull to the end.
+            if (tick % 600 == 0)
+                for (var i = 0; i < flown.Tanks.Length; i++) flown.Tanks[i] = flown.Design.Drives!.Tanks[i].Capacity;
+            flown.Step(Turning(tick));
+            var q = flown.State.Orientation;
+            if (!SameBits(q, last)) turned++;
+            last = q;
+
+            // Normalising it, which a hull record's reader does to every attitude, leaves it as it is.
+            if (!SameBits(Quaternion.Normalize(q), q)) loose++;
+            var record = new HullRecord { Id = 1 << 16, Owner = 1, State = flown.State };
+            var writer = new NetWriter(bytes);
+            record.Write(ref writer);
+            var reader = new NetReader(writer.Written);
+            Assert.True(HullRecord.TryRead(ref reader, out var read));
+            if (!SameBits(read.State.Orientation, q)) changed++;
+        }
+
+        Assert.True(turned > Ticks / 2, $"the hull turned in {turned} of {Ticks} ticks");
+        Assert.True(loose == 0 && changed == 0, $"of {turned} attitudes a turning hull ended a tick with, normalising changed {loose} and the wire {changed}");
+        output.WriteLine($"{turned} of {Ticks} ticks turned the hull; every attitude went through a record unchanged");
+    }
+
     /// <summary>A hull of the example ship in a field of its own, as the server and a predicting client hold one.</summary>
     private sealed class Flown : IDisposable
     {
@@ -418,29 +545,107 @@ public sealed class PartShipTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void APartHullWithNoOwnerHasNoWorkingSystemAndDriftsOn()
+    {
+        using var flown = new Flown();
+
+        // Flown hard, so it moves, turns, is hot and has charge and fuel left; then nobody's, as a wreck is.
+        for (var tick = 0; tick < 90; tick++)
+            flown.Step(new FlightInput { Forward = 127, Boost = true, Roll = 90, Yaw = 60, Dampeners = true });
+        Assert.True(flown.State.Energy > 0f && flown.State.Heat > 0.1f && flown.State.Fuel.Bipropellant > 0f);
+        flown.Hulls.Info(0).Owner = 0;
+        flown.Hulls.Info(0).Wreck = true;
+
+        var from = flown.State;
+        var spin = from.AngularVelocity.Length();
+        var fuel = flown.Tanks.ToArray();
+        Assert.True(from.Velocity.Length() > 5f && spin > 0.2f, $"{from.Velocity.Length():0.0} m/s, {spin:0.00} rad/s");
+        const int Ticks = 600;
+        for (var tick = 0; tick < Ticks; tick++)
+        {
+            // Whatever is asked of it, a tick at a time: every key, the boost, and the dampeners on and off.
+            var input = (tick / 60 % 3) switch
+            {
+                0 => new FlightInput { Dampeners = true },
+                1 => new FlightInput { Forward = -127, Strafe = 127, Vertical = 127, Pitch = 127, Yaw = -127, Roll = 127, Boost = true, Dampeners = true },
+                _ => Input(tick),
+            };
+            flown.Step(input);
+
+            ref var state = ref flown.State;
+            ref var info = ref flown.Hulls.Info(0);
+            Assert.True(flown.Hulls.Flight(0).Wreck);
+            Assert.Equal(from.Velocity, state.Velocity);
+            Assert.Equal(default, state.Thrust);
+            Assert.False(state.Boosting);
+            Assert.Equal(0f, state.Energy);
+            Assert.Equal(default, info.Power);
+            Assert.Equal(default, info.Fuel.Burn);
+            Assert.Equal(from.Fuel, state.Fuel);
+            Assert.True(fuel.AsSpan().SequenceEqual(flown.Tanks), "a wreck burns nothing");
+        }
+
+        // It kept turning, as nothing steadied it, and went where its speed took it; only its heat went.
+        var end = flown.State;
+        Assert.InRange(end.AngularVelocity.Length(), 0.5f * spin, 2f * spin);
+        Assert.True(Between(from.Orientation, end.Orientation) > 0.05f, "the hull turned on");
+        var gone = end.Position.RelativeTo(from.Position);
+        var straight = from.Velocity * (Ticks * HullSim.Dt);
+
+        // The position is the command part's, which swings round the centre of mass as the hull turns.
+        Assert.True((gone - straight).Length() < 2f * flown.Design.Flight.Radius, $"went {gone.Length():0.0} m, {(gone - straight).Length():0.00} m from the straight line");
+        Assert.True(end.Heat < from.Heat);
+        Assert.True(flown.Hulls.Flight(0).Mass > 1f, "a wreck keeps its mass");
+
+        // The same hull with an owner, left alone for as long: it steadies itself and brakes.
+        using var owned = new Flown();
+        for (var tick = 0; tick < 90; tick++)
+            owned.Step(new FlightInput { Forward = 127, Boost = true, Roll = 90, Yaw = 60, Dampeners = true });
+        for (var tick = 0; tick < Ticks; tick++)
+            owned.Step(new FlightInput { Dampeners = true });
+        Assert.True(owned.State.AngularVelocity.Length() < 0.01f && owned.State.Velocity.Length() < 0.5f * from.Velocity.Length());
+    }
+
+    [Fact]
     public void SteppingAPartHullAndReadingItsFiguresTakesNoMemory()
     {
         using var flown = new Flown();
+        using var plain = new Flown();
         for (var tick = 0; tick < 400; tick++)
+        {
             flown.Step(Input(tick));
+            plain.Step(Input(tick));
+        }
+
         var probe = new AllocationProbe();
+        var tanks = new double[flown.Tanks.Length];
         for (var tick = 400; tick < 1200; tick++)
         {
             var input = Input(tick);
+            var before = flown.State;
+            flown.Tanks.CopyTo(tanks);
             while (probe.Measuring())
             {
-                var before = flown.State;
-                var tanks = flown.Tanks[0];
+                // A measurement taken again starts from the same hull: a tick starts from the state and the tanks
+                // alone, so putting those back is the whole of it. Putting them back takes no memory either.
+                flown.State = before;
+                tanks.CopyTo(flown.Tanks);
                 flown.Step(input);
-                if (probe.Bytes < 0) throw new InvalidOperationException();
-
-                // A measurement taken again starts from the same hull.
-                _ = before;
-                _ = tanks;
             }
+
+            plain.Step(input);
         }
 
         Assert.Equal(0, probe.Bytes);
+
+        // However often a tick was measured, the hull flew each tick once: it is where a hull stepped plainly is.
+        Assert.Equal(plain.State.Position, flown.State.Position);
+        Assert.Equal(plain.State.Velocity, flown.State.Velocity);
+        Assert.Equal(plain.State.AngularVelocity, flown.State.AngularVelocity);
+        Assert.Equal(plain.State.Orientation, flown.State.Orientation);
+        Assert.Equal(plain.State.Energy, flown.State.Energy);
+        Assert.Equal(plain.State.Heat, flown.State.Heat);
+        Assert.True(plain.Tanks.SequenceEqual(flown.Tanks));
 
         var figures = new AllocationProbe();
         var state = flown.Hulls.Info(0).BlockState;

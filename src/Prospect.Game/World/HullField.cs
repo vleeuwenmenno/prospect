@@ -356,6 +356,27 @@ public sealed class HullField
         return destroyed;
     }
 
+    /// <summary>Whether the hull in a slot is a ship of parts, which flies by <see cref="PartHull.Step"/> alone.</summary>
+    internal bool IsPartHull(int index) => _partFlights[_hulls.Info(index).Design] is not null;
+
+    /// <summary>
+    /// Advances the stored ship of parts in a slot one tick with nothing to run into, exactly as <see cref="Step"/>
+    /// flies it: its shield clock, the figures of the parts and tanks it has now, then the part step under its order.
+    /// A client brings a hull it was last told of some ticks ago forward to a snapshot's tick with this. A ship of
+    /// blocks is brought forward from its state alone; a ship of parts has no flight but its own step, and brought
+    /// forward as blocks it left the server's hull within a tick, which the ticks that follow then carried on.
+    /// </summary>
+    internal void AgeParts(int index, in FlightInput input, long tick)
+    {
+        ref var info = ref _hulls.Info(index);
+        ref var state = ref _hulls.State(index);
+        HullSim.AdvanceShieldClock(ref state);
+        ReadFigures(index, ref info);
+        _hulls.Flight(index).Cold = info.Cold;
+        var body = Body(index);
+        HullSim.Step(ref state, ref info.Order, input, _hulls.Flight(index), ref body, tick: tick);
+    }
+
     // Reads a hull's figures off its block state as it is, with nothing that a change of them brings about.
     private void ReadFigures(int index, ref HullInfo info)
     {

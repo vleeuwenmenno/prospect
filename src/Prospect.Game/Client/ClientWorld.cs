@@ -885,8 +885,16 @@ internal sealed partial class ClientWorld : IDisposable
             _near.Info(i).Cold = (record.Environment & HullEnvironment.InColdCloud) != 0;
             _near.Flight(i).Cold = _near.Info(i).Cold;
             var age = Math.Clamp(_predictionTick - serverTick, 0, NearStaleTicks);
+            var parts = _field.IsPartHull(i);
             for (var step = 0; step < age; step++)
             {
+                // A ship of parts flies by its own step alone, here as in the ticks that follow (see BuildNear).
+                if (parts)
+                {
+                    _field.AgeParts(i, mine ? Hold : Coast, serverTick + step + 1);
+                    continue;
+                }
+
                 HullSim.AdvanceShieldClock(ref _near.State(i));
                 HullSim.Step(ref _near.State(i), ref _near.Info(i).Order, mine ? Hold : Coast, _near.Flight(i), serverTick + step + 1);
             }
@@ -1189,9 +1197,19 @@ internal sealed partial class ClientWorld : IDisposable
             // The player's other hulls are flown by the server, and how is known: fly them the same way up to
             // now. Somebody else's hull may have a pilot; all that can be said of it is that it keeps going.
             // Nothing is run into on the way: what the hull met before the snapshot's tick the server has
-            // settled, and told of.
+            // settled, and told of. A ship of parts is brought forward by the part step, from the parts and the
+            // tanks its slot holds: StepNear flies it by that step from here on, and the step a block ship takes
+            // is another model, a centimetre and a third of a degree off within the two ticks between the
+            // snapshots that carry other hulls.
+            var parts = _field.IsPartHull(index);
             for (var age = snapshotTick - sample.Tick; age > 0; age--)
             {
+                if (parts)
+                {
+                    _field.AgeParts(index, mine ? Hold : Coast, snapshotTick - age + 1);
+                    continue;
+                }
+
                 HullSim.AdvanceShieldClock(ref state);
                 HullSim.Step(ref state, ref info.Order, mine ? Hold : Coast, flight, snapshotTick - age + 1);
             }

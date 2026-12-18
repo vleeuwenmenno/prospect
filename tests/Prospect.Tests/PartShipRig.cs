@@ -162,6 +162,42 @@ internal sealed class PartShipRig : IDisposable
         return null;
     }
 
+    /// <summary>
+    /// The first client's predicted world: the hull it flies in slot 0 and, after it, each hull near enough to meet
+    /// it soon, every one as far forward as <see cref="PredictedTick"/>.
+    /// </summary>
+    internal HullStore Near => (HullStore)typeof(ClientWorld).GetField("_near", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(_world)!;
+
+    /// <summary>The tick the first client has predicted up to.</summary>
+    internal long PredictedTick => (long)typeof(ClientWorld).GetField("_predictionTick", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(_world)!;
+
+    /// <summary>The newest correction of the first client's own hull, as its world keeps it.</summary>
+    internal ClientWorld.Correction LastCorrection => _world.LastCorrection;
+
+    /// <summary>
+    /// Fills a hull's tanks on the server and returns the kilograms it took. A client is told the tanks of the hull
+    /// it flies and of no other, and takes another hull's as full; a ship of parts weighs what its fuel weighs. A
+    /// test of how a client flies another hull forward starts that hull as the client takes it to be, so that what
+    /// it measures is the step and not the fuel nobody told it of.
+    /// </summary>
+    internal double Refuel(int slot)
+    {
+        var levels = Hulls.BlockStates.TankLevels(Hulls.Info(slot).BlockState);
+        var tanks = Field.Designs[Hulls.Info(slot).Design].Drives!.Tanks;
+        var taken = 0d;
+        for (var i = 0; i < levels.Length; i++)
+        {
+            if (!BlockSet.Has(Hulls.Blocks(slot), tanks[i].Block)) continue;
+            taken += tanks[i].Capacity - levels[i];
+            levels[i] = tanks[i].Capacity;
+        }
+
+        return taken;
+    }
+
+    /// <summary>Sends bytes as a client's link would, whatever the client's own code would have refused to send.</summary>
+    internal void Raw(int client, NetChannel channel, ReadOnlySpan<byte> payload) => Assert.True(_links[client].Client.Send(0, channel, payload));
+
     internal void Reset()
     {
         Snapshots = Corrected = Contacts = 0;
@@ -183,5 +219,81 @@ internal sealed class PartShipRig : IDisposable
         foreach (var client in Clients) client.Dispose();
         Server.Dispose();
         foreach (var link in _links) link.Dispose();
+    }
+}
+
+/// <summary>
+/// Holds the first client's copy of one nearby hull against the server's own. Each tick the copy is as far forward as
+/// the client has predicted, which is ahead of the server; it is kept by its tick and compared once the server has
+/// stepped that tick. Remote hulls go out every third tick and the flown hull every tick, so two snapshots of three
+/// bring the copy forward from an older record: it agrees only if that is done with the hull's own step.
+/// </summary>
+internal sealed class NearWatch(PartShipRig rig, int slot)
+{
+    private readonly (long Tick, HullState State)[] _kept = new (long, HullState)[64];
+    private readonly uint _owner = rig.Hulls.Info(slot).Owner;
+    private readonly byte _design = rig.Hulls.Info(slot).Design;
+    private long _from;
+
+    /// <summary>Ticks compared, and the largest gap in each figure: metres, radians, metres a second, radians a second.</summary>
+    internal int Compared;
+
+    /// <inheritdoc cref="Compared" />
+    internal float Position, Angle, Velocity, Spin;
+
+    /// <summary>
+    /// Leaves out what the client predicted before it could know of something only the server did: nothing is
+    /// compared for the next <paramref name="ticks"/> ticks.
+    /// </summary>
+    internal void Skip(int ticks) => _from = rig.Tick + ticks;
+
+    /// <summary>
+    /// Keeps the hull's tanks full on the server, tick by tick: the hull is then, at the start of every tick, the one
+    /// the client takes it to be (<see cref="PartShipRig.Refuel"/>), however hard it burns.
+    /// </summary>
+    internal bool KeepFull;
+
+    /// <summary>One tick of the server and the clients, then the comparison for the tick the server just did.</summary>
+    internal void Step()
+    {
+        if (KeepFull) rig.Refuel(slot);
+        rig.Step();
+        var done = rig.Tick - 1;
+        ref var kept = ref _kept[done % _kept.Length];
+        if (kept.Tick == done && done >= _from && rig.Hulls.IsAliveAt(slot))
+        {
+            ref var server = ref rig.Hulls.State(slot);
+            var between = Quaternion.Conjugate(kept.State.Orientation) * server.Orientation;
+            Compared++;
+            Position = Math.Max(Position, (float)(kept.State.Position - server.Position).Length);
+            Angle = Math.Max(Angle, 2f * MathF.Asin(MathF.Min(1f, new Vector3(between.X, between.Y, between.Z).Length())));
+            Velocity = Math.Max(Velocity, (kept.State.Velocity - server.Velocity).Length());
+            Spin = Math.Max(Spin, (kept.State.AngularVelocity - server.AngularVelocity).Length());
+        }
+
+        var near = rig.Near;
+        var at = rig.PredictedTick;
+        for (var i = 1; i < near.Slots; i++)
+        {
+            if (!near.IsAliveAt(i) || near.Info(i).Owner != _owner || near.Info(i).Design != _design) continue;
+            _kept[at % _kept.Length] = (at, near.State(i));
+            break;
+        }
+    }
+
+    internal string Figures =>
+        $"{Compared} ticks compared, at most {Position:0.000000} m, {Angle * 180 / MathF.PI:0.000000} deg, {Velocity:0.000000} m/s, {Spin:0.000000} rad/s apart";
+
+    /// <summary>
+    /// Fails unless the copy was near for <paramref name="least"/> ticks and kept to the server's hull in every one,
+    /// within what a correction of the flown hull is held to; <paramref name="metresPerSecond"/> names another bound
+    /// for the velocity where the test says why.
+    /// </summary>
+    internal void AssertAgreed(string when, int least, float metresPerSecond = PartShipRig.MetresPerSecond)
+    {
+        Assert.True(Compared >= least, $"{when}: the hull was among the client's nearby hulls for {Compared} ticks only");
+        Assert.True(
+            Position <= PartShipRig.Metres && Angle <= PartShipRig.Radians && Velocity <= metresPerSecond && Spin <= PartShipRig.RadiansPerSecond,
+            $"{when}: {Figures}");
     }
 }

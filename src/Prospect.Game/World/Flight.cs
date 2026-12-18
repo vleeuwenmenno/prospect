@@ -128,9 +128,17 @@ public struct FlightParams
     /// <summary>Live centre of mass in metres relative to the unchanged design origin.</summary>
     public Vector3 CenterOfMass;
 
+    /// <summary>
+    /// True once <see cref="MakeWreck"/> has run on these figures: the hull has no working system. A block hull's
+    /// step needs no flag, since every figure it would act by is then zero. A ship of parts flies by its parts' own
+    /// figures, which no zero here reaches, so <see cref="PartHull.Step"/> reads this instead.
+    /// </summary>
+    public bool Wreck;
+
     /// <summary>Disables active systems while retaining live mass, collision figures and tank capacities.</summary>
     public void MakeWreck()
     {
+        Wreck = true;
         Thrust = default; Burn = default; TurnRate = default; TurnAcceleration = default;
         ShedAcceleration = 0; ShieldCapacity = 0; ShieldRecharge = 0; ShieldPower = 0;
         PowerGenerated = 0; IdlePower = 0; ThrustPower = 0; ThrustPowerByFuel = default;
