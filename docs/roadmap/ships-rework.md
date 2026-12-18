@@ -486,6 +486,21 @@ Agreed 2026-12-18.
 - **No gyro, no guarantee.** A ship without a gyro stops with its thrusters alone.
   If they cannot bring it to rest, it does not come to rest. Nothing helps it.
 
+## Decided: research
+
+Agreed 2026-12-18.
+
+- **Parts are unlocked by a research tree.** A player starts with a few small parts.
+- Research opens more parts, bigger parts and more modules on one part.
+- The shipped catalogue needs more parts than it has: the tree needs something to hand out.
+
+Open:
+
+1. What pays for research (ore, scans, exploring, something else).
+2. Whether research belongs to a player or to the whole world.
+3. The shape of the tree, and which parts a new player starts with.
+4. Whether the workshop shows locked parts, and how.
+
 ## Decided: the gap
 
 - Block ships stay playable beside part ships until cargo, scanners, drone bays and mining exist as parts.
