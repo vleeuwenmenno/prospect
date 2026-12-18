@@ -35,6 +35,15 @@ internal static partial class PropulsionModels
             case "gyro": BuildGyro(kit); break;
             case "shield": BuildShieldEmitter(kit); break;
             case "ftl": BuildFtlDrive(kit); break;
+            case "cargoRack": case "droneBay": case "oreHopper": BuildHold(kit, part); break;
+            case "oreBin": BuildOreVault(kit, part); break;
+            case "tractorBeam": case "miningLaser": BuildShipTurret(kit, part); break;
+            case "gasScanner":
+            case "asteroidScanner":
+            case "asteroidLocator":
+            case "advancedLocator":
+            case "sensorMast":
+                BuildInstrument(kit, part); break;
             default: return false;
         }
         kit.Pads(part);

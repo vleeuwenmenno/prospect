@@ -77,5 +77,10 @@
   "batteryCells": 3,
   "wheelSpokes": 6,
   "shieldPetals": 8,
-  "driveCoils": 3
+  "driveCoils": 3,
+
+  "rackRollers": 4,
+  "mastTines": 3,
+  "turretSeatWidth": 0.82,
+  "intakeLight": [1, 0.38, 0.015]
 }

@@ -1667,7 +1667,7 @@ shield and the server know the design's blocks.
 
 ## Ship rework part models (capture only)
 
-The industrial parts of `docs/roadmap/ships-rework.md` as code-built models. Nothing in play draws them yet.
+The industrial parts of `docs/roadmap/ships-rework.md` as code-built models. P1 draws the shared set in play.
 
 - Data: catalogue `content/parts/industrial.json` (shared content since part ships fly: `GameContent.Parts`, in the
   network identity; `PartShowcase.LoadCatalog` hands out that one instance once `PartShowcase.Share` has it), example ship
@@ -1697,12 +1697,18 @@ The industrial parts of `docs/roadmap/ships-rework.md` as code-built models. Not
 Scripted captures with `--start local --sector 290,0,100` and `--capture-after 6`:
 
 - `--part-sheet` gives each class five columns, modules first, procedural parts at three steps.
-  Use `--part-class S --part-camera 20,-5,-43` or `--part-class M --part-camera 37,-5,-43`.
+  Use `--part-class S --part-camera 26,-4,-53` or `--part-class M --part-camera 50,-4,-53`.
 - For a close-up, use `--part-sheet --part-class S --part-role reactor --part-camera 2.81,-30,-27`.
   The other module roles are `battery`, `gyro`, `shield` and `ftl`.
 - `--part-ship content/parts/modules.json` draws the example from `PartTree.Poses`.
   Use `--part-camera 24,145,-20` for the bow, `22,-35,-18` for the stern or `16,92,-63` for the open bays.
   The camera takes metres, yaw and pitch. Yaw 0 looks along -Z.
+- `--part-ship content/parts/hauler.json` uses the private `PartShowcase.LoadCaptureCatalog` merge with
+  `industrial_round2.json` (zero hull rating). Never share it with the workshop or session.
+  Cameras: bow `26,145,-22`, stern `27,-37,-19`, above `23,90,-74`.
+- Round two close-ups: `--part-sheet --part-class S --part-role droneBay --part-camera 4,34,-61`.
+  Other holds: `cargoRack`, `oreHopper`, `oreBin`. Surface parts: `tractorBeam`, `miningLaser`, `gasScanner`,
+  `asteroidScanner`, `asteroidLocator`, `advancedLocator` (try `1.5,30,-35`) and `sensorMast` (`2.14,30,-18`).
 - Add `--part-select 3 --part-hover 0 --part-com` for blue selection, gold hover and dry centre of mass.
   Indices are zero-based in canonical tree order.
 - Add `--part-nodes --part-ghost reactor:M --part-target 4.starboard --part-mirror` for a held pair on the bow view.

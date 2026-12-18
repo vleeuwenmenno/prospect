@@ -1,4 +1,6 @@
 using System.Numerics;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using Prospect.Client.Render;
 using Prospect.Engine.IO;
 using Prospect.Game.World;
@@ -56,9 +58,9 @@ internal sealed partial class PartShowcase
     private static PartCatalog? _shared;
 
     /// <summary>
-    /// Names the catalogue the game's content was loaded with as the one every part view draws from. A part ship in
+    /// Names the catalogue the game's content was loaded with as the one live views draw from. A part ship in
     /// a session is read under that very catalogue, and the part renderer keeps one cache a catalogue, so the
-    /// workshop, the capture sheets and hulls in flight must all hand it the same one.
+    /// workshop and hulls in flight must all hand it the same one.
     /// </summary>
     public static void Share(PartCatalog catalog) => Volatile.Write(ref _shared, catalog);
 
@@ -68,9 +70,34 @@ internal sealed partial class PartShowcase
     /// </summary>
     public static PartCatalog LoadCatalog() => Volatile.Read(ref _shared) ?? PartCatalog.Load(File.ReadAllText(AppPaths.Content("parts", "industrial.json")));
 
+    // Only the muted showcase reads this extension. Leave the session catalogue and its wire indices alone.
+    // A zero hull rating also prevents the merged catalogue from being used to build a live hull.
+    internal static PartCatalog LoadCaptureCatalog()
+    {
+        static JsonObject Read(string file)
+        {
+            try
+            {
+                if (JsonNode.Parse(File.ReadAllText(AppPaths.Content("parts", file))) is JsonObject root && root["parts"] is JsonArray)
+                    return root;
+                throw new InvalidDataException($"{file}: expected a parts array.");
+            }
+            catch (JsonException e)
+            {
+                throw new InvalidDataException($"{file}: {e.Message}", e);
+            }
+        }
+        var root = Read("industrial.json");
+        var parts = root["parts"]!.AsArray();
+        foreach (var part in Read("industrial_round2.json")["parts"]!.AsArray())
+            parts.Add(part?.DeepClone());
+        root["hullPerTonne"] = 0;
+        return PartCatalog.Load(root.ToJsonString());
+    }
+
     /// <summary>
     /// Every part of the catalogue that has a model, procedural parts at <paramref name="steps"/> steps (within their
-    /// limits), modules upright and hulls side on (noses toward -x). Each size class is a grid of five columns,
+    /// limits), surface parts upright and hulls side on (noses toward -x). Each size class is a grid of five columns,
     /// its rows going back along -z; the classes stand side by side, smallest first. <paramref name="only"/> keeps one class.
     /// </summary>
     public static PartShowcase Sheet(PartCatalog catalog, ShipPartLook look, string? only = null, int steps = 3, string? roleFilter = null)
@@ -113,8 +140,8 @@ internal sealed partial class PartShowcase
                 var rowCount = Math.Min(Columns, parts.Count - i / Columns * Columns);
                 var x = blockX + (i % Columns + .5f * (Columns - rowCount + 1)) * column;
                 var middle = .5f * (near + far);
-                var z = -(i / Columns) * 1.9f * width;
-                items.Add(part.Definition.Module is null
+                var z = -(i / Columns) * 2.18f * width;
+                items.Add(!part.Definition.Nodes.Any(node => node.OnSurface)
                     ? new ShipPartDraw { Part = part, Position = new Vector3(x - middle, 0f, z), Rotation = turn }
                     : new ShipPartDraw { Part = part, Position = new Vector3(x, -middle, z), Rotation = upright });
                 count++;

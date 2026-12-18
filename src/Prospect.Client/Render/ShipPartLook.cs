@@ -21,7 +21,9 @@ internal sealed class ShipPartLook
     public static readonly ImmutableArray<string> Roles = [
         "reactor", "battery", "gyro", "shield", "ftl",
         "engine", "tank", "thruster", "serviceBay", "tailCap",
-        "cockpit", "fuselage", "adapter", "truss"
+        "cockpit", "fuselage", "adapter", "truss", "oreBin",
+        "cargoRack", "droneBay", "oreHopper", "tractorBeam", "miningLaser",
+        "gasScanner", "asteroidScanner", "asteroidLocator", "advancedLocator", "sensorMast"
     ];
 
     /// <summary>How far the corners of the joining outline are cut: a chamfered square, the family's cross-section.</summary>
@@ -193,6 +195,13 @@ internal sealed class ShipPartLook
     public float LineWidth { get; set; } = 2f;
     public float GhostGap { get; set; } = 1.15f;
 
+    internal PropulsionLook Instruments { get; } = PropulsionLook.Shared;
+
+    public int RackRollers { get; set; } = 4;
+    public int MastTines { get; set; } = 3;
+    public float TurretSeatWidth { get; set; } = .82f;
+    public float[] IntakeLight { get; set; } = [1, .38f, .015f];
+
     /// <summary>The shipped file, read once.</summary>
     public static ShipPartLook Current => _current ??= Load(AppPaths.Content("visuals", "ship_parts.json"));
 
@@ -247,6 +256,8 @@ internal sealed class ShipPartLook
             throw new InvalidDataException("ship_parts.json: a thruster or bay figure is out of range.");
         if (string.IsNullOrWhiteSpace(EnginePlume) || string.IsNullOrWhiteSpace(ThrusterPlume) || !Within(ThrusterAxialNozzle, 1f, 3f))
             throw new InvalidDataException("ship_parts.json: enginePlume and thrusterPlume name plumes of propulsion.json, and thrusterAxialNozzle is 1 to 3.");
+        if (RackRollers is < 2 or > 6 || MastTines is < 2 or > 5 || !Within(TurretSeatWidth, .78f, .85f) || !Colour(IntakeLight))
+            throw new InvalidDataException("ship_parts.json: invalid roller count, mast, turret seat or intake light.");
         if (ReactorFins is < 6 or > 12 || BatteryCells is < 2 or > 4 || WheelSpokes is < 3 or > 8
             || ShieldPetals is < 6 or > 12 || DriveCoils is < 2 or > 4)
             throw new InvalidDataException("ship_parts.json: a module detail count is out of range.");
