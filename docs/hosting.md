@@ -1315,10 +1315,10 @@ Other part ships' tanks (`SnapshotTanks`), after the last hull record of a snaps
 ### Part ships built by players (protocol 83)
 
 A player builds a ship of parts through the ship editor's own messages. No message gained or lost a byte:
-`MaxWireSize` constants are unchanged. Two values are new, so the version is 83.
+`MaxWireSize` constants are unchanged. New values made the version 83.
 
-- **New values.** `EditorRequestKind.NewPartShip` (8): a new ship of parts, with the name a new ship carries.
-  `EditorReason.PartDamaged` (30): the part ship has lost a part and cannot be edited yet.
+- **New value.** `EditorRequestKind.NewPartShip` (8): a new ship of parts, with the name a new ship carries.
+  (`EditorReason.PartDamaged`, 30, came with 83 and went with 84: see "Part ships that come apart" below.)
 - **Limits** (`content/net/editor.json`, `EditorRules`):
   - `newPartShipRoot` (`cockpit`) and `newPartShipSize` (`S`): the lone command part a new ship starts as.
     Loading refuses a part the catalogue lacks or one that is no command part.
@@ -1330,7 +1330,7 @@ A player builds a ship of parts through the ship editor's own messages. No messa
 - **A new ship.** The drone's pilot only, by the checks of "New ships from a drone": name, ship limit, clear spot,
   catalogue room. The server makes the lone command part through `CreateHull` with the pod's class and colour and
   grants its edit. Its tanks, when it has any, are empty.
-- **Begin.** A part hull is edited as any hull is, when it has every part. With one lost: `PartDamaged`.
+- **Begin.** A part hull is edited as any hull is. One that has lost a part is repaired first (protocol 84).
 - **Commit.** A hash already in the catalogue: that design, if it is of parts, decoded no more, whatever its size.
   Otherwise an announced size over `partDesignBytes` is `TooLarge`, before a buffer is taken, and the chunks follow
   as for blocks. Once the name's length is in (the fifth byte), the size is held to the largest design of that name
@@ -1357,3 +1357,37 @@ A player builds a ship of parts through the ship editor's own messages. No messa
 - **Kinds never cross.** By upload, by hash or by New ship: `WrongKind` or `PartShip`. Both ways.
 - **A full catalogue** (255 designs) answers `CatalogueFull` to a new ship and to a new design. Nothing is lost.
 - **Saved.** No codec change: the design is in the world's catalogue, the hull is a hull.
+
+### Part ships that come apart (protocol 84)
+
+A ship of parts that loses a part loses the branch that hung on it. No message gained or lost a byte.
+Rules and figures: [ships rework](roadmap/ships-rework.md), "P4 as built".
+
+Why the version moved:
+
+- **Both sides shed a branch by one shared rule** (`PartBranches`, `HullField.ShedBranches`). A client of an
+  older build would fly its own ship on with a branch the server took away.
+- **`EditorReason.PartDamaged` (30) is gone.** The highest reason is `PartShip` (29); a reader refuses any above it.
+
+What a client is sent:
+
+- **The ship's record** in the snapshot of the tick it lost a part: its alive bits without the part and without
+  the branch. Nothing new: health follows a record as it always did.
+- **Each branch as a hull of its own:** the same design, owner zero, only that branch alive. It is seen through
+  `MaySeeHull` and counted in the 255 records, as a block wreck is.
+- **A ship that lost its command part** is gone from the snapshot; its pilot's header names the escape drone.
+- A client makes no wreck and ends no ship on its own. It only takes from its predicted copy the branch below a
+  part it saw go.
+
+One change for every hull, of blocks too:
+
+- A client that is sent a hull in a server slot (the low 16 bits of the id) where it remembers an older one
+  forgets the older one at once. It used to keep it 120 ticks, beside the wreck that took its place.
+  A late record of the older generation is not taken.
+
+Repair:
+
+- **Begin** opens a part hull that has lost a part. **Commit** on it answers `RepairFirst`, as for blocks.
+- **`Repair`** replaces it by its own design: same design number, nothing appended. The command part keeps its
+  place. A surviving tank keeps its kilograms; a lost tank comes back empty. A whole hull answers `NoChange`.
+- A container request on a part hull still answers `PartShip`.

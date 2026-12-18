@@ -29,7 +29,10 @@ The server places a lone cockpit ahead of the drone and the part workshop opens 
   **Fill tanks** button in the workshop's bar.
 - The server refuses a design that is too large, has parts inside each other, or has more than 128 parts, 127 tanks
   or 128 engine and thruster nozzles, and says why. A ship need not be able to fly.
-- Not built: repairing a part ship, or editing one that has lost a part. No warning before Apply dumps fuel.
+- A ship that has lost a part is repaired first: the workshop shows **Repair** in place of Apply. Repair is free,
+  rebuilds the lost parts where the ship is, and a rebuilt tank is empty. As for any ship, the edit opens only
+  30 s after the last damage.
+- Not built: a warning before Apply dumps fuel, and a mark on the parts a damaged ship has lost.
 - A ship of blocks never becomes one of parts, nor the other way round.
 
 **Ships built of parts fly and are saved, in one place only.** A dedicated server started with `--part-ships` gives
@@ -46,12 +49,15 @@ bays with a reactor, a gyro and two batteries, eight thruster blocks of five noz
 - It is saved with its world: place, motion, spin, lost parts, damage and what each tank holds. A world loaded
   again flies on exactly as one that was never saved. Worlds saved by older builds are refused, as after every
   change of the save layout.
-- It strikes rocks and block ships and takes damage part by part. A part at zero is gone; with none left the hull is.
+- It strikes rocks and block ships and takes damage part by part. A part at zero is gone, and what hung on it
+  breaks off: each branch drifts away as one unowned wreck with its hit points and fuel. The ship flies on with
+  what is left. A wreck that loses a part splits again.
+- Losing the cockpit the ship was built from ends the ship: all of it is wreckage and you are in the escape drone.
 - Other players are sent its design and see it. You can step out into the escape drone, order it to a point and step
   back in.
-- Not built: repairing one, a shield, a jump drive, a
+- Not built: a shield, a jump drive, a
   sensor (it sees only as far as a hull with no sensor does), cargo, tractor beams, lasers, drone bays and scanners.
-  A lost part goes alone: what hung on it stays, and nothing breaks off as a wreck.
+  A part is lost only when its hit points are gone: joints do not tear, and a wreck cannot be joined on again.
 - Not built: keys for pitch and yaw with the computer off. Plumes show only where the ship is pushed along its own
   axes, so jets that only turn it show none. The Ship window lists its parts as "Blocks" and its volume as 0.
 - No world remembers that it hands out part ships: a server asks for them with `--part-ships` each time it starts,
@@ -59,7 +65,8 @@ bays with a reactor, a gyro and two batteries, eight thruster blocks of five noz
 - A local game has the Skiff only in a scripted run (`--open part-fly` with `--capture` or `--bench`). A ship of
   parts of your own you can build in any game, from the drone.
 
-Ships split into unowned wrecks when block loss disconnects shared faces. Wrecks retain HP, fuel and spin,
+Ships of blocks split into unowned wrecks when block loss disconnects shared faces (a ship of parts splits by its
+tree, above). Wrecks retain HP, fuel and spin,
 collide, split again, and survive saves. Cleanup is configurable; salvage and reclaiming fuel are not built.
 
 Cargo racks are closed boxes with one open face (chosen like a bay's hatch: away from what the rack is set against), a framed,
@@ -793,7 +800,7 @@ This works with middle mouse in pilot view and left-click in command view; movin
 | Leave interface mode (hides the windows that are not pinned) | `Esc` (never closes a pinned window) | |
 | Ship editor: ask to edit / cancel (in the drone: `B` is New ship, `Ctrl`+`B` edits the drone) | `B`; `Esc` also cancels | |
 | New ship dialog (drone only): build / close; Blocks or Parts with the mouse | `Enter` / `Esc` | |
-| Part workshop on a ship (New ship, Parts; or `B` in a ship of parts): leave | `Esc` or `B`; Launch and Apply are buttons | |
+| Part workshop on a ship (New ship, Parts; or `B` in a ship of parts): leave | `Esc` or `B`; Launch, Apply and Repair are buttons | |
 
 On menu screens the arrow keys or the D-pad move between rows, left and right change the focused setting, and
 `Enter` or `A` selects. The mouse works too: click a row's arrows, or drag a slider. In the server browser, the

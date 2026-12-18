@@ -96,6 +96,8 @@ scenario run with `Run`, `Start` and `Stop`. `TEST_ENV` in the Makefile keeps co
   Cleanup settings apply through `FlightRules.Under`; host edits travel through `PlayerInputBridge`, are checked
   after admission, broadcast reliably, and captured by setting index. Tests: `HullConnectivityTests`, `WreckageTests`,
   `SaveLifecycleTests`, and the real-client split test in `EditorSessionTests`. Capture with `--cut-hull`.
+  A ship of parts comes apart by its tree instead (`SplitPartWreckage`; "Loss follows the tree (P4)"); both kinds
+  make a wreck through `ServerHost.MakeWreck`.
 
 - **Cargo holds:** `content/blocks/cargo.json` is shared through `GameContent.Cargo`. `CargoPacking` owns
   capacity and largest-first X/Z/Y fixed-orientation packing with caller buffers. The `cargo` block is box-only,
@@ -1715,10 +1717,10 @@ Scripted captures with `--start local --sector 290,0,100` and `--capture-after 6
   `--part-refused` turns ghosts red. Target defaults to the first compatible node. Size defaults to S.
   Nodes alone assume a held S thruster. For empty bay slots use `prospector.json` and `--part-nodes --part-ghost gyro:S`.
 
-## Part ships in play (P1, P2, P3)
+## Part ships in play (P1 to P4)
 
 A ship built of parts is a real hull in a session and in a saved world. The plan, what is built and what is not:
-`docs/roadmap/ships-rework.md`, "Into play: stages", "P1 as built", "P2 as built" and "P3 as built". Wire: `docs/hosting.md`,
+`docs/roadmap/ships-rework.md`, "Into play: stages" and "P1 as built" to "P4 as built". Wire: `docs/hosting.md`,
 "Part ships (protocol 82)". Saves: `docs/save-foundation.md`, "Part ships (codec 24)".
 
 - **The design.** `HullDesign.OfParts` makes a `HullDesign` with `Parts` (the `PartTree`) and its drives. It has one
@@ -1770,8 +1772,8 @@ A ship built of parts is a real hull in a session and in a saved world. The plan
     such a ship with `Adrift` (`ClientWorld.Unflown`): a copy flown with the computer on would steady itself.
 - **Server.** `ServerConfig.PartShips` (`ServerPartShips.cs`): `GameContent.WithPartShip` appends the content's example
   (`partShip` in `fleet.json`, `content/parts/skiff.json`) through `DesignBytes.Decode(parts: true)`, and `SpawnFleet`
-  gives each new owner one (`FirstShip`) through `CreateHull` and `SetHull`. `BeginEdit` answers
-  `EditorReason.PartShip`. `SplitWreckage` leaves a part ship whole: a lost part is gone alone. `DesignCatalogue` and
+  gives each new owner one (`FirstShip`) through `CreateHull` and `SetHull`. `SplitWreckage` takes a part ship
+  apart by its tree ("Loss follows the tree (P4)" below). `DesignCatalogue` and
   `CatalogueMeshes` skip shield admission for a part design: it has no shield, and `ShieldSurface` reads cells.
   - With a saved world (`WithWorldPartShip`) the ship is found in the world's catalogue by its bytes, or appended
     once. The flag is asked at every start and nothing in a save says it: it only decides what a new owner is given.
@@ -1866,8 +1868,8 @@ built by players (protocol 83)". What the player sees and every figure: the rewo
   255-byte name (`PartDesigns.MaxBytes`: 3,357 shipped), or loading refuses.
   Change all three places with `docs/hosting.md`.
 - **Server** (`ServerEditor.cs`, `ServerNewShip.cs`). `EditorRequestKind.NewPartShip` (8) makes the lone command
-  part through `CreateHull`, by the block path's checks (`CheckNewShip`). `BeginEdit` opens a part hull that has
-  every part, else `PartDamaged` (30); `RepairEdit` and `AddContainer` on one answer `PartShip`, damaged or not.
+  part through `CreateHull`, by the block path's checks (`CheckNewShip`). `BeginEdit` opens a part hull, damaged
+  or not; `AddContainer` on one answers `PartShip`. Repair is in "Loss follows the tree (P4)" below.
   - `CommitEdit` finds a hash the catalogue has first, then holds the announced size to `partDesignBytes` for a
     part hull before it takes a buffer. `ReceiveEditorData` holds it to `PartDesigns.MaxBytes(catalog, name)` once
     the name's length byte is in.
@@ -1909,6 +1911,63 @@ built by players (protocol 83)". What the player sees and every figure: the rewo
   - `--open part-build-fly --thrust forward,boost --thrust-at 16 --look 60 --zoom 2 --capture-after 14
     --capture-count 4 --capture-every 2.5`: flying the ship built in the session.
   - Each capture prints the workshop's hull and draft, the edit's stage, what is flown, parts drawn, speed and fuel.
+
+### Loss follows the tree (P4)
+
+A ship of parts that loses a part loses the branch that hung on it, and each branch leaves as one wreck. What the
+player sees and every figure: the rework page, "P4 as built". Wire: `docs/hosting.md`, "Part ships that come apart
+(protocol 84)". Saves: `docs/save-foundation.md`, the load rule under "Part ships (codec 24)".
+
+- **One rule of what hangs together.** `PartBranches.Find(tree, alive, wreck)` (`World/PartBranches.cs`): a live part
+  whose parent is lost, and the root, each start a piece; pieces are numbered by their lowest part.
+  - `Kept` is the piece the hull keeps: 0 when the root lives or the hull is a wreck, -1 when an owned ship has lost
+    its root. `Whole` is the load rule. One forward pass, fixed storage sized by `PartAdmission.MaxParts`.
+  - The command part is the tree's root. A cockpit lower down is an ordinary part (Open 10 in the rework page).
+  - Never ask `HullConnectivity` of a part design: its stand-in blocks' places mean nothing.
+- **Server.** `ServerHost.SplitWreckage` hands a part design to `SplitPartWreckage` (`ServerWreckage.cs`), after
+  the hull round like the block rule. Both kinds make a wreck through `MakeWreck`: ceilings, eviction of old
+  wrecks, copied hit points and tanks, the velocity of the piece's mass centre. Never copy it for a third kind.
+  - Order: `Refit`, `MakeWreck` for every piece but the kept one, then `HullField.ShedBranches` takes those
+    pieces from the hull. `MakeWreck` can move the hull storage: hold no `ref` across it.
+  - The root lost: every piece is a wreck, then `EndHull` (the pilot's `LoseHull`). The drone is then set at
+    the lost cockpit (`design.BlockOffsets[0]`), its own radius further from the old mass centre, going as that
+    point went. `LoseHull`'s own place is the pivot, which is inside the wreck.
+  - A wreck made under boost has `Boosting` cleared: nothing of a wreck works.
+- **Shedding is shared.** `HullField.ShedBranches(index)`: `Refit`, lose every part of a piece above 0, `Refit`,
+  hull points summed again. It does nothing for a block ship, a hull whose revision it has seen
+  (`HullInfo.ConnectivityRevision`), or a ship that lost its root: only the server ends a ship.
+- **Prediction.** `ClientWorld.StepNear` calls `ShedBranches` on every hull of its isolated field after its round,
+  so a hull it saw lose a part flies on without the branch in the same tick the server's does. `BuildNear` and
+  `RefitNear` set `ConnectivityRevision`, so a hull just told by the server is not shed again.
+  - The client never makes a wreck and never ends a ship: it is told. Published blocks are never changed by it.
+  - A loss only the server saw costs one corrected snapshot, then none (`PartShipLossTests`).
+- **A reused slot.** `ClientWorld.StoreRemote`: a record for a hull not yet known forgets every remembered hull in
+  the same server slot (low 16 bits of the id) of an older generation, and a late record of an older generation
+  is not taken. `SwitchHull` forgets a remote in the own hull's slot. This is for every hull, of blocks too:
+  without it an ended ship stood beside its own wreck for `RemoteExpiryTicks`.
+- **Repair.** `BeginEdit` opens a damaged part hull; `CommitEdit` on it answers `RepairFirst`; `RepairEdit` goes
+  through `Publish` to `ReplacePartHull` with the hull's own design (`PartFuel.Transfer`: a surviving tank keeps
+  its level, a lost one is empty). `EditorReason.PartDamaged` is gone. `AddContainer` still answers `PartShip`.
+  - Client: `ShipEditor.CanRepairParts` / `RepairParts`, `PartBuildLink.Repair` (refuses with a changed draft),
+    and `ScreenHost.WorkshopBuildButtons` draws Repair in the place of Launch or Apply while `editor.Damaged`.
+  - A repair is a commit: within `commitSeconds` of the last one it is `TooSoon`; within `quietSeconds` (30)
+    of damage the edit does not open (`Quiet`), and damage ends an open one (`Damaged`), as for blocks.
+- **Saved worlds.** No codec change. `RestoreWorld` refuses a part hull that is not `PartBranches.Whole`
+  (`wreck:` owner zero): a tick never leaves one standing, so a save that holds one is not ours.
+- **Tests:** `PartBranchesTests` (the rule on three trees, random losses against a second copy, no memory),
+  `PartShipLossTests` (two clients, conservation, the command part, ceilings, a full saved world, repair, no
+  memory), the load rule and the side-by-side servers in `PartShipSaveTests`, the Repair click in
+  `FrameOrderTests`. A test of a part ship in flight uses `PartShipRig.OpenSpace`: the home sector has rocks, and
+  a ship that strikes one nose first now ends.
+- **Capture:** `--cut-part <part>,<seconds>` (scripted runs only, unsaved private local game, with
+  `--open part-fly`): the server hits that part of the flown part ship away
+  (`ServerConfig.ScriptedCutPart`, `ServerHost.ScriptedFleetHurt.cs`). Each capture prints what is flown, its
+  live parts, and the wrecks seen with their parts. On the Skiff, part 0 is the cockpit, 4 the middle bay, 6 the tank.
+  - A branch: `--open part-fly --sector -5,0,0 --thrust forward,turn --thrust-at 3 --thrust-until 9
+    --cut-part 4,6 --look 70 --zoom 0.7 --capture-after 5.5 --capture-count 5 --capture-every 1.5`.
+  - The command part: the same with `--cut-part 0,6 --thrust-until 5.9 --look 20 --zoom 4 --capture-every 1`.
+  - Repair: `--open part-build-edit --cut-part 6,6 --capture-after 45`. The cut ends the scripted edit, and the
+    script asks again every 3 s until the 30 s of `quietSeconds` are over: the workshop on the damaged ship, Repair lit.
 
 ## Free containers: cargo step 2
 

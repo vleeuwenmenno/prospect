@@ -527,7 +527,8 @@ Agreed 2026-12-18. The owner tried the workshop: it feels good, and its basics s
 
 ## Decided: loss, sensing and building
 
-Agreed 2026-12-19. The owner said yes to all six recommendations. None is built: each belongs to its stage.
+Agreed 2026-12-19. The owner said yes to all six recommendations.
+Built: the two loss rules (P4) and the two building rules (P3). The rest belongs to its stage.
 
 Loss:
 
@@ -547,7 +548,7 @@ Sensing and building:
 ## Into play: stages
 
 How a part ship becomes a hull the server owns. Twelve stages, in the order agreed above.
-Each is seen working before the next starts. P1, P2 and P3 are built; the rest is the plan.
+Each is seen working before the next starts. P1, P2, P3 and P4 are built; the rest is the plan.
 
 What every stage stands on:
 
@@ -591,13 +592,15 @@ What every stage stands on:
 - Risks, as met: a hostile design at every limit at once costs 5 to 9 ms off the tick; a full catalogue (255
   designs) refuses with its reason. "P3 as built" has the figures.
 
-**P4. Loss follows the tree.**
+**P4. Loss follows the tree. Built.**
 
-- See: ram a rock until a branch breaks off. It drifts as a wreck. The ship pulls to one side.
-- Changes: none expected on the wire or in the save. A wreck is the same design with its branch alive, as today.
-- `PartFlight.Lose` already moves mass, centre and velocity. Repair rebuilds lost parts with empty tanks.
-- Risk: a predicting client must lose the same parts on the same tick, or wait to be told.
-- The rule is decided: "Decided: loss, sensing and building".
+- See: `--open part-fly --cut-part 4,6`. A branch breaks off and drifts as a wreck. The ship flies on with what is left.
+- Changes: protocol 84, with no layout change: both sides now shed a branch by one shared rule, and the editor
+  reason `PartDamaged` is gone. Save codec 24 is unchanged; it gains a load rule.
+- A wreck is the same design with only its branch alive and no owner, as a block wreck is.
+- Repair rebuilds lost parts with empty tanks. A damaged ship is repaired first, as a block ship is.
+- Risk, as met: a predicting client sheds the same branch by the same rule, in the tick it sees the part go.
+  A loss only the server saw costs one corrected snapshot. "P4 as built" has the figures.
 
 ### Roles
 
@@ -641,7 +644,7 @@ What is there:
 - `ServerConfig.PartShips` gives every player one in place of the Prospector. Escorts stay block ships.
 - The step is `PartHull.Step`: `HullState` in, `PartFlight` in doubles, rounded back once. Authority and prediction share it.
 - A session test flies 4,110 snapshots of hard manoeuvre. None corrects the client.
-- A lost part is gone alone. A hull with no part left is destroyed.
+- A hull with no part left is destroyed. A lost part takes its branch with it: "P4 as built".
 
 Rules the review of P1 added:
 
@@ -724,10 +727,9 @@ Not in the plan's P2. It was the limit P1 left, fixed with the same protocol bum
 Each is named in `README.md`.
 
 1. No shield, FTL, sensor (the proximity radius only), cargo, tractor, laser, bay or scanner.
-2. No repair, no break-up into wrecks. A ship that has lost a part cannot be edited (P4).
-3. No pitch or yaw key with the computer off (Open 5).
-4. Plumes show net thrust along the hull's axes only. Jets that only turn the ship show none.
-5. Tanks are told in the room a snapshot has left. A world whose snapshots are full to the last hundred bytes
+2. No pitch or yaw key with the computer off (Open 5).
+3. Plumes show net thrust along the hull's axes only. Jets that only turn the ship show none.
+4. Tanks are told in the room a snapshot has left. A world whose snapshots are full to the last hundred bytes
    tells none, and a client then flies its copy on the levels it was last told (full, if never told).
 
 ## P3 as built
@@ -791,7 +793,7 @@ The bytes are the attacker's. Nothing is decoded on the tick.
   node, U and V at every step. Its length, turn and type do not count. It keeps what it held, up to its new room.
   The rest is pumped into same-fuel room in tree order. Only a shortage dumps. `PartFuel.Transfer`. See Open 8.
 - **A full catalogue** refuses a new ship and a new design with `CatalogueFull`, and the player reads why.
-- **A damaged part ship** is refused an edit (`PartDamaged`) and a repair (`PartShip`) until P4. See Open 9.
+- **A damaged part ship** is repaired first, as a block ship is. See "P4 as built".
 
 ### Saved worlds
 
@@ -809,10 +811,106 @@ The bytes are the attacker's. Nothing is decoded on the tick.
 
 ### What is not there
 
-1. No repair and no edit of a ship that has lost a part (P4).
-2. No fuel-loss preview in the workshop before Apply. The server logs what was dumped. See Open 12.
-3. Launch within two seconds of the ship being made is refused as too soon (`commitSeconds`), and says so.
-4. The workshop's figures panel shows full tanks. What the ship holds is on the flight console.
+1. No fuel-loss preview in the workshop before Apply. The server logs what was dumped. See Open 12.
+2. Launch within two seconds of the ship being made is refused as too soon (`commitSeconds`), and says so.
+3. The workshop's figures panel shows full tanks. What the ship holds is on the flight console.
+
+## P4 as built
+
+A ship of parts comes apart by its tree, flies on with what is left, and is repaired.
+How to work on it is in `AGENTS.md`, "Loss follows the tree (P4)". Wire: `docs/hosting.md`. Saves: `docs/save-foundation.md`.
+
+### The rule
+
+`PartBranches.Find` is the one rule of what hangs together. Server, predicting client and the load rule ask it.
+
+- A live part whose parent is lost starts a piece. So does the root. A piece is that part and all that hangs on it.
+- The ship keeps the root's piece. Every other piece leaves as one wreck.
+- The root lost: the ship has ended. Every piece is a wreck. The pilot is in the escape drone.
+- A wreck has no command part. It keeps the piece with its lowest part and sheds the rest by the same rule.
+- One forward pass over the tree, in fixed storage: no memory in the tick.
+
+On the Skiff (20 parts): the tank lost leaves the engine as a wreck. The middle bay lost leaves four wrecks:
+the last bay with tank, engine, two thrusters and both batteries; two lone thrusters; the gyro.
+
+### What a wreck is
+
+- A hull of the same design, owner zero, only its piece alive. Made by `MakeWreck`, the block rule's own call.
+- It keeps each part's hit points and each tank's kilograms, to the bit.
+- It starts where the ship is, turning as it turns. Its mass centre goes as that point of the ship went.
+- Nothing of it works (`FlightParams.Wreck`, `PartFlight.Drift`). No plume. It drifts and is cleaned up as any wreck.
+- Ceilings are the block rule's: 255 hulls, `HasRoom`, the oldest wrecks give way, and with none to give a piece is lost.
+
+### Conserved by the split
+
+Measured by `PartShipLossTests`, the split alone, a ship moving and turning:
+
+| Lost | Hulls after | Mass | Mass off | Centre off | Momentum off |
+| --- | --- | --- | --- | --- | --- |
+| Tank | 2 | 40.920 t | 5.8e-8 | 2.6e-18 m | 1.2e-7 |
+| Middle bay | 5 | 49.371 t | 1.8e-8 | 9.5e-7 m | 9.6e-8 |
+| Fuselage | 4 | 52.171 t | 2.7e-8 | 9.5e-7 m | 9.9e-8 |
+| Command part | 1 | 50.571 t | exact | exact | exact |
+
+- "Off" is a share of the whole, single-precision rounding of each hull's state. The lost part's own mass is gone.
+- Each piece's velocity is its point's velocity to the float. Fuel and hit points are kept to the bit.
+- Spin is copied to each wreck. Angular momentum is not worked out again: the block rule. See Open 23.
+
+### Prediction
+
+- **The client sheds a branch by the same rule.** `HullField.ShedBranches`, called by the server after it made the
+  wrecks, and by `ClientWorld.StepNear` after its own round, on the copy it predicts with. Never on published blocks.
+- **A wreck, and a ship that ended, it is told.** It makes no hull and ends none on its own.
+- **A loss only the server saw** (a hit the client did not predict) arrives in the snapshot of its tick, part and
+  branch together. Cost with the client three ticks ahead, in mid-manoeuvre:
+  - tank lost: 1 of 12 snapshots corrected (0.049 m, 1.19 m/s), then 0 of 300;
+  - last bay lost: 1 of 12 (0.016 m, 0.84 m/s), then 0 of 300;
+  - adapter lost: 1 of 12 (0.0009 m, 0.41 m/s), then 0 of 300.
+- **A client's copy of a wreck** drifts as the server's does: 146 ticks compared, at most 0.000003° apart.
+- **A hull whose server slot is used again is forgotten at once.** A client kept a hull it no longer heard of for
+  120 ticks; an ended ship stood beside its own wreck that long. This holds for ships of blocks too.
+
+### The pilot after the command part is lost
+
+- The drone starts at the lost cockpit's middle, its own radius further from the rest of the ship.
+- It goes as that point of the ship went. So it is clear of the wreck: no contact, tested.
+- A block ship's drone starts at the pivot at half speed. Here that place is inside the wreck. See Open 20.
+
+### Repair
+
+- `BeginEdit` opens a damaged part ship. A commit on it answers `RepairFirst`. `HullDesign.NeedsRepair` is the one test.
+- `RepairEdit` replaces the hull by its own design: same number, nothing appended.
+- A surviving tank keeps its kilograms to the bit. A lost tank comes back empty; its fuel is in the wreck.
+- A whole ship answers `NoChange`. A container request still answers `PartShip`. Kinds never cross.
+- The workshop shows **Repair** in place of Launch or Apply, and says the ship is damaged.
+  An edit opens 30 s after the last damage (`quietSeconds`), as for a block ship.
+
+Editor reason `PartDamaged` (30) is gone. That and the shared shedding rule are why the protocol is 84.
+
+### Saved worlds
+
+- No codec change. A split ship and its wrecks are hulls.
+- Load rule: a part hull's live parts are one piece (`PartBranches.Whole`). An owned one has its command part.
+  Else the save is refused. A world saved before P4 with a part lost above live parts is refused too. See Open 21.
+- Tested: a ship that came apart and its eight wrecks, on a loaded server and one that never saved, 590 ticks
+  with more losses after the load: equal to the bit.
+
+### Tested
+
+- `PartBranchesTests`: the rule on three trees, 4,000 random losses a tree against a second copy, no memory.
+- `PartShipLossTests`: two clients watching a branch leave; conservation; the command part; the ceilings; a saved
+  world without room; repair; no memory in the wreckage pass or in 480 ticks of server and predicting client.
+- `PartShipSaveTests`: the load rule's three refusals, and the two servers side by side.
+- `FrameOrderTests`: the Repair button by the pointer, on a ship whose tank and engine are gone.
+- `WreckageTests` and every block test pass unchanged.
+
+### What is not there
+
+1. Joints do not tear. A part is lost only when its hit points are gone (P12).
+2. The workshop does not mark which parts are lost. It shows the whole design and a Repair button.
+3. Repair is free and at once, wherever the ship is. A part comes back inside its own drifting wreck. See Open 22.
+4. No salvage: a wreck cannot be joined to a ship again.
+5. No picture of another player's view of a break-up: two clients in a session test hold it.
 
 ## P5 groundwork: the shell builder
 
@@ -873,10 +971,10 @@ From P3. Each is built one way so the stage works; none was decided by the owner
 8. What "the same part" is for fuel across an edit. Built: the same path of attachments from the command part.
    A tank slid along its surface or moved to another node is another part; its fuel is pumped, not lost.
    Recommended: keep it. The other choice is a part id kept in the draft and sent, which costs bytes a part.
-9. A part ship that has lost a part cannot be edited. Built: `PartDamaged`, until repair exists.
-   Recommended: keep it until P4, then "repair first" as for blocks.
+9. Settled by P4: a damaged part ship is repaired first, as a block ship is. See "P4 as built".
 10. May a ship have more than one command part? Built: yes, the part rules allow a cockpit as a child.
-    Recommended: decide with P4, where losing "the" command part ends the ship.
+    But only the tree's root is "the" command part: losing it ends the ship, and a cockpit lower down is an
+    ordinary part. Recommended: keep it; a second seat that keeps a ship alive is a rule of its own, later.
 11. A new part ship starts with empty tanks and nothing refuels. Built: a debug Fill tanks button in the workshop,
     local games only, as the block editor has. Recommended: keep it until refuelling exists, then remove both.
 12. Should Apply ask twice when it would dump fuel, as the block editor does? Built: no preview, no question.
@@ -887,6 +985,36 @@ From P3. Each is built one way so the stage works; none was decided by the owner
     owner is given. Recommended: keep it; P10 removes the flag's question.
 15. A replaced hull's first tick is flown by the computer with dampeners on, as a block ship's is. A ship edited
     with the computer off is steadied for one tick. Recommended: carry the switch across the edit.
+
+From P4: the tree. Each is built one way so the stage works; none was decided by the owner.
+
+16. A module lost takes only itself; a bay lost takes its modules. Built: a module is a child of its bay in the
+    tree, so the one rule gives this. Recommended: keep it.
+17. One wreck a branch. A part lost with three live branches below it leaves three wrecks, and a branch with no
+    live part leaves none. Recommended: keep it; it is what "the branch leaves as one wreck" says of each branch.
+18. A wreck that loses a part splits again and never "ends": it keeps the piece with its lowest part and is gone
+    with its last part. Recommended: keep it; any other choice needs a field a wreck does not have.
+19. At the 255-hull ceiling a ship that lost its command part makes its wrecks before its own hull is gone. With
+    no older wreck to give way, one piece is lost that the freed slot could have held.
+    Recommended: keep it; the pilot's drone needs that slot first, and the block rule is the same.
+20. Where the drone starts after the command part is lost. Built: at the lost cockpit, clear of the wreck, going
+    as that point went; a block ship's drone starts at the pivot at half speed. A pilot who touches nothing
+    then brakes on the dampeners while the wreck drifts on, and can still be struck by it.
+    Recommended: keep the place; decide whether a drone that leaves a wreck starts with its dampeners off.
+
+From P4: around it.
+
+21. A world saved before P4 that holds a part ship with a part lost above live parts is refused. Built: the load
+    rule, no conversion. Recommended: keep it; only test worlds of P2 and P3 can hold one. The other choice is
+    to split such a hull on load.
+22. Repair rebuilds a part where it was, also when its wreck still drifts there. Built: as for blocks.
+    Recommended: keep it until repair costs something; then the wreck is what is spent.
+23. A wreck takes the ship's spin as it is; the angular momentum is not shared out again. Built: the block rule.
+    Recommended: keep it until damage in full (P12).
+24. The workshop shows a damaged ship whole. Recommended: mark the lost parts when the workshop replaces the
+    block editor (P11).
+25. A client forgets a hull the moment its server slot is used by a newer one. Built for every hull, of blocks
+    too. Recommended: keep it; the 120-tick wait still covers a hull that only went out of sight.
 
 Working assumptions for stage 3 only
 
