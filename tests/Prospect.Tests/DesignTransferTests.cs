@@ -284,6 +284,58 @@ public sealed class DesignTransferTests
         Assert.Null(pending.Result);
     }
 
+    [Theory]
+    [InlineData("pod")]
+    [InlineData("drone")]
+    [InlineData("work drone")]
+    [InlineData("starting fleet")]
+    public void AManifestThatGivesAShipOfPartsARoleIsRefusedAsASavedWorldWouldBe(string role)
+    {
+        // What a role is asked (a new ship's template, the drone every owner has, a bay's drone, a first fleet) is
+        // asked of blocks. A server that names a ship of parts for one is refused, whatever its designs are.
+        var content = PartShipRig.Shipped.WithPartShip();
+        var cache = new DesignCatalogue(content);
+        var part = (byte)(content.Designs.Length - 1);
+        Assert.NotNull(content.Designs[part].Parts);
+
+        byte[] Manifest(byte pod, byte drone, byte workDrone, byte[] fleet)
+        {
+            var count = content.Designs.Length;
+            var manifest = new byte[5 + fleet.Length + count * 36];
+            var writer = new NetWriter(manifest);
+            writer.WriteByte((byte)count); writer.WriteByte(pod); writer.WriteByte(drone); writer.WriteByte(workDrone);
+            writer.WriteByte((byte)fleet.Length); writer.WriteBytes(fleet);
+            for (var i = 0; i < count; i++) { writer.WriteInt32(cache.Bytes[i].Length); writer.WriteBytes(cache.Hashes[i]); }
+            return manifest;
+        }
+
+        GameContent? Download(byte[] manifest)
+        {
+            using var download = new DesignDownload(content, cache);
+            var packet = new byte[manifest.Length + 11];
+            var writer = new NetWriter(packet);
+            writer.WriteByte(255); writer.WriteInt32(manifest.Length); writer.WriteInt32(0);
+            writer.WriteUInt16((ushort)manifest.Length); writer.WriteBytes(manifest);
+            var reader = new NetReader(writer.Written); download.Receive(ref reader);
+            using var link = new LoopbackLink();
+            var buffer = new byte[4096];
+            for (var i = 0; i < 100 && !download.Failed && download.Result is null; i++) download.Tick(link.Client, buffer, i);
+            Assert.True(download.Failed || download.Result is not null, "the download should end");
+            return download.Result;
+        }
+
+        var (pod, drone, workDrone) = ((byte)content.PodDesign, (byte)content.DroneDesign, (byte)content.WorkDroneDesign);
+        Assert.NotNull(Download(Manifest(pod, drone, workDrone, [])));
+        var refused = role switch
+        {
+            "pod" => Manifest(part, drone, workDrone, []),
+            "drone" => Manifest(pod, part, workDrone, []),
+            "work drone" => Manifest(pod, drone, part, []),
+            _ => Manifest(pod, drone, workDrone, [pod, part]),
+        };
+        Assert.Null(Download(refused));
+    }
+
     [Fact]
     public void ManifestAggregateBudgetIncludesCachedAndRepeatedEntries()
     {

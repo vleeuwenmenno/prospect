@@ -1245,13 +1245,16 @@ A ship built of parts is a hull like any other on the wire. Rules and limits: [s
   its place in the part catalogue. Collision solids, mass and figures are worked out from the tree and never sent.
 - **Who may send one.** A server, in its catalogue after welcome (`DesignDownload`, `DesignAppend`). The client
   holds it to the same hash, canonical bytes and finite figures as any design, and to the part rules.
+  A manifest whose pod, drone, work drone or starting fleet names a ship of parts fails the download, by the rule a
+  saved world is held to (`GameContent.PartRole`).
   A client, only as the edit of a hull that is of parts: "Part ships built by players (protocol 83)" below.
 - **Limits.** The part catalogue's `maxParts` (128 in the shipped content), 127 tanks and 128 nozzles. One more
   refuses the design.
   - Whatever the content says, a server's catalogue admits at most 910 parts (`GeometryAdmission.Count`, which
     `DesignCatalogue` asks of every design: 36 surface vertices a block in 32,768). That is also the most blocks
     a record carries the health of (`HullRecord.MaxHealth`).
-  - `PartHull.MaxParts` (1,024) is a bound of the part step's buffers. The catalogue refuses a design long before it.
+  - `PartHull.MaxParts` is that same 910 (`PartAdmission.MaxParts`): a design in play never has more, whatever
+    its catalogue allows.
 - **Refused.** A repair of a part ship answers `EditorReason.PartShip` (29), damaged or not, and so does the debug
   container (a part ship has no rack). The edit stays open. An edit of one is in the section below.
   - A commit that names a design of the other kind by its hash answers `WrongKind`: a design known by its hash

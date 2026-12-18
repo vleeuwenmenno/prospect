@@ -166,6 +166,22 @@ public sealed class GameContent
         return new GameContent(Galaxy.Under(SettingCatalog, clean), Blocks, SettingCatalog, clean, rules, designs, PodDesign, DroneDesign, StartingFleet, Social, Identity, BlockTransfers, Editor, Exploration, Cargo, SaveIdentity, Drones, WorkDroneDesign, RockEdits, Mining, Parts, PartShip);
     }
 
+    /// <summary>
+    /// The role a catalogue gives a ship built of parts ("pod", "drone", "work drone" or "starting fleet"), or null
+    /// when every role is a ship of blocks. What a role is asked (a new ship's template, the drone every owner has,
+    /// a bay's drone, a first fleet) is asked of blocks, so a saved world and a server's manifest that name a ship
+    /// of parts for one are both refused by this one rule.
+    /// </summary>
+    internal static string? PartRole(HullDesign[] designs, int pod, int drone, int workDrone, ReadOnlySpan<int> fleet)
+    {
+        if (designs[pod].Parts is not null) return "pod";
+        if (designs[drone].Parts is not null) return "drone";
+        if (designs[workDrone].Parts is not null) return "work drone";
+        foreach (var design in fleet)
+            if (designs[design].Parts is not null) return "starting fleet";
+        return null;
+    }
+
     internal GameContent WithCatalogue(HullDesign[] designs, int pod, int drone, int[] fleet, int workDrone) =>
         new(Galaxy, Blocks, SettingCatalog, Settings, Rules, (HullDesign[])designs.Clone(), pod, drone,
             (int[])fleet.Clone(), Social, Identity, BlockTransfers, Editor, Exploration, Cargo, SaveIdentity, Drones, workDrone, RockEdits, Mining, Parts, PartShip);
