@@ -1738,7 +1738,8 @@ A ship built of parts is a real hull in a session. The plan, what is built and w
   `Decode` takes them only with `parts: true`: from a server's catalogue (`DesignDownload`, `DesignAppend`), never from
   an editor upload or a save.
 - **Content.** `parts/industrial.json` goes through `Shared(...)` into the network identity, not the save identity.
-  Its `hullPerTonne` is a stand-in (Open 7 of the rework page). Ship files are not in the identity, the Skiff included.
+  Its `hullPerTonne` (100 hit points a tonne) stays until the damage stage, as decided in the rework page. Ship
+  files are not in the identity, the Skiff included.
 - **Client.** `PartShowcase.Share(Content.Parts)` makes one catalogue instance the renderer, the workshop and a
   session's designs share. `MeshBuilder.PartHull` is the design's catalogue mesh: no geometry, one `ThrustNozzle` a jet
   (`HullDesign.PartNozzles`), so `ThrustEffects` draws its plumes from `HullView.Thrust` as for any hull.

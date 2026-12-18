@@ -517,6 +517,25 @@ Agreed 2026-12-18. The owner tried the workshop: it feels good, and its basics s
   Then the starting ship is a part ship. Then the workshop replaces the block editor. Then research and more parts.
 - **Later, not now:** parts to build up and sideways, more and better parts, the research questions below.
 
+## Decided: loss, sensing and building
+
+Agreed 2026-12-19. The owner said yes to all six recommendations. None is built: each belongs to its stage.
+
+Loss:
+
+- **A lost part takes its branch with it.** The branch leaves as one wreck. Wreck splitting follows the part tree,
+  not touching faces. (P4)
+- **Losing the command part ends the ship.** Each branch below it becomes a wreck. The pilot is in the escape
+  drone, as after any loss. (P4)
+- **A part has 100 hit points a tonne** (`hullPerTonne`) until the damage stage. Then a figure a part. (P12)
+
+Sensing and building:
+
+- **The command part carries a 5 km sensor.** Longer reach is a part of its own, later. (P6)
+- **A player starts a part ship in the New ship dialog:** a "built of parts" choice.
+  It opens the workshop on a lone cockpit. (P3)
+- **Building is free in P3.** It stays free until mining works with parts. (P8)
+
 ## Into play: stages
 
 How a part ship becomes a hull the server owns. Twelve stages, in the order agreed above.
@@ -559,6 +578,7 @@ What every stage stands on:
   `DesignBytes.Decode` does for blocks. Limits go in `EditorRules`, `net/editor.json` and hosting.md.
 - The validator gains the workshop's overlap check. Today only the workshop refuses parts inside each other.
 - An applied edit replaces the hull, as today. Fuel is carried tank to tank, by part.
+- Started from the New ship dialog's "built of parts" choice, and free: decided above.
 - Risks: a hostile design at every limit at once; the catalogue only grows (255 designs).
 
 **P4. Loss follows the tree.**
@@ -567,7 +587,7 @@ What every stage stands on:
 - Changes: none expected on the wire or in the save. A wreck is the same design with its branch alive, as today.
 - `PartFlight.Lose` already moves mass, centre and velocity. Repair rebuilds lost parts with empty tanks.
 - Risk: a predicting client must lose the same parts on the same tick, or wait to be told.
-- Needs the answers to Open 5 and 6.
+- The rule is decided: "Decided: loss, sensing and building".
 
 ### Roles
 
@@ -584,7 +604,7 @@ What they change, and their risks:
 - Each bumps the protocol. Each adds to the save codec only where a part holds new state, and asks `HasRoom` first.
 - P5: `ShieldSurface` works on cells. Rotated boxes need a shell builder of their own, held to the same limits.
 - All: one rule a role, not two. While block ships live, a role's rule takes its boxes from either kind of design.
-- P6 needs the answer to Open 8.
+- P6: the command part's 5 km sensor is decided above.
 
 ### Handover
 
@@ -646,7 +666,6 @@ Background, not decisions. Where a study and this page differ, this page wins.
 
 Technical recommendations. Each needs a yes before it is built.
 
-- Wreck splitting follows the part tree, not touching faces.
 - If a crumpled part's unchanged collision shape shows, a part may swap to a "crushed" box set in steps.
 
 ## Open
@@ -657,21 +676,6 @@ Not decided. Ask; do not guess and build.
 2. How joints are rated, and which loads count (impact, thrust, turning).
 3. The largest thruster count a ship may have (the study proposes 128).
 4. When the computer cannot give both the push and the turn asked: which gives way.
-
-For the stages into play. Each has a recommendation; none is built on.
-
-5. **What does a lost part take with it?** In P1 it goes alone, and what hung on it stays.
-   Recommended: its whole branch leaves as one wreck (the tree rule under Proposed).
-6. **What happens when the command part is lost?**
-   Recommended: the ship ends. Each branch below it is a wreck; the pilot is in the escape drone, as after any loss.
-7. **How strong is a part?** P1 gives every part 100 hit points a tonne (`hullPerTonne`, a stand-in).
-   Recommended: keep it until crack stages (P12), then a figure a part.
-8. **Does a ship sense through its command part?** In P1 a part ship has only the proximity radius.
-   Recommended: yes, the command part carries the 5 km sensor. Longer reach is a part of its own later.
-9. **Where does a player start a part ship (P3)?**
-   Recommended: the New ship dialog gets a "built of parts" choice. It opens the workshop on a lone cockpit.
-10. **Is building a part ship paid for in P3?**
-    Recommended: no. It is free until P8, when a part ship can hold ore.
 
 Working assumptions for stage 3 only
 
