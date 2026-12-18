@@ -439,6 +439,26 @@ public sealed class PartShipBuildTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void ADesignWhoseColourIsANegativeZeroWhereTheHullsIsZeroIsAnotherKind()
+    {
+        // -0 and +0 compare equal as floats, but they are other bytes, another hash and another design: the kind an
+        // edit keeps is the very colour, bit for bit.
+        using var yard = new PartYard(edit: files => files.Replace("ships/prospector.json", "[0.42, 0.38, 0.30]", "[0.42, 0.38, 0]"));
+        yard.ToDrone(0);
+        var created = yard.NewShip(0, "Kestrel");
+        var lone = yard.DesignOf(created);
+        Assert.Equal(0, BitConverter.SingleToInt32Bits(lone.Color.Z));
+
+        var negative = PartDesigns.Encode(lone.Name, lone.Class, lone.Color with { Z = -0f }, yard.Skiff);
+        var view = yard.Commit(0, negative);
+        Assert.Equal((EditorPhase.Open, EditorReason.WrongKind), (view.Phase, view.Reason));
+        Assert.True(yard.Rig.Hulls.IsAlive(PartYard.Handle(created)), "the hull was not replaced");
+
+        // The very colour is applied.
+        Assert.NotEqual(created, yard.Apply(0, yard.Skiff, lone));
+    }
+
+    [Fact]
     public void TanksFilledByTheDebugFillAreWeighedAtOnce()
     {
         // A ship of parts weighs what its tanks hold, and between ticks its figures are those of the tanks it has:

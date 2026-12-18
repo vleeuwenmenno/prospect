@@ -837,11 +837,17 @@ public sealed partial class ServerHost
     /// other way round: a part design's blocks are stand-ins on a grid of their own, so nothing a replacement
     /// carries over (the shared grid, tanks, cargo, bins, bays) means anything between the two. A commit may name
     /// any design the catalogue holds by its hash, the part ships' included, and a player may give a ship any name,
-    /// so the four figures alone do not keep them apart.
+    /// so the four figures alone do not keep them apart. The colour is compared bit for bit: -0 equals +0 as a
+    /// float, but it is other bytes and so another design.
     /// </summary>
     private static bool SameKind(HullDesign design, HullDesign current) =>
         (design.Parts is null) == (current.Parts is null)
-        && design.Class == current.Class && design.BlockSize == current.BlockSize && design.Color == current.Color && design.Name == current.Name;
+        && design.Class == current.Class && design.BlockSize == current.BlockSize && SameBits(design.Color, current.Color) && design.Name == current.Name;
+
+    private static bool SameBits(System.Numerics.Vector3 a, System.Numerics.Vector3 b) =>
+        BitConverter.SingleToInt32Bits(a.X) == BitConverter.SingleToInt32Bits(b.X)
+        && BitConverter.SingleToInt32Bits(a.Y) == BitConverter.SingleToInt32Bits(b.Y)
+        && BitConverter.SingleToInt32Bits(a.Z) == BitConverter.SingleToInt32Bits(b.Z);
 
     private static ushort WaitSeconds(long ticks) => (ushort)Math.Clamp((ticks + TickLoop.SimulationHz - 1) / TickLoop.SimulationHz, 1, ushort.MaxValue);
 
