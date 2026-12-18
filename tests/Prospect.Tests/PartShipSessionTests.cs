@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Reflection;
 using System.Security.Cryptography;
 using Prospect.Engine.Net;
 using Prospect.Engine.Time;
@@ -497,6 +498,39 @@ public sealed class PartShipSessionTests(ITestOutputHelper output)
         Assert.True(rig.State.Velocity.Length() > 5, $"the ship flew off under its order: {rig.State.Velocity.Length():0.0} m/s");
         watch.AssertAgreed("under an order", least: 60);
         output.WriteLine($"own part ship, under an order: {watch.Figures}");
+    }
+
+    [Fact]
+    public void AClientsCopyOfItsOwnPartShipRemadeAfterALossFliesOnTheFuelItsTanksHold()
+    {
+        using var rig = new PartShipRig();
+        rig.Clients[0].Input.RequestControl(0);
+        for (var n = 0; n < 200 && !rig.Snap().OwnIsDrone; n++) rig.Step();
+        Assert.True(rig.Snap().OwnIsDrone, "the client flies the drone");
+        rig.Step(60);
+
+        // The ship has flown: the client is told its tanks, well under full.
+        var burned = rig.Drain(rig.Slot);
+        Assert.True(burned > 1000, $"{burned:0} kg of fuel gone");
+        rig.Step(30);
+
+        // The client's copy of the ship among the hulls near the drone, and the state it was made from.
+        var world = (ClientWorld)typeof(ClientSession).GetField("_world", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(rig.Clients[0])!;
+        var sources = (BlockStateHandle[])typeof(ClientWorld).GetField("_nearSources", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(world)!;
+        var near = rig.Near;
+        var copy = -1;
+        for (var i = 1; i < near.Slots && copy < 0; i++)
+            if (near.IsAliveAt(i) && near.Info(i).Owner == rig.Info.Owner && rig.Field.Designs[near.Info(i).Design].Parts is not null) copy = i;
+        Assert.True(copy > 0, "the ship is among the hulls near the drone");
+        var server = rig.State.Fuel.Bipropellant;
+        Assert.True(server < near.Flight(copy).FuelCapacity.Bipropellant - 1000, $"{server:0} kg left");
+
+        // Made again, as after a part the server says is lost (RefitNear, from a record of the snapshot's tick):
+        // the ship's order is flown on what the copy says it holds, so it must hold what its tanks hold.
+        var record = new HullRecord { Id = rig.Own, Owner = rig.Info.Owner, Design = rig.Info.Design, State = rig.State, Order = rig.Info.Order };
+        record.State.Fuel = default;
+        typeof(ClientWorld).GetMethod("RefitNear", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(world, [sources[copy], record, rig.PredictedTick]);
+        Assert.Equal(server, near.State(copy).Fuel.Bipropellant, 0.01f);
     }
 
     [Fact]

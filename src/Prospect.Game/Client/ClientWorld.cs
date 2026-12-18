@@ -923,7 +923,7 @@ internal sealed partial class ClientWorld : IDisposable
             _near.State(i) = record.State;
             var mine = record.Owner == _playerId;
             if (mine)
-                _near.State(i).Fuel = _near.Flight(i).FuelCapacity;
+                _near.State(i).Fuel = OwnedFuel(record.Design, state, _near.Flight(i).FuelCapacity);
             _near.Info(i).Order = mine ? record.Order : default;
             _near.Info(i).Cold = (record.Environment & HullEnvironment.InColdCloud) != 0;
             _near.Flight(i).Cold = _near.Info(i).Cold;
@@ -1210,8 +1210,19 @@ internal sealed partial class ClientWorld : IDisposable
         // tanks hold: they are taken as full, which is wrong only for one that has run dry. A ship of parts flies
         // on the tanks the snapshots told of (ReadTanks).
         if (record.Owner == _playerId)
-            sample.State.Fuel = _content.Designs[design].Parts is null ? remote.Flight.FuelCapacity : TankFuel.Total(_blocks.Tanks(remote.Blocks), _content.Designs[design].Tanks);
+            sample.State.Fuel = OwnedFuel(design, remote.Blocks, remote.Flight.FuelCapacity);
         return slot;
+    }
+
+    /// <summary>
+    /// The fuel one of the player's other hulls is flown forward with under its order, whose autopilot reads it: a
+    /// ship of blocks has its <paramref name="capacity"/>, as nothing says what its tanks hold; a ship of parts has
+    /// what the tanks it was last told of hold. The one rule wherever such a copy is made.
+    /// </summary>
+    private FuelTanks OwnedFuel(byte design, BlockStateHandle blocks, in FuelTanks capacity)
+    {
+        var of = _content.Designs[design];
+        return of.Parts is null ? capacity : TankFuel.Total(_blocks.Tanks(blocks), of.Tanks);
     }
 
 
