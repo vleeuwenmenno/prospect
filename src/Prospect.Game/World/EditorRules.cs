@@ -18,6 +18,24 @@ public sealed class EditorRules
     public float NewShipClearance { get; init; } = 5;
     public string NewShipRoot { get; init; } = "core";
 
+    /// <summary>
+    /// The part a new ship built of parts starts as, alone: a command part of the shared part catalogue
+    /// (<c>content/parts/industrial.json</c>), which must be able to be a ship's root.
+    /// </summary>
+    public string NewPartShipRoot { get; init; } = "cockpit";
+
+    /// <summary>The size class of <see cref="NewPartShipRoot"/>, one its part is made in.</summary>
+    public string NewPartShipSize { get; init; } = "S";
+
+    /// <summary>
+    /// The most bytes a player's design of parts may be, name and all. No more than the largest design the part
+    /// catalogue admits (<see cref="PartDesigns.MaxBytes(PartCatalog)"/>, 3,357 for the shipped one) nor than a design
+    /// may be at all (<c>net/blocks.json</c>, <c>maxBytes</c>), and no less than the lone part a new ship starts as
+    /// with the longest name. The announced size is held to it before an upload is taken; once the name's length
+    /// is in, to <see cref="PartDesigns.MaxBytes(PartCatalog, int)"/>, so no more records arrive than may be read.
+    /// </summary>
+    public int PartDesignBytes { get; init; } = 3357;
+
     /// <summary>Designs the server holds at once while they are received and checked, over all players.</summary>
     public int Uploads { get; init; }
 
@@ -67,6 +85,8 @@ public sealed class EditorRules
 
         if (rules.NewShipNameChars is < 1 or > 32 || rules.MaxOwnedShips is < 1 or > 128 || !float.IsFinite(rules.NewShipDistance) || rules.NewShipDistance is < 10 or > 1000
             || !float.IsFinite(rules.NewShipClearance) || rules.NewShipClearance is < 1 or > 100 || string.IsNullOrWhiteSpace(rules.NewShipRoot)
+            || string.IsNullOrWhiteSpace(rules.NewPartShipRoot) || string.IsNullOrWhiteSpace(rules.NewPartShipSize)
+            || rules.PartDesignBytes < 1 || rules.PartDesignBytes > transfers.MaxBytes
             || rules.QuietSeconds is < 0 or > 3600 || rules.Uploads is < 1 or > 16 || (long)rules.Uploads * transfers.MaxBytes > transfers.HeldBytes
             || rules.UploadSeconds is < 1 or > 600 || rules.ReadySeconds is < 1 or > 600 || rules.PeerWaitSeconds is < 0 or > 60
             || rules.PeerWaitSeconds > rules.ReadySeconds || rules.CommitSeconds is < 0 or > 600)

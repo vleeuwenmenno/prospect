@@ -547,7 +547,7 @@ Sensing and building:
 ## Into play: stages
 
 How a part ship becomes a hull the server owns. Twelve stages, in the order agreed above.
-Each is seen working before the next starts. P1 and P2 are built; the rest is the plan.
+Each is seen working before the next starts. P1, P2 and P3 are built; the rest is the plan.
 
 What every stage stands on:
 
@@ -580,15 +580,16 @@ What every stage stands on:
 - The switch: a key, a bit in the pilot record, a tag on the HUD.
 - Risk, as it is now: a retuned part file refuses every saved world, as `blocks.json` does.
 
-**P3. Built by the player.**
+**P3. Built by the player. Built.**
 
-- See: build in the workshop, launch, fly it. Another client is sent the design.
-- Changes: protocol. An editor request carries part design bytes. One validator admits them on a worker, as
-  `DesignBytes.Decode` does for blocks. Limits go in `EditorRules`, `net/editor.json` and hosting.md.
-- The validator gains the workshop's overlap check. Today only the workshop refuses parts inside each other.
-- An applied edit replaces the hull, as today. Fuel is carried tank to tank, by part.
-- Started from the New ship dialog's "built of parts" choice, and free: decided above.
-- Risks: a hostile design at every limit at once; the catalogue only grows (255 designs).
+- See: `--open part-build`, `part-build-edit`, `part-build-fly`. In the drone, New ship, Parts: the workshop opens
+  on a lone cockpit. Launch, and you fly it. Another client is sent the design and sees it.
+- Changes: protocol 83. An editor request carries part design bytes. One validator admits them on a worker.
+  Limits are in `EditorRules`, `net/editor.json` and hosting.md. Save codec 24 and the evaluator are unchanged.
+- The validator has the workshop's overlap check: one function, `PartOverlap`, for both.
+- An applied edit replaces the hull. Fuel is carried tank to tank, by part.
+- Risks, as met: a hostile design at every limit at once costs 5 to 9 ms off the tick; a full catalogue (255
+  designs) refuses with its reason. "P3 as built" has the figures.
 
 **P4. Loss follows the tree.**
 
@@ -723,11 +724,95 @@ Not in the plan's P2. It was the limit P1 left, fixed with the same protocol bum
 Each is named in `README.md`.
 
 1. No shield, FTL, sensor (the proximity radius only), cargo, tractor, laser, bay or scanner.
-2. No edit, no repair, no break-up into wrecks. No ship of the player's own from the workshop.
+2. No repair, no break-up into wrecks. A ship that has lost a part cannot be edited (P4).
 3. No pitch or yaw key with the computer off (Open 5).
 4. Plumes show net thrust along the hull's axes only. Jets that only turn the ship show none.
 5. Tanks are told in the room a snapshot has left. A world whose snapshots are full to the last hundred bytes
    tells none, and a client then flies its copy on the levels it was last told (full, if never told).
+
+## P3 as built
+
+A player builds a ship of parts from the escape drone, launches it, flies it and edits it again.
+How to work on it is in `AGENTS.md`, "Built by the player (P3)". Wire: `docs/hosting.md`, "Part ships built by
+players (protocol 83)".
+
+### What the player does
+
+1. In the drone, the editor key opens New ship. **BUILT OF: Blocks or Parts.** A name, then Enter.
+2. The server makes a lone cockpit 50 m ahead. The part workshop opens on it, where it floats. You stay in the drone.
+3. Build. **Launch** sends the tree. The server replaces the cockpit by the ship, and you are handed it.
+4. In your ship, the editor key opens the workshop on it again. **Apply** rebuilds it where it flies.
+5. Leave, Escape or the editor key ends the edit. With changes the workshop asks first, by its own dialog.
+
+- Building is free. A new ship's tanks are empty; a local game has a debug **Fill tanks** button (Open 11).
+- A design saved in the free-standing workshop is loaded with Load in either workshop.
+- The free-standing workshop (the menu, `--open part-edit`) is unchanged. It builds designs, not ships.
+
+### One admission rule
+
+`PartAdmission.Check` is the one rule a tree passes to become a design. `HullDesign.OfParts` calls it, so every
+way in asks it: an editor upload, a saved world's catalogue, a downloaded catalogue, the content's own ship.
+
+- **Limits:** 910 parts (the field's block storage), 127 tanks (the snapshot header), 128 nozzles (the allocator).
+  The part catalogue's own `maxParts` (128), `maxBoxes` (256) and `maxBytes` (4,096) are held before it, by `PartRules`.
+- **Overlap:** no two parts' hidden boxes inside each other, joints apart. `PartOverlap.First`, which the workshop's
+  draft asks too.
+- **A design need not fly.** No engine, no tank, no reactor: admitted. Shared flight code is right at zero thrust.
+- More than one command part is admitted. See Open 10.
+
+### A hostile upload
+
+The bytes are the attacker's. Nothing is decoded on the tick.
+
+- **Before a buffer is taken:** the announced size is held to `partDesignBytes` (3,357: a 255-byte name and 128
+  parts). Once the name's length is in, to the largest design of that name. So at most 128 records arrive, and at
+  most 128 parts, 256 hidden boxes and 65,280 pair tests reach the worker, whatever the bytes say.
+- **Before a decode:** the first four bytes must claim the kind the edited hull is. Else `WrongKind`.
+- **On the worker:** hash, canonical bytes, the tree's rules (a tree, known ids and sizes, lengths, angles, a
+  command part at the root), then the admission rule, then finite figures.
+- **Measured** (best and worst of twenty, debug then release):
+  - the shipped limits all at once (128 parts, 130 boxes, 126 nozzles, 3,109 bytes): 5.0 to 5.2 ms, 4.1 to 4.2 ms;
+  - a catalogue enlarged to the box limit (253 parts, 255 boxes): 11.9 to 13.0 ms, 9.6 to 18.3 ms;
+  - the overlap test's worst case, 64 four-box plates tilted 45 degrees, so 24,196 pairs of boxes whose bounds
+    meet reach the exact test: 27 to 31 ms, 7.6 to 11 ms (`PartAdmissionTests`; it fails over 100 ms).
+- A design admitted keeps the tree of boxes admission built as its collision tree: nothing is built twice.
+- A refusal leaves the edit open and the connection alive: 32 hostile uploads in a row, then the same client
+  builds and flies with no correction (`PartShipUploadTests`).
+- A refused announcement takes no memory on the tick.
+
+### An edit applied
+
+- **Kinds never cross.** A block ship is never rebuilt as parts, nor a part ship as blocks: by upload, by a
+  commit that names a catalogue design by its hash, or by New ship. `SameKind`, `ReplaceHull` and `CreateNewShip`
+  each ask. The answer is `WrongKind` or `PartShip`.
+- **The new hull goes on as the old one went.** The command part keeps its place, heading and spin. The new
+  mass centre gets the velocity the old hull had at that point, spin included. Dry, that is exact to the float.
+- **Fuel by part.** A tank is the same part when the path of attachments from the command part to it is the same:
+  node, U and V at every step. Its length, turn and type do not count. It keeps what it held, up to its new room.
+  The rest is pumped into same-fuel room in tree order. Only a shortage dumps. `PartFuel.Transfer`. See Open 8.
+- **A full catalogue** refuses a new ship and a new design with `CatalogueFull`, and the player reads why.
+- **A damaged part ship** is refused an edit (`PartDamaged`) and a repair (`PartShip`) until P4. See Open 9.
+
+### Saved worlds
+
+- No codec bump. A player-built design is catalogue bytes that pass the one validator; its hull is a hull.
+- Tested: save, load, the same design bytes, state and tanks; then flown with no correction and edited again.
+
+### Tested
+
+- `PartAdmissionTests`: each refusal, the worst case's time.
+- `PartFuelTests`: same part, spill, dump, a moved tank.
+- `PartShipBuildTests`: built from the drone, launched and flown (0 snapshots corrected); a second client held back
+  until its client has the design; three edits with fuel carried; the point at the mass centre; save and load.
+- `PartShipUploadTests`: every limit, both kinds both ways, a full catalogue, no memory.
+- `FrameOrderTests`: the dialog's choice by the pointer, Launch by the pointer, the editor key, the leave question.
+
+### What is not there
+
+1. No repair and no edit of a ship that has lost a part (P4).
+2. No fuel-loss preview in the workshop before Apply. The server logs what was dumped. See Open 12.
+3. Launch within two seconds of the ship being made is refused as too soon (`commitSeconds`), and says so.
+4. The workshop's figures panel shows full tanks. What the ship holds is on the flight console.
 
 ## P5 groundwork: the shell builder
 
@@ -782,6 +867,26 @@ Not decided. Ask; do not guess and build.
    starting ship a part ship, which settles it.
 7. The switch's default key. Every letter was bound, so it is the grave accent key, and the HUD names it
    "GRAVEACCENT". Recommended: the owner picks one; it is one line in `bindings.json`.
+
+From P3. Each is built one way so the stage works; none was decided by the owner.
+
+8. What "the same part" is for fuel across an edit. Built: the same path of attachments from the command part.
+   A tank slid along its surface or moved to another node is another part; its fuel is pumped, not lost.
+   Recommended: keep it. The other choice is a part id kept in the draft and sent, which costs bytes a part.
+9. A part ship that has lost a part cannot be edited. Built: `PartDamaged`, until repair exists.
+   Recommended: keep it until P4, then "repair first" as for blocks.
+10. May a ship have more than one command part? Built: yes, the part rules allow a cockpit as a child.
+    Recommended: decide with P4, where losing "the" command part ends the ship.
+11. A new part ship starts with empty tanks and nothing refuels. Built: a debug Fill tanks button in the workshop,
+    local games only, as the block editor has. Recommended: keep it until refuelling exists, then remove both.
+12. Should Apply ask twice when it would dump fuel, as the block editor does? Built: no preview, no question.
+    Recommended: yes, with the same worker plan (`PartFuel.Plan` is there for it).
+13. A new part ship takes the pod's class and colour, and its root is `newPartShipRoot` (`cockpit`, size `S`).
+    Recommended: keep it; a choice of cockpit belongs with research.
+14. "Built of parts" is offered on every server, whatever `--part-ships` says. That flag only decides what a new
+    owner is given. Recommended: keep it; P10 removes the flag's question.
+15. A replaced hull's first tick is flown by the computer with dampeners on, as a block ship's is. A ship edited
+    with the computer off is steadied for one tick. Recommended: carry the switch across the edit.
 
 Working assumptions for stage 3 only
 

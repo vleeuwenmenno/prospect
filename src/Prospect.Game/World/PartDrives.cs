@@ -6,7 +6,7 @@ using static PartPose;
 /// unit moment it gives about that centre, or nothing when it has no lever to speak of.</summary>
 internal sealed class PartDrives
 {
-    internal const int Limit = 128;
+    internal const int Limit = PartAdmission.MaxNozzles;
 
     /// <summary>The least lever about the dry centre, as a share of the longest in the layout, with which a nozzle
     /// answers a turn key while the computer is off. Any centred engine misses that centre by millimetres, and a

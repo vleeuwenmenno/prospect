@@ -41,23 +41,26 @@ internal static class DesignBytes
     private const int MinBlockBytes = 2 + 24 + 1 + 1;
     private static readonly UTF8Encoding Utf8 = new(false, true);
 
-    internal static byte[] Encode(HullDesign design)
+    /// <summary>A part ship's bytes from what its design is made of. Its stand-in blocks are worked out from its tree and never travel.</summary>
+    internal static byte[] EncodeParts(string name, HullClass kind, System.Numerics.Vector3 color, PartTree tree)
     {
         using var stream = new MemoryStream();
         using var writer = new BinaryWriter(stream, Utf8, leaveOpen: true);
-        if (design.Parts is { } tree)
-        {
-            // A part ship's stand-in blocks are worked out from its tree and never travel.
-            var records = PartBytes.Encode(tree, out _);
-            writer.Write(PartsVersion);
-            Text(writer, design.Name);
-            writer.Write((byte)design.Class);
-            writer.Write(design.Color.X); writer.Write(design.Color.Y); writer.Write(design.Color.Z);
-            writer.Write(records.Length);
-            writer.Write(records);
-            return stream.ToArray();
-        }
+        var records = PartBytes.Encode(tree, out _);
+        writer.Write(PartsVersion);
+        Text(writer, name);
+        writer.Write((byte)kind);
+        writer.Write(color.X); writer.Write(color.Y); writer.Write(color.Z);
+        writer.Write(records.Length);
+        writer.Write(records);
+        return stream.ToArray();
+    }
 
+    internal static byte[] Encode(HullDesign design)
+    {
+        if (design.Parts is { } tree) return EncodeParts(design.Name, design.Class, design.Color, tree);
+        using var stream = new MemoryStream();
+        using var writer = new BinaryWriter(stream, Utf8, leaveOpen: true);
         writer.Write(Version);
         Text(writer, design.Name);
         writer.Write((byte)design.Class);
@@ -83,7 +86,8 @@ internal static class DesignBytes
     /// The one way bytes become a design: checked against their hash and the limits, read, built, and refused
     /// unless encoding the result gives the very bytes back. Throws <see cref="InvalidDataException"/> for anything
     /// else; run it on a worker. A part ship's design is taken only when <paramref name="parts"/> says so: from a
-    /// server's own catalogue, as a client is sent it or a saved world kept it, never from a player's upload.
+    /// server's own catalogue, as a client is sent it or a saved world kept it, and from a player's upload only for
+    /// a hull that is itself a ship of parts. All of them pass the same checks here.
     /// </summary>
     internal static HullDesign Decode(ReadOnlySpan<byte> bytes, ReadOnlySpan<byte> hash, GameContent content, bool parts = false)
     {
@@ -154,7 +158,10 @@ internal static class DesignBytes
     }
 
     // A part ship: its tree goes through the part rules' own decoder, which checks the catalogue's limits, every
-    // join and the canonical order of the records. The design is then built as any part ship is.
+    // join and the canonical order of the records. The design is then built as any part ship is, which is where
+    // the tree is admitted as a hull (PartAdmission: parts, tanks, nozzles, no part inside another). The work is
+    // bounded before any of it starts: the bytes by the transfer limit above, the parts and their boxes by the
+    // catalogue's limits in the tree's decoder, and the overlap test by the boxes.
     private static HullDesign DecodeParts(ref Reader reader, ReadOnlySpan<byte> bytes, GameContent content)
     {
         var name = reader.Text();

@@ -37,6 +37,81 @@ internal sealed partial class ScreenHost
             _newShip.Submit("Scout", snapshot, bridge);
     }
 
+    // The part ship captures (PreviewPartBuild): which one runs, the step it has reached and when that step began.
+    private string? _partBuildView;
+    private int _partBuildStep;
+    private float _partBuildAt;
+
+    /// <summary>
+    /// The capture hooks for a ship of parts, once the player flies the drone (scripted runs only, an unsaved private
+    /// local game): <c>new-part-ship</c> opens the dialog with Parts chosen. The others build a cockpit through the real
+    /// dialog and server, so the part workshop opens on it where it floats, and load the content's example ship into
+    /// the draft: <c>part-build</c> stops there, Launch lit. <c>part-build-edit</c> launches it, waits until the player
+    /// flies it, asks to edit it again and fills its tanks through the debug request: the workshop on the flown ship,
+    /// Apply in place of Launch. <c>part-build-fly</c> then leaves that edit, so the player flies a fuelled ship of their
+    /// own making and <c>--thrust</c> moves it. Every step is the player's own call; nothing is put there by the hook.
+    /// </summary>
+    internal void PreviewPartBuild(string view, SessionSnapshot snapshot, PlayerInputBridge bridge)
+    {
+        _newShipName.SetValue(view == "new-part-ship" ? "" : "Kestrel");
+        _newShip.BeginRefused(EditorReason.None);
+        _newShip.Choose(true);
+        if (view == "new-part-ship")
+            return;
+        _partBuildView = view;
+        _partBuildStep = 0;
+        _partBuildAt = _ui.Time;
+        _newShip.Submit("Kestrel", snapshot, bridge);
+    }
+
+    /// <summary>True once a part ship capture has reached the state it is to show.</summary>
+    internal bool PartBuildReady { get; private set; }
+
+    /// <summary>One frame of a part ship capture, after the link between the workshop and the edit was followed.</summary>
+    private void RunPartBuildCapture(SessionSnapshot snapshot)
+    {
+        if (_partBuildView is not { } view || _app.Session?.Client.Input is not { } bridge || snapshot.OwnHull < 0)
+            return;
+        var world = _app.World;
+        var editor = world.Editor;
+        var waited = _ui.Time - _partBuildAt;
+        void Next()
+        {
+            _partBuildStep++;
+            _partBuildAt = _ui.Time;
+        }
+
+        switch (_partBuildStep)
+        {
+            case 0 when world.Workshop is { Shown: true, Bound: true, Fresh: true } fresh && waited > 0.5f:
+                // The player builds: here the content's example ship at once, as the workshop's Load does it.
+                if (snapshot.Content.PartShip is { } example)
+                    fresh.Load(example.Tree, saved: false);
+                PartBuildReady = view == "part-build";
+                Next();
+                break;
+            // Creating a ship starts the server's commit cooldown: Launch after it.
+            case 1 when view != "part-build" && world.Workshop is { Bound: true } built && editor.CanBuild && waited > snapshot.Content.Editor.CommitSeconds + 0.5f:
+                if (PartBuildLink.Apply(editor, built, bridge))
+                    Next();
+                break;
+            case 2 when editor.Stage == EditorStage.Closed && !snapshot.OwnIsDrone && snapshot.Content.Designs[world.Own.Design].Parts is not null && waited > 1f:
+                editor.Request(world.Own, bridge);
+                Next();
+                break;
+            case 3 when world.Workshop is { Shown: true, Bound: true, Fresh: false } && editor.CanFillParts && waited > 0.5f:
+                editor.FillParts(bridge);
+                Next();
+                break;
+            case 4 when world.Workshop is { Shown: true, Bound: true } again && waited > 1f:
+                if (view == "part-build-fly")
+                    again.Leave();
+                PartBuildReady = true;
+                Next();
+                break;
+        }
+    }
+
     /// <summary>Follows the server's answer to the request, once a frame while in the game.</summary>
     private void UpdateNewShip(SessionSnapshot snapshot)
     {

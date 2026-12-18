@@ -296,10 +296,8 @@ public sealed partial class ServerHost
         // A ship built of parts is a design of the catalogue and nothing more: no server gives one a role, and
         // what a role is asked (a new ship's template, the drone an owner is always given, a bay's drone) is asked
         // of blocks.
-        if (designs[world.PodDesign].Parts is not null || designs[world.DroneDesign].Parts is not null || designs[world.WorkDroneDesign].Parts is not null)
-            throw new InvalidDataException("The saved pod, drone or work drone is a ship built of parts.");
-        foreach (var design in world.StartingFleet)
-            if (designs[design].Parts is not null) throw new InvalidDataException("The saved starting fleet names a ship built of parts.");
+        if (GameContent.PartRole(designs, world.PodDesign, world.DroneDesign, world.WorkDroneDesign, world.StartingFleet) is { } role)
+            throw new InvalidDataException($"The saved {role} is a ship built of parts.");
 
         // The drone a bay launches stays a small craft without a drive, whatever the catalogue was saved with.
         if (designs[world.WorkDroneDesign].Class != HullClass.Fighter || designs[world.WorkDroneDesign].Flight.Ftl != FtlKind.None)

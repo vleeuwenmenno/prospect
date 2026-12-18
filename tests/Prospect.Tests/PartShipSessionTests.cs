@@ -310,16 +310,34 @@ public sealed class PartShipSessionTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public void AnEditOfAPartShipIsRefusedByTheServer()
+    public void AnEditOfAPartShipOpensAndOneThatHasLostAPartIsRefused()
     {
         using var rig = new PartShipRig();
         Assert.Equal(EditorPhase.Closed, rig.Snap().Editor.Phase);
         rig.Clients[0].Input.RequestEdit(rig.Own);
-        for (var n = 0; n < 240 && rig.Snap().Editor.Reason == EditorReason.None; n++) rig.Step();
-        Assert.Equal(EditorReason.PartShip, rig.Snap().Editor.Reason);
+        for (var n = 0; n < 240 && rig.Snap().Editor.Phase != EditorPhase.Open && rig.Snap().Editor.Reason == EditorReason.None; n++) rig.Step();
+        Assert.Equal((EditorPhase.Open, EditorReason.None), (rig.Snap().Editor.Phase, rig.Snap().Editor.Reason));
+        Assert.Equal(rig.Own, rig.Snap().Editor.Hull);
+
+        // Given up, nothing has changed: the hull is the one it was.
+        rig.Clients[0].Input.CancelEdit();
+        for (var n = 0; n < 240 && rig.Snap().Editor.Phase != EditorPhase.Closed; n++) rig.Step();
         Assert.Equal(EditorPhase.Closed, rig.Snap().Editor.Phase);
         Assert.True(rig.Hulls.IsAliveAt(rig.Slot));
         Assert.NotNull(rig.Design.Parts);
+
+        // A ship that has lost a part cannot be rebuilt from its tree until repair exists: the rebuilt hull would
+        // have the part back for nothing. The server says so, and a repair asked for it is refused as a part ship's.
+        var last = rig.Design.BlockCount - 1;
+        rig.Hulls.BlockStates.Hit(rig.Info.BlockState, last, 1e9f);
+        rig.Step(30);
+        Assert.False(BlockSet.Has(rig.Hulls.Blocks(rig.Slot), last));
+        var serial = rig.Snap().Editor.Serial;
+        rig.Clients[0].Input.RequestEdit(rig.Own);
+        for (var n = 0; n < 240 && rig.Snap().Editor.Serial == serial; n++) rig.Step();
+        Assert.Equal((EditorPhase.Closed, EditorReason.PartDamaged), (rig.Snap().Editor.Phase, rig.Snap().Editor.Reason));
+        Assert.True(rig.Hulls.IsAliveAt(rig.Slot));
+        rig.Step(120);
     }
 
     [Fact]

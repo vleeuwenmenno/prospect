@@ -87,7 +87,7 @@ internal sealed partial class ScreenHost
         if (_jumpPrompt != JumpPrompt.None && !_mapOpen && world.CommandBlend < 0.5f && !world.Editor.Shown
             && right - NoticePanel.Width(_notices.Catalogue, right) < _jumpStrip.Right + Kit.Px(Theme.Space2))
             top = Math.Max(top, _jumpStrip.Bottom + Kit.Px(Theme.Space2));
-        if (world.Editor.Shown)
+        if (world.Editor.Shown || world.BuildingParts)
         {
             // The editor's details panel takes the right edge; the stack stays left of it.
             right = EditorLayout.Of(display, Kit.Scale).Details.Left - Kit.Px(Theme.Space3);

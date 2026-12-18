@@ -14,7 +14,8 @@ namespace Prospect.Game.Server;
 /// sent into a jump. A committed design arrives in ordered chunks into one of a fixed number of buffers, is
 /// checked off the tick, and is added to the catalogue, which only grows. The hull is replaced by a new hull of
 /// the new design when its owner's client can show it. A repair is the same replacement by the design the hull
-/// has: no bytes, no check, no new number. Everything here runs on the tick thread except the check.
+/// has: no bytes, no check, no new number. A ship of parts is edited the same way, by a tree of parts in place of
+/// a grid of blocks; a hull never changes kind. Everything here runs on the tick thread except the check.
 /// </summary>
 public sealed partial class ServerHost
 {
@@ -59,7 +60,10 @@ public sealed partial class ServerHost
         switch (request.Kind)
         {
             case EditorRequestKind.NewShip:
-                BeginNewShip(connection, request.Name);
+                BeginNewShip(connection, request.Name, parts: false);
+                break;
+            case EditorRequestKind.NewPartShip:
+                BeginNewShip(connection, request.Name, parts: true);
                 break;
             case EditorRequestKind.Begin:
                 BeginEdit(connection, request.Hull);
@@ -157,6 +161,9 @@ public sealed partial class ServerHost
         }
 
         _hulls.State(index).Fuel = TankFuel.Total(levels, tanks);
+
+        // A ship of parts weighs what its tanks hold, and between ticks its figures are those of what it holds now.
+        _field.ReadPartFigures(index);
         ReplyEdit(connection, EditorReason.FillDone);
     }
 
@@ -183,7 +190,11 @@ public sealed partial class ServerHost
         }
 
         var design = _hulls.Info(connection.EditHull.Index).Design;
-        if (!NeedsRepair(connection))
+        // Rebuilding a ship of parts that has lost some is a later stage: nothing here gives a part back, damaged
+        // or not, so a ship of parts is answered as one before anything is asked of its blocks.
+        if (_content.Designs[design].Parts is not null)
+            ReplyEdit(connection, EditorReason.PartShip);
+        else if (!NeedsRepair(connection))
             ReplyEdit(connection, EditorReason.NoChange);
         else if (_tick < connection.EditNextCommit)
             ReplyEdit(connection, EditorReason.TooSoon, WaitSeconds(connection.EditNextCommit - _tick));
@@ -217,11 +228,12 @@ public sealed partial class ServerHost
 
         ref var info = ref _hulls.Info(connection.Hull.Index);
 
-        // A part ship's blocks are stand-ins for its parts: there is nothing in them to edit or to rebuild. With no
-        // edit open, no commit, repair, fill or container request can name the hull either.
-        if (_content.Designs[info.Design].Parts is not null)
+        // A ship of parts is edited as parts: what its edit may commit is asked where a design is announced and
+        // again where the hull is made. One that has lost a part or hull points cannot be rebuilt yet, and a
+        // damaged hull is never rebuilt as another design, so there is nothing an edit of it could do.
+        if (_content.Designs[info.Design].Parts is not null && NeedsRepair(connection.Hull.Index))
         {
-            RefuseEdit(connection, hull, EditorReason.PartShip, 0);
+            RefuseEdit(connection, hull, EditorReason.PartDamaged, 0);
             return;
         }
 
@@ -276,14 +288,19 @@ public sealed partial class ServerHost
             return;
         }
 
-        if (request.Total < 1 || request.Total > _content.BlockTransfers.MaxBytes)
+        // A design the catalogue holds is named by its hash and takes no buffer and no decode, whatever its size: it
+        // is found first. Only what is to be sent is held to a size.
+        var current = _hulls.Info(connection.EditHull.Index).Design;
+        var known = _catalogue.Find(hash, request.Total);
+
+        // A ship of parts has a limit of its own, which bounds its parts before a buffer is taken.
+        var most = _content.Designs[current].Parts is null ? _content.BlockTransfers.MaxBytes : _content.Editor.PartDesignBytes;
+        if (known < 0 && (request.Total < 1 || request.Total > most))
         {
             ReplyEdit(connection, EditorReason.TooLarge);
             return;
         }
 
-        var current = _hulls.Info(connection.EditHull.Index).Design;
-        var known = _catalogue.Find(hash, request.Total);
         if (known == current)
         {
             // The same design again is no edit; the hull keeps what it has. A repair is asked for by name.
@@ -364,12 +381,41 @@ public sealed partial class ServerHost
         }
 
         reader.ReadBytes(count).CopyTo(upload.Buffer.AsSpan(offset));
+        var before = upload.Received;
         upload.Received += count;
+
+        // Once a part design's name length is in, the announced size is held to the largest design of that name the
+        // catalogue admits: a short name leaves no room for records past the catalogue's part limit.
+        if (before <= PartDesigns.NameLengthAt && upload.Received > PartDesigns.NameLengthAt && PartDesigns.Claims(upload.Buffer.AsSpan(0, upload.Received))
+            && _content.Designs[_hulls.Info(connection.EditHull.Index).Design].Parts is not null
+            && upload.Total > PartDesigns.MaxBytes(_content.Parts, upload.Buffer[PartDesigns.NameLengthAt]))
+        {
+            FailUpload(connection, EditorReason.TooLarge);
+            return;
+        }
+
         if (upload.Received < upload.Total)
             return;
 
-        // The whole design is here. Hashing, decoding and every geometry check run off the tick, on a copy of
-        // nothing: the worker reads the buffer, which nobody else touches until its result has been taken.
+        // The whole design is here. The hull it is for may have gone since the commit was taken.
+        var invalid = EditInvalid(connection);
+        if (invalid != EditorReason.None)
+        {
+            EndEdit(connection, invalid);
+            return;
+        }
+
+        // What the bytes say they are is read before anything is decoded: a hull of blocks is never rebuilt as
+        // one of parts, nor one of parts as one of blocks, and neither decoder is run on the other's bytes.
+        var parts = _content.Designs[_hulls.Info(connection.EditHull.Index).Design].Parts is not null;
+        if (PartDesigns.Claims(upload.Buffer.AsSpan(0, upload.Total)) != parts)
+        {
+            FailUpload(connection, EditorReason.WrongKind);
+            return;
+        }
+
+        // Hashing, decoding and every geometry check run off the tick, on a copy of nothing: the worker reads the
+        // buffer, which nobody else touches until its result has been taken.
         var buffer = upload.Buffer;
         var total = upload.Total;
         var expected = upload.Hash;
@@ -382,7 +428,7 @@ public sealed partial class ServerHost
             try
             {
                 var bytes = buffer.AsSpan(0, total);
-                var design = DesignBytes.Decode(bytes, expected, content);
+                var design = DesignBytes.Decode(bytes, expected, content, parts);
                 return new EditChecked(design, bytes.ToArray(), expected.AsSpan().ToArray());
             }
             catch (Exception)
@@ -481,9 +527,10 @@ public sealed partial class ServerHost
     /// Whether the edited hull has lost a block or hull points, as <see cref="HullDesign.NeedsRepair"/> says. A
     /// shield that is down is not damage to the hull.
     /// </summary>
-    private bool NeedsRepair(Connection connection)
+    private bool NeedsRepair(Connection connection) => NeedsRepair(connection.EditHull.Index);
+
+    private bool NeedsRepair(int index)
     {
-        var index = connection.EditHull.Index;
         return _content.Designs[_hulls.Info(index).Design].NeedsRepair(_hulls.Revision(index), _hulls.State(index).Hull, _hulls.Info(index).Visual.Count);
     }
 
@@ -518,9 +565,10 @@ public sealed partial class ServerHost
             return;
         }
 
+        // A ship of parts holds no cargo yet: its racks are a later stage.
         Span<HoldContainer> planned = stackalloc HoldContainer[BlockStateStore.MaxContainers];
         var cargo = _hulls.BlockStates.Cargo(_hulls.Info(connection.EditHull.Index).BlockState);
-        if (!CargoTransfer.TryPlan(_content, _content.Designs[current], result.Design, cargo, planned, CargoScratch))
+        if (result.Design.Parts is null && !CargoTransfer.TryPlan(_content, _content.Designs[current], result.Design, cargo, planned, CargoScratch))
         {
             connection.EditPhase = EditorPhase.Open;
             ReplyEdit(connection, EditorReason.CargoFull);
@@ -637,10 +685,16 @@ public sealed partial class ServerHost
         var to = _content.Designs[design];
 
         // Asked again where the hull is made, so that no way to a replacement skips it: a hull of blocks is never
-        // rebuilt as one of parts, nor one of parts as anything. What follows reads both designs as grids of blocks.
-        if (from.Parts is not null || to.Parts is not null)
+        // rebuilt as one of parts, nor one of parts as one of blocks. Each kind is then replaced by its own rule.
+        if ((from.Parts is null) != (to.Parts is null))
         {
             EndEdit(connection, EditorReason.PartShip);
+            return;
+        }
+
+        if (from.Parts is not null)
+        {
+            ReplacePartHull(connection, design, old, oldInfo, oldState, from, to);
             return;
         }
 
@@ -699,6 +753,57 @@ public sealed partial class ServerHost
         CarryBays(old, next);
         _hulls.Destroy(old);
 
+        FinishReplace(connection, old, next, design);
+    }
+
+    /// <summary>
+    /// The replacement of a ship of parts by another tree of parts. The command part stays where it is in space
+    /// and the hull keeps its heading and its spin, so a part that was not touched does not move. The velocity a
+    /// part hull carries is that of its mass centre, which an edit moves: the new centre's is the old one's plus
+    /// what the spin gives the way between them, so the ship as a whole goes on as it went. Fuel is carried tank
+    /// to tank by part (<see cref="PartFuel"/>); the battery keeps its charge up to what the new parts store.
+    /// Nothing else is carried: a ship of parts has no cargo, ore, bays, lasers or shield yet.
+    /// </summary>
+    private void ReplacePartHull(Connection connection, byte design, HullHandle old, in HullInfo oldInfo, in HullState oldState, HullDesign from, HullDesign to)
+    {
+        // A saved world takes a larger design only while its save has room for the difference.
+        if (to.BlockCount > from.BlockCount && !HasRoom(0, to.BlockCount - from.BlockCount))
+        {
+            EndEdit(connection, EditorReason.HullLimit);
+            return;
+        }
+
+        // Read before the new hull is made: creating a hull can move the storage.
+        var centre = _hulls.Flight(old.Index).CenterOfMass;
+        var next = CreateHull(oldInfo.Owner, design, oldState.Position, fullTanks: false, oldInfo.Entity);
+        var dumped = PartFuel.Transfer(from, _hulls.BlockStates.Tanks(oldInfo.BlockState), to, _hulls.BlockStates.TankLevels(_hulls.Info(next.Index).BlockState));
+
+        // The figures of the parts and the fuel the hull has now, and the fuel's sum with them.
+        _field.RestoreFigures(next.Index);
+        ref var state = ref _hulls.State(next.Index);
+        ref var flight = ref _hulls.Flight(next.Index);
+        state.Orientation = oldState.Orientation;
+        state.AngularVelocity = oldState.AngularVelocity;
+        state.Velocity = oldState.Velocity + Vector3.Transform(Vector3.Cross(oldState.AngularVelocity, flight.CenterOfMass - centre), oldState.Orientation);
+        state.Heat = oldState.Heat;
+        state.BoostLocked = oldState.BoostLocked;
+        state.Energy = Math.Min(oldState.Energy, flight.EnergyStorage);
+
+        ref var info = ref _hulls.Info(next.Index);
+        info.Piloted = oldInfo.Piloted;
+        info.OrderId = connection.OrderId;
+        info.DamageTick = oldInfo.DamageTick;
+        info.EscapeDrone = oldInfo.EscapeDrone;
+        info.Cold = oldInfo.Cold;
+        _hulls.Destroy(old);
+        if (dumped.Nitrogen > 0 || dumped.Hydrazine > 0 || dumped.Bipropellant > 0)
+            Logs.Sim.Info($"{connection.Name} (player {connection.PlayerId}) dumped fuel no tank of the new parts had room for: nitrogen {dumped.Nitrogen:0.#} kg, hydrazine {dumped.Hydrazine:0.#} kg, bipropellant {dumped.Bipropellant:0.#} kg");
+        FinishReplace(connection, old, next, design);
+    }
+
+    /// <summary>The end of every replacement: the pilot is seated in the new hull and the edit is over.</summary>
+    private void FinishReplace(Connection connection, HullHandle old, HullHandle next, byte design)
+    {
         // Inputs that were queued were for the old hull.
         if (!connection.RemoteEdit)
         {
@@ -728,14 +833,21 @@ public sealed partial class ServerHost
 
     /// <summary>
     /// Whether a design may stand in for a hull's: the same name, class, block size and colour, and both built of
-    /// blocks. A design of parts is never what an edit makes and never what it starts from: its blocks are stand-ins
-    /// on a grid of their own, so nothing a replacement carries over (the shared grid, tanks, cargo, bins, bays)
-    /// means anything between the two. A commit may name any design the catalogue holds by its hash, the part
-    /// ships' included, and a player may give a ship any name, so the four figures alone do not keep them apart.
+    /// blocks or both built of parts. A design of parts is never what an edit makes of a ship of blocks, nor the
+    /// other way round: a part design's blocks are stand-ins on a grid of their own, so nothing a replacement
+    /// carries over (the shared grid, tanks, cargo, bins, bays) means anything between the two. A commit may name
+    /// any design the catalogue holds by its hash, the part ships' included, and a player may give a ship any name,
+    /// so the four figures alone do not keep them apart. The colour is compared bit for bit: -0 equals +0 as a
+    /// float, but it is other bytes and so another design.
     /// </summary>
     private static bool SameKind(HullDesign design, HullDesign current) =>
-        design.Parts is null && current.Parts is null
-        && design.Class == current.Class && design.BlockSize == current.BlockSize && design.Color == current.Color && design.Name == current.Name;
+        (design.Parts is null) == (current.Parts is null)
+        && design.Class == current.Class && design.BlockSize == current.BlockSize && SameBits(design.Color, current.Color) && design.Name == current.Name;
+
+    private static bool SameBits(System.Numerics.Vector3 a, System.Numerics.Vector3 b) =>
+        BitConverter.SingleToInt32Bits(a.X) == BitConverter.SingleToInt32Bits(b.X)
+        && BitConverter.SingleToInt32Bits(a.Y) == BitConverter.SingleToInt32Bits(b.Y)
+        && BitConverter.SingleToInt32Bits(a.Z) == BitConverter.SingleToInt32Bits(b.Z);
 
     private static ushort WaitSeconds(long ticks) => (ushort)Math.Clamp((ticks + TickLoop.SimulationHz - 1) / TickLoop.SimulationHz, 1, ushort.MaxValue);
 
@@ -753,7 +865,7 @@ public sealed partial class ServerHost
         ReleaseUpload(connection);
         connection.EditPhase = EditorPhase.Closed;
         ReplyEdit(connection, reason);
-        connection.CreatingShip = false;
+        connection.CreatingShip = connection.CreatingParts = false;
     }
 
     /// <summary>Ends an edit without a word, for a player who is leaving.</summary>
@@ -761,7 +873,7 @@ public sealed partial class ServerHost
     {
         ReleaseUpload(connection);
         connection.EditPhase = EditorPhase.Closed;
-        connection.CreatingShip = connection.RemoteEdit = false;
+        connection.CreatingShip = connection.CreatingParts = connection.RemoteEdit = false;
     }
 
     /// <summary>

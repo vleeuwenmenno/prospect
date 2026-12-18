@@ -112,6 +112,9 @@ internal sealed partial class PartWorkshop
     internal string? Feedback { get; private set; }
     internal uint FeedbackInk { get; private set; }
 
+    // What the session has to say about the edit the workshop is bound to: a refusal, in the bar like any other answer.
+    internal void Say(string message, uint ink = Theme.Bad) => Tell(message, ink);
+
     private void Tell(string? message, uint ink = Theme.Bad)
     {
         Feedback = message;
@@ -164,7 +167,7 @@ internal sealed partial class PartWorkshop
     {
         Result = Draft.Load(tree);
         if (!Fits(Result)) return false;
-        if (saved) Saved = tree;
+        if (saved && !Bound) Saved = tree;
         Select(-1);
         Camera.Frame = true;
         Dialog = default;
@@ -188,6 +191,54 @@ internal sealed partial class PartWorkshop
     {
         if (Dirty) Dialog = WorkshopDialog.Leave;
         else Shown = false;
+    }
+
+    // An edit of a ship of parts (ShipEditor.Building) shows through the workshop: its draft is the edited hull's
+    // tree, drawn where the hull is, and the bar gains the buttons that send it. The draft the player had in the
+    // free-standing workshop is set aside meanwhile and comes back when the edit is over.
+    internal bool Bound { get; private set; }
+
+    // With Bound: the edit is of a ship just asked for from the drone, whose first apply launches it.
+    internal bool Fresh { get; private set; }
+    private PartDraft? _aside;
+    private PartTree? _asideSaved;
+    private string _asideName = "";
+
+    internal void Bind(PartTree tree, string name, bool fresh)
+    {
+        if (!Bound)
+        {
+            _aside = Draft;
+            _asideSaved = Saved;
+            _asideName = Name.ToString();
+        }
+
+        LetGo();
+        Draft = new(tree);
+        Saved = tree;
+        Bound = true;
+        Fresh = fresh;
+        Tool = WorkshopTool.Move;
+        Hover = Loose = -1;
+        Result = default;
+        Feedback = null;
+        Rename(name);
+        Camera.Frame = true;
+    }
+
+    internal void Unbind()
+    {
+        if (!Bound) return;
+        Bound = Fresh = false;
+        LetGo();
+        Draft = _aside ?? new(Example);
+        Saved = _asideSaved ?? Example;
+        Rename(_asideName);
+        _aside = null;
+        _asideSaved = null;
+        Hover = Loose = -1;
+        Result = default;
+        Feedback = null;
     }
 
     internal void Reopen()
@@ -435,11 +486,13 @@ internal sealed partial class PartWorkshop
         return _marks.AsSpan(0, n);
     }
 
-    internal void Draw(ShipPartRenderer renderer, Double3 anchor, Double3 camera)
+    // The draft is drawn where the anchor is, turned as the turn says: the edited hull's own place and attitude when
+    // the workshop is bound to an edit, so the ship is built where it floats.
+    internal void Draw(ShipPartRenderer renderer, Double3 anchor, Quaternion turn, Double3 camera)
     {
         var tree = Draft.Tree;
         for (int i = 0; i < Draft.Count; i++) _batch[i] = ShipPartDraw.From(tree, i);
-        renderer.Draw(_batch.AsSpan(0, Draft.Count), anchor, Quaternion.Identity, camera, hovered: Hover, selection: Draft.Selection);
+        renderer.Draw(_batch.AsSpan(0, Draft.Count), anchor, turn, camera, hovered: Hover, selection: Draft.Selection);
         for (int i = 0; i < Draft.LooseCount; i++)
             for (int j = 0; j < Draft.LooseMembers(i); j++)
                 Branch(Draft.LooseParts(i, j), Draft.LoosePoses(i, j), true, false);
@@ -449,7 +502,7 @@ internal sealed partial class PartWorkshop
         void Branch(ReadOnlySpan<ResolvedPart> parts, ReadOnlySpan<PartPose> poses, bool loose, bool refused)
         {
             for (int i = 0; i < parts.Length; i++) _batch[i] = ShipPartDraw.From(parts[i], poses[i]);
-            renderer.Draw(_batch.AsSpan(0, parts.Length), anchor, Quaternion.Identity, camera, ghost: true, refused: refused, loose: loose ? Look.LooseTint : null);
+            renderer.Draw(_batch.AsSpan(0, parts.Length), anchor, turn, camera, ghost: true, refused: refused, loose: loose ? Look.LooseTint : null);
         }
     }
 }

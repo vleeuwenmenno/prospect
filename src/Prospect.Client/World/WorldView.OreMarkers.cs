@@ -41,7 +41,7 @@ internal sealed partial class WorldView
         OreBlockedOther = -1;
         HoverOreChunk = default;
         var items = _oreVisuals.Items;
-        if (items.IsEmpty || snapshot.Galaxy is null || Editor.Shown) return;
+        if (items.IsEmpty || snapshot.Galaxy is null || Editor.Shown || BuildingParts) return;
         var look = OreChunkLook.Current;
         var rules = snapshot.Content.Mining;
         // What the bins of the hull flown would do with a chunk, once for the whole set: the server's own room rule.

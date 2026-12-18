@@ -166,6 +166,22 @@ public sealed class GameContent
         return new GameContent(Galaxy.Under(SettingCatalog, clean), Blocks, SettingCatalog, clean, rules, designs, PodDesign, DroneDesign, StartingFleet, Social, Identity, BlockTransfers, Editor, Exploration, Cargo, SaveIdentity, Drones, WorkDroneDesign, RockEdits, Mining, Parts, PartShip);
     }
 
+    /// <summary>
+    /// The role a catalogue gives a ship built of parts ("pod", "drone", "work drone" or "starting fleet"), or null
+    /// when every role is a ship of blocks. What a role is asked (a new ship's template, the drone every owner has,
+    /// a bay's drone, a first fleet) is asked of blocks, so a saved world and a server's manifest that name a ship
+    /// of parts for one are both refused by this one rule.
+    /// </summary>
+    internal static string? PartRole(HullDesign[] designs, int pod, int drone, int workDrone, ReadOnlySpan<int> fleet)
+    {
+        if (designs[pod].Parts is not null) return "pod";
+        if (designs[drone].Parts is not null) return "drone";
+        if (designs[workDrone].Parts is not null) return "work drone";
+        foreach (var design in fleet)
+            if (designs[design].Parts is not null) return "starting fleet";
+        return null;
+    }
+
     internal GameContent WithCatalogue(HullDesign[] designs, int pod, int drone, int[] fleet, int workDrone) =>
         new(Galaxy, Blocks, SettingCatalog, Settings, Rules, (HullDesign[])designs.Clone(), pod, drone,
             (int[])fleet.Clone(), Social, Identity, BlockTransfers, Editor, Exploration, Cargo, SaveIdentity, Drones, workDrone, RockEdits, Mining, Parts, PartShip);
@@ -310,6 +326,16 @@ public sealed class GameContent
 
         // Not shared either: only the server applies the editor's limits, and it tells a client what it decided.
         var editor = EditorRules.Load(Path.Combine(directory, "net", "editor.json"), transfers);
+
+        // The part a new ship of parts starts as must be a ship on its own, and small enough to be sent under the
+        // editor's own limit with the longest name a ship may have: found here, not when the first player asks. The
+        // limit is never more than the largest design the catalogue admits, so it bounds the parts an upload carries.
+        if (!PartDesigns.TryLone(parts, editor.NewPartShipRoot, editor.NewPartShipSize, out var lone, out var loneError))
+            throw new InvalidDataException($"net/editor.json: newPartShipRoot is no ship on its own: {loneError}");
+        if (PartDesigns.Length(new string('x', 255), lone!.Parts.Length) > editor.PartDesignBytes)
+            throw new InvalidDataException("net/editor.json: partDesignBytes is less than a new ship of parts takes.");
+        if (editor.PartDesignBytes > PartDesigns.MaxBytes(parts))
+            throw new InvalidDataException($"net/editor.json: partDesignBytes is more than the largest design the part catalogue admits ({PartDesigns.MaxBytes(parts)}).");
 
         foreach (var design in designs)
             if ((long)BlockSet.WordCount(design.BlockCount) * sizeof(ulong) > transfers.MaxBytes)

@@ -28,6 +28,7 @@ internal readonly record struct EditorLayout(HudRect Parts, HudRect Details, Hud
     private static readonly float[] EditWidths = [72f, 72f, 84f, 116f];
     private static readonly float[] DesignWidths = [78f, 78f];
     private static readonly float[] WorkshopWidths = [78f, 78f, 72f, 72f, 84f];
+    private static readonly float[] BuildWidths = [78f, 78f, 72f, 72f, 84f, 96f, 104f];
 
     /// <summary>The bar's buttons, in design pixels: Undo, Redo, Cancel and Apply, with the gaps between them.</summary>
     public static ReadOnlySpan<float> ButtonWidths => EditWidths;
@@ -37,6 +38,12 @@ internal readonly record struct EditorLayout(HudRect Parts, HudRect Details, Hud
 
     /// <summary>The workshop bar's buttons, in design pixels: Save..., Load..., Undo, Redo and Leave.</summary>
     public static ReadOnlySpan<float> WorkshopButtonWidths => WorkshopWidths;
+
+    /// <summary>
+    /// The workshop bar's buttons while it shows the edit of a ship in the world, in design pixels: the five above,
+    /// the last of them Cancel, then Fill tanks (debug, local games) and Launch or Apply.
+    /// </summary>
+    public static ReadOnlySpan<float> BuildButtonWidths => BuildWidths;
     public const float ButtonGap = 8f;
     public const float ButtonHeight = 34f;
     public const float Pad = 12f;
@@ -109,11 +116,12 @@ internal readonly record struct EditorLayout(HudRect Parts, HudRect Details, Hud
         ButtonsWidth(scale) + DesignButtonsWidth(scale) + MathF.Round(200f * scale) <= barWidth;
 
     /// <summary>The width the workshop bar's five buttons take with the gaps between them, at an interface scale.</summary>
-    public static float WorkshopButtonsWidth(float scale)
+    public static float WorkshopButtonsWidth(float scale, bool build = false)
     {
+        var widths = build ? BuildWidths : WorkshopWidths;
         var width = 0f;
-        for (var i = 0; i < WorkshopWidths.Length; i++)
-            width += MathF.Round(WorkshopWidths[i] * scale) + (i > 0 ? MathF.Round(ButtonGap * scale) : 0f);
+        for (var i = 0; i < widths.Length; i++)
+            width += MathF.Round(widths[i] * scale) + (i > 0 ? MathF.Round(ButtonGap * scale) : 0f);
         return width;
     }
 }

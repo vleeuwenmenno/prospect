@@ -673,15 +673,18 @@ public sealed class HullDesign
 
     /// <summary>
     /// A part ship as a design a hull can be made of: the tree's hidden boxes as its solids, a stand-in block a part
-    /// for the block state, and its figures from the parts. Refused when the tree has more parts, tanks or nozzles
-    /// than a part ship in play may, or its catalogue names no hit points. It need not fly, like any design.
+    /// for the block state, and its figures from the parts. Refused by <see cref="PartAdmission.Check"/> when the
+    /// tree has more parts, tanks or nozzles than a part ship in play may or parts that lie inside each other, and
+    /// when its catalogue names no hit points. It need not fly, like any design. This is the one place a part
+    /// design is made, so nothing a file, a catalogue, a saved world or a player hands in gets past that check.
     /// </summary>
     internal static HullDesign OfParts(string name, HullClass kind, Vector3 color, PartTree tree, FlightRules rules, DesignLimits limits, string source = "part ship")
     {
+        if (PartAdmission.Check(tree, out var problem, out var solids) != PartRefusal.None) throw new InvalidDataException($"{source}: {problem}");
         PartDrives drives;
         try { drives = new PartDrives(tree); }
         catch (ArgumentException error) { throw new InvalidDataException($"{source}: {error.Message}", error); }
-        return new HullDesign(PartHull.Carrier(name, kind, color, tree, drives, limits, source), rules, tree, drives);
+        return new HullDesign(PartHull.Carrier(name, kind, color, tree, drives, limits, source), rules, tree, drives, solids);
     }
 
     internal FlightRules CollisionRules => _rules;
@@ -689,7 +692,7 @@ public sealed class HullDesign
     private readonly ulong[] _fullSet;
     private readonly ulong[] _coreSet;
 
-    private HullDesign(BoxDesign boxes, FlightRules rules, PartTree? parts = null, PartDrives? drives = null)
+    private HullDesign(BoxDesign boxes, FlightRules rules, PartTree? parts = null, PartDrives? drives = null, BoxCollision? solids = null)
     {
         _boxes = boxes;
         var blocks = boxes.Blocks;
@@ -825,7 +828,8 @@ public sealed class HullDesign
             Parts = parts;
             Drives = drives!;
             PartSums = new PartMassSums(parts);
-            Collision = new BoxCollision(HullCollider.Expand(parts), oriented: true);
+            // Admission built the tree of the same solids already.
+            Collision = solids ?? new BoxCollision(HullCollider.Expand(parts), oriented: true);
             PartHull.Bounds(Collision.Boxes, BlockOffsets, BlockHalfExtents);
             var low = new Vector3(float.PositiveInfinity);
             var high = new Vector3(float.NegativeInfinity);
