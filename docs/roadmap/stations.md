@@ -18,6 +18,7 @@ Agreed 2026-12-18.
 - **Close only.** The beam has a short range. Nothing is built from far away.
 - **A half-built part can be hit.** It has hit points and takes damage, so nothing is indestructible while it is built.
 - **Anyone may project.** Any player's beam may build or repair what is planned.
+- **Stations can be attacked and destroyed.**
 - **Only the owner plans.** Placing and changing parts is for the owner, and for party members given permission
   by a permission system that does not exist yet.
 
@@ -56,5 +57,15 @@ Editor for big builds:
 1. The beam's range, whether it needs line of sight, and how fast it builds.
 2. How many hit points a half-built part has, and whether it collides.
 3. Whose materials a stranger's beam uses, and whether materials in a half-built part can be taken.
-4. Can a station be moved, attacked or destroyed?
+4. Can a station be moved?
 5. Is a station a map marker and a jump target?
+
+## Open: getting back what was destroyed
+
+The owner wants a way back for stations and ships: without one the game is very hardcore. Not decided. Ideas:
+
+- **The blueprint survives.** A destroyed ship or station leaves its plan as holograms. Rebuilding costs materials
+  and projector time, not design work.
+- **Wreckage keeps value.** Part of the materials can be salvaged from the wreck and go into the rebuild.
+- **Insurance.** A station or shipyard rebuilds an insured ship for a share of its cost.
+- **A world setting** for how much is lost: nothing, some, all.
