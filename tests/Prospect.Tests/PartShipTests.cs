@@ -373,6 +373,61 @@ public sealed class PartShipTests(ITestOutputHelper output)
         output.WriteLine($"{turned} of {Ticks} ticks turned the hull; every attitude went through a record unchanged");
     }
 
+    [Fact]
+    public void AFieldOfPartShipsReadsTheirFiguresOnlyWhenWhatTheyAreMadeOfChanges()
+    {
+        // 254 of the example ship 5 km apart, so nothing runs into anything: first at rest, then all burning. A ship
+        // at rest has the figures it had, and is never worked out again; a burning one empties its tanks a little each
+        // tick, and is worked out once a tick, though its figures are read before and after its step. Each phase
+        // prints its time a tick and a hash of every state, figure and tank: the hashes are those of the field that
+        // worked every read out (86E84FF9FB44CB0D at rest, 19CE6C4A0DDD8E07 burning).
+        const int Ships = 254, Ticks = 300;
+        using var hulls = new HullStore(Ships);
+        var field = new HullField(hulls, Fitted.Designs);
+        var number = (byte)(Fitted.Designs.Length - 1);
+        for (var i = 0; i < Ships; i++)
+            hulls.Create((uint)(i + 1), number, Ship, new Double3(i % 16 * 5000.0, i / 16 * 5000.0, 0));
+
+        var idle = new FlightInput { Dampeners = true };
+        var burn = new FlightInput { Forward = 127, Yaw = 40, Dampeners = true };
+        Run(idle, 30);
+        var worked = field.FiguresWorked;
+        var (restMicros, restHash) = Run(idle, Ticks);
+        var restWorked = field.FiguresWorked - worked;
+        worked = field.FiguresWorked;
+        var (burnMicros, burnHash) = Run(burn, Ticks);
+        var burnWorked = field.FiguresWorked - worked;
+        output.WriteLine($"FIGURES {Ships} ships: at rest {restMicros:F1} us a tick ({restHash}, {restWorked} worked out), " +
+            $"burning {burnMicros:F1} us a tick ({burnHash}, {burnWorked} worked out)");
+        Assert.Equal("86E84FF9FB44CB0D", restHash);
+        Assert.Equal("19CE6C4A0DDD8E07", burnHash);
+        Assert.Equal(0, restWorked);
+        Assert.Equal(Ships * Ticks, burnWorked);
+
+        (double Micros, string Hash) Run(in FlightInput input, int ticks)
+        {
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            for (var tick = 0; tick < ticks; tick++)
+            {
+                field.BeginRound();
+                for (var i = 0; i < Ships; i++)
+                    field.Step(i, input);
+            }
+
+            var micros = clock.Elapsed.TotalMicroseconds / ticks;
+            var options = new System.Text.Json.JsonSerializerOptions { IncludeFields = true, NumberHandling = System.Text.Json.Serialization.JsonNumberHandling.AllowNamedFloatingPointLiterals };
+            using var sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            for (var i = 0; i < Ships; i++)
+            {
+                sha.AppendData(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(hulls.State(i), options));
+                sha.AppendData(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(hulls.Flight(i), options));
+                sha.AppendData(System.Runtime.InteropServices.MemoryMarshal.AsBytes(hulls.BlockStates.TankLevels(hulls.Info(i).BlockState)));
+            }
+
+            return (micros, Convert.ToHexString(sha.GetHashAndReset())[..16]);
+        }
+    }
+
     /// <summary>A hull of the example ship in a field of its own, as the server and a predicting client hold one.</summary>
     private sealed class Flown : IDisposable
     {

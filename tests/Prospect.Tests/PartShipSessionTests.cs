@@ -755,4 +755,102 @@ public sealed class PartShipSessionTests(ITestOutputHelper output)
         Assert.Equal(0, probe.Bytes);
         Assert.True(rig.State.Velocity.Length() > 20f, "the ship was flying all the while");
     }
+
+    [Fact]
+    public void TwoClientsTakeTheTanksOfManyBurningPartShipsWithoutTakingMemory()
+    {
+        // Forty-eight ships of parts near both players, each under an order whose goal swaps every 40 ticks, so they
+        // burn all the while and every snapshot of the remote hulls has a tank section for both clients to read. A
+        // ship of parts sees only its proximity radius, 250 m, which is raised here so both players see all of them.
+        using var files = new ContentCopy();
+        files.Replace("rules/exploration.json", "\"proximityRadius\": 250", "\"proximityRadius\": 4000");
+        using var rig = new PartShipRig(clients: 2, content: files.Load());
+        const int Ships = 48;
+        var design = rig.Info.Design;
+        var ids = new uint[Ships];
+        var goals = new Double3[Ships];
+        for (var i = 0; i < Ships; i++)
+        {
+            var at = rig.State.Position + new Double3(i % 8 * 90.0 - 315.0, i / 8 * 90.0 + 800.0, 600.0);
+            var handle = rig.Hulls.Create((uint)(1000 + i), design, rig.Design, at);
+            ids[i] = handle.Packed;
+            goals[i] = at;
+        }
+
+        Swap(0);
+        for (var n = 0; n < 240; n++) Step(n);
+        var before = ToldTotals(0);
+        var beforeSecond = ToldTotals(1);
+        var serverBefore = ServerTotals();
+
+        var probe = new AllocationProbe();
+        for (var n = 0; n < 600; n++)
+            while (probe.Measuring()) Step(n);
+        Assert.Equal(0, probe.Bytes);
+
+        // Every ship burned on the server, and each client was told what its tanks hold while the memory was measured.
+        var after = ToldTotals(0);
+        var afterSecond = ToldTotals(1);
+        var serverAfter = ServerTotals();
+        for (var i = 0; i < Ships; i++)
+        {
+            Assert.True(serverAfter[i] < serverBefore[i], $"ship {i} burned nothing");
+            Assert.True(after[i] < before[i], $"the first client was not told ship {i}'s tanks: {before[i]} then {after[i]}");
+            Assert.True(afterSecond[i] < beforeSecond[i], $"the second client was not told ship {i}'s tanks: {beforeSecond[i]} then {afterSecond[i]}");
+        }
+
+        output.WriteLine($"{Ships} ships burned {serverBefore.Sum() - serverAfter.Sum():F0} kg in 600 ticks; both clients told every ship's tanks");
+
+        void Step(int n)
+        {
+            if (n % 40 == 0) Swap(n / 40);
+            rig.Step();
+        }
+
+        // Each ship's goal 1.5 km ahead of its start or 1.5 km behind it.
+        void Swap(int turn)
+        {
+            for (var i = 0; i < Ships; i++)
+            {
+                ref var info = ref rig.Hulls.Info((int)(ids[i] & 0xFFFF));
+                info.Order = new HullOrder { Kind = OrderKind.MoveTo, Target = goals[i] + new Double3(0, 0, turn % 2 == 0 ? 1500.0 : -1500.0) };
+            }
+        }
+
+        double[] ServerTotals()
+        {
+            var totals = new double[Ships];
+            for (var i = 0; i < Ships; i++)
+            {
+                foreach (var kilograms in rig.Hulls.BlockStates.Tanks(rig.Hulls.Info((int)(ids[i] & 0xFFFF)).BlockState))
+                    totals[i] += kilograms;
+            }
+
+            return totals;
+        }
+
+        // What a client's copy of each ship holds, as its world keeps it.
+        double[] ToldTotals(int client)
+        {
+            const BindingFlags Hidden = BindingFlags.Instance | BindingFlags.NonPublic;
+            var world = (ClientWorld)typeof(ClientSession).GetField("_world", Hidden)!.GetValue(rig.Clients[client])!;
+            var blocks = (BlockStateStore)typeof(ClientWorld).GetField("_blocks", Hidden)!.GetValue(world)!;
+            var remotes = (Array)typeof(ClientWorld).GetField("_remotes", Hidden)!.GetValue(world)!;
+            var totals = new double[Ships];
+            Array.Fill(totals, double.NaN);
+            foreach (var remote in remotes)
+            {
+                var type = remote!.GetType();
+                if (!(bool)type.GetField("Used")!.GetValue(remote)!) continue;
+                var at = Array.IndexOf(ids, (uint)type.GetField("Id")!.GetValue(remote)!);
+                if (at < 0) continue;
+                totals[at] = 0;
+                foreach (var kilograms in blocks.Tanks((BlockStateHandle)type.GetField("Blocks")!.GetValue(remote)!))
+                    totals[at] += kilograms;
+            }
+
+            Assert.All(totals, total => Assert.False(double.IsNaN(total), "a client does not know every ship"));
+            return totals;
+        }
+    }
 }

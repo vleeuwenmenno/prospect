@@ -1730,6 +1730,10 @@ A ship built of parts is a real hull in a session and in a saved world. The plan
     ticks they are those of the parts and tanks it has now, never what the tick started from. A hull that strikes it
     first, a client told its tanks and a world loaded from a save all read these. Any new place a part hull is
     stepped must end the same way, or a loaded world parts from the one that was never saved.
+  - Both reads stay; neither may be dropped (the wreck tests and the save's side-by-side test fail). The work is
+    not repeated: `ReadFigures` keeps each slot's figures with the design, wreck flag, alive bits and tank
+    kilograms they came from, and copies them where all four are the same to the bit (`FiguresWorked` counts the
+    rest). A ship at rest is worked out no more, a burning one once a tick (`PartShipTests`, 254 ships).
   - An attitude goes through `PartHull.Settle` before and after the step. `HullRecord.TryRead` normalises every
     attitude and normalising is not idempotent: without it server and client parted by 0.0004 rad/s where a spin came
     to rest. Any new float a part step starts from must be a fixed point of what the wire does to it.
