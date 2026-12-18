@@ -198,6 +198,68 @@ public sealed class PartShipSessionTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void TwoPlayersPartShipsStrikeEachOtherAndBothFlyOnAgreed()
+    {
+        using var rig = new PartShipRig(clients: 2);
+        var otherId = rig.View(1).Id;
+        var other = (int)(otherId & 0xFFFF);
+        Assert.NotNull(rig.Field.Designs[rig.Hulls.Info(other).Design].Parts);
+
+        // The second player's ship is set at rest alongside the first's, a few metres of space between their sides,
+        // and the first is thrown at it and thrusts that way: hidden boxes against hidden boxes.
+        var right = Vector3.Transform(Vector3.UnitX, rig.State.Orientation);
+        rig.Hulls.State(other).Orientation = rig.State.Orientation;
+        rig.Hulls.State(other).Position = rig.State.Position + right * 12f;
+        rig.Hulls.State(other).Velocity = Vector3.Zero;
+        rig.Hulls.State(other).AngularVelocity = Vector3.Zero;
+        rig.State.Velocity = right * 5f;
+        rig.Step(6);
+        rig.Reset();
+        var points = rig.State.Hull + rig.Hulls.State(other).Hull;
+        var placed = rig.Hulls.State(other).Position;
+        var pushed = 0f;
+        for (var n = 0; n < 420 && (rig.Contacts == 0 || n < 30); n++)
+        {
+            rig.Fly(new PlayerControls { Strafe = 1 }, 1);
+            pushed = Math.Max(pushed, Vector3.Dot(rig.Hulls.State(other).Velocity, right));
+        }
+
+        Assert.True(rig.Contacts > 0, "the two part ships touched");
+        for (var n = 0; n < 30; n++)
+        {
+            rig.Fly(new PlayerControls { Strafe = 1 }, 1);
+            pushed = Math.Max(pushed, Vector3.Dot(rig.Hulls.State(other).Velocity, right));
+        }
+
+        Assert.True(pushed > 0.2f, $"the other ship was pushed away at {pushed:0.00} m/s");
+        Assert.True((rig.Hulls.State(other).Position - placed).Length > 0.05, "and moved from where it lay");
+        Assert.True(Vector3.Dot(rig.State.Velocity, right) < 5f, "and the first gave up speed for it");
+        Assert.True(rig.Hulls.IsAliveAt(rig.Slot) && rig.Hulls.IsAliveAt(other));
+        var lost = points - rig.State.Hull - rig.Hulls.State(other).Hull;
+        output.WriteLine($"part ship on part ship: {rig.Contacts} contact ticks, pushed to {pushed:0.00} m/s, {lost:0.0} hit points lost between them; {rig.Figures}");
+
+        // Apart again and at rest, each client has both ships where the server has them, and flies on uncorrected.
+        rig.Fly(new PlayerControls { Strafe = -1 }, 240);
+        rig.Fly(default, 600);
+        for (var client = 0; client < 2; client++)
+        {
+            foreach (var id in new[] { rig.Own, otherId })
+            {
+                var seen = rig.Seen(id, client);
+                Assert.NotNull(seen);
+                var off = (seen.Value.Position - rig.Hulls.State((int)(id & 0xFFFF)).Position).Length;
+                Assert.True(off < 0.5, $"client {client} shows hull {id & 0xFFFF} {off:0.00} m from where the server has it");
+                Assert.Equal(rig.Hulls.State((int)(id & 0xFFFF)).Hull, seen.Value.Hull);
+            }
+        }
+
+        rig.Reset();
+        rig.Fly(new PlayerControls { Forward = 1, Roll = 1 }, 240);
+        rig.Fly(default, 240);
+        rig.AssertNeverCorrected("after two part ships struck");
+    }
+
+    [Fact]
     public void APartThatIsLostIsGoneAloneAndAHullWithNoPartLeftIsGone()
     {
         using var rig = new PartShipRig();
@@ -292,6 +354,115 @@ public sealed class PartShipSessionTests(ITestOutputHelper output)
         Assert.True(seen.Value.Thrust.Burning(FuelKind.Bipropellant), "and that its engine fires");
         rig.AssertNeverCorrected("with another player in the game");
         output.WriteLine($"second client: saw {gone:0} m of flight, {off:0.00} m from the server's place at {rig.State.Velocity.Length():0} m/s; {rig.Figures}");
+    }
+
+    [Fact]
+    public void APilotStepsOutIntoTheDroneOrdersThePartShipAboutAndStepsBackIn()
+    {
+        using var rig = new PartShipRig();
+        rig.Fly(new PlayerControls { Forward = 1 }, 120);
+        var underWay = rig.State.Velocity.Length();
+        Assert.True(underWay > 10, $"the ship was under way at {underWay:0.0} m/s");
+
+        // Out into the drone: the ship is still the player's, flown by nobody, and its dampeners bring it to rest.
+        rig.Clients[0].Input.RequestControl(0);
+        for (var n = 0; n < 200 && !rig.Snap().OwnIsDrone; n++) rig.Step();
+        Assert.True(rig.Snap().OwnIsDrone, "the client flies the drone");
+        Assert.True(rig.Hulls.IsAliveAt(rig.Slot), "the ship is still there");
+        Assert.False(rig.Info.Piloted);
+        rig.Step(1200);
+        var resting = rig.State.Velocity.Length();
+        Assert.True(resting < 0.05f, $"left alone the ship came to rest: {resting:0.000} m/s");
+        var seen = rig.Seen(rig.Own);
+        Assert.NotNull(seen);
+        var off = (seen.Value.Position - rig.State.Position).Length;
+        Assert.True(off < 0.5, $"from the drone the client shows the ship {off:0.00} m from where the server has it");
+
+        // An order from the drone: the autopilot every hull has flies the ship there on its own jets and stops it.
+        var from = rig.State.Position;
+        var target = from + Vector3.Transform(new Vector3(40, 30, -400), rig.State.Orientation);
+        rig.Clients[0].Input.IssueFleetOrder(rig.Own, new HullOrder { Kind = OrderKind.MoveTo, Target = target });
+        rig.Step(30);
+        Assert.Equal(OrderKind.MoveTo, rig.Info.Order.Kind);
+        var ticks = 30;
+        for (; ticks < 9000 && rig.Info.Order.Kind == OrderKind.MoveTo; ticks++) rig.Step();
+        var left = (rig.State.Position - target).Length;
+        Assert.True(rig.Info.Order.Kind == OrderKind.None, $"the order was never done: {left:0.0} m left at {rig.State.Velocity.Length():0.00} m/s");
+        Assert.True(left < 25, $"the ship arrived {left:0.0} m from where it was sent");
+        rig.Step(600);
+        Assert.True(rig.State.Velocity.Length() < 0.5f, $"and stopped there: {rig.State.Velocity.Length():0.00} m/s");
+        seen = rig.Seen(rig.Own);
+        Assert.NotNull(seen);
+        off = (seen.Value.Position - rig.State.Position).Length;
+        Assert.True(off < 0.5, $"after the order the client shows the ship {off:0.00} m from where the server has it");
+
+        // Back in: the drone lies in the ship's sector, so the server hands the ship over, and prediction agrees again.
+        rig.Clients[0].Input.RequestControl(rig.Own);
+        for (var n = 0; n < 200 && (rig.Snap().OwnIsDrone || rig.Snap().OwnHull < 0 || rig.View().Id != rig.Own); n++) rig.Step();
+        Assert.Equal(rig.Own, rig.View().Id);
+        Assert.True(rig.Info.Piloted);
+        rig.Step(30);
+        rig.Reset();
+        rig.Fly(new PlayerControls { Forward = 1, Align = true, Aim = rig.Aim(0.5f, 0.2f) }, 300);
+        rig.Fly(new PlayerControls { Strafe = -1, Vertical = 1 }, 300);
+        rig.Fly(default, 300);
+        rig.AssertNeverCorrected("back in the ship");
+        output.WriteLine($"drone and back: at rest {resting:0.000} m/s; the order took {ticks} ticks and ended {left:0.0} m off; {rig.Figures}");
+    }
+
+    [Fact]
+    public void EveryRoleAPartShipLacksIsAskedForAndNothingComesOfIt()
+    {
+        using var rig = new PartShipRig();
+        var input = rig.Clients[0].Input;
+        var sector = PartShipRig.Shipped.Galaxy.SectorOf(rig.State.Position);
+        var rock = new RockRef(sector, 0);
+        var hull = rig.Own;
+        var parts = BlockSet.Count(rig.Hulls.Blocks(rig.Slot));
+        var points = rig.State.Hull;
+        rig.Clients[0].Input.Submit(new PlayerControls { Forward = 1 });
+
+        // Each is a key or a button a player in a part ship still has. The ship has no drive, sensor block, scanner,
+        // rack, laser, bay or edit to answer with, so the server must refuse each and fly on as if nothing was asked.
+        Action[] asks =
+        [
+            () => input.IssueOrder(new HullOrder { Kind = OrderKind.Jump, Target = rig.State.Position + new Double3(0, 0, -60_000) }),
+            () => input.PlotJump(hull, rig.State.Position + new Double3(0, 0, -60_000)),
+            () => input.RequestScan(),
+            () => input.CancelScan(),
+            () => input.StartGasScan(sector),
+            () => input.StartAsteroidScan(rock),
+            () => input.PulseAsteroidLocator(),
+            () => input.JettisonCargo(hull, 0, 0, rig.Tick, JettisonMode.Abandon),
+            () => input.AimLasers(hull, 0b10, Vector3.Zero, -Vector3.UnitZ),
+            () => input.SetActionGroup(hull, 0, 1),
+            () => input.LaunchDrones(hull, 2),
+            () => input.RecallDrones(hull),
+            () => input.FetchContainer(hull, 1),
+            () => input.RequestDroneScan(hull, rock),
+            () => input.StartDroneScan(hull),
+            () => input.CancelDroneScan(hull),
+            () => input.SetDroneSettings(hull, true, true),
+            () => input.RepairEdit(1),
+            () => input.FillTanks(1, [0]),
+            () => input.AddContainer(1, 0, 1, -1),
+            () => input.JettisonContainer(1, hull, 0, 0, rig.Tick),
+        ];
+        foreach (var ask in asks)
+        {
+            ask();
+            rig.Step(20);
+            Assert.True(rig.Hulls.IsAliveAt(rig.Slot));
+            Assert.Equal(JumpPhase.None, rig.State.Jump);
+            Assert.Equal(OrderKind.None, rig.Info.Order.Kind);
+        }
+
+        Assert.Equal(parts, BlockSet.Count(rig.Hulls.Blocks(rig.Slot)));
+        Assert.Equal(points, rig.State.Hull);
+        Assert.True(rig.State.Velocity.Length() > 20, $"the ship flew on: {rig.State.Velocity.Length():0.0} m/s");
+        Assert.Equal(rig.Own, rig.View().Id);
+        rig.AssertNeverCorrected("with every role asked for");
+        output.WriteLine($"{asks.Length} requests refused; {rig.Figures}");
     }
 
     [Fact]
