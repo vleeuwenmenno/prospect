@@ -13,6 +13,7 @@ or that local game opened to other players. There is one simulation and one code
 
 **Part workshop** is available from the menu in a private local game.
 Build a part tree in place, or start from an S or M cockpit under Load.
+Part cards show a preview picture of each part, and resting the pointer on a card opens a hover panel beside the list with a larger view and its figures.
 Save and load designs in the config folder under `designs/parts`. Only the attached ship is saved.
 Part ships cannot fly yet. The workshop leaves your flying ship alone.
 

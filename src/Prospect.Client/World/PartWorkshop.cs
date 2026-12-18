@@ -16,6 +16,7 @@ internal sealed partial class PartWorkshop
 {
     internal readonly PartCatalog Catalog = PartShowcase.LoadCatalog();
     internal readonly WorkshopLook Look;
+    internal readonly Screens.WorkshopPartSpec[] Specs;
     internal readonly WorkshopCamera Camera;
     internal PartDraft Draft;
     internal readonly PartTree Example;
@@ -58,6 +59,7 @@ internal sealed partial class PartWorkshop
     internal PartWorkshop()
     {
         Look = WorkshopLook.Load(Catalog);
+        Specs = Screens.WorkshopPartSpec.BuildAll(Catalog, Look);
         if (!PartBytes.TryJson(Catalog, File.ReadAllBytes(AppPaths.Content("parts", "prospector.json")), out var tree, out var error))
             throw new InvalidDataException(error);
         Example = Saved = tree!;
@@ -192,6 +194,7 @@ internal sealed partial class PartWorkshop
     {
         LetGo();
         Dialog = default;
+        ScriptedHoverPart = null;
         QuitNow = _closing = false;
         Shown = true;
     }

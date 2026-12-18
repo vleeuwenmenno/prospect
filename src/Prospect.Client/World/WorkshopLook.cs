@@ -3,11 +3,64 @@ using System.Numerics;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Prospect.Client.Render;
 using Prospect.Client.Screens;
 using Prospect.Engine.IO;
 using Prospect.Game.World;
 
 namespace Prospect.Client.World;
+
+/// <summary>
+/// Tuning figures for the part workshop's rasterised card thumbnails, atlas layout and hover info panel, read from
+/// the <c>preview</c> block of <c>content/visuals/part_editor.json</c>.
+/// </summary>
+internal sealed record WorkshopPreviewLook(
+    float CardPixels,
+    int CardAtlasPixels,
+    float HoverPixels,
+    int HoverAtlasPixels,
+    int MaxAtlasPixels,
+    int CellPadding,
+    int Supersample,
+    float Yaw,
+    float Pitch,
+    float Fov,
+    float Margin,
+    float LightYaw,
+    float LightPitch,
+    float KeyLight,
+    float FillLight,
+    float RimLight,
+    float HoverDelaySeconds,
+    float HoverPanelWidth,
+    float HoverGap)
+{
+    /// <summary>True when every preview, atlas and hover figure is finite and within sensible bounds.</summary>
+    internal bool Valid()
+    {
+        static bool Within(float v, float low, float high) => float.IsFinite(v) && v >= low && v <= high;
+        return Within(CardPixels, 24f, 96f)
+            && CardAtlasPixels is >= 32 and <= 256
+            && Within(HoverPixels, 64f, 240f)
+            && HoverAtlasPixels is >= 64 and <= 512
+            && CardAtlasPixels <= HoverAtlasPixels
+            && MaxAtlasPixels is >= 256 and <= 8192
+            && CellPadding is >= 0 and <= 8
+            && Supersample is >= 1 and <= 4
+            && Within(Yaw, -360f, 360f)
+            && Within(Pitch, -89f, 89f)
+            && Within(Fov, 0f, 60f)
+            && Within(Margin, 0.02f, 0.35f)
+            && Within(LightYaw, -180f, 180f)
+            && Within(LightPitch, -89f, 89f)
+            && Within(KeyLight, 0.1f, 5f)
+            && Within(FillLight, 0f, 2f)
+            && Within(RimLight, 0f, 2f)
+            && Within(HoverDelaySeconds, 0.05f, 2f)
+            && Within(HoverPanelWidth, 180f, 480f)
+            && Within(HoverGap, 2f, 32f);
+    }
+}
 
 internal sealed record WorkshopCard(string Title, string? Figure = null, string? Unit = null, string? Description = null, string? Color = null)
 {
@@ -33,7 +86,7 @@ internal sealed record WorkshopLook(float Yaw, float Pitch, float Orbit, float Z
     float SnapPixels, float DragPixels, float RingPixels, float HandlePixels, int Turn, int Fine, float StepPixels, int SlideMm,
     float CardHeight, float SwatchPixels, float SizeChipWidth, float SizeChipHeight, float ControlButtonHeight,
     float DialogWidth, float LoadDialogHeight, float SmallDialogHeight,
-    float MarkScale, float[] LooseTint, float FeedbackSeconds, WorkshopGroup[] Groups, Dictionary<string, WorkshopCard> Cards)
+    float MarkScale, float[] LooseTint, float FeedbackSeconds, WorkshopPreviewLook Preview, WorkshopGroup[] Groups, Dictionary<string, WorkshopCard> Cards)
 {
     internal static WorkshopLook Load(PartCatalog catalog)
     {
@@ -51,6 +104,7 @@ internal sealed record WorkshopLook(float Yaw, float Pitch, float Orbit, float Z
 
     internal bool Covers(PartCatalog catalog)
     {
+        if (Preview is null || !PartPreviewAtlas.TryPlan(catalog.Parts.Length, Preview, out _)) return false;
         foreach (var p in catalog.Parts)
             if (!Cards.TryGetValue(p.Id, out var card) || card.Figure != null && !p.Figures.ContainsKey(card.Figure)) return false;
         return true;
@@ -58,7 +112,7 @@ internal sealed record WorkshopLook(float Yaw, float Pitch, float Orbit, float Z
 
     internal bool Valid()
     {
-        if (Cards == null || FeedbackSeconds is not (>= .5f and <= 10)) return false;
+        if (Cards == null || Preview == null || !Preview.Valid() || FeedbackSeconds is not (>= .5f and <= 10)) return false;
         foreach (var card in Cards.Values)
         {
             if (card == null || string.IsNullOrWhiteSpace(card.Title) || card.Title.Length > 24
