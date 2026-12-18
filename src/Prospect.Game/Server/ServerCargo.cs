@@ -18,6 +18,9 @@ public sealed partial class ServerHost
         if (invalid != EditorReason.None) { EndEdit(connection, invalid); return; }
         if (connection.EditHull != connection.Hull || _hulls.Info(connection.EditHull.Index).Owner != connection.PlayerId)
         { ReplyEdit(connection, EditorReason.FillRefused); return; }
+        // A ship of parts has no rack.
+        if (_content.Designs[_hulls.Info(connection.EditHull.Index).Design].Parts is not null)
+        { ReplyEdit(connection, EditorReason.PartShip); return; }
         if (_tick < connection.EditNextFill) { ReplyEdit(connection, EditorReason.TooSoon, 1); return; }
         connection.EditNextFill = _tick + FillIntervalTicks;
         if (!HasRoom(0, 0)) { ReplyEdit(connection, EditorReason.HullLimit); return; }

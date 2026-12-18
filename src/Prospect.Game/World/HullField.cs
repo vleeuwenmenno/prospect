@@ -401,6 +401,15 @@ public sealed class HullField
     }
 
     /// <summary>Whether the hull in a slot is a ship of parts, which flies by <see cref="PartHull.Step"/> alone.</summary>
+    /// <summary>
+    /// Reads a ship of parts' figures again off what it has and holds now, after something outside a step changed
+    /// its tanks or parts: between ticks its figures are those of what it holds. Does nothing for a ship of blocks.
+    /// </summary>
+    internal void ReadPartFigures(int index)
+    {
+        if (IsPartHull(index)) ReadFigures(index, ref _hulls.Info(index));
+    }
+
     internal bool IsPartHull(int index) => _partFlights[_hulls.Info(index).Design] is not null;
 
     /// <summary>

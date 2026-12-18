@@ -1866,7 +1866,7 @@ built by players (protocol 83)". What the player sees and every figure: the rewo
   Change all three places with `docs/hosting.md`.
 - **Server** (`ServerEditor.cs`, `ServerNewShip.cs`). `EditorRequestKind.NewPartShip` (8) makes the lone command
   part through `CreateHull`, by the block path's checks (`CheckNewShip`). `BeginEdit` opens a part hull that has
-  every part, else `PartDamaged` (30); `RepairEdit` on one answers `PartShip`.
+  every part, else `PartDamaged` (30); `RepairEdit` and `AddContainer` on one answer `PartShip`, damaged or not.
   - `CommitEdit` holds the announced size to `partDesignBytes` for a part hull before it takes a buffer.
   - `ReceiveEditorData` asks `PartDesigns.Claims` against the hull's kind before the worker decodes: `WrongKind`.
   - Kinds are asked again at `SameKind` (a commit by hash decodes nothing), `ReplaceHull`, `ReplacePartHull` and

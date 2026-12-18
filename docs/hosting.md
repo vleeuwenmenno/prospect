@@ -1252,7 +1252,8 @@ A ship built of parts is a hull like any other on the wire. Rules and limits: [s
     `DesignCatalogue` asks of every design: 36 surface vertices a block in 32,768). That is also the most blocks
     a record carries the health of (`HullRecord.MaxHealth`).
   - `PartHull.MaxParts` (1,024) is a bound of the part step's buffers. The catalogue refuses a design long before it.
-- **Refused.** A repair of a part ship answers `EditorReason.PartShip` (29). An edit of one is in the section below.
+- **Refused.** A repair of a part ship answers `EditorReason.PartShip` (29), damaged or not, and so does the debug
+  container (a part ship has no rack). The edit stays open. An edit of one is in the section below.
   - A commit that names a design of the other kind by its hash answers `WrongKind`: a design known by its hash
     is not decoded again, so the server asks that both designs are of one kind.
 - **Content identity** gains `parts/industrial.json`. Evaluator 28 is unchanged: a block design evaluates as before.

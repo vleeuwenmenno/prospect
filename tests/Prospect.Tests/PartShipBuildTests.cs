@@ -344,6 +344,58 @@ public sealed class PartShipBuildTests(ITestOutputHelper output)
     // The most a ship burns in the one tick its new hull has flown when it is read: its dampeners, at the least.
     private const double Burnt = 1.5;
 
+    [Fact]
+    public void ARepairAndAContainerAskedOfAnOpenEditOfAPartShipAreRefusedAsAPartShipAndTheEditStaysOpen()
+    {
+        using var yard = new PartYard();
+        var rig = yard.Rig;
+        var own = yard.Own(0);
+        Assert.NotNull(yard.DesignOf(own).Parts);
+        var view = yard.Open(0);
+        Assert.Equal(EditorPhase.Open, view.Phase);
+
+        // Undamaged or not, a ship of parts has nothing a repair of blocks could give back, and no rack.
+        foreach (var ask in new Action[] { () => rig.Clients[0].Input.RepairEdit(view.Token), () => rig.Clients[0].Input.AddContainer(view.Token, 0, 1, -1) })
+        {
+            var serial = yard.Editor(0).Serial;
+            ask();
+            Assert.True(yard.Until(() => yard.Editor(0).Serial != serial), "the server should answer");
+            Assert.Equal((EditorPhase.Open, EditorReason.PartShip), (yard.Editor(0).Phase, yard.Editor(0).Reason));
+        }
+
+        Assert.Equal(own, yard.Own(0));
+    }
+
+    [Fact]
+    public void TanksFilledByTheDebugFillAreWeighedAtOnce()
+    {
+        // A ship of parts weighs what its tanks hold, and between ticks its figures are those of the tanks it has:
+        // a hull that strikes it before it steps again, and a save, read them.
+        using var yard = new PartYard();
+        var rig = yard.Rig;
+        var own = yard.Own(0);
+        var slot = PartYard.Index(own);
+        var design = yard.DesignOf(own);
+        yard.SetLevels(own, new double[design.Tanks.Length]);
+        yard.Step(2);
+        var view = yard.Open(0);
+        var dry = rig.Hulls.Flight(slot).Mass;
+
+        var request = new EditorRequestMessage { Kind = EditorRequestKind.FillTank, Token = view.Token, FillCount = design.Tanks.Length };
+        for (var i = 0; i < design.Tanks.Length; i++) request.Blocks[i] = design.Tanks[i].Block;
+        var bytes = new byte[EditorRequestMessage.MaxWireSize];
+        var writer = new NetWriter(bytes);
+        request.Write(ref writer, default);
+        rig.Raw(0, NetChannel.Reliable, writer.Written);
+        rig.Deliver(0);
+
+        Assert.All(yard.Levels(own), (level, i) => Assert.Equal((double)design.Tanks[i].Capacity, level));
+        rig.Hulls.BlockStates.Figures(design, rig.Hulls.Info(slot).BlockState, out var full, out _);
+        Assert.True(full.Mass > dry + 10, $"full {full.Mass} t, dry {dry} t");
+        Assert.Equal(full.Mass, rig.Hulls.Flight(slot).Mass);
+        Assert.Equal(full.CenterOfMass, rig.Hulls.Flight(slot).CenterOfMass);
+    }
+
     private static void Near(double[] expected, double[] actual)
     {
         Assert.Equal(expected.Length, actual.Length);

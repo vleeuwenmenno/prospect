@@ -201,6 +201,12 @@ internal sealed class PartShipRig : IDisposable
         return taken;
     }
 
+    /// <summary>
+    /// Hands the server what a client's link holds without a tick: the server's answer to it, and whatever it left of
+    /// a hull, can then be looked at before the hulls step again.
+    /// </summary>
+    internal void Deliver(int client) => _links[client].Server.Poll(Server, ReceiveBudget.Unlimited);
+
     /// <summary>Sends bytes as a client's link would, whatever the client's own code would have refused to send.</summary>
     internal void Raw(int client, NetChannel channel, ReadOnlySpan<byte> payload) => Assert.True(_links[client].Client.Send(0, channel, payload));
 

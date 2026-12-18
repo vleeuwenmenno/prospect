@@ -161,6 +161,9 @@ public sealed partial class ServerHost
         }
 
         _hulls.State(index).Fuel = TankFuel.Total(levels, tanks);
+
+        // A ship of parts weighs what its tanks hold, and between ticks its figures are those of what it holds now.
+        _field.ReadPartFigures(index);
         ReplyEdit(connection, EditorReason.FillDone);
     }
 
@@ -187,11 +190,12 @@ public sealed partial class ServerHost
         }
 
         var design = _hulls.Info(connection.EditHull.Index).Design;
-        if (!NeedsRepair(connection))
-            ReplyEdit(connection, EditorReason.NoChange);
-        // Rebuilding a ship of parts that has lost some is a later stage: nothing here gives a part back.
-        else if (_content.Designs[design].Parts is not null)
+        // Rebuilding a ship of parts that has lost some is a later stage: nothing here gives a part back, damaged
+        // or not, so a ship of parts is answered as one before anything is asked of its blocks.
+        if (_content.Designs[design].Parts is not null)
             ReplyEdit(connection, EditorReason.PartShip);
+        else if (!NeedsRepair(connection))
+            ReplyEdit(connection, EditorReason.NoChange);
         else if (_tick < connection.EditNextCommit)
             ReplyEdit(connection, EditorReason.TooSoon, WaitSeconds(connection.EditNextCommit - _tick));
         else
