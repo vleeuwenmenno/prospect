@@ -367,6 +367,78 @@ public sealed class PartShipBuildTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void AnEditThatGrowsAPartShipPastWhatTheSavedWorldHasRoomForIsRefusedAndTheShipStaysAsItWas()
+    {
+        // One owner, and blocks enough for the example ship, its drone, the lone cockpit and the drone the save
+        // keeps back for the owner, but one short of the cockpit growing into a second example ship.
+        using var yard = new PartYard(world: content => SaveRig.NewWorld(content), limits: content =>
+        {
+            var ship = content.PartShip!.Tree.Parts.Length;
+            var drone = content.Designs[content.DroneDesign].BlockCount;
+            return SaveLimits.Default with { MaxOwners = 1, MaxBlocks = 2 * ship + 2 * drone - 1 };
+        });
+        var rig = yard.Rig;
+        yard.ToDrone(0);
+        var created = yard.NewShip(0, "Kestrel");
+        var lone = yard.DesignOf(created);
+        var designs = yard.Designs;
+
+        var view = yard.Commit(0, PartYard.Bytes(yard.Skiff, lone));
+        Assert.Equal(EditorReason.HullLimit, view.Reason);
+        Assert.Equal(EditorPhase.Closed, view.Phase);
+        Assert.True(rig.Hulls.IsAlive(PartYard.Handle(created)), "the ship that was edited is still there");
+        Assert.Same(lone, yard.DesignOf(created));
+        Assert.True(yard.Designs >= designs);
+    }
+
+    [Fact]
+    public void ASecondShipOfPartsAskedBeforeTheCommitCooldownHasRunIsRefusedAsTooSoon()
+    {
+        using var yard = new PartYard(commit: 60);
+        yard.ToDrone(0);
+        yard.NewShip(0, "Kestrel");
+        yard.Rig.Clients[0].Input.CancelEdit();
+        Assert.True(yard.Until(() => yard.Editor(0).Phase == EditorPhase.Closed), "the edit should close");
+
+        var hulls = yard.Rig.Hulls.Count;
+        var answer = yard.AskNewShip(0, "Merlin");
+        Assert.Equal((NewShipStatus.Refused, EditorReason.TooSoon), (answer.Status, answer.Reason));
+        Assert.Equal(hulls, yard.Rig.Hulls.Count);
+    }
+
+    [Fact]
+    public void AHullDamagedWhileItsDesignIsSentEndsTheEditWhenTheLastByteIsInAndNothingIsDecoded()
+    {
+        using var yard = new PartYard();
+        var rig = yard.Rig;
+        yard.ToDrone(0);
+        var created = yard.NewShip(0, "Kestrel");
+        var bytes = PartYard.Bytes(yard.Skiff, yard.DesignOf(created));
+        Assert.True(bytes.Length <= EditorDataMessage.MaxChunk, "one chunk is the last one");
+
+        var token = yard.Editor(0).Token;
+        var request = new byte[EditorRequestMessage.MaxWireSize];
+        var writer = new NetWriter(request);
+        new EditorRequestMessage { Kind = EditorRequestKind.Commit, Token = token, Total = bytes.Length }.Write(ref writer, SHA256.HashData(bytes));
+        rig.Raw(0, NetChannel.Reliable, writer.Written);
+        Assert.True(yard.Until(() => yard.Editor(0).Phase == EditorPhase.Receiving), "the server should take the announcement");
+
+        // Hit between the last tick's check and the last byte: only the check when the bytes are complete sees it.
+        rig.Hulls.Info(PartYard.Index(created)).DamageTick = long.MaxValue;
+        var data = new byte[EditorDataMessage.HeaderBytes + EditorDataMessage.MaxChunk];
+        writer = new NetWriter(data);
+        EditorDataMessage.Write(ref writer, token, 0, bytes);
+        rig.Raw(0, NetChannel.Bulk, writer.Written);
+        rig.Deliver(0);
+
+        var connection = ((Array)typeof(ServerHost).GetField("_connections", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(rig.Server)!).GetValue(0)!;
+        Assert.Equal(EditorPhase.Closed, (EditorPhase)connection.GetType().GetField("EditPhase")!.GetValue(connection)!);
+        Assert.Null(connection.GetType().GetField("EditUpload")!.GetValue(connection));
+        Assert.True(yard.Until(() => yard.Editor(0).Phase == EditorPhase.Closed), "the builder is told");
+        Assert.Equal(EditorReason.Damaged, yard.Editor(0).Reason);
+    }
+
+    [Fact]
     public void TanksFilledByTheDebugFillAreWeighedAtOnce()
     {
         // A ship of parts weighs what its tanks hold, and between ticks its figures are those of the tanks it has:
@@ -485,9 +557,10 @@ internal sealed class PartYard : IDisposable
     /// <summary>
     /// <paramref name="world"/> gives the saved world the server opens, from the yard's content: a new one, or one
     /// an earlier yard closed. <paramref name="escorts"/> gives each player that many block ships beside the part ship.
+    /// <paramref name="limits"/> gives that world's save limits.
     /// </summary>
     internal PartYard(int clients = 1, int quiet = 1, int commit = 0, int peerWait = 0, int ready = 5, int partBytes = 3357,
-        int escorts = 0, Action<ContentCopy>? edit = null, Func<GameContent, MemoryWorld>? world = null)
+        int escorts = 0, Action<ContentCopy>? edit = null, Func<GameContent, MemoryWorld>? world = null, Func<GameContent, SaveLimits>? limits = null)
     {
         _files.Write("net/editor.json", $$"""{ "quietSeconds": {{quiet}}, "uploads": 2, "uploadSeconds": 5, "readySeconds": {{ready}}, "peerWaitSeconds": {{peerWait}}, "commitSeconds": {{commit}}, "partDesignBytes": {{partBytes}} }""");
         edit?.Invoke(_files);
@@ -499,7 +572,7 @@ internal sealed class PartYard : IDisposable
         {
             var open = MemoryWorldStore.Open(World, SaveCompatibility.Of(Content));
             Assert.Equal(OpenOutcome.Opened, open.Outcome);
-            kept = new WorldPersistence(open.Store!, open.Snapshot!, open.Generation) { FinalRetryMilliseconds = 1 };
+            kept = new WorldPersistence(open.Store!, open.Snapshot!, open.Generation) { FinalRetryMilliseconds = 1, Limits = limits?.Invoke(Content) ?? SaveLimits.Default };
         }
 
         Rig = new PartShipRig(clients, (clock, players) => new ServerConfig

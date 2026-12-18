@@ -265,6 +265,20 @@ public sealed class PartAdmissionTests(ITestOutputHelper output)
             return DesignBytes.Decode(bytes, SHA256.HashData(bytes), large, parts: true);
         }
 
+        // The rule itself answers each limit by name: what the decoder says after it may come from a later check.
+        PartRefusal Refusal(PartInstance[] parts, out string problem)
+        {
+            Assert.True(PartRules.TryCreate(large.Parts, parts, preorder: false, out var tree, out _, out var error), error);
+            return PartAdmission.Check(tree!, out problem);
+        }
+
+        Assert.Equal(PartRefusal.None, Refusal(Chain("tank", 127, 2), out _));
+        Assert.Equal(PartRefusal.TooManyTanks, Refusal(Chain("tank", 128, 2), out var problem));
+        Assert.Contains("127 tanks", problem);
+        Assert.Equal(PartRefusal.None, Refusal(Chain("truss", 909, 1), out _));
+        Assert.Equal(PartRefusal.TooManyParts, Refusal(Chain("truss", 910, 1), out problem));
+        Assert.Contains("910 parts", problem);
+
         Assert.Equal(TankFuel.MaxPartTanks, PartAdmission.MaxTanks);
         Assert.Equal(127, Admitted(Chain("tank", 127, 2)).Tanks.Length);
         Assert.Contains("tanks", Says(Chain("tank", 128, 2)));

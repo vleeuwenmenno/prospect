@@ -723,4 +723,29 @@ public sealed class PartDraftHeldTests
         Done(d2.SetFace(d2.HeldFace!));
         Done(d2.Check(1, new("fore", d2.HeldFace)).Result);
     }
+
+    [Fact]
+    public void AModuleHeldIntoASlotIsRefusedWhereAnotherPartOfTheBayReachesIntoIt()
+    {
+        // A slotted module may lie inside its own bay, and only there: the exemption is for its parent. A reactor
+        // tilted on the bay's port wall bites into the bay (its middle stands outside the wall) and reaches into the
+        // first small slot; a module held there runs into the reactor, which is not its parent.
+        var d = Draft();
+        Done(d.Attach(0, Tail, "serviceBay", "S"));
+        Done(d.Attach(1, Tail, "adapter", "S"));
+        Done(d.Attach(2, Tail, "serviceBay", "M"));
+        var reactor = new PartAttachment("port", "base", new(X: 60, Z: 90));
+        Done(d.Attach(3, reactor, "reactor", "M"));
+        Done(d.Hold("gyro", "S"));
+        Assert.Equal(PartEdit.Collides, d.Check(3, new("S1", null)).Result);
+        Assert.Equal(PartEdit.Done, d.Check(3, new("S2", null)).Result);
+
+        // Admission says the same of the tree with the module in either slot.
+        foreach (var (slot, admitted) in new[] { ("S1", false), ("S2", true) })
+        {
+            PartInstance[] parts = [.. d.Tree.Parts, new("gyro", "S", 0, 3, new PartAttachment(slot, null))];
+            Assert.True(PartRules.TryCreate(Industrial, parts, out var tree, out var error), error);
+            Assert.Equal(admitted ? PartRefusal.None : PartRefusal.Overlap, PartAdmission.Check(tree!, out _));
+        }
+    }
 }
