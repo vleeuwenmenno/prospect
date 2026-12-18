@@ -41,7 +41,9 @@ internal sealed class DesignCatalogue
         for (var i = 0; i < Bytes.Length; i++)
         {
             GeometryAdmission.Count(content.Designs[i].BlockCount, content.Blocks.Limits);
-            if (content.Designs[i].IntactShell.IsEmpty) GeometryAdmission.Validate(content.Designs[i], content.Blocks.Limits);
+            // A part design has no shield yet, so there is no shell to admit, and its stand-in blocks are no shape to
+            // build one from.
+            if (content.Designs[i].Parts is null && content.Designs[i].IntactShell.IsEmpty) GeometryAdmission.Validate(content.Designs[i], content.Blocks.Limits);
             Bytes[i] = DesignBytes.Encode(content.Designs[i]);
             TotalBytes += Bytes[i].Length;
             if (!_rules.AllowsCatalogue(TotalBytes)) throw new InvalidDataException("Catalogue exceeds shared resource budgets.");

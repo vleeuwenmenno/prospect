@@ -350,7 +350,7 @@ internal sealed partial class ClientWorld : IDisposable
         if (_hasOwnState)
         {
             // The sums do not depend on a world's rules; the figures read off them do.
-            OwnDesign.Figures(_blocks.Sums(_ownBlocks), out _flight, out _stats, _blocks.Cargo(_ownBlocks), _blocks.Bins(_ownBlocks));
+            _blocks.Figures(OwnDesign, _ownBlocks, out _flight, out _stats);
         }
         else
         {
@@ -645,7 +645,7 @@ internal sealed partial class ClientWorld : IDisposable
         if (ApplyLosses(_ownBlocks, _replica.Losses(own.Id)))
         {
             // The hull has lost blocks: it flies on what is left.
-            OwnDesign.Figures(_blocks.Sums(_ownBlocks), out _flight, out _stats, _blocks.Cargo(_ownBlocks), _blocks.Bins(_ownBlocks));
+            _blocks.Figures(OwnDesign, _ownBlocks, out _flight, out _stats);
         }
 
         ApplyCargo();
@@ -655,8 +655,21 @@ internal sealed partial class ClientWorld : IDisposable
 
         // Records carry no tanks; the header has those of the hull the player flies, one figure for each tank of
         // its design. Prediction burns from them, and what the hull has of a fuel is those tanks added up.
-        ReadOnlySpan<float> levels = header.OwnTanks;
-        _blocks.SetTanks(_ownBlocks, levels[..header.OwnTankCount]);
+        if (header.OwnTanksExact)
+        {
+            // A part ship: its tanks to the last bit, as its mass, and so its next tick, hangs on them.
+            ReadOnlySpan<double> exact = header.OwnTankKilograms;
+            _blocks.SetTanks(_ownBlocks, exact[..header.OwnTankCount]);
+        }
+        else
+        {
+            ReadOnlySpan<float> levels = header.OwnTanks;
+            _blocks.SetTanks(_ownBlocks, levels[..header.OwnTankCount]);
+        }
+
+        // What a part ship weighs and can do follows its fuel: the figures shown are those of the tanks just heard of.
+        if (OwnDesign.Parts is not null)
+            _blocks.Figures(OwnDesign, _ownBlocks, out _flight, out _stats);
         own.State.Fuel = TankFuel.Total(_blocks.Tanks(_ownBlocks), OwnDesign.Tanks);
         _ownLasers = header.Lasers();
         Reconcile(own.State, own.Order, header.ServerTick, header.AppliedOrderId);
@@ -911,7 +924,7 @@ internal sealed partial class ClientWorld : IDisposable
         _ownBlocks = TakeBlocks(OwnDesign, _replica.Losses(record.Id));
         _appliedHoldSerial = 0;
         _appliedOreSerial = 0;
-        OwnDesign.Figures(_blocks.Sums(_ownBlocks), out _flight, out _stats, _blocks.Cargo(_ownBlocks), _blocks.Bins(_ownBlocks));
+        _blocks.Figures(OwnDesign, _ownBlocks, out _flight, out _stats);
         _hasOwnState = false;
         _correction = Vector3.Zero;
         SetOrder(default);
@@ -1076,11 +1089,11 @@ internal sealed partial class ClientWorld : IDisposable
                 ReleaseBlocks(remote.Blocks);
             remote.Design = design;
             remote.Blocks = TakeBlocks(_content.Designs[design], _replica.Losses(record.Id));
-            _content.Designs[design].Figures(_blocks.Sums(remote.Blocks), out remote.Flight, out remote.Stats);
+            _blocks.Figures(_content.Designs[design], remote.Blocks, out remote.Flight, out remote.Stats, loads: false);
         }
         else if (ApplyLosses(remote.Blocks, _replica.Losses(record.Id)))
         {
-            _content.Designs[design].Figures(_blocks.Sums(remote.Blocks), out remote.Flight, out remote.Stats);
+            _blocks.Figures(_content.Designs[design], remote.Blocks, out remote.Flight, out remote.Stats, loads: false);
             ReadHealth(remote.Blocks, record);
             RefitNear(remote.Blocks, record, serverTick);
             remote.Count = 0;
@@ -1224,7 +1237,7 @@ internal sealed partial class ClientWorld : IDisposable
             && _near.State(0).Jump == JumpPhase.None)
         {
             ref var own = ref _near.Info(0);
-            OwnDesign.Figures(_near.BlockStates.Sums(own.BlockState), out _, out var stats, _near.BlockStates.Cargo(own.BlockState), _near.BlockStates.Bins(own.BlockState));
+            _near.BlockStates.Figures(OwnDesign, own.BlockState, out _, out var stats);
             ModuleScanRules.Spend(ref _near.State(0).Energy, stats.Module(scan.Family), ref own.Power);
         }
         order = _near.Info(0).Order;

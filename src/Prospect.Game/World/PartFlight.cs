@@ -46,6 +46,18 @@ internal sealed class PartFlight
     internal ReadOnlySpan<double> Throttles => _allocator.Throttles;
     internal Double3 Gyro => _allocator.Gyro;
 
+    /// <summary>The layout this hull flies by.</summary>
+    internal PartDrives Drives => _drives;
+
+    /// <summary>The world's rules this hull flies under.</summary>
+    internal FlightRules Rules => _rules;
+
+    /// <summary>The most the live, fuelled nozzles could push along each ship axis in the last step, boost included.</summary>
+    internal Double3 Positive => _allocator.Positive;
+
+    /// <summary>As <see cref="Positive"/>, the other way along each axis.</summary>
+    internal Double3 Negative => _allocator.Negative;
+
     internal PartFlight(PartDrives drives, FlightRules rules)
     {
         _drives = drives;

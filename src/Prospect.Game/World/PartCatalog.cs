@@ -129,12 +129,19 @@ public sealed class PartCatalog
     };
 
     private sealed record FileData(PartLimits Limits, ImmutableDictionary<string, PartSize> Sizes,
-        ImmutableArray<string> Ores, ImmutableArray<PartDefinition> Parts);
+        ImmutableArray<string> Ores, ImmutableArray<PartDefinition> Parts, double HullPerTonne = 0);
 
     /// <summary>Bounds checked before allocating or expanding a design.</summary>
     public PartLimits Limits { get; }
     /// <summary>Joining widths and bay capacities keyed by class name.</summary>
     public ImmutableDictionary<string, PartSize> Sizes { get; }
+
+    /// <summary>
+    /// The hit points a part has for each tonne of its dry mass (<c>hullPerTonne</c>), before the world's hull
+    /// strength. Zero in a catalogue that names none: its parts can be laid out and drawn, and a ship of them is
+    /// refused as a hull (<see cref="HullDesign.OfParts"/>). A stand-in until parts have hit points of their own.
+    /// </summary>
+    public double HullPerTonne { get; }
     /// <summary>Supported configurations ordered by type and size identifier.</summary>
     public ReadOnlySpan<PartDefinition> Parts => _parts;
 
@@ -160,6 +167,9 @@ public sealed class PartCatalog
     {
         Limits = file.Limits;
         Sizes = file.Sizes;
+        HullPerTonne = file.HullPerTonne;
+        if (!(HullPerTonne >= 0 && HullPerTonne <= 1e6))
+            throw new InvalidDataException("Invalid hit points for each tonne.");
         if (Limits.MaxParts is < 1 or > ushort.MaxValue || Limits.MaxDepth < 1 || Limits.MaxBoxes < 1 ||
             Limits.MaxBoxesPerPart < 1 || Limits.MaxBytes < 1 || Limits.MaxJsonBytes < 1 || Limits.MaxExtentMm < 1 ||
             file.Parts.Length is < 1 or > ushort.MaxValue || Sizes.Count == 0 ||

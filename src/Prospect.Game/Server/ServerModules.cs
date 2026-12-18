@@ -50,7 +50,7 @@ public sealed partial class ServerHost
     {
         if (!_hulls.IsAlive(connection.Hull)) return default;
         ref var info = ref _hulls.Info(connection.Hull.Index);
-        _content.Designs[info.Design].Figures(_hulls.BlockStates.Sums(info.BlockState), out _, out var stats);
+        _hulls.BlockStates.Figures(_content.Designs[info.Design], info.BlockState, out _, out var stats, loads: false);
         return stats.Module(family);
     }
 

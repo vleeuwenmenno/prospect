@@ -216,6 +216,15 @@ public sealed partial class ServerHost
         }
 
         ref var info = ref _hulls.Info(connection.Hull.Index);
+
+        // A part ship's blocks are stand-ins for its parts: there is nothing in them to edit or to rebuild. With no
+        // edit open, no commit, repair, fill or container request can name the hull either.
+        if (_content.Designs[info.Design].Parts is not null)
+        {
+            RefuseEdit(connection, hull, EditorReason.PartShip, 0);
+            return;
+        }
+
         if (_hulls.State(connection.Hull.Index).Jump != JumpPhase.None || info.Order.Kind == OrderKind.Jump || (connection.Order.Kind == OrderKind.Jump && connection.OrderId != info.OrderId))
         {
             RefuseEdit(connection, hull, EditorReason.Jumping, 0);

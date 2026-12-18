@@ -595,7 +595,7 @@ public sealed class LaserHeatTests
         known.Write(ref writer);
         var bytes = writer.Written.ToArray();
         Assert.Equal(3, bytes[24]);
-        bytes[24] = 4;
+        bytes[24] = 8;
         var reader = new NetReader(bytes.AsSpan(1));
         Assert.False(SnapshotHeader.TryRead(ref reader, out _));
     }

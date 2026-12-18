@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "parts": [
+    { "type": "cockpit", "size": "S" },
+    { "type": "fuselage", "size": "S", "steps": 2, "parent": 0, "join": { "on": "tail", "using": "nose" } },
+    { "type": "thruster", "size": "S", "parent": 1, "join": { "on": "portFore", "using": "base" } },
+    { "type": "thruster", "size": "S", "parent": 1, "join": { "on": "starboardFore", "using": "base" } },
+    { "type": "adapter", "size": "S", "parent": 1, "join": { "on": "tail", "using": "nose" } },
+    { "type": "serviceBay", "size": "M", "parent": 4, "join": { "on": "tail", "using": "nose" } },
+    { "type": "reactor", "size": "M", "parent": 5, "join": { "on": "M1" } },
+    { "type": "thruster", "size": "M", "parent": 5, "join": { "on": "port", "using": "base" } },
+    { "type": "thruster", "size": "M", "parent": 5, "join": { "on": "starboard", "using": "base" } },
+    { "type": "serviceBay", "size": "M", "parent": 5, "join": { "on": "tail", "using": "nose" } },
+    { "type": "gyro", "size": "M", "parent": 9, "join": { "on": "M1" } },
+    { "type": "thruster", "size": "M", "parent": 9, "join": { "on": "port", "using": "base" } },
+    { "type": "thruster", "size": "M", "parent": 9, "join": { "on": "starboard", "using": "base" } },
+    { "type": "serviceBay", "size": "M", "parent": 9, "join": { "on": "tail", "using": "nose" } },
+    { "type": "battery", "size": "S", "parent": 13, "join": { "on": "S1" } },
+    { "type": "battery", "size": "S", "parent": 13, "join": { "on": "S2" } },
+    { "type": "thruster", "size": "M", "parent": 13, "join": { "on": "port", "using": "base" } },
+    { "type": "thruster", "size": "M", "parent": 13, "join": { "on": "starboard", "using": "base" } },
+    { "type": "tank", "size": "M", "steps": 2, "parent": 13, "join": { "on": "tail", "using": "nose" } },
+    { "type": "engine", "size": "M", "parent": 18, "join": { "on": "tail", "using": "nose" } }
+  ]
+}

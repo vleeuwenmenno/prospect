@@ -134,6 +134,37 @@ public sealed class PartMassSums
         return Loaded(fills);
     }
 
+    /// <summary>
+    /// The mass of the live parts and their fuel without touching what this object remembers, so one compiled tree
+    /// serves any thread: the leaves and their merges in the order of <see cref="Rebuild"/>, on the stack, which gives
+    /// the bits <see cref="Refresh"/> gives. Takes no memory. For a tree of at most <see cref="PartHull.MaxParts"/> parts.
+    /// </summary>
+    internal PartMass Evaluate(ReadOnlySpan<ulong> alive, ReadOnlySpan<double> fills)
+    {
+        Check(alive, fills);
+        Span<PartMass> nodes = stackalloc PartMass[2 * _leaves];
+        nodes.Clear();
+        for (int word = 0; word < alive.Length; word++)
+        {
+            var sum = default(PartMass);
+            int start = word * 64;
+            int end = Math.Min(start + 64, _dry.Length);
+            for (int i = start; i < end; i++)
+                if (BlockSet.Has(alive, i)) sum = sum.Merge(_dry[i]);
+            nodes[_leaves + word] = sum;
+        }
+        for (int n = _leaves - 1; n > 0; n--) nodes[n] = nodes[n * 2].Merge(nodes[n * 2 + 1]);
+        var total = nodes[1];
+        for (int i = 0; i < fills.Length; i++)
+        {
+            ref readonly var tank = ref _tanks[i];
+            if (!BlockSet.Has(alive, tank.Owner)) continue;
+            if (!(fills[i] >= 0 && fills[i] <= 1)) throw new ArgumentOutOfRangeException(nameof(fills));
+            total = total.Merge(tank.Full.Scale(fills[i]));
+        }
+        return total;
+    }
+
     private void Check(ReadOnlySpan<ulong> alive, ReadOnlySpan<double> fills)
     {
         if (alive.Length != _alive.Length || fills.Length != TankCount)

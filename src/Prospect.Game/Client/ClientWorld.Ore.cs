@@ -33,7 +33,7 @@ internal sealed partial class ClientWorld
         if (!_blocks.TrySetOre(_ownBlocks, _ore.AsSpan(0, _oreCount), _content.Galaxy.Resources.Length)) return;
         _appliedOreSerial = _oreSerial;
         _appliedOreTick = _oreTick;
-        OwnDesign.Figures(_blocks.Sums(_ownBlocks), out _flight, out _stats, _blocks.Cargo(_ownBlocks), _blocks.Bins(_ownBlocks));
+        _blocks.Figures(OwnDesign, _ownBlocks, out _flight, out _stats);
     }
 
     /// <summary>Copies the own hull's bins into snapshot-owned storage; nothing is told of another hull's.</summary>

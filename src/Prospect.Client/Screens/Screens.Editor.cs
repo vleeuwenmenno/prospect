@@ -2100,6 +2100,7 @@ internal sealed partial class ScreenHost
         EditorReason.HullLimit => "The world has no room for another ship."u8,
         EditorReason.RepairFirst => "The ship is damaged. Repair it before you apply an edit."u8,
         EditorReason.Unavailable => "The server did not answer. Try again."u8,
+        EditorReason.PartShip => "This ship is built of parts. It cannot be edited or repaired here yet."u8,
         _ => "The edit ended."u8,
     };
 }

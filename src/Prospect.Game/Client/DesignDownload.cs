@@ -48,7 +48,7 @@ internal sealed class DesignDownload : IDisposable
         _worker = Task.Run(() =>
         {
             if (token.IsCancellationRequested) return null;
-            try { return DesignBytes.Decode(_buffer.AsSpan(0, length), hash, _content); }
+            try { return DesignBytes.Decode(_buffer.AsSpan(0, length), hash, _content, parts: true); }
             catch (Exception error) when (error is InvalidDataException or ArgumentException or KeyNotFoundException or OverflowException)
             { return null; }
         });
