@@ -69,11 +69,13 @@ internal sealed partial class ShipEditor
     /// <summary>
     /// Commits a tree for the open edit of a ship of parts, under the name, class and colour the ship has. The
     /// tree is frozen: the workshop's draft may go on changing. False, and nothing is sent, when the edit cannot
-    /// take it now or the tree is the one the ship has. The answer arrives as any commit's does.
+    /// take it now, the tree has a problem (<paramref name="problem"/>, from <see cref="PartsProblem"/>, asked once
+    /// here) or the tree is the one the ship has. The answer arrives as any commit's does.
     /// </summary>
-    public bool ApplyParts(PlayerInputBridge bridge, PartTree tree)
+    public bool ApplyParts(PlayerInputBridge bridge, PartTree tree, out string? problem)
     {
-        if (!CanBuild || Source is not { } source || PartsProblem(tree) is not null || Unchanged(tree))
+        problem = null;
+        if (!CanBuild || Source is not { } source || Unchanged(tree) || (problem = PartsProblem(tree)) is not null)
             return false;
         if (!bridge.CommitEdit(Token, PartDesigns.Encode(source.Name, source.Class, source.Color, tree)))
         {

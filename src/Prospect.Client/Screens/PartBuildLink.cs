@@ -99,12 +99,10 @@ internal sealed class PartBuildLink
         var tree = workshop.Draft.Tree;
         if (editor.Unchanged(tree))
             workshop.Say("Nothing to apply: the ship is as it was", Ui.Theme.TextDim);
-        else if (editor.PartsProblem(tree) is { } problem)
-            workshop.Say(problem);
-        else if (!editor.ApplyParts(bridge, tree))
-            workshop.Say("The design could not be sent");
-        else
+        else if (editor.ApplyParts(bridge, tree, out var problem))
             return true;
+        else
+            workshop.Say(problem ?? "The design could not be sent");
         return false;
     }
 }
