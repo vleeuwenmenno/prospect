@@ -49,6 +49,7 @@ internal sealed partial class ScreenHost
                 if (snapshot.OwnHull < 0 || snapshot.Galaxy is null)
                     break;
                 TrackPartBuild();
+                RunPartBuildCapture(snapshot);
                 if (_app.World.Workshop is { Shown: true } workshop)
                 {
                     // An edit of a ship in the world has answers to show: the dialog that asked for the ship is

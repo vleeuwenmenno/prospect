@@ -106,6 +106,12 @@ internal sealed class AppOptions
     /// window or in the command view.</summary>
     public bool PartFly => OpenView is "part-fly" or "part-fly-info" or "part-fly-command";
 
+    /// <summary>
+    /// Whether a scripted run asked to build a ship of parts from the drone (<c>--open new-part-ship</c> and the
+    /// <c>part-build</c> views): through the real dialog, server and workshop.
+    /// </summary>
+    public bool PartBuild => OpenView is "new-part-ship" or "part-build" or "part-build-edit" or "part-build-fly";
+
     /// <summary>Muted deterministic camera placement around a generated cloud.</summary>
     public string? GasView { get; set; }
     /// <summary>Muted run only: the gas quality to draw with, in place of the setting (which is neither read nor saved over).</summary>
@@ -1615,7 +1621,10 @@ internal sealed class App : IDisposable
         if (_newShipView is { } newShip && Session is not null && snapshot is { OwnHull: >= 0, OwnIsDrone: true })
         {
             _newShipView = null;
-            _screens.PreviewNewShip(newShip, snapshot, Session.Client.Input);
+            if (_options.PartBuild)
+                _screens.PreviewPartBuild(newShip, snapshot, Session.Client.Input);
+            else
+                _screens.PreviewNewShip(newShip, snapshot, Session.Client.Input);
         }
 
         if ((_options.PartSheet || _options.PartShip is not null) && !_partsOpened && Session is not null && Devices.Muted && _sinceSplash > 0.6f)
@@ -1848,7 +1857,7 @@ internal sealed class App : IDisposable
                 // Steps out of the hull into an escape drone, so a capture shows the drone from behind.
                 Session.Client.Input.RequestControl(0);
             }
-            else if (view.StartsWith("new-ship", StringComparison.Ordinal))
+            else if (view.StartsWith("new-ship", StringComparison.Ordinal) || (_options.PartBuild && Devices.Muted))
             {
                 _newShipView = view;
                 Session.Client.Input.RequestControl(0);
@@ -2182,6 +2191,12 @@ internal sealed class App : IDisposable
                     Console.WriteLine($"capture {_capturesTaken:D2} exhaust-rock {_options.ExhaustKind}: age {_ui.Time - exhaustCapture.Started:F3} s; firing {exhaustCapture.Hull.Thrust.Flags != 0}; plumes {World.DrawnPlumes}");
                 if (_options.RamSpeed is not null)
                     Console.WriteLine($"capture shield: strength {World.Own.ShieldHit.Strength}, age {World.Own.ShieldHitAge}, position {World.Own.Position}, patch {World.Shields.LatestPatch(World.Own.Id)}");
+                if (_options.PartBuild)
+                {
+                    var built = World.Workshop is { Shown: true, Bound: true } bound ? $"workshop on hull {World.Editor.Hull} ({(bound.Fresh ? "new" : "flown")}), draft {bound.Draft.Count} parts" : "workshop closed";
+                    Console.WriteLine($"capture {_capturesTaken:D2} part build at {_sinceSplash:F1}s: {built}; edit {World.Editor.Stage}; flying {(snapshot is { OwnIsDrone: true } ? "the drone" : snapshot is { OwnHull: >= 0 } ? snapshot.Content.Designs[World.Own.Design].Name : "nothing")} of {(snapshot is { OwnHull: >= 0 } && snapshot.Content.Designs[World.Own.Design].Parts is { } flown ? $"{flown.Parts.Length} parts" : "blocks")}; {World.DrawnParts} parts of {World.DrawnPartHulls} hulls drawn, models built {World.PartHullsBuilt}; speed {World.Own.Velocity.Length():F1} m/s, fuel {World.Own.Fuel.Amount.Bipropellant:F0} kg");
+                }
+
                 if (_options.PartFly)
                     Console.WriteLine($"capture {_capturesTaken:D2} part ship at {_sinceSplash:F1}s: {World.DrawnParts} parts of {World.DrawnPartHulls} hulls drawn, models built {World.PartHullsBuilt}; speed {World.Own.Velocity.Length():F1} m/s, hull {World.Own.Hull:F0} of {World.Own.Stats.HullPoints:F0}, fuel {World.Own.Fuel.Amount.Bipropellant:F0} kg; at {World.OwnPosition.X:F2} {World.OwnPosition.Y:F2} {World.OwnPosition.Z:F2}, attitude {World.Own.Orientation.X:F4} {World.Own.Orientation.Y:F4} {World.Own.Orientation.Z:F4} {World.Own.Orientation.W:F4}; computer {(snapshot is { ComputerOff: true } ? "off" : "on")}");
                 if (_options.Thrust is not null)

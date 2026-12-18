@@ -778,7 +778,10 @@ internal sealed partial class ScreenHost
         if (d.LooseCount > 0)
             StatRow("LOOSE"u8, Kit.F($"{d.LooseCount} (excluded)"), Theme.Accent, width);
         Kit.Space(Theme.Space1);
-        Paragraph(Theme.TextMute, "Part ships cannot fly yet."u8, width);
+        Paragraph(Theme.TextMute, !w.Bound
+            ? "A design here is not a ship yet. To build one, open New ship in the escape drone and choose Parts."u8
+            : w.Fresh ? "Launch builds this ship where it floats. Its tanks start empty."u8
+            : "Apply rebuilds the ship you fly. Fuel is carried tank to tank."u8, width);
 
         Kit.Space(Theme.Space4);
         Kit.Caption("RAW ORE"u8, Theme.Accent);
