@@ -27,8 +27,12 @@ namespace Prospect.Game.Persistence;
 /// </summary>
 public static partial class WorldSnapshotCodec
 {
-    /// <summary>The layout's version. A save with any other is refused; there are no migrations yet.</summary>
-    public const int Version = 23;
+    /// <summary>
+    /// The layout's version. A save with any other is refused; there are no migrations yet. Version 24 lets the
+    /// saved catalogue hold the design of a ship built of parts, which no earlier build can read, and keeps with
+    /// each hull whether it was last found in a cold cloud (a bit of its flags byte).
+    /// </summary>
+    public const int Version = 24;
     internal const int ChartBytes = 4 + 12 + 8;
 
     /// <summary>"PWS1": tells a save from any other bytes before its version is believed.</summary>
@@ -37,6 +41,9 @@ public static partial class WorldSnapshotCodec
     internal const int OwnerBytes = 4 + 1 + 8 + 16 + 1 + SavedAccount.MaxAuthorityBytes;
     internal const int DentBytes = 4 + 1 + 1 + 2 + 2;
     internal const int RockBytes = 12 + 4 + 12 + 12 + 8;
+
+    /// <summary>The bits of a hull's flags byte: it is its owner's escape drone; the last look found it in a cold cloud.</summary>
+    private const byte HullEscapeDrone = 1, HullCold = 2;
 
     /// <summary>One drone bay: drones inside, ticks left on its rebuild.</summary>
     internal const int BayBytes = 1 + 4;
@@ -195,7 +202,7 @@ public static partial class WorldSnapshotCodec
             writer.WriteUInt64(hull.Entity);
             writer.WriteUInt32(hull.Owner);
             writer.WriteByte(hull.Design);
-            writer.WriteByte(hull.EscapeDrone ? (byte)1 : (byte)0);
+            writer.WriteByte((byte)((hull.EscapeDrone ? HullEscapeDrone : 0) | (hull.Cold ? HullCold : 0)));
             writer.WriteInt64(hull.DamageTick);
             writer.WriteInt64(hull.WreckBorn);
             writer.WriteInt64(hull.WreckAge);
@@ -527,7 +534,8 @@ public static partial class WorldSnapshotCodec
             hull.Owner = reader.ReadUInt32();
             hull.Design = reader.ReadByte();
             var flags = reader.ReadByte();
-            hull.EscapeDrone = flags == 1;
+            hull.EscapeDrone = (flags & HullEscapeDrone) != 0;
+            hull.Cold = (flags & HullCold) != 0;
             hull.DamageTick = reader.ReadInt64();
             hull.WreckBorn = reader.ReadInt64();
             hull.WreckAge = reader.ReadInt64();
@@ -536,7 +544,7 @@ public static partial class WorldSnapshotCodec
             hull.Order = new HullOrder { Kind = (OrderKind)order, Target = ReadDouble3(ref reader) };
             hull.Visual.Version = reader.ReadUInt32();
             hull.Visual.Count = reader.ReadByte();
-            if (flags > 1 || !stateRead || order > (byte)OrderKind.Jump || hull.Visual.Count > VisualDamageState.Capacity || hull.Design >= designCount)
+            if (flags > (HullEscapeDrone | HullCold) || !stateRead || order > (byte)OrderKind.Jump || hull.Visual.Count > VisualDamageState.Capacity || hull.Design >= designCount)
             {
                 error = "a hull's record is malformed";
                 return false;

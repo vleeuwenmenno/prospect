@@ -895,7 +895,8 @@ internal sealed class App : IDisposable
             var library = Worlds.Library!;
             var autosave = Settings.AutosaveSeconds;
             var fault = _options.SaveFault;
-            open = cancel => LocalWorlds.Create(library, Content, name, chosen, spawn, autosave, player, cancel, fault, AccountAuthority);
+            var partShips = ScriptedPartShips;
+            open = cancel => LocalWorlds.Create(library, Content, name, chosen, spawn, autosave, player, cancel, fault, AccountAuthority, partShips);
         }
         else
         {
@@ -917,8 +918,8 @@ internal sealed class App : IDisposable
                 ScriptedRockScrapeRest = Devices.Muted && _options.OpenView == "rock-scrape" ? _options.RockScrapeRest : null,
                 ScriptedExhaustShield = Devices.Muted ? _options.OpenView switch { "exhaust-shield" => 1, "exhaust-shield-cold" => 2, _ => 0 } : 0,
                 ScriptedEscorts = Devices.Muted && !hosted ? ScriptedEscorts(_options) : 0,
-                // The first stage of ships built of parts in play: a scripted run's own ship is the example part ship.
-                PartShips = Devices.Muted && !hosted && _options.PartFly,
+                // Ships built of parts in play: a scripted run's own ship is the example part ship.
+                PartShips = !hosted && ScriptedPartShips,
                 ScriptedFleetHurtSeconds = _options.HurtFleetSeconds,
                 ScriptedFillBinsSeconds = _options.FillBinsSeconds,
                 ScriptedFillBinsOther = _options.FillBinsOther,
@@ -941,6 +942,12 @@ internal sealed class App : IDisposable
     }
 
     /// <summary>
+    /// Whether a scripted run asked to fly the example ship built of parts (<c>--open part-fly</c>): the server it
+    /// starts then gives a new owner one, in an unsaved game and in a saved world alike.
+    /// </summary>
+    private bool ScriptedPartShips => Devices.Muted && _options.PartFly;
+
+    /// <summary>
     /// Continues the world played last. Which one that is is read off the frame; a world that is no longer
     /// there is reported, never made again. A failure shows on the main menu.
     /// </summary>
@@ -951,10 +958,11 @@ internal sealed class App : IDisposable
         var title = Worlds.LastWorld?.Name ?? "Last world";
         var player = Settings.PlayerName;
         var autosave = Settings.AutosaveSeconds;
+        var partShips = ScriptedPartShips;
         Lifecycle.Enter(
             title,
             Worlds.List.LastWorld,
-            cancel => LocalWorlds.Continue(library, Content, autosave, player, cancel, _options.SaveFault, AccountAuthority),
+            cancel => LocalWorlds.Continue(library, Content, autosave, player, cancel, _options.SaveFault, AccountAuthority, partShips),
             failed => _screens.ShowMenuError(failed)
         );
     }
@@ -967,7 +975,8 @@ internal sealed class App : IDisposable
         var player = Settings.PlayerName;
         var autosave = Settings.AutosaveSeconds;
         var folder = world.FolderId;
-        Lifecycle.Enter(world.Name, folder, cancel => LocalWorlds.Open(library, Content, folder, autosave, player, cancel, _options.SaveFault, AccountAuthority), failed => _screens.ShowLoadError(failed));
+        var partShips = ScriptedPartShips;
+        Lifecycle.Enter(world.Name, folder, cancel => LocalWorlds.Open(library, Content, folder, autosave, player, cancel, _options.SaveFault, AccountAuthority, partShips), failed => _screens.ShowLoadError(failed));
     }
 
     /// <summary>Joins a server by address, without a password.</summary>

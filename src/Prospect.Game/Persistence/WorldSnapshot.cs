@@ -15,7 +15,10 @@ namespace Prospect.Game.Persistence;
 /// What a seed generates; see <see cref="Galaxy.GenerationVersion"/>. A saved asteroid is named by its index in
 /// its sector's generated list, which means nothing against another list.
 /// </param>
-/// <param name="DesignEncoding">The layout of a design's canonical bytes.</param>
+/// <param name="DesignEncoding">
+/// The layout of a design's canonical bytes, a block design's and a part design's together
+/// (<see cref="DesignBytes.SaveEncoding"/>).
+/// </param>
 /// <param name="Content">
 /// The shared content, the evaluator's version included: designs are rebuilt from their bytes under the current
 /// blocks and rules, so saved damage only fits hulls that evaluate as they did.
@@ -24,7 +27,7 @@ public readonly record struct SaveCompatibility(int SaveVersion, int GeneratorVe
 {
     /// <summary>What a save must say to be loaded by this build with this content.</summary>
     public static SaveCompatibility Of(GameContent content) =>
-        new(WorldSnapshotCodec.Version, Galaxy.GenerationVersion, DesignBytes.Version, content.SaveIdentity);
+        new(WorldSnapshotCodec.Version, Galaxy.GenerationVersion, DesignBytes.SaveEncoding, content.SaveIdentity);
 }
 
 /// <summary>What kind of proof binds a connection to an owner.</summary>
@@ -143,6 +146,13 @@ public struct SavedHull
     /// <summary>The hull's design, by its number in the saved catalogue.</summary>
     public byte Design;
     public bool EscapeDrone;
+
+    /// <summary>
+    /// Whether the server's last look found the hull inside a cold gas cloud (<see cref="HullInfo.Cold"/>). The
+    /// look is made once in a while, so a load that left this out would fly the hull by other heat rates than the
+    /// world that was never saved until the next one.
+    /// </summary>
+    public bool Cold;
 
     /// <summary>The tick the hull last took damage in; <see cref="long.MinValue"/> if it never did.</summary>
     public long DamageTick;

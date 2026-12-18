@@ -1,5 +1,7 @@
 using System.Diagnostics;
 using System.Text;
+using Prospect.Engine.Net;
+using Prospect.Engine.Time;
 using Prospect.Game.Persistence;
 using Prospect.Game.Server;
 using Prospect.Game.World;
@@ -53,18 +55,52 @@ public sealed class DedicatedWorldTests : IDisposable
     }
 
     [Fact]
-    public void PartShipsAreForAServerThatKeepsNoWorld()
+    public void PartShipsAreAskedForWithOrWithoutAWorldAndTheWorldKeepsTheDesign()
     {
         Assert.False(Build(out _).PartShips);
         Assert.True(Build(out _, "--part-ships").PartShips);
 
-        // Refused before the folder is looked at: nothing is created there.
-        var command = new ServerCommand();
-        var result = command.Parse(["--listing", "off", "--part-ships", "--world", Folder("parts"), "--create-world"], TextWriter.Null, TextWriter.Null, out var code);
+        // With a world: the command line creates it as any other, and the server that runs it puts the part ship in
+        // the world's catalogue, where the next run finds it.
+        var folder = Folder("parts");
+        var stock = Shipped.Designs.Length;
+        for (var run = 0; run < 2; run++)
+        {
+            var config = Build(out var command, "--part-ships", "--world", folder, "--create-world");
+            Assert.True(config.PartShips);
+            Assert.Equal(run == 0, command.WorldCreated);
+            Assert.Equal(run == 0 ? stock : stock + 1, config.World!.World.DesignCount);
+            var clock = new ManualTime();
+            var link = new OwnerLink(Shipped);
+            using var server = new ServerHost(new ServerConfig { Clock = clock, PartShips = config.PartShips, World = config.World }, Shipped, link);
+            Assert.Equal(stock + 1, server.Content.Designs.Length);
+            Assert.NotNull(server.Content.Designs[stock].Parts);
+            link.Join();
+            for (long callback = 0; callback < 20; callback++)
+            {
+                clock.Advance(ManualTime.Tick);
+                ((ITickHandler)server).Tick(callback);
+            }
+
+            Assert.Equal(1, link.Welcomes);
+            server.BeginClose();
+            for (long callback = 20; callback < 20000 && !server.Close.Completed; callback++)
+            {
+                clock.Advance(ManualTime.Tick);
+                ((ITickHandler)server).Tick(callback);
+                Thread.Sleep(1);
+            }
+
+            Assert.True(server.Close.Clean, server.Close.Error);
+        }
+
+        // Without a part ship in the files there is nothing to hand out, world or not.
+        using var copy = new ContentCopy();
+        var bare = copy.Replace("ships/fleet.json", "\"partShip\"", "\"noPartShip\"").Load();
+        var asked = new ServerCommand();
+        var result = asked.Parse(["--listing", "off", "--part-ships"], TextWriter.Null, TextWriter.Null, out var code);
         Assert.Equal(0, code);
-        var refusal = Assert.Throws<InvalidDataException>(() => command.BuildConfig(result!, Shipped, null, _ => { }));
-        Assert.Contains("--part-ships", refusal.Message);
-        Assert.False(Directory.Exists(Folder("parts")));
+        Assert.Contains("--part-ships", Assert.Throws<InvalidDataException>(() => asked.BuildConfig(result!, bare, null, _ => { })).Message);
     }
 
     [Fact]

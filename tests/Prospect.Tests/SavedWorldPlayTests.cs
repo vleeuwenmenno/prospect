@@ -107,6 +107,64 @@ public sealed class SavedWorldPlayTests : IDisposable
     }
 
     [Fact]
+    public void AWorldStartedWithAShipOfPartsKeepsItAndContinuesInItWhereItStood()
+    {
+        // The whole path a scripted capture takes (--open part-fly with --worlds): the world created on disk with a
+        // server that hands out part ships, played by a real client on the server's own thread, left, and continued
+        // by a launch that asks for nothing. The owner is back in the same ship of parts, where it stood.
+        static SessionSnapshot Flying(GameSession session) => WaitFor(session, s =>
+        {
+            // The design is sent, read on a worker and reported as installed, which the renderer does in play.
+            session.Client.Input.ReportInstalledDesigns(s.Content.Designs.Length);
+            return s.State == SessionState.Active && s.OwnHull >= 0 && s.Hulls[s.OwnHull].Id != 0 && s.Content.Designs[s.Hulls[s.OwnHull].Design].Parts is not null;
+        });
+
+        Enter("Parts", cancel => LocalWorlds.Create(_library, Content, "Parts", Content.SettingCatalog.Defaults, default, 30, "Tester", cancel, partShips: true));
+        var first = Play();
+        var flown = Flying(first);
+        var stock = Content.Designs.Length;
+        Assert.Equal(stock, flown.Hulls[flown.OwnHull].Design);
+        Assert.Equal(stock + 1, flown.Content.Designs.Length);
+        var parts = flown.Content.Designs[stock].BlockCount;
+
+        // At rest, so where it stands is what a later snapshot of another run can be held to.
+        var before = flown.Hulls[flown.OwnHull].Orientation;
+        var rested = WaitFor(first, s =>
+        {
+            var still = s.OwnHull >= 0 && s.Hulls[s.OwnHull].Velocity == default && s.Hulls[s.OwnHull].Orientation == before;
+            if (s.OwnHull >= 0) before = s.Hulls[s.OwnHull].Orientation;
+            return still;
+        });
+        var (place, attitude, fuel) = (rested.Hulls[rested.OwnHull].Position, rested.Hulls[rested.OwnHull].Orientation, rested.Hulls[rested.OwnHull].Fuel.Amount);
+        LeaveAndSettle();
+        Assert.Null(_lifecycle.Report);
+
+        var listed = Assert.Single(_library.Scan(Expected).Worlds);
+        Assert.Equal((WorldAvailability.Ready, "Parts", true), (listed.Availability, listed.Name, listed.CleanClose));
+        var opened = _library.Open(listed.FolderId, Expected, TestContext.Current.CancellationToken);
+        Assert.Equal(OpenOutcome.Opened, opened.Outcome);
+        using (opened.Store)
+        {
+            Assert.Equal(stock + 1, opened.Snapshot!.DesignCount);
+            Assert.Equal(1, opened.Snapshot.HullCount);
+            Assert.Equal((stock, parts), (opened.Snapshot.Hulls[0].Design, opened.Snapshot.Hulls[0].Blocks));
+        }
+
+        Enter("Parts", cancel => LocalWorlds.Continue(_library, Content, 30, "Tester", cancel));
+        var second = Play();
+        var back = Flying(second);
+        Assert.Equal(1, back.HullCount);
+        var hull = back.Hulls[back.OwnHull];
+        Assert.Equal(stock, hull.Design);
+        Assert.Equal(parts, BlockSet.Count(hull.Blocks.Span));
+        Assert.Equal(place, hull.Position);
+        Assert.Equal(attitude, hull.Orientation);
+        Assert.Equal(fuel, hull.Fuel.Amount);
+        LeaveAndSettle();
+        Assert.Null(_lifecycle.Report);
+    }
+
+    [Fact]
     public void ASaveTimeThatCannotBeADateMarksThatWorldDamagedAndListsTheRest()
     {
         var good = CreateClosed("Good");

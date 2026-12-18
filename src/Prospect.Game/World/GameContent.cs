@@ -135,7 +135,8 @@ public sealed class GameContent
 
     /// <summary>
     /// The catalogue of ship parts (<c>content/parts/industrial.json</c>): what a part design is read under and a
-    /// part ship flies by. Shared content, so in <see cref="Identity"/>.
+    /// part ship flies by. Shared content, so in <see cref="Identity"/>, and what a saved part ship is rebuilt
+    /// under, so in <see cref="SaveIdentity"/>.
     /// </summary>
     public PartCatalog Parts { get; }
 
@@ -186,10 +187,22 @@ public sealed class GameContent
     /// This content with its example part ship (<see cref="PartShip"/>) as one more design at the end of the
     /// catalogue, admitted the way a received design is: encoded and taken back through
     /// <see cref="DesignBytes.Decode"/>. A server that gives players a part ship
-    /// (<see cref="Server.ServerConfig.PartShips"/>) starts from this; the shipped catalogue and every saved world
-    /// are without it. Throws <see cref="InvalidDataException"/> when the content names no part ship.
+    /// (<see cref="Server.ServerConfig.PartShips"/>) starts from this; the shipped catalogue is without it, and a
+    /// saved world has it once such a server has run it. Throws <see cref="InvalidDataException"/> when the content
+    /// names no part ship.
     /// </summary>
     public GameContent WithPartShip()
+    {
+        var bytes = PartShipBytes();
+        return WithDesign(DesignBytes.Decode(bytes, System.Security.Cryptography.SHA256.HashData(bytes), this, parts: true));
+    }
+
+    /// <summary>
+    /// The canonical bytes of the example part ship as this content's rules build it: what a catalogue holds for it,
+    /// so a saved world that has the ship already is found to have it. Throws <see cref="InvalidDataException"/>
+    /// when the content names no part ship or the ship is too large to be sent.
+    /// </summary>
+    internal byte[] PartShipBytes()
     {
         if (PartShip is not { } ship)
             throw new InvalidDataException("fleet.json names no part ship (partShip).");
@@ -197,7 +210,7 @@ public sealed class GameContent
         var bytes = DesignBytes.Encode(built);
         if (bytes.Length > BlockTransfers.MaxBytes)
             throw new InvalidDataException("The part ship exceeds the bulk transfer limit.");
-        return WithDesign(DesignBytes.Decode(bytes, System.Security.Cryptography.SHA256.HashData(bytes), this, parts: true));
+        return bytes;
     }
 
     /// <summary>Loads the content shipped beside the executable.</summary>
@@ -222,9 +235,10 @@ public sealed class GameContent
             var name = folder + "/" + file;
             var bytes = identity.Add(name, At(folder, file));
 
-            // Cargo tuning has its own migration. No saved world holds a part ship yet, so the part catalogue is
-            // not in a save's identity either: a world saved before the catalogue was shared still loads.
-            if (name is "blocks/cargo.json" or "parts/industrial.json") return bytes;
+            // Cargo tuning has its own migration. Everything else a saved hull is rebuilt under is in a save's
+            // identity, the part catalogue included: a saved part ship's parts, hit points and tanks only fit the
+            // parts as they were, as a block ship's only fit the blocks.
+            if (name == "blocks/cargo.json") return bytes;
             if (name == "blocks/blocks.json")
             {
                 var node = System.Text.Json.Nodes.JsonNode.Parse(bytes)!;

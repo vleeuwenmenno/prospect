@@ -101,10 +101,11 @@ internal static class Program
           --thrust <axes>         With --capture or --bench, pilot view: hold the flight keys, a comma list of forward,
                                   back, left, right, up, down and boost; --thrust-at <sec> and --thrust-until <sec>
                                   after the splash say when (default from 0, to the end)
-          --open part-fly         With --capture or --bench, unsaved private local game: start in the example ship built
+          --open part-fly         With --capture or --bench, private local game: start in the example ship built
                                   of parts (content/parts/skiff.json) in place of the Prospector; --thrust, --look,
                                   --zoom, --ram and --target work as for any ship; part-fly-info opens the Ship window
-                                  on it, part-fly-command the command view
+                                  on it, part-fly-command the command view. With --worlds the world keeps the ship:
+                                  --start continue finds it where it was
           --fire-group <0..9>     With --capture or --bench: turn this action group on (its key's digit) and hold the
                                   fire button from --fire-at <sec> after the splash (default 3); --open laser puts the
                                   hull 25 m over a rock nose first and fires group 1, laser-command watches from the
@@ -775,8 +776,8 @@ internal static class Program
         if (options.OpenView is "laser" or "laser-command" or "ore" && (options.CapturePath is null && options.BenchSeconds <= 0 || options.JoinHost is not null || options.Hosting.Visibility != ServerVisibility.Private || options.WorldsRoot is not null))
             return Fail("--open laser and --open ore work only with --capture or --bench, in an unsaved private local game.");
 
-        if (options.PartFly && (options.CapturePath is null && options.BenchSeconds <= 0 || options.JoinHost is not null || options.Hosting.Visibility != ServerVisibility.Private || options.WorldsRoot is not null))
-            return Fail("--open part-fly works only with --capture or --bench, in an unsaved private local game: a saved world cannot hold a ship built of parts yet.");
+        if (options.PartFly && (options.CapturePath is null && options.BenchSeconds <= 0 || options.JoinHost is not null || options.Hosting.Visibility != ServerVisibility.Private))
+            return Fail("--open part-fly works only with --capture or --bench, in a private local game.");
 
         if (options.OpenView is "rock-scrape" or "drone-scan" && (options.CapturePath is null && options.BenchSeconds <= 0 || options.JoinHost is not null || options.Hosting.Visibility != ServerVisibility.Private || options.WorldsRoot is not null))
             return Fail("--open rock-scrape and --open drone-scan work only with --capture or --bench, in an unsaved private local game.");

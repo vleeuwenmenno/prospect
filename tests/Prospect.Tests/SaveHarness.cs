@@ -436,6 +436,7 @@ internal sealed class SaveRig : IDisposable
                 Settings = config.Settings,
                 GalaxySeed = config.GalaxySeed,
                 SpawnSector = config.SpawnSector,
+                PartShips = config.PartShips,
             },
             content,
             Link,

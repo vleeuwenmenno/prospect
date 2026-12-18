@@ -591,6 +591,100 @@ public sealed class SaveLifecycleTests
     }
 
     [Fact]
+    public void AShipBuiltOfPartsComesBackExactlyAndSavesToTheSameBytes()
+    {
+        // The ship of parts a world holds, as a fight and a burn left it: a thruster gone, two parts damaged, the
+        // tank part empty, moving and tumbling under its flight computer, and with an order to fly.
+        var folder = SaveRig.NewWorld(PartShipRig.Shipped);
+        HullState state;
+        FlightParams flight;
+        ulong[] alive;
+        float[] points;
+        int[] lost;
+        double total;
+        double[] tanks;
+        (ulong Entity, uint Owner, byte Design, bool Piloted, long DamageTick, HullOrder Order) names;
+        long tick;
+        int parts;
+        using (var rig = PartShipSaveTests.Open(folder))
+        {
+            rig.Join();
+            var slot = PartShipSaveTests.Flown(rig);
+            Assert.Equal(1, rig.Hulls.Count);
+            parts = rig.Field.Designs[rig.Hulls.Info(slot).Design].BlockCount;
+            rig.Tick(30);
+            PartShipSaveTests.Knock(rig, slot);
+            rig.Hulls.Info(slot).Order = new HullOrder { Kind = OrderKind.MoveTo, Target = rig.Hulls.State(slot).Position + new Double3(-400, 90, 700) };
+            rig.Tick(75);
+
+            var hulls = rig.Hulls;
+            var info = hulls.Info(slot);
+            state = hulls.State(slot);
+            flight = hulls.Flight(slot);
+            alive = hulls.Blocks(slot).ToArray();
+            points = hulls.BlockHp(slot).ToArray();
+            lost = hulls.BlockStates.Losses(info.BlockState).ToArray();
+            total = hulls.BlockStates.HitTotal(info.BlockState);
+            tanks = TankHarness.Levels(hulls, slot);
+            names = (info.Entity, info.Owner, info.Design, info.Piloted, info.DamageTick, info.Order);
+            tick = rig.WorldTick;
+
+            // What the save must hold: damage, a loss, fuel that is neither full nor gone, speed, spin and a turned attitude.
+            var design = rig.Field.Designs[info.Design];
+            Assert.Equal(parts - 1, BlockSet.Count(alive));
+            Assert.Single(lost);
+            Assert.Contains(Enumerable.Range(0, points.Length), i => points[i] > 0 && points[i] < design.IntactHitPoints[i]);
+            Assert.All(Enumerable.Range(0, tanks.Length), i => Assert.True(tanks[i] > 0 && tanks[i] < design.Tanks[i].Capacity * 0.9));
+            Assert.True(state.Velocity.Length() > 10f, $"{state.Velocity.Length():0.0} m/s");
+            Assert.True(state.AngularVelocity.Length() > 0.1f, $"{state.AngularVelocity.Length():0.00} rad/s");
+            Assert.True(MathF.Abs(state.Orientation.W) < 0.99f);
+            Assert.True(state.Thrust.IsValid && state.Energy > 0f);
+            Assert.Equal(OrderKind.MoveTo, info.Order.Kind);
+            Assert.True(rig.Close().Clean);
+            Assert.Equal(tick, rig.WorldTick);
+        }
+
+        var first = folder.Bytes!;
+        Assert.Equal(first.Length, WorldSnapshotCodec.EncodedSize(folder.Decode()));
+        using (var rig = PartShipSaveTests.Open(folder))
+        {
+            Assert.True(rig.WasClean);
+            Assert.Equal(tick, rig.WorldTick);
+            var hulls = rig.Hulls;
+            Assert.Equal(1, hulls.Count);
+            var info = hulls.Info(0);
+            Assert.NotNull(rig.Field.Designs[info.Design].Parts);
+
+            // The state and the figures as structures, then every float of the motion and every tank by its bits.
+            Assert.Equal(state, hulls.State(0));
+            Assert.Equal(flight, hulls.Flight(0));
+            Assert.Equal(Bits(state), Bits(hulls.State(0)));
+            Assert.Equal(tanks.Select(BitConverter.DoubleToInt64Bits), TankHarness.Levels(hulls, 0).Select(BitConverter.DoubleToInt64Bits));
+            Assert.Equal(alive, hulls.Blocks(0).ToArray());
+            Assert.Equal(points.Select(BitConverter.SingleToInt32Bits), hulls.BlockHp(0).ToArray().Select(BitConverter.SingleToInt32Bits));
+            Assert.Equal(lost, hulls.BlockStates.Losses(info.BlockState).ToArray());
+            Assert.Equal(BitConverter.DoubleToInt64Bits(total), BitConverter.DoubleToInt64Bits(hulls.BlockStates.HitTotal(info.BlockState)));
+            Assert.Equal(names, (info.Entity, info.Owner, info.Design, info.Piloted, info.DamageTick, info.Order));
+            Assert.Equal((uint)lost.Length, hulls.Revision(0));
+            Assert.Equal(info.FittedRevision, hulls.Revision(0));
+            Assert.True(rig.Close().Clean);
+        }
+
+        // Nothing was simulated in between, so the second save is the first but for the moment it was taken.
+        Assert.Equal(Canonical(first), Canonical(folder.Bytes!));
+
+        static long[] Bits(in HullState state) =>
+        [
+            BitConverter.DoubleToInt64Bits(state.Position.X), BitConverter.DoubleToInt64Bits(state.Position.Y), BitConverter.DoubleToInt64Bits(state.Position.Z),
+            BitConverter.SingleToInt32Bits(state.Velocity.X), BitConverter.SingleToInt32Bits(state.Velocity.Y), BitConverter.SingleToInt32Bits(state.Velocity.Z),
+            BitConverter.SingleToInt32Bits(state.AngularVelocity.X), BitConverter.SingleToInt32Bits(state.AngularVelocity.Y), BitConverter.SingleToInt32Bits(state.AngularVelocity.Z),
+            BitConverter.SingleToInt32Bits(state.Orientation.X), BitConverter.SingleToInt32Bits(state.Orientation.Y), BitConverter.SingleToInt32Bits(state.Orientation.Z), BitConverter.SingleToInt32Bits(state.Orientation.W),
+            BitConverter.SingleToInt32Bits(state.Energy), BitConverter.SingleToInt32Bits(state.Heat), BitConverter.SingleToInt32Bits(state.Hull),
+            BitConverter.SingleToInt32Bits(state.Fuel.Nitrogen), BitConverter.SingleToInt32Bits(state.Fuel.Hydrazine), BitConverter.SingleToInt32Bits(state.Fuel.Bipropellant),
+        ];
+    }
+
+    [Fact]
     public void JumpsOrdersAndChargeGoOnAfterALoadWithTheOwnerBackAtTheControls()
     {
         using var rig = new SaveRig(PopulatedWorld(), Shipped);
@@ -1636,15 +1730,20 @@ public sealed class SaveLifecycleTests
         Assert.True(WorldSnapshotCodec.TryDecode(bytes, new SaveLimits { MaxOwners = 1, MaxHulls = 6, MaxBlocks = snapshot.BlockCount, MaxRocks = 2 }, out _, out _));
     }
 
-    [Fact]
-    public void WarmTicksOfASavedWorldAllocateNothingWhileItIsSavedEverySecond()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void WarmTicksOfASavedWorldAllocateNothingWhileItIsSavedEverySecond(bool partShip)
     {
-        var folder = SaveRig.NewWorld(Shipped);
-        var open = MemoryWorldStore.Open(folder, SaveCompatibility.Of(Shipped));
+        // With a ship of parts the owner flies one, under thrust and a roll all the while: its tanks and its
+        // figures move every tick and every save captures them.
+        var content = partShip ? PartShipRig.Shipped : Shipped;
+        var folder = SaveRig.NewWorld(content);
+        var open = MemoryWorldStore.Open(folder, SaveCompatibility.Of(content));
         using var link = new LoopbackLink();
         var clock = new ManualTime();
-        using var server = new ServerHost(new ServerConfig { Clock = clock, World = new WorldPersistence(open.Store!, open.Snapshot!, open.Generation) { AutosaveSeconds = 1 } }, Shipped, link.Server);
-        using var client = new ClientSession(link.Client, Shipped, "Host", clock: clock);
+        using var server = new ServerHost(new ServerConfig { Clock = clock, PartShips = partShip, World = new WorldPersistence(open.Store!, open.Snapshot!, open.Generation) { AutosaveSeconds = 1 } }, content, link.Server);
+        using var client = new ClientSession(link.Client, content, "Host", clock: clock);
         long callback = 0;
         void Step()
         {
@@ -1660,6 +1759,21 @@ public sealed class SaveLifecycleTests
         }
 
         Assert.True(client.AcquireSnapshot().HullCount > 0);
+        if (partShip)
+        {
+            // The design is sent, read on a worker and reported as installed before the hull is the client's.
+            for (var n = 0; n < 4000 && client.AcquireSnapshot().OwnHull < 0; n++)
+            {
+                Step();
+                client.Input.ReportInstalledDesigns(client.AcquireSnapshot().Content.Designs.Length);
+                Thread.Sleep(1);
+            }
+
+            var own = client.AcquireSnapshot();
+            Assert.True(own.OwnHull >= 0 && own.Content.Designs[own.Hulls[own.OwnHull].Design].Parts is not null);
+            client.Input.Submit(new PlayerControls { Forward = 1, Roll = 1 });
+        }
+
         for (var i = 0; i < 300; i++) Step();
         var commits = folder.Commits;
         var start = Stopwatch.GetTimestamp();
@@ -1682,7 +1796,7 @@ public sealed class SaveLifecycleTests
         var elapsed = Stopwatch.GetElapsedTime(start);
         Assert.Equal(0, allocated);
         Assert.True(folder.Commits - commits >= 5, $"only {folder.Commits - commits} saves in ten seconds of ticks");
-        Console.WriteLine($"Warm saved world: {folder.Commits - commits} saves in {steps} server/client pairs, {allocated} managed bytes on the tick thread, {(elapsed.TotalMilliseconds - 200) / steps:F4} ms per pair.");
+        Console.WriteLine($"Warm saved world{(partShip ? " with a ship of parts" : "")}: {folder.Commits - commits} saves in {steps} server/client pairs, {allocated} managed bytes on the tick thread, {(elapsed.TotalMilliseconds - 200) / steps:F4} ms per pair.");
         Assert.Null(server.Fault);
     }
 

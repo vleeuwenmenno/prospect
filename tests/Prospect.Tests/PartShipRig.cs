@@ -45,8 +45,9 @@ internal sealed class PartShipRig : IDisposable
     /// <summary>
     /// <paramref name="configure"/> makes the server's configuration from the rig's clock and the number of players;
     /// it must set <see cref="ServerConfig.PartShips"/>. With none the server is an unsaved private game and nothing more.
+    /// <paramref name="started"/> is shown the server before it has ticked.
     /// </summary>
-    internal PartShipRig(int clients = 1, Func<ManualTime, int, ServerConfig>? configure = null, GameContent? content = null)
+    internal PartShipRig(int clients = 1, Func<ManualTime, int, ServerConfig>? configure = null, GameContent? content = null, Action<ServerHost>? started = null)
     {
         content ??= Shipped;
         _links = new LoopbackLink[clients];
@@ -59,6 +60,9 @@ internal sealed class PartShipRig : IDisposable
 
         var config = configure?.Invoke(_clock, clients) ?? new ServerConfig { MaxPlayers = clients, Clock = _clock, PartShips = true };
         Server = new ServerHost(config, content, ends);
+
+        // The server as it was made, before a tick of it: what a saved world held when it was loaded.
+        started?.Invoke(Server);
         Clients = new ClientSession[clients];
         for (var i = 0; i < clients; i++)
             Clients[i] = new ClientSession(_links[i].Client, content, "Pilot" + (i + 1), clock: _clock);

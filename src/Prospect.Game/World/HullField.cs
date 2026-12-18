@@ -316,6 +316,13 @@ public sealed class HullField
             info.DamageTick = (long)tick;
         Refit(index);
 
+        // Between ticks a part ship's figures are those of the parts and tanks it has, read the one way, and never
+        // what its tick started from: a hull that strikes it before its next tick, a client that is told its tanks
+        // and a world loaded from a save all read these, and must read what the hull that flew on holds. A loss was
+        // refitted above, from the centre the tick left, so the velocity already goes with the new one.
+        if (_partFlights[info.Design] is not null)
+            ReadFigures(index, ref info);
+
         // What the hulls that step after this one need to know of it: that it has flown, and how far.
         // Transit is not a collision sweep, including the interval that reaches the destination.
         Moved(ref info, inTransit || own.Jump == JumpPhase.Tunnel ? Vector3.Zero : own.Position.RelativeTo(from));
@@ -375,6 +382,9 @@ public sealed class HullField
         _hulls.Flight(index).Cold = info.Cold;
         var body = Body(index);
         HullSim.Step(ref state, ref info.Order, input, _hulls.Flight(index), ref body, tick: tick);
+
+        // And leaves the figures of what it holds now, as Step does.
+        ReadFigures(index, ref info);
     }
 
     // Reads a hull's figures off its block state as it is, with nothing that a change of them brings about.

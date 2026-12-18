@@ -92,10 +92,11 @@ public sealed class ServerConfig
     public bool AllowDebugFill { get; init; }
 
     /// <summary>
-    /// Every player starts in the content's example part ship (<see cref="GameContent.PartShip"/>) in place of the
-    /// pod: the first stage of ships built of parts as hulls in play (docs/roadmap/ships-rework.md, "Into play:
-    /// stages"). Only on a server that keeps no world, as a saved world cannot hold a part ship yet. A scripted
-    /// local game sets it (<c>--open part-fly</c>), a dedicated server is started with <c>--part-ships</c>.
+    /// Every new player starts in the content's example part ship (<see cref="GameContent.PartShip"/>) in place of
+    /// the pod (docs/roadmap/ships-rework.md, "Into play: stages"). With a saved world the design joins the world's
+    /// catalogue the first time and is found there afterwards; the part ships a world holds load and fly whether
+    /// this is set or not, as it only decides what a new owner is given. A scripted local game sets it
+    /// (<c>--open part-fly</c>), a dedicated server is started with <c>--part-ships</c>.
     /// </summary>
     public bool PartShips { get; init; }
 
@@ -683,8 +684,6 @@ public sealed partial class ServerHost : ITickHandler, ITransportHandler, IDispo
 
             // From here on the server only knows the content as its own world's settings make it. A saved world
             // brings its settings and its whole catalogue; what the files say about either is not asked.
-            if (config.PartShips && world is not null)
-                throw new InvalidDataException("Part ships need a server that keeps no world: a saved world cannot hold one yet.");
             if (world is null)
             {
                 _content = content.WithSettings(config.Settings ?? content.SettingCatalog.Defaults);
@@ -704,6 +703,11 @@ public sealed partial class ServerHost : ITickHandler, ITransportHandler, IDispo
                 if (_saveLimits.MaxOwners < 1 || _saveLimits.MaxHulls <= _saveLimits.MaxOwners || _saveLimits.MaxBlocks < 1 || _saveLimits.MaxRocks < 0 || _saveLimits.MaxMovedSectors < 0)
                     throw new InvalidDataException("A saved world's limits leave it no room.");
                 _content = RestoreContent(config, content, world.World);
+
+                // A world that is given part ships keeps the design in its own catalogue from then on: the one it
+                // has already, or one more at the end, which the next save writes down with the rest.
+                if (config.PartShips)
+                    _content = WithWorldPartShip(_content, world.World, out _partShip);
                 _compatibility = world.World.Compatibility;
                 _worldId = world.World.WorldId;
                 _worldName = world.World.Name;
@@ -1998,7 +2002,7 @@ public sealed partial class ServerHost : ITickHandler, ITransportHandler, IDispo
     private void SpawnFleet(Connection connection, int lane)
     {
         var origin = SpawnPoint + new Double3((lane + 1) / 2 * 160.0 * (lane % 2 == 0 ? 1 : -1), 0, 0);
-        SetHull(connection, CreateHull(connection.PlayerId, (byte)(_partShip >= 0 ? _partShip : _content.PodDesign), origin, fullTanks: true));
+        SetHull(connection, CreateHull(connection.PlayerId, (byte)FirstShip, origin, fullTanks: true));
         _hulls.Info(connection.Hull.Index).Piloted = true;
         // A diagnostic scene places its own population; only then is the ordinary fleet left out.
         var count = _visualBenchmark is null ? _content.StartingFleet.Length + _scriptedEscorts : 0;

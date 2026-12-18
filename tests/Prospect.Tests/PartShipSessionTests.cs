@@ -702,17 +702,6 @@ public sealed class PartShipSessionTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public void AServerThatKeepsAWorldRefusesPartShips()
-    {
-        var folder = SaveRig.NewWorld(PartShipRig.Shipped);
-        var open = MemoryWorldStore.Open(folder, SaveCompatibility.Of(PartShipRig.Shipped));
-        using var link = new LoopbackLink();
-        var config = new ServerConfig { Clock = new ManualTime(), PartShips = true, World = new WorldPersistence(open.Store!, open.Snapshot!, open.Generation) };
-        var refusal = Assert.Throws<InvalidDataException>(() => new ServerHost(config, PartShipRig.Shipped, link.Server));
-        Assert.Contains("saved world", refusal.Message);
-    }
-
-    [Fact]
     public void TheServersTickAndThePredictingClientsTakeNoMemoryWithAPartShipFlying()
     {
         using var rig = new PartShipRig();
