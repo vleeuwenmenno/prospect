@@ -783,10 +783,10 @@ The bytes are the attacker's. Nothing is decoded on the tick.
 ### An edit applied
 
 - **Kinds never cross.** A block ship is never rebuilt as parts, nor a part ship as blocks: by upload, by a
-  commit that names a catalogue design by its hash, or by New ship. `SameKind`, `ReplaceHull`, `ReplacePartHull`
-  and `CreateNewShip` each ask. The answer is `WrongKind` or `PartShip`.
-- **The new hull goes on as the old one went.** Its pivot is placed so the mass centre's point keeps its place,
-  and it has the velocity that point of the old hull had, spin included. Dry, that is exact to the float.
+  commit that names a catalogue design by its hash, or by New ship. `SameKind`, `ReplaceHull` and `CreateNewShip`
+  each ask. The answer is `WrongKind` or `PartShip`.
+- **The new hull goes on as the old one went.** The command part keeps its place, heading and spin. The new
+  mass centre gets the velocity the old hull had at that point, spin included. Dry, that is exact to the float.
 - **Fuel by part.** A tank is the same part when the path of attachments from the command part to it is the same:
   node, U and V at every step. Its length, turn and type do not count. It keeps what it held, up to its new room.
   The rest is pumped into same-fuel room in tree order. Only a shortage dumps. `PartFuel.Transfer`. See Open 8.

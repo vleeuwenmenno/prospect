@@ -1872,10 +1872,11 @@ built by players (protocol 83)". What the player sees and every figure: the rewo
     part hull before it takes a buffer. `ReceiveEditorData` holds it to `PartDesigns.MaxBytes(catalog, name)` once
     the name's length byte is in.
   - `ReceiveEditorData` asks `PartDesigns.Claims` against the hull's kind before the worker decodes: `WrongKind`.
-  - Kinds are asked again at `SameKind` (a commit by hash decodes nothing), `ReplaceHull`, `ReplacePartHull` and
-    `CreateNewShip`. A new way for a client to name a design must ask too.
-  - `ReplacePartHull` places the new hull so the old mass centre's point keeps its place and velocity, then carries
-    fuel with `PartFuel.Transfer`. `FinishReplace` is the tail both kinds share.
+  - Kinds are asked again at `SameKind` (a commit by hash decodes nothing), `ReplaceHull` (before it hands a part
+    hull to `ReplacePartHull`) and `CreateNewShip`. A new way for a client to name a design must ask too.
+  - `ReplacePartHull` keeps the command part where it was, with the heading and spin, and gives the new mass
+    centre the velocity the old hull had at that point. Then it carries fuel with `PartFuel.Transfer`.
+    `FinishReplace` is the tail both kinds share.
 - **Fuel across an edit** is `PartFuel` (`World/PartFuel.cs`). A tank is the same part when its path of attachments
   from the command part is the same (node, U, V at each step). Same part first, then spill in tree order, then dump.
   `Plan` gives the totals for a preview nobody draws yet (Open 12).

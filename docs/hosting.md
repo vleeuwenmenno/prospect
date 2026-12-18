@@ -498,6 +498,8 @@ Known limits:
 
 - The catalogue fills up. About 190 kB of designs fit beside the shipped ones, and then every new design is
   refused until the server restarts. Numbers are not reused.
+- One client can fill it alone: nothing counts designs per player, only one commit every `commitSeconds`.
+- The commit cooldown is kept per connection. A client that leaves and joins again may commit at once.
 - A session without a renderer never reports a mesh, so it is sent no edited hull and cannot edit.
 - A client that cannot take one design takes none after it: designs are numbered by their place.
 - Inputs already on their way when the hull is replaced fly the new hull, as after a change of hull.
@@ -1348,7 +1350,8 @@ A player builds a ship of parts through the ship editor's own messages. No messa
     boxes whose bounds meet, each an exact test): 27 to 31 ms debug, 7.6 to 11 ms release. The test fails over 100 ms.
 - **Applied** as a block edit is: the owner's client ready (`DesignReady`), other clients after `peerWaitSeconds`.
   A client is sent hulls of the design only once it has it.
-  - The new hull keeps the place and velocity of the point where the old hull's mass centre was.
+  - The command part keeps its place, heading and spin. The new mass centre gets the velocity the old hull had
+    at that point.
   - Fuel goes tank to tank by part (same path of attachments from the command part), then into same-fuel room in
     tree order. What finds no room is dumped and logged.
 - **Kinds never cross.** By upload, by hash or by New ship: `WrongKind` or `PartShip`. Both ways.
