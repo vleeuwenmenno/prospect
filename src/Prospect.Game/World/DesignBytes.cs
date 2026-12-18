@@ -25,6 +25,15 @@ internal static class DesignBytes
     /// </summary>
     internal const int PartsVersion = -1;
 
+    /// <summary>
+    /// What a saved world writes down of how its designs are encoded (<c>SaveCompatibility.DesignEncoding</c>): the
+    /// block encoding's <see cref="Version"/>, the part encoding's number and the version of the tree's records
+    /// (<see cref="PartBytes.Version"/>), each in a byte or more of its own. A saved catalogue holds designs of both
+    /// kinds, so a change to any of the three makes an older world one of another version, refused before a design
+    /// of it is read.
+    /// </summary>
+    internal const int SaveEncoding = Version | (-PartsVersion << 8) | (PartBytes.Version << 16);
+
     /// <summary>The fewest bytes a mount takes: a one-byte name with its length, the parent, the face, two positions, the group and the size.</summary>
     private const int MinMountBytes = 2 + 4 + 1 + 2 + 2 + 1 + 1;
 
@@ -74,7 +83,7 @@ internal static class DesignBytes
     /// The one way bytes become a design: checked against their hash and the limits, read, built, and refused
     /// unless encoding the result gives the very bytes back. Throws <see cref="InvalidDataException"/> for anything
     /// else; run it on a worker. A part ship's design is taken only when <paramref name="parts"/> says so: from a
-    /// server's own catalogue, never from a player's upload or a saved world, which cannot hold one yet.
+    /// server's own catalogue, as a client is sent it or a saved world kept it, never from a player's upload.
     /// </summary>
     internal static HullDesign Decode(ReadOnlySpan<byte> bytes, ReadOnlySpan<byte> hash, GameContent content, bool parts = false)
     {

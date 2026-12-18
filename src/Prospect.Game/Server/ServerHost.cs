@@ -92,10 +92,11 @@ public sealed class ServerConfig
     public bool AllowDebugFill { get; init; }
 
     /// <summary>
-    /// Every player starts in the content's example part ship (<see cref="GameContent.PartShip"/>) in place of the
-    /// pod: the first stage of ships built of parts as hulls in play (docs/roadmap/ships-rework.md, "Into play:
-    /// stages"). Only on a server that keeps no world, as a saved world cannot hold a part ship yet. A scripted
-    /// local game sets it (<c>--open part-fly</c>), a dedicated server is started with <c>--part-ships</c>.
+    /// Every new player starts in the content's example part ship (<see cref="GameContent.PartShip"/>) in place of
+    /// the pod (docs/roadmap/ships-rework.md, "Into play: stages"). With a saved world the design joins the world's
+    /// catalogue the first time and is found there afterwards; the part ships a world holds load and fly whether
+    /// this is set or not, as it only decides what a new owner is given. A scripted local game sets it
+    /// (<c>--open part-fly</c>), a dedicated server is started with <c>--part-ships</c>.
     /// </summary>
     public bool PartShips { get; init; }
 
@@ -243,6 +244,12 @@ public sealed partial class ServerHost : ITickHandler, ITransportHandler, IDispo
 
         /// <summary>Unsent remote slots in the current snapshot sweep; drained before starting another.</summary>
         public int SnapshotCursor, SnapshotRemaining;
+
+        /// <summary>
+        /// The hull slot whose turn it is to have its tanks told (<see cref="SnapshotTanks"/>, <see cref="TankTurn"/>):
+        /// the first ship a snapshot ran out of room for, which the next one that holds that slot starts with.
+        /// </summary>
+        public int TankCursor;
 
         /// <summary>
         /// How many designs the manifest this client was sent lists; zero until it has asked for one. Designs from
@@ -431,7 +438,7 @@ public sealed partial class ServerHost : ITickHandler, ITransportHandler, IDispo
             SocialFailed = false;
             Blocks = null;
             CatalogueReady = false;
-            SnapshotCursor = SnapshotRemaining = 0;
+            SnapshotCursor = SnapshotRemaining = TankCursor = 0;
             ManifestDesigns = NoticedDesigns = 0;
             Array.Clear(ReadyDesigns);
             Array.Clear(FailedDesigns);
@@ -516,6 +523,9 @@ public sealed partial class ServerHost : ITickHandler, ITransportHandler, IDispo
     private readonly TickLoop _loop;
     private readonly DesignCatalogue _catalogue;
     private readonly byte[] _sendBuffer = new byte[64 * 1024];
+
+    // The slot of each record of the snapshot being written, in the order written.
+    private readonly ushort[] _snapshotSlots = new ushort[byte.MaxValue];
     private readonly HullStore _hulls = new();
     private readonly HullField _field;
 
@@ -683,8 +693,6 @@ public sealed partial class ServerHost : ITickHandler, ITransportHandler, IDispo
 
             // From here on the server only knows the content as its own world's settings make it. A saved world
             // brings its settings and its whole catalogue; what the files say about either is not asked.
-            if (config.PartShips && world is not null)
-                throw new InvalidDataException("Part ships need a server that keeps no world: a saved world cannot hold one yet.");
             if (world is null)
             {
                 _content = content.WithSettings(config.Settings ?? content.SettingCatalog.Defaults);
@@ -704,6 +712,11 @@ public sealed partial class ServerHost : ITickHandler, ITransportHandler, IDispo
                 if (_saveLimits.MaxOwners < 1 || _saveLimits.MaxHulls <= _saveLimits.MaxOwners || _saveLimits.MaxBlocks < 1 || _saveLimits.MaxRocks < 0 || _saveLimits.MaxMovedSectors < 0)
                     throw new InvalidDataException("A saved world's limits leave it no room.");
                 _content = RestoreContent(config, content, world.World);
+
+                // A world that is given part ships keeps the design in its own catalogue from then on: the one it
+                // has already, or one more at the end, which the next save writes down with the rest.
+                if (config.PartShips)
+                    _content = WithWorldPartShip(_content, world.World, out _partShip);
                 _compatibility = world.World.Compatibility;
                 _worldId = world.World.WorldId;
                 _worldName = world.World.Name;
@@ -1582,6 +1595,10 @@ public sealed partial class ServerHost : ITickHandler, ITransportHandler, IDispo
                     connection.Navigation.ResultHull = _hulls.HandleAt(index).Packed;
                 }
         }
+
+        // What those who see the hull are told of how it is flown: with the flight computer off nothing stops or
+        // steadies a ship of parts between two snapshots. An order is flown by the computer whatever the switch says.
+        info.ComputerOff = input.ComputerOff && info.Order.Kind == OrderKind.None && _content.Designs[info.Design].Parts is not null;
         var destroyed = _field.Step(index, input, _rocks, _tick, _impulses);
         if (!destroyed && preparing && state.Jump == JumpPhase.Tunnel)
         {
@@ -1731,6 +1748,7 @@ public sealed partial class ServerHost : ITickHandler, ITransportHandler, IDispo
         // The count is not known until the hulls are written; reserve the header and fill it in afterwards.
         header.Write(ref writer);
         var count = 0;
+
         for (var pass = 0; pass <= candidates; pass++)
         {
             var i = pass == 0 ? connection.Hull.Index : (cursor + pass - 1) % _hulls.Slots;
@@ -1749,6 +1767,7 @@ public sealed partial class ServerHost : ITickHandler, ITransportHandler, IDispo
                 Id = _hulls.HandleAt(i).Packed,
                 Owner = info.Owner,
                 Design = info.Design,
+                ComputerOff = info.ComputerOff,
                 Revision = _hulls.Revision(i),
                 VisualVersion = info.Visual.Version,
                 Spark = info.Visual.Spark,
@@ -1777,10 +1796,15 @@ public sealed partial class ServerHost : ITickHandler, ITransportHandler, IDispo
                 nextRemaining = candidates - pass + 1;
                 break;
             }
+            _snapshotSlots[count] = (ushort)i;
             record.Write(ref writer);
             count++;
         }
 
+        // The hulls after the player's own are those of `covered` slots from `cursor` on. Only a snapshot of remote
+        // hulls takes part in the turn of the tanks; one of the hulls in contact tells of those it holds.
+        var covered = !includeRemote ? 0 : nextRemaining > 0 ? candidates - nextRemaining : candidates;
+        var tankCursor = WriteTanks(ref writer, connection, count, cursor, covered, nextRemaining > 0 ? nextCursor : 0);
         var length = writer.Length;
         header.HullCount = (byte)count;
         var rewrite = new NetWriter(_sendBuffer);
@@ -1789,8 +1813,64 @@ public sealed partial class ServerHost : ITickHandler, ITransportHandler, IDispo
         {
             connection.SnapshotCursor = nextCursor;
             connection.SnapshotRemaining = nextRemaining;
+            connection.TankCursor = tankCursor;
         }
     }
+
+    /// <summary>
+    /// Ends a snapshot with what the tanks hold of each ship of parts among its <paramref name="count"/> records,
+    /// the receiver's own left out: its tanks are in the header (<see cref="SnapshotTanks"/>). Only the room the
+    /// records left is used, so tanks never keep a hull out of a snapshot. Where that room does not hold every ship,
+    /// they are told in turn (<see cref="TankTurn"/>, <see cref="Connection.TankCursor"/>): the snapshot's slots are
+    /// <paramref name="covered"/> of them from <paramref name="first"/> on, and the next piece of the snapshot starts
+    /// at <paramref name="after"/>. Returns where the turn is after this snapshot. Takes no memory.
+    /// </summary>
+    private int WriteTanks(ref NetWriter writer, Connection connection, int count, int first, int covered, int after)
+    {
+        var room = _sendBuffer.Length - writer.Length - SnapshotTanks.CountSize;
+        var slots = _hulls.Slots;
+        if (count == 0 || slots == 0)
+            return connection.TankCursor;
+
+        // The first record is the receiver's own hull when it has one in the snapshot; the others are in the
+        // order of their slots from `first` on, round the end of the table.
+        var own = _hulls.HandleAt(_snapshotSlots[0]).Packed == connection.Hull.Packed ? 1 : 0;
+        var others = count - own;
+        Span<int> sizes = stackalloc int[byte.MaxValue];
+        for (var n = 0; n < others; n++)
+        {
+            var slot = _snapshotSlots[own + n];
+            sizes[n] = 0;
+            if (!_hulls.IsAliveAt(slot)) continue;
+            ref readonly var info = ref _hulls.Info(slot);
+            if (_content.Designs[info.Design].Parts is null) continue;
+            var tanks = _hulls.BlockStates.Tanks(info.BlockState).Length;
+            if (tanks is 0 or > SnapshotTanks.MaxTanks) continue;
+            sizes[n] = SnapshotTanks.EntrySize(tanks);
+        }
+
+        Span<byte> tell = stackalloc byte[byte.MaxValue];
+        var turn = TankTurn.Plan(_snapshotSlots.AsSpan(own, others), sizes[..others], room, connection.TankCursor, first, covered, slots, after, tell, out var told, out var passed);
+        TanksPassedOver += passed;
+        if (told == 0)
+            return turn;
+
+        writer.WriteByte((byte)told);
+        for (var n = 0; n < told; n++)
+        {
+            var at = own + tell[n];
+            SnapshotTanks.Write(ref writer, (byte)at, _hulls.BlockStates.Tanks(_hulls.Info(_snapshotSlots[at]).BlockState));
+        }
+
+        return turn;
+    }
+
+    /// <summary>
+    /// How often a ship of parts was left out of a snapshot because its tanks' entry did not fit the room the
+    /// records left even with nothing told before it (<see cref="TankTurn"/>): a ship that is always so is never
+    /// told, and the receiver flies its copy on the tanks it was last told of, full for one never told of.
+    /// </summary>
+    internal long TanksPassedOver { get; private set; }
 
     /// <summary>
     /// Answers a hello. Without a password, or on the in-process link of the host's own client, the player is
@@ -1998,7 +2078,7 @@ public sealed partial class ServerHost : ITickHandler, ITransportHandler, IDispo
     private void SpawnFleet(Connection connection, int lane)
     {
         var origin = SpawnPoint + new Double3((lane + 1) / 2 * 160.0 * (lane % 2 == 0 ? 1 : -1), 0, 0);
-        SetHull(connection, CreateHull(connection.PlayerId, (byte)(_partShip >= 0 ? _partShip : _content.PodDesign), origin, fullTanks: true));
+        SetHull(connection, CreateHull(connection.PlayerId, (byte)FirstShip, origin, fullTanks: true));
         _hulls.Info(connection.Hull.Index).Piloted = true;
         // A diagnostic scene places its own population; only then is the ordinary fleet left out.
         var count = _visualBenchmark is null ? _content.StartingFleet.Length + _scriptedEscorts : 0;

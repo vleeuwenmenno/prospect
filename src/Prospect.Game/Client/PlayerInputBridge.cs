@@ -23,6 +23,12 @@ public struct PlayerControls
 
     public bool Boost;
     public bool ToggleDampeners;
+
+    /// <summary>
+    /// The pilot pressed the flight computer's switch this frame. A one-shot like <see cref="ToggleDampeners"/>:
+    /// presses between two ticks add up, so none is lost and two cancel.
+    /// </summary>
+    public bool ToggleComputer;
 }
 
 /// <summary>
@@ -636,8 +642,10 @@ public sealed class PlayerInputBridge
         lock (_lock)
         {
             var toggle = _controls.ToggleDampeners ^ frame.ToggleDampeners;
+            var computer = _controls.ToggleComputer ^ frame.ToggleComputer;
             _controls = frame;
             _controls.ToggleDampeners = toggle;
+            _controls.ToggleComputer = computer;
         }
     }
 
@@ -728,6 +736,7 @@ public sealed class PlayerInputBridge
         {
             var result = _controls;
             _controls.ToggleDampeners = false;
+            _controls.ToggleComputer = false;
             hasOrder = _hasOrder;
             order = _order;
             _hasOrder = false;

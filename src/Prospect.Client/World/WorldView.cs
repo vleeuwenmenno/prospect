@@ -783,6 +783,15 @@ internal sealed partial class WorldView
     /// <summary>The first key bound to the align lock as the HUD names it, empty when none is.</summary>
     public string AlignLockKeyName { get; private set; } = "";
 
+    /// <summary>
+    /// A scripted run's request to switch the flight computer off (<c>--computer-off</c>, set once its time has
+    /// come); thrown once, as a key press would be, and only in a ship of parts.
+    /// </summary>
+    public bool ScriptedComputerOff { get; set; }
+
+    /// <summary>The first key bound to the flight computer's switch as the HUD names it, empty when none is.</summary>
+    public string ComputerKeyName { get; private set; } = "";
+
     /// <summary>Builds the names the HUD shows for boost and for taking control again, after the bindings changed.</summary>
     private void RefreshKeyNames()
     {
@@ -790,6 +799,8 @@ internal sealed partial class WorldView
         BoostKeyName = boost.IsEmpty ? "BOOST" : boost[0].DisplayName.ToUpperInvariant();
         var alignLock = _actions.Bindings(InputAction.AlignLock);
         AlignLockKeyName = alignLock.IsEmpty ? "" : alignLock[0].DisplayName.ToUpperInvariant();
+        var computer = _actions.Bindings(InputAction.ToggleFlightComputer);
+        ComputerKeyName = computer.IsEmpty ? "" : computer[0].DisplayName.ToUpperInvariant();
         _switchKeyName = null;
     }
 
@@ -1127,14 +1138,21 @@ internal sealed partial class WorldView
             if (_jumpChord.Active)
                 controls.Forward = 0f;
 
+            // The flight computer's switch, for a ship of parts: the simulation ignores the key in any other hull.
+            controls.ToggleComputer = _actions.Pressed(_devices, InputAction.ToggleFlightComputer, keyboard);
+
+            // With the computer off the keys fire thruster groups and nothing else: thrust does not swing the hull onto
+            // the view, which would balance a push that is off the centre. Only the align button turns it then.
+            var direct = snapshot.ComputerOff;
             var thrusting = controls.Strafe != 0 || controls.Vertical != 0 || controls.Forward != 0;
             controls.Aim = _lookDirection;
-            controls.Align = thrusting && !freeLook;
+            controls.Align = thrusting && !freeLook && !direct;
 
             // The align button turns the hull onto the view without thrust. Only with the pointer captured (a shown
             // pointer's click belongs to windows and, later, turret aim), never in free look, and never in a jump,
-            // where the server holds the nose. Thrust already aligns, so it just ends a standing click.
-            var alignBlocked = freeLook || thrusting || _devices.SuppressMouse
+            // where the server holds the nose. Thrust already aligns, so it just ends a standing click; with the
+            // computer off it does not, so the button works beside it.
+            var alignBlocked = freeLook || (thrusting && !direct) || _devices.SuppressMouse
                 || Own.Jump != JumpPhase.None || Own.Order.Kind == OrderKind.Jump;
             if (_actions.Pressed(_devices, InputAction.AlignLock, keyboard))
             {
@@ -1155,6 +1173,14 @@ internal sealed partial class WorldView
             var nose = Vector3.Transform(-Vector3.UnitZ, OwnOrientation);
             if (_align.Update(alignHeld && !alignBlocked, alignBlocked, nose, _lookDirection))
                 controls.Align = true;
+
+            // A released click finishes its turn because the computer stops the hull on the view. With it off nothing
+            // stops the hull, so the turn jets fire only while the button (or the lock) is held.
+            if (direct && !alignHeld)
+            {
+                _align.Clear();
+                controls.Align = false;
+            }
         }
         else if (!inputEnabled && !editing && Mode == ViewMode.Pilot)
         {
@@ -1254,7 +1280,16 @@ internal sealed partial class WorldView
         {
             controls.Forward = scriptedForward;
             controls.Aim = _lookDirection;
-            controls.Align = scriptedForward != 0f;
+            controls.Align = scriptedForward != 0f && !snapshot.ComputerOff;
+        }
+
+        // Capture only (--computer-off <seconds>): the switch is thrown once, as the key would throw it. The world
+        // ignores it in a hull that has no flight computer, so the request waits until the ship of parts is flown.
+        if (ScriptedComputerOff && !_captureComputerToggled && !editing && Mode == ViewMode.Pilot && snapshot.OwnHull >= 0
+            && Own.Design < snapshot.Content.Designs.Length && snapshot.Content.Designs[Own.Design].Parts is not null)
+        {
+            controls.ToggleComputer = true;
+            _captureComputerToggled = true;
         }
 
         // Capture only (--coast): the hull must coast, so the dampeners go off once, editor open or not.
@@ -4056,6 +4091,7 @@ internal sealed partial class WorldView
     /// <summary>Capture only (<c>--coast</c>): turn the dampeners off once, so the hull the server sets moving coasts.</summary>
     public bool CaptureCoast { get; set; }
     private bool _captureCoastToggled;
+    private bool _captureComputerToggled;
     private bool _captureJettisonSent;
     private bool _cargoWindowReady;
     private int _captureCargoMode, _captureCargoSent;

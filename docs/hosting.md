@@ -83,8 +83,8 @@ The settings file may hold the server's own values under `"server"`, beside the 
 - A file with a password in it should be readable by the server's user only.
 - A name is 1 to 48 characters after cleaning, the listing server's own rule.
 - `limits` is optional; what it can hold is under [Connection limits](#connection-limits).
-- `--part-ships` gives every player the example ship built of parts in place of the starting ship. It is refused
-  with `--world`. See [Part ships](#part-ships-protocol-81).
+- `--part-ships` gives every new player the example ship built of parts in place of the starting ship, with or
+  without `--world`. See [Part ships](#part-ships-protocol-82).
 
 ## The hello
 
@@ -130,7 +130,7 @@ The identity covers:
 - `content/galaxy/interiors.json`: what is inside every asteroid (crust, veins, pockets).
 - `content/net/blocks.json`: block recovery and bulk transfer bounds.
 - `content/parts/industrial.json`: the part catalogue a ship built of parts is made from: boxes, nodes, mass and
-  figures. It is not in the save identity yet: no saved world holds such a ship.
+  figures. It is in the save identity too: a saved part ship only fits the parts as they were.
 
 It also includes the evaluator version, `ContentIdentity.EvaluatorVersion`, a number in code.
 
@@ -636,7 +636,7 @@ A record without complete health uses aggregate-only prediction.
 The server always supplies complete health; the flag also permits bounded parser/test fixtures without inventing block HP.
 
 Health adds three fixed bytes plus six per damaged live block.
-HullRecord.MaxWireSize is 5,707 bytes including visual metadata; actual sparse records are normally much smaller.
+HullRecord.MaxWireSize is 5,712 bytes including visual metadata; actual sparse records are normally much smaller.
 Snapshots remain at most 65,536 bytes and 255 hulls; the own hull is serialized first.
 A full-health worst-case record allows at most eleven hulls in that packet.
 Each connection resumes at its first unsent remote slot, draining overflow on intervening ticks as well.
@@ -1228,40 +1228,80 @@ Active module spending is shared with client prediction through `ModuleScanRules
   and releases leave. Both sides must agree, so the protocol and `ContentIdentity.EvaluatorVersion` were bumped.
 - Saved worlds made before are refused by the content identity; design files of version 9 and older convert on load.
 
-### Part ships (protocol 81)
+### Part ships (protocol 82)
 
 A ship built of parts is a hull like any other on the wire. Rules and limits: [ships rework](roadmap/ships-rework.md),
-"P1 as built".
+"P1 as built" and "P2 as built".
 
-- **Who has one.** A server started with `ServerConfig.PartShips` adds the content's example part ship (`partShip`
-  in `fleet.json`) to its catalogue and gives every player one in place of the starting ship. Escorts of a scripted
-  run stay block ships.
+- **Who has one.** A server started with `ServerConfig.PartShips` has the content's example part ship (`partShip`
+  in `fleet.json`) in its catalogue and gives every new owner one in place of the starting ship. Escorts of a
+  scripted run stay block ships.
   - A dedicated server takes `--part-ships`. The client sets it only for a scripted `--open part-fly` run.
-  - Refused with a saved world, and when the content names no part ship: the server does not start.
+  - With a saved world the ship is found in the world's catalogue by its bytes, or added once at the end.
+  - Refused when the content names no part ship, or a saved catalogue is full: the server does not start.
 - **Design bytes.** A part design starts with the int32 -1 where a block design has its encoding (7). Then the name,
   class and colour as ever, the length of the tree's records, and the records (`PartBytes`), which name each part by
   its place in the part catalogue. Collision solids, mass and figures are worked out from the tree and never sent.
 - **Who may send one.** Only a server, in its catalogue after welcome (`DesignDownload`, `DesignAppend`). The client
   holds it to the same hash, canonical bytes and finite figures as any design, and to the part rules.
-  An editor upload or a saved catalogue that starts with -1 is "Unknown design encoding".
-- **Limits.** 1,024 parts, 127 tanks, 128 nozzles, and the part catalogue's own. One more refuses the design.
+  An editor upload that starts with -1 is "Unknown design encoding".
+- **Limits.** The part catalogue's `maxParts` (128 in the shipped content), 127 tanks and 128 nozzles. One more
+  refuses the design.
+  - Whatever the content says, a server's catalogue admits at most 910 parts (`GeometryAdmission.Count`, which
+    `DesignCatalogue` asks of every design: 36 surface vertices a block in 32,768). That is also the most blocks
+    a record carries the health of (`HullRecord.MaxHealth`).
+  - `PartHull.MaxParts` (1,024) is a bound of the part step's buffers. The catalogue refuses a design long before it.
+- **Refused.** An edit or a repair of a part ship answers `EditorReason.PartShip` (29). With no edit open, no commit,
+  fill or container request can name the hull.
+  - A commit of a block ship's edit that names a part design's hash answers `WrongKind`: a design known by its hash
+    is not decoded again, so the server asks that both designs are of blocks. No edit makes or replaces a part hull.
+- **Content identity** gains `parts/industrial.json`. Evaluator 28 is unchanged: a block design evaluates as before.
+- **Saved.** Codec 24: [saved worlds](save-foundation.md), "Part ships (codec 24)".
+
+What a part ship adds to a snapshot and to a pilot's record:
+
 - **Snapshot header.** Bit 2 of the flags byte says the own hull is a part ship (`OwnTanksExact`). Its tanks then
   travel as doubles: eight bytes a tank, at most 127.
   - 127 tanks of eight bytes are fewer bytes than 255 of four, so `SnapshotHeader.MaxWireSize` is unchanged.
   - Refused: a count over 127 with the bit, a figure that is no number or below nothing, a flags byte over 7.
   - Why doubles: a part ship's mass, centre and turning move with its fuel. A client's next tick is the server's
     only if it starts from the very kilograms the server holds.
-- **Hull records** are unchanged. A part hull's pose, motion, charge and thrust are the floats every record carries,
-  and its step starts from those floats on both sides.
+- **Hull records** keep their size. A part hull's pose, motion, charge and thrust are the floats every record
+  carries, and its step starts from those floats on both sides.
   - A record's reader normalises the attitude. A part hull ends every tick on an attitude that normalising leaves
     alone to the bit, so the reader changes nothing.
   - A record with owner zero is a wreck: a client flies it as the server does, with nothing working.
-- **Refused.** An edit or a repair of a part ship answers `EditorReason.PartShip` (29). With no edit open, no commit,
-  fill or container request can name the hull.
-  - A commit of a block ship's edit that names a part design's hash answers `WrongKind`: a design known by its hash
-    is not decoded again, so the server asks that both designs are of blocks. No edit makes or replaces a part hull.
-- **Content identity** gains `parts/industrial.json`. Evaluator 28 is unchanged: a block design evaluates as before.
-- **Disclosure.** Nothing new. A part hull is seen through `MaySeeHull`; nobody is sent another hull's tanks.
-  - So a client takes another part ship's tanks as full, and its copy for contact prediction is off by what the
-    burned fuel weighs. What is drawn is the snapshots.
-- **Not saved.** A part hull is in no save and no codec byte was added.
+  - The record's second byte was 0 or 1 (health follows). Bit 1 of it now says the ship's pilot has the flight
+    computer off (`HullRecord.ComputerOff`). Any other bit refuses the record.
+- **The pilot's record.** Bit 2 of a `FlightInput`'s flags byte is the flight computer's switch
+  (`FlightInput.ComputerOff`): seven bytes as before.
+  - The server reads it only for a ship of parts flown by its pilot's keys, with no order. A block ship, the
+    drone, an order and a hull nobody flies ignore it.
+  - Off, the keys fire thruster groups directly (`PartFlight.Step`): no stopping, no balancing.
+
+Other part ships' tanks (`SnapshotTanks`), after the last hull record of a snapshot:
+
+- **Layout.** A count (byte), then for each ship: the place of its record in this snapshot (byte), its tank count
+  (byte, 1 to 127) and eight bytes a tank, kilograms as doubles in design order. The receiver's own hull is never
+  in it: its tanks are in the header.
+- **Room.** The section takes only what the records left of the 65,536 bytes, so it never costs a hull its record.
+  A snapshot with nothing to tell ends on its last record, as before protocol 82.
+  - The budget is unchanged: 1,183 bytes of header and 255 records of 252 are 65,443. No tank is in that sum.
+  - 254 Skiffs round a player's ship: one snapshot of 44,417 bytes, every ship's tanks in it.
+- **The turn.** Where room is short the server keeps a turn per connection (`Connection.TankCursor`, a hull slot).
+  The rule is `TankTurn.Plan`, a pure function.
+  - Ships are told in slot order from the turn, round the table, as many as fit one after another. The turn
+    stops at the first ship that would have fit with less told before it; the next snapshot tells it first.
+  - So no ship is told twice before every other ship that fits has been told once.
+  - A ship whose entry is larger than the snapshot's whole room is passed over and counted
+    (`ServerHost.TanksPassedOver`). Its copy flies on what was last told, full at first. Nothing waits for it.
+  - A snapshot in pieces: only the piece that holds the turn tells. Once it has told all its ships, the turn moves
+    to the next piece's first slot. Only a snapshot of every slot goes on round the end of the table.
+  - A snapshot of the hulls in contact (between remote snapshots) tells the ships it holds and leaves the turn.
+  - 200 ships of 40 tanks: 100 told a snapshot, none waits more than two snapshots of remote hulls.
+- **The client** takes an entry only for a record it kept, of a part design, with that design's tank count.
+  A section it cannot read is dropped from the first bad entry on; the snapshot's hulls are kept
+  (`ClientWorld.ReadTanks`). Refused in an entry: a record the snapshot does not hold, no tank or over 127, a
+  figure that is no number or below nothing.
+- **Disclosure.** Whoever may see a part hull (`MaySeeHull`) is told what its tanks hold and whether its pilot has
+  the computer off. Both can be seen from how the ship flies; neither is told of a block ship.

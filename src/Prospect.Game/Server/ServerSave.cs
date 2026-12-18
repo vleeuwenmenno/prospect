@@ -282,7 +282,9 @@ public sealed partial class ServerHost
                 continue;
             try
             {
-                designs[i] = DesignBytes.Decode(bytes, world.DesignHashes[i], under);
+                // The catalogue is the server's own, so it may hold a ship built of parts: its bytes go through
+                // the one validator, as a client's copy of them does.
+                designs[i] = DesignBytes.Decode(bytes, world.DesignHashes[i], under, parts: true);
             }
             catch (Exception e) when (e is not OutOfMemoryException)
             {
@@ -290,6 +292,14 @@ public sealed partial class ServerHost
                 throw new InvalidDataException($"Saved design {i} cannot be rebuilt: {e.Message}", e);
             }
         }
+
+        // A ship built of parts is a design of the catalogue and nothing more: no server gives one a role, and
+        // what a role is asked (a new ship's template, the drone an owner is always given, a bay's drone) is asked
+        // of blocks.
+        if (designs[world.PodDesign].Parts is not null || designs[world.DroneDesign].Parts is not null || designs[world.WorkDroneDesign].Parts is not null)
+            throw new InvalidDataException("The saved pod, drone or work drone is a ship built of parts.");
+        foreach (var design in world.StartingFleet)
+            if (designs[design].Parts is not null) throw new InvalidDataException("The saved starting fleet names a ship built of parts.");
 
         // The drone a bay launches stays a small craft without a drive, whatever the catalogue was saved with.
         if (designs[world.WorkDroneDesign].Class != HullClass.Fighter || designs[world.WorkDroneDesign].Flight.Ftl != FtlKind.None)
@@ -311,7 +321,11 @@ public sealed partial class ServerHost
         if (world.OwnerCount > _saveLimits.MaxOwners || world.HullCount > _saveLimits.MaxHulls || world.BlockCount > _saveLimits.MaxBlocks
             || world.RockCount > _saveLimits.MaxRocks || world.LossCount > world.BlockCount || world.TankCount > world.BlockCount)
             throw new InvalidDataException("The saved world holds more than a world may.");
-        for (var i = 0; i < _catalogue.Count; i++)
+        // The catalogue may have one design more than the save: the part ship a server that hands them out adds
+        // to a world that has none yet. Every design the save has is held to its own bytes.
+        if (world.DesignCount > _catalogue.Count)
+            throw new InvalidDataException("The saved design catalogue does not hold together.");
+        for (var i = 0; i < world.DesignCount; i++)
         {
             if (!_catalogue.Bytes[i].AsSpan().SequenceEqual(world.Designs[i]) || !_catalogue.Hashes[i].AsSpan().SequenceEqual(world.DesignHashes[i]))
                 throw new InvalidDataException($"Saved design {i} is not in its canonical form.");
@@ -356,9 +370,17 @@ public sealed partial class ServerHost
         for (var i = 0; i < world.HullCount; i++)
         {
             ref var saved = ref world.Hulls[i];
-            if (saved.Design >= _content.Designs.Length)
+            // Against the save's own catalogue: a design the server added to it on loading (the part ship) is one
+            // no saved hull can be of.
+            if (saved.Design >= world.DesignCount)
                 throw new InvalidDataException($"Saved hull {i} is of a design the catalogue does not have.");
             var design = _content.Designs[saved.Design];
+
+            // Only a ship of blocks is ever a pilot's escape drone: one is made of the drone design and nothing else.
+            // A part ship that said it was one would be spared the room every other hull leaves, be refused ejecting,
+            // offer the drone's edit and new ship, and be destroyed when its owner took control of another ship.
+            if (saved.EscapeDrone && design.Parts is not null)
+                throw new InvalidDataException($"Saved hull {i} is a ship built of parts that calls itself an escape drone.");
             var owner = OwnerSlot(saved.Owner);
 
             // The ranges are checked against the running totals: a hull cannot claim another hull's blocks.
@@ -437,6 +459,10 @@ public sealed partial class ServerHost
 
             info.Entity = saved.Entity;
             info.EscapeDrone = saved.EscapeDrone;
+
+            // What the last look at the gas found, so the hull flies on by the heat rates it had; the next look,
+            // at the tick it would have been made anyway, puts right whatever a save says.
+            info.Cold = saved.Cold;
             info.DamageTick = saved.DamageTick;
             info.Order = saved.Order;
             info.Visual = saved.Visual;
@@ -519,6 +545,12 @@ public sealed partial class ServerHost
             return "its jump does not hold together";
         if (hull.Order.Kind > OrderKind.Jump || !double.IsFinite(hull.Order.Target.X) || !double.IsFinite(hull.Order.Target.Y) || !double.IsFinite(hull.Order.Target.Z))
             return "its order does not hold together";
+        // Only a hull with a drive enters the tunnel, and nothing strikes a hull there, so none loses its drive in
+        // transit; one saved in transit without one would cross the galaxy at the drive's speed on no drive at all.
+        // A hull struck after its own step may be saved aligning, charging or arriving without the drive it had:
+        // its next step drops the jump or ends the arrival, as it would have had the world never been closed.
+        if (state.Jump == JumpPhase.Tunnel && flight.Ftl == FtlKind.None)
+            return "it is in transit without a jump drive";
         if (state.Jump == JumpPhase.Tunnel && (hull.Order.Kind != OrderKind.Jump
             || state.JumpTunnelElapsed > state.JumpTunnelSeconds || state.JumpTunnelSeconds <= 0))
             return "its transit has no destination or valid clock";
@@ -614,6 +646,7 @@ public sealed partial class ServerHost
             saved.Owner = info.Owner;
             saved.Design = info.Design;
             saved.EscapeDrone = info.EscapeDrone;
+            saved.Cold = info.Cold;
             saved.DamageTick = info.DamageTick;
             saved.WreckBorn = info.WreckBorn;
             saved.WreckAge = info.WreckAge;
@@ -917,7 +950,7 @@ public sealed partial class ServerHost
     /// <summary>Whether the world can take a new owner with a whole starting fleet.</summary>
     private bool HasRoomForOwner()
     {
-        long blocks = _content.Pod.BlockCount;
+        long blocks = _content.Designs[FirstShip].BlockCount;
         foreach (var design in _content.StartingFleet)
             blocks += _content.Designs[design].BlockCount;
         if (_ownerCount < _saveLimits.MaxOwners && _nextPlayerId != uint.MaxValue)

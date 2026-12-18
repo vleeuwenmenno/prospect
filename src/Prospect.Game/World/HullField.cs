@@ -110,6 +110,20 @@ public sealed class HullField
     // and a part hull's tick starts from its own state alone, so every hull of a design shares the one scratch. It
     // has room for every design number there can be, so a catalogue that grows by block designs takes no memory.
     private PartFlight?[] _partFlights = new PartFlight?[byte.MaxValue + 1];
+
+    // The figures last worked out for a ship of parts, and the design, wreck flag, alive bits and tank kilograms
+    // they were worked out from, one entry for each slot modulo FigureEntries. The figures are a function of those
+    // alone, so where they are what the entry holds to the bit the entry's figures are the very ones the work would
+    // give, and a ship at rest, or read again with nothing changed since the end of its last step, takes a copy.
+    // Made only once the field has a part design; null for a field of blocks alone.
+    private const int FigureEntries = 256;
+    private HullDesign?[]? _figureDesigns;
+    private bool[] _figureWrecks = [];
+    private FlightParams[] _figures = [];
+    private ulong[] _figureAlive = [];
+    private double[] _figureTanks = [];
+    private int _figureWords;
+    private int _figureTankRoom;
     private int _impulseCount;
     private int _lostCount;
     private bool _collecting;
@@ -165,7 +179,30 @@ public sealed class HullField
             else if (_partFlights[i] is not { } has || has.Drives != drives || has.Rules != _designs[i].CollisionRules)
                 _partFlights[i] = new PartFlight(drives, _designs[i].CollisionRules);
         }
+
+        // Room in the figures' entries for the largest part design: made or grown here, between steps, never in one.
+        var (words, tanks, any) = (0, 0, false);
+        foreach (var design in _designs)
+        {
+            if (design.Drives is null) continue;
+            any = true;
+            words = Math.Max(words, BlockSet.WordCount(design.BlockCount));
+            tanks = Math.Max(tanks, Math.Max(design.Tanks.Length, design.Drives.Tanks.Length));
+        }
+
+        if (!any || (_figureDesigns is not null && words <= _figureWords && tanks <= _figureTankRoom))
+            return;
+        _figureWords = words;
+        _figureTankRoom = tanks;
+        _figureDesigns = new HullDesign?[FigureEntries];
+        _figureWrecks = new bool[FigureEntries];
+        _figures = new FlightParams[FigureEntries];
+        _figureAlive = new ulong[FigureEntries * words];
+        _figureTanks = new double[FigureEntries * tanks];
     }
+
+    /// <summary>How often the figures of a ship of parts were worked out, rather than copied from what they last were.</summary>
+    internal long FiguresWorked { get; private set; }
 
     /// <summary>
     /// Gives the field a catalogue that has grown: the designs it had, at the numbers they had, and more after
@@ -316,6 +353,13 @@ public sealed class HullField
             info.DamageTick = (long)tick;
         Refit(index);
 
+        // Between ticks a part ship's figures are those of the parts and tanks it has, read the one way, and never
+        // what its tick started from: a hull that strikes it before its next tick, a client that is told its tanks
+        // and a world loaded from a save all read these, and must read what the hull that flew on holds. A loss was
+        // refitted above, from the centre the tick left, so the velocity already goes with the new one.
+        if (_partFlights[info.Design] is not null)
+            ReadFigures(index, ref info);
+
         // What the hulls that step after this one need to know of it: that it has flown, and how far.
         // Transit is not a collision sweep, including the interval that reaches the destination.
         Moved(ref info, inTransit || own.Jump == JumpPhase.Tunnel ? Vector3.Zero : own.Position.RelativeTo(from));
@@ -375,13 +419,43 @@ public sealed class HullField
         _hulls.Flight(index).Cold = info.Cold;
         var body = Body(index);
         HullSim.Step(ref state, ref info.Order, input, _hulls.Flight(index), ref body, tick: tick);
+
+        // And leaves the figures of what it holds now, as Step does.
+        ReadFigures(index, ref info);
     }
 
-    // Reads a hull's figures off its block state as it is, with nothing that a change of them brings about.
+    // Reads a ship of parts' figures off its block state as it is, with nothing that a change of them brings about.
+    // Where the design, the wreck flag, the alive bits and the tank kilograms are to the bit those the slot's entry
+    // was worked out from, the entry's figures are copied: the same function of the same values. Otherwise they are
+    // worked out and kept. A ship at rest is never worked out again, a burning one once a tick (its tanks change in
+    // the step), though Step and AgeParts read the figures before and after it.
     private void ReadFigures(int index, ref HullInfo info)
     {
-        _hulls.BlockStates.Figures(_designs[info.Design], info.BlockState, out _hulls.Flight(index), out _);
-        if (info.Wreck) _hulls.Flight(index).MakeWreck();
+        var design = _designs[info.Design];
+        ref var flight = ref _hulls.Flight(index);
+        var alive = _hulls.BlockStates.Alive(info.BlockState);
+        var tanks = _hulls.BlockStates.TankLevels(info.BlockState);
+        var entry = index & (FigureEntries - 1);
+        var kept = _figureDesigns is not null && alive.Length <= _figureWords && tanks.Length <= _figureTankRoom;
+        var keptAlive = kept ? _figureAlive.AsSpan(entry * _figureWords, alive.Length) : default;
+        var keptTanks = kept ? _figureTanks.AsSpan(entry * _figureTankRoom, tanks.Length) : default;
+        if (kept && ReferenceEquals(_figureDesigns![entry], design) && _figureWrecks[entry] == info.Wreck && alive.SequenceEqual(keptAlive)
+            && System.Runtime.InteropServices.MemoryMarshal.AsBytes(tanks).SequenceEqual(System.Runtime.InteropServices.MemoryMarshal.AsBytes(keptTanks)))
+        {
+            flight = _figures[entry];
+            return;
+        }
+
+        FiguresWorked++;
+        _hulls.BlockStates.Figures(design, info.BlockState, out flight, out _);
+        if (info.Wreck) flight.MakeWreck();
+        if (!kept)
+            return;
+        _figureDesigns![entry] = design;
+        _figureWrecks[entry] = info.Wreck;
+        _figures[entry] = flight;
+        alive.CopyTo(keptAlive);
+        tanks.CopyTo(keptTanks);
     }
 
     internal HullBody Body(int index)

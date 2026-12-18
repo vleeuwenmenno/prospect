@@ -1,5 +1,6 @@
 using System.Text;
 using Prospect.Engine.IO;
+using Prospect.Game.Persistence;
 using Prospect.Game.World;
 using Xunit;
 
@@ -298,18 +299,26 @@ public sealed class ContentIdentityTests
     }
 
     [Fact]
-    public void ThePartCatalogueIsSharedContentThatNoSavedWorldHoldsYet()
+    public void ThePartCatalogueIsSharedContentAndWhatASavedPartShipIsRebuiltUnder()
     {
         // Both sides read a part design under the catalogue and fly it by its figures, so it is in the identity a
-        // server lets a client in by. No saved world can hold a part ship yet, so a world saved before the catalogue
-        // was shared, or under other figures, still loads.
+        // server lets a client in by. A saved world may hold a part ship, whose parts, hit points and tanks only fit
+        // the catalogue they were saved under: it is in the save identity too, as blocks.json is, and a retuned part
+        // file refuses every saved world.
         using var copy = new ContentCopy();
         var changed = copy.Replace("parts/industrial.json", "\"hullPerTonne\": 100", "\"hullPerTonne\": 250").Load();
         Assert.NotEqual(Content.Identity, changed.Identity);
-        Assert.Equal(Content.SaveIdentity, changed.SaveIdentity);
+        Assert.NotEqual(Content.SaveIdentity, changed.SaveIdentity);
+        Assert.NotEqual(SaveCompatibility.Of(Content), SaveCompatibility.Of(changed));
         Assert.Equal(250, changed.Parts.HullPerTonne);
         Assert.NotNull(Content.PartShip);
         Assert.All(Content.Designs, design => Assert.Null(design.Parts));
+
+        // The example ship is a ship file like any other: not in either identity. A world keeps the design it was given.
+        using var other = new ContentCopy();
+        var retuned = other.Replace("parts/skiff.json", "{ \"type\": \"tank\", \"size\": \"M\", \"steps\": 2,", "{ \"type\": \"tank\", \"size\": \"M\", \"steps\": 3,").Load();
+        Assert.Equal(Content.SaveIdentity, retuned.SaveIdentity);
+        Assert.False(Content.PartShipBytes().AsSpan().SequenceEqual(retuned.PartShipBytes()));
 
         // A catalogue that names no hit points is still a catalogue; only a ship of it is refused as a hull.
         using var bare = new ContentCopy();

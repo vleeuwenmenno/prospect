@@ -26,6 +26,7 @@
     "Screenshot": ["Key:F12"],
     "Boost": ["Key:Space", "Pad:LeftThumb"],
     "ToggleDampeners": ["Key:Z", "Pad:X"],
+    "ToggleFlightComputer": ["Key:GraveAccent"],
     "ToggleCommand": ["Key:N", "Key:F9", "Pad:Back"],
     "ToggleMap": ["Key:M", "Pad:Y"],
     "AlignToView": ["Mouse:Left"],

@@ -101,10 +101,11 @@ internal static class Program
           --thrust <axes>         With --capture or --bench, pilot view: hold the flight keys, a comma list of forward,
                                   back, left, right, up, down and boost; --thrust-at <sec> and --thrust-until <sec>
                                   after the splash say when (default from 0, to the end)
-          --open part-fly         With --capture or --bench, unsaved private local game: start in the example ship built
+          --open part-fly         With --capture or --bench, private local game: start in the example ship built
                                   of parts (content/parts/skiff.json) in place of the Prospector; --thrust, --look,
                                   --zoom, --ram and --target work as for any ship; part-fly-info opens the Ship window
-                                  on it, part-fly-command the command view
+                                  on it, part-fly-command the command view. With --worlds the world keeps the ship:
+                                  --start continue finds it where it was
           --fire-group <0..9>     With --capture or --bench: turn this action group on (its key's digit) and hold the
                                   fire button from --fire-at <sec> after the splash (default 3); --open laser puts the
                                   hull 25 m over a rock nose first and fires group 1, laser-command watches from the
@@ -116,6 +117,8 @@ internal static class Program
                                   nose from ahead); with --open laser, from the moment its beam is on
           --align-at <sec>        With --capture or --bench, pilot view: click the align button for a moment this many
                                  seconds after the splash (use with --look <degrees>)
+          --computer-off <sec>    With --capture or --bench and --open part-fly: switch the ship's flight computer off
+                                  this many seconds after the splash, as its key would (0 to 600)
          --zoom <0.5..8>         With --capture or --bench, pilot view: the camera's distance, as the scroll wheel sets it
           --mount-size <n>        With --open edit-mount and --capture or --bench: hold the cold gas array's ghost in
                                   this size (1, 2 or 3 nozzles a side) instead of the default
@@ -645,6 +648,10 @@ internal static class Program
                 case "--align-lock":
                     options.AlignLock = true;
                     break;
+                case "--computer-off" when hasValue && float.TryParse(args[i + 1], out var computerOffAt) && computerOffAt is >= 0f and <= 600f:
+                    options.ComputerOffAt = computerOffAt;
+                    i++;
+                    break;
                 case "--align-at" when hasValue && float.TryParse(args[i + 1], out var alignAt) && alignAt is >= 0f and <= 600f:
                     options.AlignAt = alignAt;
                     i++;
@@ -775,8 +782,8 @@ internal static class Program
         if (options.OpenView is "laser" or "laser-command" or "ore" && (options.CapturePath is null && options.BenchSeconds <= 0 || options.JoinHost is not null || options.Hosting.Visibility != ServerVisibility.Private || options.WorldsRoot is not null))
             return Fail("--open laser and --open ore work only with --capture or --bench, in an unsaved private local game.");
 
-        if (options.PartFly && (options.CapturePath is null && options.BenchSeconds <= 0 || options.JoinHost is not null || options.Hosting.Visibility != ServerVisibility.Private || options.WorldsRoot is not null))
-            return Fail("--open part-fly works only with --capture or --bench, in an unsaved private local game: a saved world cannot hold a ship built of parts yet.");
+        if (options.PartFly && (options.CapturePath is null && options.BenchSeconds <= 0 || options.JoinHost is not null || options.Hosting.Visibility != ServerVisibility.Private))
+            return Fail("--open part-fly works only with --capture or --bench, in a private local game.");
 
         if (options.OpenView is "rock-scrape" or "drone-scan" && (options.CapturePath is null && options.BenchSeconds <= 0 || options.JoinHost is not null || options.Hosting.Visibility != ServerVisibility.Private || options.WorldsRoot is not null))
             return Fail("--open rock-scrape and --open drone-scan work only with --capture or --bench, in an unsaved private local game.");

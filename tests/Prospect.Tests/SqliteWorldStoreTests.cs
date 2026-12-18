@@ -1393,6 +1393,124 @@ public sealed class SqliteWorldStoreTests : IDisposable
         Assert.Equal((OpenOutcome.Opened, tick, false), (after.Outcome, after.NextWorldTick, after.WasCleanClose));
     }
 
+    [Fact]
+    public void AShipBuiltOfPartsIsSavedToDiskClosedAndFoundAsItWas()
+    {
+        // The real store on a real disk, with the shipped content: a world that is given a ship of parts keeps the
+        // design in the database with the rest of its catalogue, and the hull to the bit.
+        var content = PartShipRig.Shipped;
+        var compatible = SaveCompatibility.Of(content);
+        var folder = Folder();
+        var initial = WorldSnapshot.NewWorld(content, Guid.NewGuid(), "Parts On Disk", DateTimeOffset.UtcNow, 42, content.SettingCatalog.Defaults, default);
+        var created = SqliteWorldStore.Create(folder, initial);
+        Assert.Equal(CreateOutcome.Created, created.Outcome);
+
+        static void Tick(ServerHost server, ManualTime clock, ref long callback, int count)
+        {
+            for (var i = 0; i < count; i++)
+            {
+                clock.Advance(ManualTime.Tick);
+                ((ITickHandler)server).Tick(callback++);
+            }
+        }
+
+        static HullStore Hulls(ServerHost server) =>
+            (HullStore)typeof(ServerHost).GetField("_hulls", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(server)!;
+
+        static long[] Bits(HullStore hulls, int slot)
+        {
+            var state = hulls.State(slot);
+            long[] motion =
+            [
+                BitConverter.DoubleToInt64Bits(state.Position.X), BitConverter.DoubleToInt64Bits(state.Position.Y), BitConverter.DoubleToInt64Bits(state.Position.Z),
+                BitConverter.SingleToInt32Bits(state.Velocity.X), BitConverter.SingleToInt32Bits(state.Velocity.Y), BitConverter.SingleToInt32Bits(state.Velocity.Z),
+                BitConverter.SingleToInt32Bits(state.AngularVelocity.X), BitConverter.SingleToInt32Bits(state.AngularVelocity.Y), BitConverter.SingleToInt32Bits(state.AngularVelocity.Z),
+                BitConverter.SingleToInt32Bits(state.Orientation.X), BitConverter.SingleToInt32Bits(state.Orientation.Y), BitConverter.SingleToInt32Bits(state.Orientation.Z), BitConverter.SingleToInt32Bits(state.Orientation.W),
+                BitConverter.SingleToInt32Bits(state.Energy), BitConverter.SingleToInt32Bits(state.Heat), BitConverter.SingleToInt32Bits(state.Hull),
+            ];
+            return [.. motion, .. hulls.Blocks(slot).ToArray().Select(word => (long)word), .. hulls.BlockHp(slot).ToArray().Select(points => (long)BitConverter.SingleToInt32Bits(points)),
+                .. TankHarness.Levels(hulls, slot).Select(BitConverter.DoubleToInt64Bits)];
+        }
+
+        long[] kept;
+        HullState state;
+        ulong entity;
+        long tick;
+        int designs;
+        {
+            var clock = new ManualTime();
+            var link = new OwnerLink(content);
+            using var server = new ServerHost(new ServerConfig { Clock = clock, PartShips = true, World = new WorldPersistence(created.Store!, initial, created.Generation) }, content, link);
+            designs = server.Content.Designs.Length;
+            Assert.Equal(initial.DesignCount + 1, designs);
+            long callback = 0;
+            link.Join();
+            Tick(server, clock, ref callback, 30);
+            var hulls = Hulls(server);
+            var slot = (int)(link.Welcome.HullId & 0xFFFF);
+            var design = server.Content.Designs[hulls.Info(slot).Design];
+            Assert.NotNull(design.Parts);
+
+            // A thruster gone, the engine damaged, the tank part empty, moving and tumbling.
+            var handle = hulls.Info(slot).BlockState;
+            Assert.True(hulls.BlockStates.Hit(handle, PartShipSaveTests.PartOf(design, "thruster"), 1e9f));
+            Assert.False(hulls.BlockStates.Hit(handle, PartShipSaveTests.PartOf(design, "engine"), 40f));
+            var levels = hulls.BlockStates.TankLevels(handle);
+            for (var i = 0; i < levels.Length; i++) levels[i] *= 0.61;
+            hulls.State(slot).Hull = (float)hulls.BlockStates.HitTotal(handle);
+            hulls.State(slot).Fuel = TankFuel.Total(levels, design.Tanks);
+            hulls.State(slot).Velocity = new System.Numerics.Vector3(9f, 4f, -44f);
+            hulls.State(slot).AngularVelocity = new System.Numerics.Vector3(-1.1f, 0.7f, 0.9f);
+            Tick(server, clock, ref callback, 45);
+
+            // By the clock first, so the design and the hull went to disk in an ordinary save too.
+            clock.AdvanceSeconds(31);
+            Tick(server, clock, ref callback, 1);
+            TestNet.WaitUntil(() => server.Save.State == SaveState.Idle && !server.Save.Dirty, "the autosave to reach the disk");
+            Tick(server, clock, ref callback, 25);
+            server.BeginClose();
+            for (var i = 0; i < 20000 && !server.Close.Completed; i++)
+            {
+                Tick(server, clock, ref callback, 1);
+                Thread.Sleep(1);
+            }
+
+            Assert.True(server.Close.Clean, server.Close.Error);
+            kept = Bits(hulls, slot);
+            state = hulls.State(slot);
+            entity = hulls.Info(slot).Entity;
+            tick = server.Status.Tick;
+            Assert.True(state.Velocity.Length() > 10f && state.AngularVelocity.Length() > 0.1f);
+        }
+
+        var summary = SqliteWorldStore.Summarize(folder);
+        Assert.Equal((OpenOutcome.Opened, "Parts On Disk", tick, true), (summary.Outcome, summary.Name, summary.NextWorldTick, summary.WasCleanClose));
+
+        // Another build's world is told apart before a design of it is read: the encoding a save names covers part designs.
+        Assert.Equal(OpenOutcome.Incompatible, SqliteWorldStore.Open(folder, compatible with { DesignEncoding = DesignBytes.Version }).Outcome);
+
+        {
+            var opened = SqliteWorldStore.Open(folder, compatible);
+            Assert.True(opened.Outcome == OpenOutcome.Opened, opened.Error);
+            Assert.Equal(designs, opened.Snapshot!.DesignCount);
+            var clock = new ManualTime();
+            var link = new OwnerLink(content);
+            using var server = new ServerHost(new ServerConfig { Clock = clock, PartShips = true, World = new WorldPersistence(opened.Store!, opened.Snapshot!, opened.Generation) }, content, link);
+            Assert.Equal(designs, server.Content.Designs.Length);
+            Assert.Equal(tick, server.Status.Tick);
+            var hulls = Hulls(server);
+            Assert.Equal(1, hulls.Count);
+            Assert.Equal(state, hulls.State(0));
+            Assert.Equal(kept, Bits(hulls, 0));
+            Assert.Equal(entity, hulls.Info(0).Entity);
+            long callback = 0;
+            link.Join();
+            Tick(server, clock, ref callback, 5);
+            Assert.Equal(1, hulls.Count);
+            Assert.Equal(entity, hulls.Info((int)(link.Welcome.HullId & 0xFFFF)).Entity);
+        }
+    }
+
     /// <summary>A snapshot the codec accepts with every count at its limit: the largest save there is under those limits.</summary>
     private static WorldSnapshot Sized(SaveLimits limits)
     {

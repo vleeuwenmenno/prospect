@@ -547,7 +547,7 @@ Sensing and building:
 ## Into play: stages
 
 How a part ship becomes a hull the server owns. Twelve stages, in the order agreed above.
-Each is seen working before the next starts. P1 is built; the rest is the plan.
+Each is seen working before the next starts. P1 and P2 are built; the rest is the plan.
 
 What every stage stands on:
 
@@ -566,18 +566,19 @@ What every stage stands on:
   A second client is sent the design and sees it fly.
 - Changes: protocol 81. The network identity gains `parts/industrial.json`.
   Save codec 23, the save identity and evaluator 28 are unchanged.
-- Only where no world is kept: a scripted local run, or a dedicated server with `--part-ships`.
+- Where: a scripted local run, or a dedicated server with `--part-ships`.
 - Risk: a choice made on a rounded value parts server and client. Found and fixed: the wire normalises an
   attitude, so a step starts and ends on one that normalising leaves alone to the bit (`PartHull.Settle`).
-- Left out: shield, FTL, sensors, every role, saving, editing, repair and break-up. "P1 as built" has the list.
+- Left out: shield, FTL, sensors, every role, editing, repair and break-up. "P2 as built" has the list.
 
-**P2. Saved, and the computer's switch.**
+**P2. Saved, and the computer's switch. Built.**
 
-- See: fly off, quit, continue. The same ship, place, spin, fuel and lost parts.
-- Changes: save codec 24. The saved catalogue holds part design bytes. The save identity gains the part catalogue.
+- See: fly off, quit, continue. The same ship, place, spin, fuel and lost parts. The grave accent key (`` ` ``) turns the computer off.
+- Changes: save codec 24, protocol 82. The saved catalogue holds part design bytes.
+  The save identity gains the part catalogue.
 - Load rule: the bytes pass the one validator, and alive bits and tanks fit the design. Else the save is refused.
-- The computer's off switch comes here: a key, a bit in the pilot record (protocol), a tag on the HUD.
-- Risk: a retuned part file refuses every saved world, as `blocks.json` does.
+- The switch: a key, a bit in the pilot record, a tag on the HUD.
+- Risk, as it is now: a retuned part file refuses every saved world, as `blocks.json` does.
 
 **P3. Built by the player.**
 
@@ -651,23 +652,82 @@ Rules the review of P1 added:
 - **A part hull with no owner is a wreck:** nothing of it works, and it drifts and turns freely.
 - **Parts lost in mid-manoeuvre** cost one corrected snapshot each, with the client three ticks ahead. Then none.
 
-What is not, each named in `README.md`:
-
-1. No shield, FTL, sensor (the proximity radius only), cargo, tractor, laser, bay or scanner.
-2. No saved world, no edit, no repair, no break-up into wrecks.
-3. No switch for the flight computer: it is always on.
-4. Plumes show net thrust along the hull's axes only. Jets that only turn the ship show none.
-5. A client knows another part ship's fuel only as full tanks. Nobody is sent another hull's tanks.
-   Its copy of that ship is off by what the burned fuel weighs: 0.0007 m and 0.007 m/s with 20 to 40 kg gone.
-   Only contact prediction reads that copy; what is shown is the snapshots.
-   A strike on another player's part ship was corrected by 0.006 m/s at most.
-
 Limits of a part ship in play:
 
-- At most 1,024 parts, 127 tanks and 128 nozzles.
+- At most the part catalogue's `maxParts` (128 shipped), 127 tanks and 128 nozzles.
+- No content can raise parts past 910: a server's catalogue admits no design of more blocks
+  (`GeometryAdmission.Count`, the same figure as `HullRecord.MaxHealth`). `PartHull.MaxParts` (1,024) is never reached.
 - 127 tanks is the room of the snapshot header: a part ship's own tanks are sent as doubles.
 - Contact turns a part ship by the diagonal of its inertia only.
 - A capture cannot join a dedicated server. The second client is shown by a session test, not a picture.
+
+What is not there is listed once, under "P2 as built".
+
+## P2 as built
+
+A part ship is saved with its world, its flight computer has a switch, and a client is told every part ship's tanks.
+How to work on it is in `AGENTS.md`, "Part ships in play". Wire: `docs/hosting.md`. Saves: `docs/save-foundation.md`.
+
+### Saved worlds (codec 24)
+
+- A world's catalogue may hold a part design. Its bytes pass the one validator when the world is loaded.
+- A part hull is saved as any hull is: motion, alive bits, hit points, tank kilograms as doubles, its owner.
+- A server that hands out part ships finds the example ship in the world's catalogue by its bytes. Else it adds it once.
+- A loaded server and one that never saved agree to the bit: a ship with a thruster gone, 1,019 ticks, tested.
+- Older worlds are refused by layout, as with every codec. Nothing is converted.
+
+What the bit-for-bit load needed:
+
+- **A part hull's figures between ticks are those of the parts and tanks it has now.** They are read again after
+  its step. Before, they were the ones the tick started from, and a load read others.
+- **Each hull's cold-cloud flag is saved.** The server looks once in a while; a load flew by other heat rates until then.
+
+No world remembers that it hands out part ships: that stays a launch flag. See Open 6.
+
+### The computer's switch (protocol 82)
+
+- The grave accent key, `` ` `` (`ToggleFlightComputer`, rebindable), in a part ship only. See Open 7.
+- It is bit 2 of the pilot record's flags (`FlightInput.ComputerOff`). No byte added.
+- Off: keys fire thruster groups directly. Nothing stops the ship. Nothing balances a push that is off its centre.
+- The pilot's own keys only. An order, the drone and a hull nobody flies are flown by the computer whatever it says.
+- The switch is the pilot's, for the session: it is as it was left after a spell in the drone. It is not saved.
+
+What shows and what else changes while it is off:
+
+- **The HUD says "COMPUTER OFF"** above the left of the flight console. The console says the dampeners are off.
+- **Thrust no longer turns the hull onto the view.** Only the align button, held, fires the turn groups toward it.
+  Nothing stops that turn. So pitch and yaw have no keys of their own: see Open 5.
+- **A record says a ship's pilot has it off** (`HullRecord.ComputerOff`, a bit of a byte it had).
+  A client's copy of that ship then tumbles on as the server's does, instead of steadying itself.
+
+Tested: server and client never part with it off and on again (0 of 5,610 snapshots corrected).
+Nor with it thrown 18 times in mid-manoeuvre (0 of 1,491).
+With a thruster lost the computer still flies straight; off, the same push turns the ship at 0.17 rad/s.
+
+### Other part ships' tanks (protocol 82)
+
+Not in the plan's P2. It was the limit P1 left, fixed with the same protocol bump.
+
+- After a snapshot's hull records comes a section: each other part ship in it, and its tanks as doubles (`SnapshotTanks`).
+- It takes only the room the records left. 255 records and the largest header still fit: no tank is in that sum.
+- A full world, 254 Skiffs round the player's ship, is one snapshot of 44,417 bytes with every ship's tanks in it.
+- Where room is short a turn goes round the hull slots (`TankTurn`). 200 ships of 40 tanks each: 100 told a
+  snapshot, none waits more than two. Sent in three pieces with 30 broken block ships between: none waits more than
+  eight rounds.
+- No ship is told twice before every ship that fits has been told once. A ship whose entry is larger than its
+  snapshot's whole room is passed over and counted; nothing waits for it.
+- A client's copy of another part ship now keeps to the server's with over a tonne of fuel gone: 0.000000 m apart.
+
+### What is not there
+
+Each is named in `README.md`.
+
+1. No shield, FTL, sensor (the proximity radius only), cargo, tractor, laser, bay or scanner.
+2. No edit, no repair, no break-up into wrecks. No ship of the player's own from the workshop.
+3. No pitch or yaw key with the computer off (Open 5).
+4. Plumes show net thrust along the hull's axes only. Jets that only turn the ship show none.
+5. Tanks are told in the room a snapshot has left. A world whose snapshots are full to the last hundred bytes
+   tells none, and a client then flies its copy on the levels it was last told (full, if never told).
 
 ## P5 groundwork: the shell builder
 
@@ -676,7 +736,8 @@ Limits of a part ship in play:
 - Like `ShieldSurface`, it closes the boxes with 53 probes and cuts the grid into tetrahedra.
   A distance bound keeps even a thin tip inside when the grid gets coarser.
 - It returns indexed `ShellVertex` data and bounds, or a refusal. The limits are 32,768 vertices and 196,608 indices.
-  A 121-part tree with four drives on each of 24 fuselages exceeds the vertex limit even at the coarsest step.
+  The grid step goes from the finest up to 16 m, so every tree the catalogue admits fits; a 121-part tree with four
+  drives on each of 24 fuselages needs a coarse step, and how loose that shell looks is not yet judged.
 - A worker can reuse samples outside the tiles of a lost part. It builds the triangles and normals again.
 - Contacts use solids (`HullSim.TouchSolids`). Only the client reads triangles for drawing and exhaust.
   No mesh goes on the wire or in a save.
@@ -714,6 +775,13 @@ Not decided. Ask; do not guess and build.
 2. How joints are rated, and which loads count (impact, thrust, turning).
 3. The largest thruster count a ship may have (the study proposes 128).
 4. When the computer cannot give both the push and the turn asked: which gives way.
+5. Pitch and yaw with the computer off. Today only the held align button fires the turn groups, toward the view.
+   Recommended: keys of their own (or the mouse while a key is held), so "rotate" is a key as the decision says.
+6. Should a saved world remember that it hands out part ships? Today it is a launch flag (`--part-ships`), and a
+   world opened without it gives a new player the Prospector. Recommended: leave it a flag until P10 makes the
+   starting ship a part ship, which settles it.
+7. The switch's default key. Every letter was bound, so it is the grave accent key, and the HUD names it
+   "GRAVEACCENT". Recommended: the owner picks one; it is one line in `bindings.json`.
 
 Working assumptions for stage 3 only
 

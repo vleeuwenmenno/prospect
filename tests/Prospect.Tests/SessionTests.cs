@@ -98,7 +98,8 @@ public sealed class ProtocolTests
             Assert.Equal(duration, copy.State.JumpTunnelSeconds);
             Assert.Equal(elapsed, copy.State.JumpTunnelElapsed);
         }
-        Assert.True(SnapshotHeader.MaxWireSize + byte.MaxValue * (HullRecord.MaxWireSize - HullRecord.MaxHealth * 6) < 65536);
+        Assert.Equal(HullRecord.BareSize, HullRecord.MaxWireSize - HullRecord.MaxHealth * 6);
+        Assert.True(SnapshotHeader.MaxWireSize + byte.MaxValue * HullRecord.BareSize < 65536);
         Assert.Equal(11, (65536 - SnapshotHeader.MaxWireSize) / HullRecord.MaxWireSize);
     }
 
@@ -116,6 +117,7 @@ public sealed class ProtocolTests
         {
             HasHealth = true,
             HealthCount = HullRecord.MaxHealth,
+            ComputerOff = true,
             LossCount = HullRecord.MaxLosses,
             Revision = HullRecord.MaxLosses,
             State = new HullState { Orientation = Quaternion.Identity, Jump = JumpPhase.Charge, JumpCalculation = calculation },
@@ -126,18 +128,34 @@ public sealed class ProtocolTests
             record.DamagedBlocks[block] = (ushort)block;
             record.RemainingHealth[block] = 1;
         }
+        Assert.Equal(HullRecord.MaxWireSize, record.WireBound);
         record.Write(ref writer);
+        Assert.Equal(252, HullRecord.BareSize);
         Assert.Equal(5712, HullRecord.MaxWireSize);
         Assert.Equal(HullRecord.MaxWireSize, writer.Length);
         var reader = new NetReader(writer.Written);
         Assert.Equal(valid, HullRecord.TryRead(ref reader, out var copy));
-        if (valid) Assert.Equal(calculation, copy.State.JumpCalculation);
+        if (valid)
+        {
+            Assert.Equal(calculation, copy.State.JumpCalculation);
+            Assert.True(copy.HasHealth);
+            Assert.True(copy.ComputerOff);
+
+            // The second byte has two bits, health and the computer's switch; a record with any other is refused.
+            for (var bit = 2; bit < 8; bit++)
+            {
+                var spoiled = writer.Written.ToArray();
+                spoiled[1] |= (byte)(1 << bit);
+                reader = new NetReader(spoiled);
+                Assert.False(HullRecord.TryRead(ref reader, out _), $"bit {bit} of the second byte");
+            }
+        }
         for (var length = 0; length < writer.Length; length++)
         {
             reader = new NetReader(writer.Written[..length]);
             Assert.False(HullRecord.TryRead(ref reader, out _));
         }
-        Assert.Equal(81u, ProtocolInfo.Version);
+        Assert.Equal(82u, ProtocolInfo.Version);
     }
 
     [Fact]

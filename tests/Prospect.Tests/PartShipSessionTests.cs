@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Reflection;
 using System.Security.Cryptography;
 using Prospect.Engine.Net;
 using Prospect.Engine.Time;
@@ -470,7 +471,10 @@ public sealed class PartShipSessionTests(ITestOutputHelper output)
         for (var n = 0; n < 200 && !rig.Snap().OwnIsDrone; n++) rig.Step();
         Assert.True(rig.Snap().OwnIsDrone, "the client flies the drone");
         rig.Step(180);
-        rig.Refuel(rig.Slot);
+
+        // The ship has flown: its tanks are well under full, which the client hears of as it hears of the hull.
+        var burned = rig.Drain(rig.Slot);
+        Assert.True(burned > 1000, $"{burned:0} kg of fuel gone");
         var watch = new NearWatch(rig, rig.Slot);
 
         // Thrown away from the drone and set spinning, where only the server knows of it: left alone the ship brakes
@@ -483,17 +487,50 @@ public sealed class PartShipSessionTests(ITestOutputHelper output)
         output.WriteLine($"own part ship, steadying itself: {watch.Figures}");
 
         // An order: the autopilot turns the ship and flies it off on its engine until it is too far to meet the drone
-        // soon. The engine burns a fifth of a kilogram a tick, and the copy burns on through the ticks it is flown
-        // ahead while the server's tanks are topped up behind it: that kilogram of a small ship is the millimetres
-        // a second allowed here. Flown without its order the copy would be most of a metre a second off.
-        watch = new NearWatch(rig, rig.Slot) { KeepFull = true };
+        // soon. The engine burns a fifth of a kilogram a tick, and the copy burns the same from the tanks it was told
+        // of through the ticks it is flown ahead. Flown without its order the copy would be most of a metre a second
+        // off; flown on full tanks, millimetres a second.
+        watch = new NearWatch(rig, rig.Slot);
         var target = rig.State.Position + Vector3.Transform(new Vector3(40, -60, -300), rig.State.Orientation);
         rig.Clients[0].Input.IssueFleetOrder(rig.Own, new HullOrder { Kind = OrderKind.MoveTo, Target = target });
         watch.Skip(20);
         for (var n = 0; n < 300; n++) watch.Step();
         Assert.True(rig.State.Velocity.Length() > 5, $"the ship flew off under its order: {rig.State.Velocity.Length():0.0} m/s");
-        watch.AssertAgreed("under an order", least: 60, metresPerSecond: 4e-3f);
+        watch.AssertAgreed("under an order", least: 60);
         output.WriteLine($"own part ship, under an order: {watch.Figures}");
+    }
+
+    [Fact]
+    public void AClientsCopyOfItsOwnPartShipRemadeAfterALossFliesOnTheFuelItsTanksHold()
+    {
+        using var rig = new PartShipRig();
+        rig.Clients[0].Input.RequestControl(0);
+        for (var n = 0; n < 200 && !rig.Snap().OwnIsDrone; n++) rig.Step();
+        Assert.True(rig.Snap().OwnIsDrone, "the client flies the drone");
+        rig.Step(60);
+
+        // The ship has flown: the client is told its tanks, well under full.
+        var burned = rig.Drain(rig.Slot);
+        Assert.True(burned > 1000, $"{burned:0} kg of fuel gone");
+        rig.Step(30);
+
+        // The client's copy of the ship among the hulls near the drone, and the state it was made from.
+        var world = (ClientWorld)typeof(ClientSession).GetField("_world", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(rig.Clients[0])!;
+        var sources = (BlockStateHandle[])typeof(ClientWorld).GetField("_nearSources", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(world)!;
+        var near = rig.Near;
+        var copy = -1;
+        for (var i = 1; i < near.Slots && copy < 0; i++)
+            if (near.IsAliveAt(i) && near.Info(i).Owner == rig.Info.Owner && rig.Field.Designs[near.Info(i).Design].Parts is not null) copy = i;
+        Assert.True(copy > 0, "the ship is among the hulls near the drone");
+        var server = rig.State.Fuel.Bipropellant;
+        Assert.True(server < near.Flight(copy).FuelCapacity.Bipropellant - 1000, $"{server:0} kg left");
+
+        // Made again, as after a part the server says is lost (RefitNear, from a record of the snapshot's tick):
+        // the ship's order is flown on what the copy says it holds, so it must hold what its tanks hold.
+        var record = new HullRecord { Id = rig.Own, Owner = rig.Info.Owner, Design = rig.Info.Design, State = rig.State, Order = rig.Info.Order };
+        record.State.Fuel = default;
+        typeof(ClientWorld).GetMethod("RefitNear", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(world, [sources[copy], record, rig.PredictedTick]);
+        Assert.Equal(server, near.State(copy).Fuel.Bipropellant, 0.01f);
     }
 
     [Fact]
@@ -515,8 +552,11 @@ public sealed class PartShipSessionTests(ITestOutputHelper output)
         rig.Clients[1].Input.Submit(default);
         rig.Step(60);
 
-        // Its flight computer still stops a tumble, on wheels and jets, and the jets burn: the tanks are kept full.
-        var watch = new NearWatch(rig, other) { KeepFull = true };
+        // Its flight computer still stops a tumble, on wheels and jets, and the jets burn, from tanks that are well
+        // under full: the first client is told what they hold with every record of the ship.
+        var burned = rig.Drain(other);
+        Assert.True(burned > 1000, $"{burned:0} kg of fuel gone");
+        var watch = new NearWatch(rig, other);
         var drift = Vector3.Transform(new Vector3(0, 0.5f, -0.4f), rig.State.Orientation);
         for (var round = 0; round < 3; round++)
         {
@@ -536,7 +576,7 @@ public sealed class PartShipSessionTests(ITestOutputHelper output)
         var engine = Array.FindIndex(design.Parts!.Resolved.ToArray(), part => part.Definition.Role == "engine");
         Assert.True(engine > 0);
         Assert.True(rig.Hulls.BlockStates.Hit(rig.Hulls.Info(other).BlockState, engine, 1e9f));
-        watch = new NearWatch(rig, other) { KeepFull = true };
+        watch = new NearWatch(rig, other);
         rig.Hulls.State(other).Velocity = -drift;
         rig.Hulls.State(other).AngularVelocity = new Vector3(-0.8f, 0.3f, 0.6f);
         watch.Skip(12);
@@ -554,7 +594,7 @@ public sealed class PartShipSessionTests(ITestOutputHelper output)
         for (var n = 0; n < 200 && !rig.Snap().OwnIsDrone; n++) rig.Step();
         Assert.True(rig.Snap().OwnIsDrone, "the client flies the drone");
         rig.Step(180);
-        rig.Refuel(rig.Slot);
+        rig.Drain(rig.Slot);
 
         // A server makes no wreck of a part ship yet, so the owner is taken away by hand: what a client is told is
         // a hull with no owner, and it must fly what it is told, as the server does, whoever made the hull so.
@@ -702,17 +742,6 @@ public sealed class PartShipSessionTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public void AServerThatKeepsAWorldRefusesPartShips()
-    {
-        var folder = SaveRig.NewWorld(PartShipRig.Shipped);
-        var open = MemoryWorldStore.Open(folder, SaveCompatibility.Of(PartShipRig.Shipped));
-        using var link = new LoopbackLink();
-        var config = new ServerConfig { Clock = new ManualTime(), PartShips = true, World = new WorldPersistence(open.Store!, open.Snapshot!, open.Generation) };
-        var refusal = Assert.Throws<InvalidDataException>(() => new ServerHost(config, PartShipRig.Shipped, link.Server));
-        Assert.Contains("saved world", refusal.Message);
-    }
-
-    [Fact]
     public void TheServersTickAndThePredictingClientsTakeNoMemoryWithAPartShipFlying()
     {
         using var rig = new PartShipRig();
@@ -725,5 +754,103 @@ public sealed class PartShipSessionTests(ITestOutputHelper output)
             while (probe.Measuring()) rig.Step();
         Assert.Equal(0, probe.Bytes);
         Assert.True(rig.State.Velocity.Length() > 20f, "the ship was flying all the while");
+    }
+
+    [Fact]
+    public void TwoClientsTakeTheTanksOfManyBurningPartShipsWithoutTakingMemory()
+    {
+        // Forty-eight ships of parts near both players, each under an order whose goal swaps every 40 ticks, so they
+        // burn all the while and every snapshot of the remote hulls has a tank section for both clients to read. A
+        // ship of parts sees only its proximity radius, 250 m, which is raised here so both players see all of them.
+        using var files = new ContentCopy();
+        files.Replace("rules/exploration.json", "\"proximityRadius\": 250", "\"proximityRadius\": 4000");
+        using var rig = new PartShipRig(clients: 2, content: files.Load());
+        const int Ships = 48;
+        var design = rig.Info.Design;
+        var ids = new uint[Ships];
+        var goals = new Double3[Ships];
+        for (var i = 0; i < Ships; i++)
+        {
+            var at = rig.State.Position + new Double3(i % 8 * 90.0 - 315.0, i / 8 * 90.0 + 800.0, 600.0);
+            var handle = rig.Hulls.Create((uint)(1000 + i), design, rig.Design, at);
+            ids[i] = handle.Packed;
+            goals[i] = at;
+        }
+
+        Swap(0);
+        for (var n = 0; n < 240; n++) Step(n);
+        var before = ToldTotals(0);
+        var beforeSecond = ToldTotals(1);
+        var serverBefore = ServerTotals();
+
+        var probe = new AllocationProbe();
+        for (var n = 0; n < 600; n++)
+            while (probe.Measuring()) Step(n);
+        Assert.Equal(0, probe.Bytes);
+
+        // Every ship burned on the server, and each client was told what its tanks hold while the memory was measured.
+        var after = ToldTotals(0);
+        var afterSecond = ToldTotals(1);
+        var serverAfter = ServerTotals();
+        for (var i = 0; i < Ships; i++)
+        {
+            Assert.True(serverAfter[i] < serverBefore[i], $"ship {i} burned nothing");
+            Assert.True(after[i] < before[i], $"the first client was not told ship {i}'s tanks: {before[i]} then {after[i]}");
+            Assert.True(afterSecond[i] < beforeSecond[i], $"the second client was not told ship {i}'s tanks: {beforeSecond[i]} then {afterSecond[i]}");
+        }
+
+        output.WriteLine($"{Ships} ships burned {serverBefore.Sum() - serverAfter.Sum():F0} kg in 600 ticks; both clients told every ship's tanks");
+
+        void Step(int n)
+        {
+            if (n % 40 == 0) Swap(n / 40);
+            rig.Step();
+        }
+
+        // Each ship's goal 1.5 km ahead of its start or 1.5 km behind it.
+        void Swap(int turn)
+        {
+            for (var i = 0; i < Ships; i++)
+            {
+                ref var info = ref rig.Hulls.Info((int)(ids[i] & 0xFFFF));
+                info.Order = new HullOrder { Kind = OrderKind.MoveTo, Target = goals[i] + new Double3(0, 0, turn % 2 == 0 ? 1500.0 : -1500.0) };
+            }
+        }
+
+        double[] ServerTotals()
+        {
+            var totals = new double[Ships];
+            for (var i = 0; i < Ships; i++)
+            {
+                foreach (var kilograms in rig.Hulls.BlockStates.Tanks(rig.Hulls.Info((int)(ids[i] & 0xFFFF)).BlockState))
+                    totals[i] += kilograms;
+            }
+
+            return totals;
+        }
+
+        // What a client's copy of each ship holds, as its world keeps it.
+        double[] ToldTotals(int client)
+        {
+            const BindingFlags Hidden = BindingFlags.Instance | BindingFlags.NonPublic;
+            var world = (ClientWorld)typeof(ClientSession).GetField("_world", Hidden)!.GetValue(rig.Clients[client])!;
+            var blocks = (BlockStateStore)typeof(ClientWorld).GetField("_blocks", Hidden)!.GetValue(world)!;
+            var remotes = (Array)typeof(ClientWorld).GetField("_remotes", Hidden)!.GetValue(world)!;
+            var totals = new double[Ships];
+            Array.Fill(totals, double.NaN);
+            foreach (var remote in remotes)
+            {
+                var type = remote!.GetType();
+                if (!(bool)type.GetField("Used")!.GetValue(remote)!) continue;
+                var at = Array.IndexOf(ids, (uint)type.GetField("Id")!.GetValue(remote)!);
+                if (at < 0) continue;
+                totals[at] = 0;
+                foreach (var kilograms in blocks.Tanks((BlockStateHandle)type.GetField("Blocks")!.GetValue(remote)!))
+                    totals[at] += kilograms;
+            }
+
+            Assert.All(totals, total => Assert.False(double.IsNaN(total), "a client does not know every ship"));
+            return totals;
+        }
     }
 }

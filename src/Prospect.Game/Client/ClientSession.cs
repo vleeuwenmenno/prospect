@@ -227,6 +227,12 @@ public sealed class SessionSnapshot(GameContent content)
     /// <summary>Index of the player's own hull in <see cref="Hulls"/>, or -1 before it exists.</summary>
     public int OwnHull = -1;
     public bool Dampeners;
+
+    /// <summary>
+    /// True while the flown hull is a ship of parts whose flight computer the pilot has switched off: its keys fire
+    /// thruster groups directly and nothing stops or balances it (<see cref="FlightInput.ComputerOff"/>).
+    /// </summary>
+    public bool ComputerOff;
     public FlightParams Flight;
 
     /// <summary>The largest recent gap between the client's prediction and the server's answer, in metres.</summary>
@@ -501,6 +507,7 @@ public sealed class ClientSession : ITickHandler, ITransportHandler, IDisposable
         _world.PublishDroneCarries(snapshot);
         snapshot.OwnIsDrone = _state == SessionState.Active && snapshot.HullCount > 0 && _world.OwnIsDrone;
         snapshot.Dampeners = _world.Dampeners;
+        snapshot.ComputerOff = _state == SessionState.Active && snapshot.HullCount > 0 && _world.ComputerOff;
         snapshot.PredictionError = _world.PredictionError;
         snapshot.Flight = _world.Flight;
         snapshot.RoundTripMs = _roundTripMs;

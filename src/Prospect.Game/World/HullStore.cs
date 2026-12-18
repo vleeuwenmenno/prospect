@@ -104,9 +104,19 @@ public struct HullInfo
     /// <summary>
     /// True while the hull's centre is inside a cold gas cloud, as whoever keeps the hull last looked: the server
     /// on its own cadence, a client from the hull's replicated environment. Prepared before the hull steps; it
-    /// becomes <see cref="FlightParams.Cold"/> there. Derived, never saved.
+    /// becomes <see cref="FlightParams.Cold"/> there. Derived, yet a saved world keeps it: the server looks only
+    /// every few ticks, and a loaded hull must step as it would have stepped had the world never been closed.
     /// </summary>
     public bool Cold;
+
+    /// <summary>
+    /// True while the hull is a ship of parts whose pilot flew its last tick with the flight computer off
+    /// (<see cref="FlightInput.ComputerOff"/>) and no order in force. The server sets it as it steps a pilot's
+    /// record and tells whoever sees the hull (<see cref="Protocol.HullRecord.ComputerOff"/>); a client keeps what
+    /// it was told and flies its copy of another player's hull on accordingly. Never saved: a loaded hull has no
+    /// pilot yet.
+    /// </summary>
+    public bool ComputerOff;
 
     /// <summary>What the hull's tanks hold and what its parts burnt in its last step, for the pilot's readout; never sent or saved.</summary>
     public FuelFlow Fuel;

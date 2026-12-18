@@ -45,8 +45,9 @@ internal sealed class PartShipRig : IDisposable
     /// <summary>
     /// <paramref name="configure"/> makes the server's configuration from the rig's clock and the number of players;
     /// it must set <see cref="ServerConfig.PartShips"/>. With none the server is an unsaved private game and nothing more.
+    /// <paramref name="started"/> is shown the server before it has ticked.
     /// </summary>
-    internal PartShipRig(int clients = 1, Func<ManualTime, int, ServerConfig>? configure = null, GameContent? content = null)
+    internal PartShipRig(int clients = 1, Func<ManualTime, int, ServerConfig>? configure = null, GameContent? content = null, Action<ServerHost>? started = null)
     {
         content ??= Shipped;
         _links = new LoopbackLink[clients];
@@ -59,6 +60,9 @@ internal sealed class PartShipRig : IDisposable
 
         var config = configure?.Invoke(_clock, clients) ?? new ServerConfig { MaxPlayers = clients, Clock = _clock, PartShips = true };
         Server = new ServerHost(config, content, ends);
+
+        // The server as it was made, before a tick of it: what a saved world held when it was loaded.
+        started?.Invoke(Server);
         Clients = new ClientSession[clients];
         for (var i = 0; i < clients; i++)
             Clients[i] = new ClientSession(_links[i].Client, content, "Pilot" + (i + 1), clock: _clock);
@@ -175,12 +179,12 @@ internal sealed class PartShipRig : IDisposable
     internal ClientWorld.Correction LastCorrection => _world.LastCorrection;
 
     /// <summary>
-    /// Fills a hull's tanks on the server and returns the kilograms it took. A client is told the tanks of the hull
-    /// it flies and of no other, and takes another hull's as full; a ship of parts weighs what its fuel weighs. A
-    /// test of how a client flies another hull forward starts that hull as the client takes it to be, so that what
-    /// it measures is the step and not the fuel nobody told it of.
+    /// Leaves a hull's tanks part empty on the server, each by a share of its own, as a ship that has flown is, and
+    /// returns the kilograms taken out. A ship of parts weighs what its fuel weighs, and a client is told the tanks
+    /// of every part ship it sees: a test of how a client flies another hull forward starts that hull lighter than
+    /// its design, so a client that took its tanks as full would be caught.
     /// </summary>
-    internal double Refuel(int slot)
+    internal double Drain(int slot)
     {
         var levels = Hulls.BlockStates.TankLevels(Hulls.Info(slot).BlockState);
         var tanks = Field.Designs[Hulls.Info(slot).Design].Drives!.Tanks;
@@ -188,10 +192,12 @@ internal sealed class PartShipRig : IDisposable
         for (var i = 0; i < levels.Length; i++)
         {
             if (!BlockSet.Has(Hulls.Blocks(slot), tanks[i].Block)) continue;
-            taken += tanks[i].Capacity - levels[i];
-            levels[i] = tanks[i].Capacity;
+            var left = tanks[i].Capacity * (i + 2.0) / (levels.Length + 3.7);
+            taken += levels[i] - left;
+            levels[i] = left;
         }
 
+        Hulls.State(slot).Fuel = TankFuel.Total(levels, Field.Designs[Hulls.Info(slot).Design].Tanks);
         return taken;
     }
 
@@ -247,16 +253,9 @@ internal sealed class NearWatch(PartShipRig rig, int slot)
     /// </summary>
     internal void Skip(int ticks) => _from = rig.Tick + ticks;
 
-    /// <summary>
-    /// Keeps the hull's tanks full on the server, tick by tick: the hull is then, at the start of every tick, the one
-    /// the client takes it to be (<see cref="PartShipRig.Refuel"/>), however hard it burns.
-    /// </summary>
-    internal bool KeepFull;
-
     /// <summary>One tick of the server and the clients, then the comparison for the tick the server just did.</summary>
     internal void Step()
     {
-        if (KeepFull) rig.Refuel(slot);
         rig.Step();
         var done = rig.Tick - 1;
         ref var kept = ref _kept[done % _kept.Length];

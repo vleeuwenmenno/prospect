@@ -283,6 +283,12 @@ internal sealed class AppOptions
     public bool AlignLock { get; set; }
 
     /// <summary>
+    /// Capture only (<c>--computer-off</c>): seconds after the splash at which the flight computer of the flown ship
+    /// of parts is switched off, as its key would switch it.
+    /// </summary>
+    public float? ComputerOffAt { get; set; }
+
+    /// <summary>
     /// With <see cref="LookDegrees"/>, the angle the camera turns to, evenly over the time the captures take; for
     /// capturing how a marker moves as the view turns.
     /// </summary>
@@ -895,7 +901,8 @@ internal sealed class App : IDisposable
             var library = Worlds.Library!;
             var autosave = Settings.AutosaveSeconds;
             var fault = _options.SaveFault;
-            open = cancel => LocalWorlds.Create(library, Content, name, chosen, spawn, autosave, player, cancel, fault, AccountAuthority);
+            var partShips = ScriptedPartShips;
+            open = cancel => LocalWorlds.Create(library, Content, name, chosen, spawn, autosave, player, cancel, fault, AccountAuthority, partShips);
         }
         else
         {
@@ -917,8 +924,8 @@ internal sealed class App : IDisposable
                 ScriptedRockScrapeRest = Devices.Muted && _options.OpenView == "rock-scrape" ? _options.RockScrapeRest : null,
                 ScriptedExhaustShield = Devices.Muted ? _options.OpenView switch { "exhaust-shield" => 1, "exhaust-shield-cold" => 2, _ => 0 } : 0,
                 ScriptedEscorts = Devices.Muted && !hosted ? ScriptedEscorts(_options) : 0,
-                // The first stage of ships built of parts in play: a scripted run's own ship is the example part ship.
-                PartShips = Devices.Muted && !hosted && _options.PartFly,
+                // Ships built of parts in play: a scripted run's own ship is the example part ship.
+                PartShips = !hosted && ScriptedPartShips,
                 ScriptedFleetHurtSeconds = _options.HurtFleetSeconds,
                 ScriptedFillBinsSeconds = _options.FillBinsSeconds,
                 ScriptedFillBinsOther = _options.FillBinsOther,
@@ -941,6 +948,12 @@ internal sealed class App : IDisposable
     }
 
     /// <summary>
+    /// Whether a scripted run asked to fly the example ship built of parts (<c>--open part-fly</c>): the server it
+    /// starts then gives a new owner one, in an unsaved game and in a saved world alike.
+    /// </summary>
+    private bool ScriptedPartShips => Devices.Muted && _options.PartFly;
+
+    /// <summary>
     /// Continues the world played last. Which one that is is read off the frame; a world that is no longer
     /// there is reported, never made again. A failure shows on the main menu.
     /// </summary>
@@ -951,10 +964,11 @@ internal sealed class App : IDisposable
         var title = Worlds.LastWorld?.Name ?? "Last world";
         var player = Settings.PlayerName;
         var autosave = Settings.AutosaveSeconds;
+        var partShips = ScriptedPartShips;
         Lifecycle.Enter(
             title,
             Worlds.List.LastWorld,
-            cancel => LocalWorlds.Continue(library, Content, autosave, player, cancel, _options.SaveFault, AccountAuthority),
+            cancel => LocalWorlds.Continue(library, Content, autosave, player, cancel, _options.SaveFault, AccountAuthority, partShips),
             failed => _screens.ShowMenuError(failed)
         );
     }
@@ -967,7 +981,8 @@ internal sealed class App : IDisposable
         var player = Settings.PlayerName;
         var autosave = Settings.AutosaveSeconds;
         var folder = world.FolderId;
-        Lifecycle.Enter(world.Name, folder, cancel => LocalWorlds.Open(library, Content, folder, autosave, player, cancel, _options.SaveFault, AccountAuthority), failed => _screens.ShowLoadError(failed));
+        var partShips = ScriptedPartShips;
+        Lifecycle.Enter(world.Name, folder, cancel => LocalWorlds.Open(library, Content, folder, autosave, player, cancel, _options.SaveFault, AccountAuthority, partShips), failed => _screens.ShowLoadError(failed));
     }
 
     /// <summary>Joins a server by address, without a password.</summary>
@@ -2052,6 +2067,7 @@ internal sealed class App : IDisposable
         if (_options.Zoom is { } zoom && Session is not null)
             World.ChaseZoom = zoom;
         World.ScriptedAlignLock = Devices.Muted && Session is not null && _options.AlignLock;
+        World.ScriptedComputerOff = Devices.Muted && Session is not null && _options.ComputerOffAt is { } computerOffAt && _sinceSplash >= computerOffAt;
         var fireGroup = _options.FireGroup ?? (_options.OpenView is "laser" or "laser-command" or "ore" ? 1 : null);
         World.ScriptedHoverChunk = Devices.Muted && _options.HoverChunk;
         World.ScriptedFireGroup = Devices.Muted && Session is not null && fireGroup is { } group && _sinceSplash >= _options.FireAt ? group : 0;
@@ -2167,7 +2183,7 @@ internal sealed class App : IDisposable
                 if (_options.RamSpeed is not null)
                     Console.WriteLine($"capture shield: strength {World.Own.ShieldHit.Strength}, age {World.Own.ShieldHitAge}, position {World.Own.Position}, patch {World.Shields.LatestPatch(World.Own.Id)}");
                 if (_options.PartFly)
-                    Console.WriteLine($"capture {_capturesTaken:D2} part ship at {_sinceSplash:F1}s: {World.DrawnParts} parts of {World.DrawnPartHulls} hulls drawn, models built {World.PartHullsBuilt}; speed {World.Own.Velocity.Length():F1} m/s, hull {World.Own.Hull:F0} of {World.Own.Stats.HullPoints:F0}, fuel {World.Own.Fuel.Amount.Bipropellant:F0} kg");
+                    Console.WriteLine($"capture {_capturesTaken:D2} part ship at {_sinceSplash:F1}s: {World.DrawnParts} parts of {World.DrawnPartHulls} hulls drawn, models built {World.PartHullsBuilt}; speed {World.Own.Velocity.Length():F1} m/s, hull {World.Own.Hull:F0} of {World.Own.Stats.HullPoints:F0}, fuel {World.Own.Fuel.Amount.Bipropellant:F0} kg; at {World.OwnPosition.X:F2} {World.OwnPosition.Y:F2} {World.OwnPosition.Z:F2}, attitude {World.Own.Orientation.X:F4} {World.Own.Orientation.Y:F4} {World.Own.Orientation.Z:F4} {World.Own.Orientation.W:F4}; computer {(snapshot is { ComputerOff: true } ? "off" : "on")}");
                 if (_options.Thrust is not null)
                 {
                     var thrust = World.Own.Thrust;

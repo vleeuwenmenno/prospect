@@ -15,6 +15,7 @@ internal enum InputAction
     AlignToView,
     AlignLock,
     ToggleDampeners,
+    ToggleFlightComputer,
     ToggleCommand,
     ToggleMap,
     Halt,

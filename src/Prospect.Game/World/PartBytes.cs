@@ -7,7 +7,8 @@ namespace Prospect.Game.World;
 /// <summary>Standalone design files and canonical little-endian tree records under a shared part catalogue.</summary>
 public static class PartBytes
 {
-    private const int Version = 1;
+    /// <summary>The version of a design file and of the tree's canonical records. A saved world names it (<see cref="DesignBytes.SaveEncoding"/>).</summary>
+    internal const int Version = 1;
     private const ushort None = ushort.MaxValue;
     private const int Header = 8;
     private const int Record = 24;
