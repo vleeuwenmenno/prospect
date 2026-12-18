@@ -10,9 +10,19 @@ Agreed 2026-12-18.
 - **Upgradable for good.** A station is built out and changed at any time, as a ship is.
 - **Everything is physical.** Ores and components are carried to the site by ships. Nothing appears from nowhere.
 
-## The owner's ideas, to confirm
+## Decided: building
+
+Agreed 2026-12-18.
 
 - **Projector part.** A ship carries a projector. Its beam turns a hologram of a part into the real part.
+- **Close only.** The beam has a short range. Nothing is built from far away.
+- **A half-built part can be hit.** It has hit points and takes damage, so nothing is indestructible while it is built.
+- **Anyone may project.** Any player's beam may build or repair what is planned.
+- **Only the owner plans.** Placing and changing parts is for the owner, and for party members given permission
+  by a permission system that does not exist yet.
+
+## The owner's ideas, to confirm
+
 - **Later the other way round.** A station's projector builds parts onto ships.
 - **Three kinds of part.** Station only, ship only, and universal.
 - **Focus.** A button centres the editor's camera on a part. Arrow keys move the camera.
@@ -43,8 +53,8 @@ Editor for big builds:
 
 ## Open
 
-1. Does a projector need line of sight and range, and how fast does it build?
-2. What does a half-built part do: collide, take damage, get stolen from?
-3. Who may build on a station: its owner, a party, anyone?
+1. The beam's range, whether it needs line of sight, and how fast it builds.
+2. How many hit points a half-built part has, and whether it collides.
+3. Whose materials a stranger's beam uses, and whether materials in a half-built part can be taken.
 4. Can a station be moved, attacked or destroyed?
 5. Is a station a map marker and a jump target?
