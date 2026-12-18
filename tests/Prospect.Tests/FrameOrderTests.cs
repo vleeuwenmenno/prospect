@@ -1946,6 +1946,21 @@ public sealed class FrameOrderTests : IDisposable
         Frame(() => Move(at));
         Frame();
         Assert.True(_world.HoverContainer.Any);
+
+        // The part workshop over the world is an editor: nothing of the world under it is described, even where
+        // its camera sees the container.
+        _world.OpenWorkshop();
+        Frame();
+        Assert.True(_world.BuildingParts);
+        Assert.True(_world.ProjectDisc(pose.Position, 0, out var seen, out _, out _));
+        Frame(() => Move(seen));
+        Frame();
+        Assert.False(_world.HoverContainer.Any);
+        _world.Workshop!.Shown = false;
+        Frame(() => Move(at));
+        Frame();
+        Assert.True(_world.HoverContainer.Any);
+
         Frame(() => Key(GlfwKey.LeftShift, false));
         Frame();
         Assert.False(_world.HoverContainer.Any);

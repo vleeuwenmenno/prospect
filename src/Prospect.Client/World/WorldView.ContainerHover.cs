@@ -26,7 +26,8 @@ internal sealed partial class WorldView
     {
         HoverContainer = default;
         HoverContainerId = 0;
-        if (Editor.Shown || (Mode != ViewMode.Pilot && Mode != ViewMode.Command) || snapshot.Galaxy is not { } galaxy) return;
+        // Either editor over the world takes the pointer: nothing under it is described.
+        if (Editor.Shown || BuildingParts || (Mode != ViewMode.Pilot && Mode != ViewMode.Command) || snapshot.Galaxy is not { } galaxy) return;
         float2 pointer;
         if (ScriptedHover is { } script)
         {
