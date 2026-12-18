@@ -423,13 +423,14 @@ public sealed class PartShipTankWireTests(ITestOutputHelper output)
                 { "type": "battery", "size": "S", "parent": 13, "join": { "on": "S2" } },
                 { "type": "thruster", "size": "M", "parent": 13, "join": { "on": "port", "using": "base" } },
                 { "type": "thruster", "size": "M", "parent": 13, "join": { "on": "starboard", "using": "base" } },
-                { "type": "truss", "size": "M", "steps": 1, "parent": 13, "join": { "on": "tail", "using": "nose" } },
-                { "type": "engine", "size": "M", "parent": 18, "join": { "on": "tail", "using": "nose" } }
+                { "type": "truss", "size": "M", "steps": 1, "parent": 13, "join": { "on": "tail", "using": "nose" } }
             """);
 
         // Two chains, one behind each small face of the truss, each written whole: a part follows its parent's
-        // other children's whole branches, as a design file must have it.
-        var index = 20;
+        // other children's whole branches, as a design file must have it. The truss's large face stays bare: an
+        // engine there would lie inside the first tank of each chain, which no design is admitted with, and the
+        // thrusters burn the same fuel.
+        var index = 19;
         for (var chain = 0; chain < 2; chain++)
         {
             var parent = 18;

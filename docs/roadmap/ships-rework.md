@@ -733,7 +733,8 @@ Each is named in `README.md`.
 ## P3 as built
 
 A player builds a ship of parts from the escape drone, launches it, flies it and edits it again.
-How to work on it is in `AGENTS.md`, "Part ships: built by the player (P3)". Wire: `docs/hosting.md`.
+How to work on it is in `AGENTS.md`, "Built by the player (P3)". Wire: `docs/hosting.md`, "Part ships built by
+players (protocol 83)".
 
 ### What the player does
 
