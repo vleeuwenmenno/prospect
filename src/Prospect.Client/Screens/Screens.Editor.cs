@@ -1878,7 +1878,11 @@ internal sealed partial class ScreenHost
     }
 
     /// <summary>A compact chamfered button; returns true when pressed while enabled.</summary>
-    private bool EditorButton(ImString id, ReadOnlySpan<byte> label, float2 size, bool enabled, bool primary = false, bool chosen = false)
+    private bool EditorButton(ImString id, ReadOnlySpan<byte> label, float2 size, bool enabled, bool primary = false, bool chosen = false) =>
+        EditorButton(_ui, id, label, size, enabled, primary, chosen);
+
+    /// <summary>The same button for a helper that is handed the interface's fonts.</summary>
+    internal static bool EditorButton(UiContext ui, ImString id, ReadOnlySpan<byte> label, float2 size, bool enabled, bool primary = false, bool chosen = false)
     {
         var draw = ImGui.GetWindowDrawList();
         var position = ImGui.GetCursorScreenPos();
@@ -1911,11 +1915,11 @@ internal sealed partial class ScreenHost
             text = chosen || hot ? Theme.Text : Theme.TextDim;
         }
 
-        var measured = Kit.Measure(_ui.SansMedium, Theme.FontSmall, label);
+        var measured = Kit.Measure(ui.SansMedium, Theme.FontSmall, label);
         if (measured.X <= size.X - Kit.Px(4))
-            Kit.Text(draw, _ui.SansMedium, Theme.FontSmall, position + (size - measured) * 0.5f, text, label);
+            Kit.Text(draw, ui.SansMedium, Theme.FontSmall, position + (size - measured) * 0.5f, text, label);
         else
-            Kit.ClippedText(draw, _ui.SansMedium, Theme.FontSmall, position + new float2(Kit.Px(2), (size.Y - measured.Y) * 0.5f), text, label, size.X - Kit.Px(4));
+            Kit.ClippedText(draw, ui.SansMedium, Theme.FontSmall, position + new float2(Kit.Px(2), (size.Y - measured.Y) * 0.5f), text, label, size.X - Kit.Px(4));
         return pressed && enabled;
     }
 

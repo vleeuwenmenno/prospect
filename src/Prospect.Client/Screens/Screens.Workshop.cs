@@ -8,6 +8,7 @@ using Prospect.Client.Input;
 using Prospect.Client.Render;
 using Prospect.Client.Ui;
 using Prospect.Client.World;
+using Prospect.Game.Client;
 using Prospect.Game.Protocol;
 using Prospect.Game.World;
 
@@ -43,81 +44,55 @@ internal sealed partial class ScreenHost
         public bool Hot;
     }
 
-    // The workshop is showing the ship editor's edit of a ship of parts (ShipEditor.Building), and which of the
-    // editor's answers it has already told the player.
-    private bool _partBuild;
-    private float _partRefusalAt = float.NegativeInfinity;
+    private readonly PartBuildLink _partBuild = new();
 
     /// <summary>
     /// Keeps the part workshop and the ship editor's edit of a ship of parts together, once a frame before either is
-    /// drawn. The editor has the protocol (the grant, the commit, the server's answers, the ship to fly afterwards);
-    /// the workshop has the draft and the view. An edit that opens brings the workshop up on the hull's own tree,
-    /// where the hull is; the player leaving the workshop cancels the edit, by the workshop's own question when
-    /// there are changes; an edit that ends, applied or closed by the server, takes the workshop away.
+    /// drawn; the rule is <see cref="PartBuildLink"/>'s. The workshop is opened here as it is opened for the player.
     /// </summary>
     private void TrackPartBuild()
     {
         var world = _app.World;
         var editor = world.Editor;
-        var bridge = _app.Session?.Client.Input;
-        if (editor.Building && bridge is not null)
+        if (_app.Session?.Client.Input is not { } bridge)
         {
-            if (!_partBuild)
-            {
-                _partBuild = true;
-                OpenWorkshop();
-                world.Workshop!.Bind(editor.Parts!, editor.Source!.Name, editor.BuildingNew);
-                _partRefusalAt = editor.RefusalAt;
-            }
-            else if (world.Workshop is { Shown: false } left)
-            {
-                // Leave, or Discard after the workshop's question: the edit is given back. A ship just built is
-                // left as it was made, and the editor hands the player over to it.
-                left.Unbind();
-                _partBuild = false;
-                editor.Cancel(bridge);
-            }
-            else if (editor.RefusalAt != _partRefusalAt && world.Workshop is { } shown)
-            {
-                // The server turned the tree down and the edit stays open: its reason, in the bar.
-                _partRefusalAt = editor.RefusalAt;
-                if (editor.Refusal != EditorReason.None)
-                    shown.Say(Encoding.UTF8.GetString(ReasonText(editor.Refusal, editor.RefusalWait)));
-            }
+            _partBuild.Reset(world.Workshop);
+            return;
         }
-        else if (_partBuild)
+
+        if (_partBuild.Opens(editor))
         {
-            _partBuild = false;
-            if (world.Workshop is { Bound: true } over)
-            {
-                over.Unbind();
-                over.Shown = false;
-            }
+            OpenWorkshop();
+            _partBuild.Begin(editor, world.Workshop!);
         }
+
+        // The server turned the tree down and the edit stays open: its reason, in the bar.
+        if (_partBuild.Track(editor, world.Workshop, bridge) && world.Workshop is { } shown)
+            shown.Say(Encoding.UTF8.GetString(ReasonText(editor.Refusal, editor.RefusalWait)));
     }
 
     /// <summary>
-    /// Sends the workshop's tree for the edit it shows: Launch for a ship just asked for, Apply for the one flown.
-    /// What stands against it is said in the bar and nothing is sent.
+    /// The buttons the workshop's bar gains while it shows an edit of a ship in the world, drawn on the bar's line
+    /// after Leave: Fill tanks where the server allows it (debug, local games), then Launch for a ship just asked for
+    /// or Apply for the one flown. A helper of its own so the frame order tests draw what the game draws.
     /// </summary>
-    internal void ApplyPartBuild(PartWorkshop w)
+    internal static void WorkshopBuildButtons(UiContext ui, PartBuildLink link, PartWorkshop w, ShipEditor editor, PlayerInputBridge bridge, float fit, float height, float gap, bool fill)
     {
-        var editor = _app.World.Editor;
-        if (!w.Bound || _app.Session?.Client.Input is not { } bridge || !editor.CanBuild)
-            return;
-        if (w.Draft.Holding || w.Dragging)
+        var widths = EditorLayout.BuildButtonWidths;
+        if (fill)
         {
-            w.Say("Put the held part down first");
-            return;
+            ImGui.SameLine(0, gap);
+            if (EditorPalette.HandBack(EditorButton(ui, "##workfill"u8, "Fill tanks"u8, new float2(MathF.Floor(Kit.Px(widths[5]) * fit), height), editor.CanFillParts)))
+                editor.FillParts(bridge);
         }
 
-        var tree = w.Draft.Tree;
-        if (editor.Unchanged(tree))
-            w.Say("Nothing to apply: the ship is as it was", Theme.TextDim);
-        else if (editor.PartsProblem(tree) is { } problem)
-            w.Say(problem);
-        else if (!editor.ApplyParts(bridge, tree))
-            w.Say("The design could not be sent");
+        ImGui.SameLine(0, gap);
+        var label = editor.Stage == EditorStage.Applying ? "Sending"u8 : w.Fresh ? "Launch"u8 : "Apply"u8;
+        var size = new float2(MathF.Floor(Kit.Px(widths[6]) * fit), height);
+        var at = ImGui.GetCursorScreenPos();
+        link.ApplyButton = new HudRect(at.X, at.Y, at.X + size.X, at.Y + size.Y);
+        if (EditorPalette.HandBack(EditorButton(ui, "##workapply"u8, label, size, editor.CanBuild && !w.Draft.Holding && !editor.Unchanged(w.Draft.Tree), true)))
+            PartBuildLink.Apply(editor, w, bridge);
     }
 
     internal void OpenWorkshop(string? sample = null)
@@ -931,22 +906,7 @@ internal sealed partial class ScreenHost
         if (EditorPalette.HandBack(EditorButton("##workleave"u8, "Leave"u8, new float2(MathF.Floor(Kit.Px(widths[4]) * fit), height), true)))
             w.Leave();
         if (build)
-        {
-            var open = editor.CanBuild;
-            if (fill)
-            {
-                ImGui.SameLine(0, buttonGap);
-                if (EditorPalette.HandBack(EditorButton("##workfill"u8, "Fill tanks"u8, new float2(MathF.Floor(Kit.Px(widths[5]) * fit), height), editor.CanFillParts)))
-                    editor.FillParts(bridge!);
-            }
-
-            ImGui.SameLine(0, buttonGap);
-            var sending = editor.Stage == EditorStage.Applying;
-            var label = sending ? "Sending"u8 : w.Fresh ? "Launch"u8 : "Apply"u8;
-            if (EditorPalette.HandBack(EditorButton("##workapply"u8, label, new float2(MathF.Floor(Kit.Px(widths[6]) * fit), height), open && !d.Holding && !editor.Unchanged(d.Tree), true)))
-                ApplyPartBuild(w);
-        }
-
+            WorkshopBuildButtons(_ui, _partBuild, w, editor, bridge!, fit, height, buttonGap, fill);
         EndEditorPanel();
     }
 

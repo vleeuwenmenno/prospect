@@ -6935,6 +6935,218 @@ public sealed class FrameOrderTests : IDisposable
         Assert.False(_world.Editor.Shown);
     }
 
+    // The part workshop on an edit as ScreenHost wires it: the production link (PartBuildLink) before anything is
+    // drawn, the dialog's answer followed, the bar's build buttons (the production helper) where the bar has them,
+    // and the workshop's Escape and editor key read after the panels.
+    private readonly PartBuildLink _partLink = new();
+
+    private void DrawPartBuild()
+    {
+        var editor = _world.Editor;
+        if (_partLink.Opens(editor))
+            _partLink.Begin(editor, _world.OpenWorkshop());
+        _partLink.Track(editor, _world.Workshop, Bridge);
+        DrawNewShipDialog();
+        if (_world.Workshop is not { Shown: true, Bound: true } w)
+            return;
+        Kit.BeginFrame(_tipKit!);
+        var bar = EditorLayout.Of(Screen, _tipScale).Bar;
+        ImGui.SetNextWindowPos(new float2(bar.Left, bar.Top));
+        ImGui.SetNextWindowSize(new float2(bar.Width, bar.Height));
+        ImGui.Begin("##workbar"u8, ImGuiWindowFlags.NoDecoration | ImGuiWindowFlags.NoMove | ImGuiWindowFlags.NoSavedSettings);
+        var pad = Kit.Px(EditorLayout.Pad);
+        ImGui.SetCursorScreenPos(new float2(bar.Left + pad, bar.Top + pad));
+        // The five buttons before them, which the helper follows on the same line.
+        ImGui.Dummy(new float2(EditorLayout.WorkshopButtonsWidth(_tipScale), Kit.Px(EditorLayout.ButtonHeight)));
+        ScreenHost.WorkshopBuildButtons(_tipKit!, _partLink, w, editor, Bridge, 1f, Kit.Px(EditorLayout.ButtonHeight), Kit.Px(EditorLayout.ButtonGap), editor.Server.DebugFill);
+        ImGui.End();
+        if (_actions.Pressed(_devices, InputAction.Pause, true))
+            w.Escape(ImGui.GetIO().WantTextInput);
+        else if (_actions.InterfaceShortcutPressed(_devices, InputAction.ToggleEditor, ImGui.GetIO().WantTextInput, false))
+            w.Escape(false);
+    }
+
+    /// <summary>One frame as <c>App.Run</c> orders it: the editor's and the dialog's keys are not read while the workshop is shown.</summary>
+    private void PartFrame(Action? poll = null)
+    {
+        _jobs.Pump();
+        _surfaceOpen = _newShip.Open;
+        Frame(poll, () =>
+        {
+            if (_world.BuildingParts)
+                return false;
+            var used = _newShip.HandleKeys(_actions, _devices, _snapshot, _world.Editor, Bridge, _tipBoard!, _newShipName, ImGui.GetIO().WantTextInput, _router.PointerOverInterface);
+            _surfaceOpen = _newShip.Open;
+            return used;
+        });
+    }
+
+    private bool PlayPartUntil(Func<bool> condition, int steps = 3000)
+    {
+        for (var i = 0; i < steps && !condition(); i++)
+        {
+            Tick(1, sleep: true);
+            Bridge.ReportInstalledDesigns(_snapshot.Content.Designs.Length);
+            PartFrame();
+        }
+
+        return condition();
+    }
+
+    private void PartClick(HudRect button)
+    {
+        var point = new float2((button.Left + button.Right) * 0.5f, (button.Top + button.Bottom) * 0.5f);
+        PartFrame(() => Move(point));
+        PartFrame();
+        PartFrame(() => Button(GlfwMouseButton.Left, true));
+        PartFrame(() => Button(GlfwMouseButton.Left, false));
+        PartFrame();
+    }
+
+    private void PartKey(GlfwKey key)
+    {
+        PartFrame(() => Key(key, true));
+        PartFrame(() => Key(key, false));
+    }
+
+    [Fact]
+    public void ThePartsChoiceBuildsACockpitTheWorkshopLaunchesItAndTheShipIsEditedAgainWhereItFlies()
+    {
+        var drone = UseDrone();
+        _drawOver = DrawPartBuild;
+        OpenNewShipDialog();
+
+        // The dialog offers both kinds; blocks is what it starts on, and a click on Parts chooses the other.
+        Assert.False(_newShip.Parts);
+        Assert.True(_newShip.PartsButton.Width > 0 && _newShip.BlocksButton.Width > 0);
+        PartClick(_newShip.PartsButton);
+        Assert.True(_newShip.Parts);
+        PartClick(_newShip.BlocksButton);
+        Assert.False(_newShip.Parts);
+        PartClick(_newShip.PartsButton);
+        Assert.True(_newShip.Parts);
+        Assert.Equal(NewShipStage.Naming, _newShip.Stage);
+
+        // The name and Enter, as for a ship of blocks. The server makes a lone cockpit, and the edit of it opens
+        // in the part workshop, never in the block editor: the player stays in the drone.
+        PartFrame();
+        Type("Kestrel");
+        PartKey(GlfwKey.Enter);
+        Assert.Equal(NewShipStage.Waiting, _newShip.Stage);
+        Assert.True(PlayPartUntil(() => _world.Workshop is { Shown: true, Bound: true }), $"{_newShip.Stage} {_world.Editor.Stage} {_snapshot.NewShip.Status}/{_snapshot.NewShip.Reason}");
+        var editor = _world.Editor;
+        var w = _world.Workshop!;
+        PartFrame();
+        Assert.True(editor.Building);
+        Assert.True(editor.BuildingNew);
+        Assert.False(editor.Shown);
+        Assert.Null(editor.Draft);
+        Assert.True(w.Fresh);
+        Assert.False(_newShip.Open);
+        var created = editor.Hull;
+        Assert.Equal(_snapshot.NewShip.Hull, created);
+        Assert.Equal(drone, _snapshot.Hulls[_snapshot.OwnHull].Id);
+        Assert.Equal(1, w.Draft.Count);
+        Assert.Equal("cockpit", w.Draft.Tree.Parts[0].Type);
+        Assert.Equal("Kestrel", w.Name.ToString());
+        Assert.False(w.Dirty);
+        var made = _snapshot.Content.Designs[_snapshot.Hulls[HullIndex(created)].Design];
+        Assert.NotNull(made.Parts);
+        Assert.Same(made.Parts, editor.Parts);
+
+        // The draft stands where the new hull is, turned as it is turned, not at the drone.
+        Assert.Equal(_world.EditedPosition, _world.WorkshopAnchor);
+        Assert.Equal(_world.EditedOrientation, _world.WorkshopTurn);
+        Assert.InRange(_world.WorkshopAnchor.RelativeTo(_world.OwnDrawnPosition).Length(), 30f, 80f);
+        Assert.False(_router.Captured);
+
+        // With nothing built Launch is off: a click on it sends nothing.
+        Assert.True(_partLink.ApplyButton.Width > 0);
+        PartClick(_partLink.ApplyButton);
+        Assert.Equal(EditorStage.Editing, editor.Stage);
+
+        // The player builds; here a whole design at once, as the workshop's Load does it.
+        var catalog = made.Parts!.Catalog;
+        Assert.True(PartBytes.TryJson(catalog, File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "content", "parts", "skiff.json")), out var skiff, out var error), error);
+        Assert.True(w.Load(skiff!, saved: false));
+        Assert.True(w.Dirty);
+        Assert.Null(editor.PartsProblem(w.Draft.Tree));
+        var count = w.Draft.Count;
+        Assert.True(count > 1);
+
+        // Creating a ship starts the server's commit cooldown. Then Launch, by the pointer: the tree goes out through
+        // the editor's own commit and the server replaces the cockpit by the ship.
+        Tick((int)(_snapshot.Content.Editor.CommitSeconds + 1) * TickLoop.SimulationHz);
+        var board = new NoticeBoard(NoticeCatalogue.Load(Path.Combine(AppContext.BaseDirectory, "content", "visuals", "notices.json"), _actions));
+        var tracker = new EditorNoticeTracker();
+        tracker.Update(board, editor, static (_, _, _) => default);
+        PartFrame();
+        PartClick(_partLink.ApplyButton);
+        Assert.True(editor.Stage is EditorStage.Applying or EditorStage.Closed, $"{editor.Stage} {w.Feedback}");
+        Assert.True(PlayPartUntil(() =>
+        {
+            tracker.Update(board, editor, static (_, _, _) => default);
+            return editor.Stage == EditorStage.Closed;
+        }), $"{_snapshot.Editor.Phase}/{_snapshot.Editor.Reason}");
+        PartFrame();
+        Assert.True(editor.NoticeApplied);
+        Assert.True(editor.NoticeBuilt);
+        Assert.Equal(1, Enumerable.Range(0, board.Visible).Count(r => board.NoticeAt(r).Id == NoticeKinds.ShipFlown));
+        Assert.False(w.Shown);
+        Assert.False(w.Bound);
+        Assert.False(_partLink.Active);
+        Assert.Equal(-1, HullIndex(created));
+
+        // The player is handed the ship they launched, and the drone is gone.
+        Assert.True(PlayPartUntil(() => !_snapshot.OwnIsDrone && _snapshot.Hulls[_snapshot.OwnHull].Id != drone), "the player should fly the launched ship");
+        var ship = _snapshot.Hulls[_snapshot.OwnHull].Id;
+        var design = _snapshot.Content.Designs[_snapshot.Hulls[_snapshot.OwnHull].Design];
+        Assert.Equal(count, design.Parts!.Parts.Length);
+        Assert.Equal("Kestrel", design.Name);
+        Assert.True(HullIndex(drone) < 0);
+        PartFrame();
+        Assert.True(_router.Captured);
+
+        // The editor key in the ship opens the workshop on it again, where it flies: Apply now, not Launch.
+        PartKey(GlfwKey.B);
+        Assert.True(PlayPartUntil(() => _world.Workshop is { Shown: true, Bound: true }), $"{editor.Stage} {_snapshot.Editor.Phase}/{_snapshot.Editor.Reason}");
+        PartFrame();
+        Assert.False(w.Fresh);
+        Assert.False(editor.BuildingNew);
+        Assert.Equal(ship, editor.Hull);
+        Assert.Equal(count, w.Draft.Count);
+        Assert.Equal(_world.OwnDrawnPosition, _world.WorkshopAnchor);
+
+        // A change, then Escape: the workshop's own question, and the edit stays open under it.
+        Assert.True(PartRules.TryCreate(catalog, skiff!.Parts[..^1], out var shorter, out _));
+        Assert.True(w.Load(shorter!, saved: false));
+        PartKey(GlfwKey.Escape);
+        Assert.Equal(WorkshopDialog.Leave, w.Dialog);
+        Assert.True(w.Shown);
+        Assert.True(editor.Building);
+
+        // Discard gives the edit back: the ship is as it was, and the player flies on in it.
+        w.Discard();
+        PartFrame();
+        Assert.Equal(EditorStage.Closed, editor.Stage);
+        Assert.False(w.Bound);
+        Assert.False(_partLink.Active);
+        Assert.True(PlayPartUntil(() => _snapshot.Editor.Phase == EditorPhase.Closed));
+        Assert.Equal(ship, _snapshot.Hulls[_snapshot.OwnHull].Id);
+        Assert.Equal(count, _snapshot.Content.Designs[_snapshot.Hulls[_snapshot.OwnHull].Design].Parts!.Parts.Length);
+        Assert.Equal(0u, editor.FollowHull);
+
+        // With nothing changed the editor key leaves at once, as it leaves the block editor.
+        PartKey(GlfwKey.B);
+        Assert.True(PlayPartUntil(() => _world.Workshop is { Shown: true, Bound: true }), $"{editor.Stage} {_snapshot.Editor.Phase}/{_snapshot.Editor.Reason}");
+        PartFrame();
+        PartKey(GlfwKey.B);
+        PartFrame();
+        Assert.Equal(EditorStage.Closed, editor.Stage);
+        Assert.False(w.Shown);
+        Assert.Equal(WorkshopDialog.None, w.Dialog);
+    }
+
     [Fact]
     public void CancellingTheEditOfABuiltShipLeavesItAsMadeAndPutsThePlayerInIt()
     {

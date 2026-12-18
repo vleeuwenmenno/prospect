@@ -73,6 +73,10 @@ internal sealed class NewShipDialog
     /// </summary>
     public bool Parts { get; private set; }
 
+    /// <summary>Where the Blocks and Parts buttons were last drawn, for a test that clicks them.</summary>
+    public HudRect BlocksButton { get; set; }
+    public HudRect PartsButton { get; set; }
+
     /// <summary>Chooses what the ship is built of, while a name is being typed.</summary>
     public void Choose(bool parts)
     {

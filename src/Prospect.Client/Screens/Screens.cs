@@ -77,6 +77,7 @@ internal sealed partial class ScreenHost
             ResetTipTracking();
             ResetNotices();
             _newShip.Reset();
+            _partBuild.Reset(_app.World.Workshop);
             _designs.Reset(_app.Designs);
         }
         _screen = screen;

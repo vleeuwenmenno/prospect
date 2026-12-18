@@ -60,11 +60,15 @@ internal static class NewShipPanel
         // What the ship is built of: the chosen kind is the lit button. The two never become one another later.
         Kit.Caption("BUILT OF"u8, Theme.TextDim);
         Kit.Space(Theme.Space1);
+        var blocksAt = ImGui.GetCursorScreenPos();
         if (Kit.Button("Blocks"u8, dialog.Parts ? ButtonKind.Secondary : ButtonKind.Primary, 140, !busy))
             dialog.Choose(false);
+        dialog.BlocksButton = Rect(blocksAt, ImGui.GetItemRectMax());
         ImGui.SameLine(0, Kit.Px(Theme.Space3));
+        var partsAt = ImGui.GetCursorScreenPos();
         if (Kit.Button("Parts"u8, dialog.Parts ? ButtonKind.Primary : ButtonKind.Secondary, 140, !busy))
             dialog.Choose(true);
+        dialog.PartsButton = Rect(partsAt, ImGui.GetItemRectMax());
         Kit.Space(Theme.Space3);
         if (busy)
             ImGui.BeginDisabled();
@@ -88,6 +92,8 @@ internal static class NewShipPanel
         if (Kit.Button("Build ship"u8, ButtonKind.Primary, 180, ready) && ready)
             dialog.Submit(chars[..length], snapshot, bridge);
     }
+
+    private static HudRect Rect(float2 min, float2 max) => new(min.X, min.Y, max.X, max.Y);
 
     /// <summary>The line under the field: progress, the server's refusal, the name's own problem, or the rule and the length.</summary>
     private static void DrawStatus(ImDrawListPtr draw, NewShipDialog dialog, ImInputString name, UiContext ui, float width, NameProblem problem)
