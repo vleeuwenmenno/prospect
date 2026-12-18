@@ -370,9 +370,17 @@ public sealed partial class ServerHost
         for (var i = 0; i < world.HullCount; i++)
         {
             ref var saved = ref world.Hulls[i];
-            if (saved.Design >= _content.Designs.Length)
+            // Against the save's own catalogue: a design the server added to it on loading (the part ship) is one
+            // no saved hull can be of.
+            if (saved.Design >= world.DesignCount)
                 throw new InvalidDataException($"Saved hull {i} is of a design the catalogue does not have.");
             var design = _content.Designs[saved.Design];
+
+            // Only a ship of blocks is ever a pilot's escape drone: one is made of the drone design and nothing else.
+            // A part ship that said it was one would be spared the room every other hull leaves, be refused ejecting,
+            // offer the drone's edit and new ship, and be destroyed when its owner took control of another ship.
+            if (saved.EscapeDrone && design.Parts is not null)
+                throw new InvalidDataException($"Saved hull {i} is a ship built of parts that calls itself an escape drone.");
             var owner = OwnerSlot(saved.Owner);
 
             // The ranges are checked against the running totals: a hull cannot claim another hull's blocks.
@@ -537,6 +545,12 @@ public sealed partial class ServerHost
             return "its jump does not hold together";
         if (hull.Order.Kind > OrderKind.Jump || !double.IsFinite(hull.Order.Target.X) || !double.IsFinite(hull.Order.Target.Y) || !double.IsFinite(hull.Order.Target.Z))
             return "its order does not hold together";
+        // Only a hull with a drive enters the tunnel, and nothing strikes a hull there, so none loses its drive in
+        // transit; one saved in transit without one would cross the galaxy at the drive's speed on no drive at all.
+        // A hull struck after its own step may be saved aligning, charging or arriving without the drive it had:
+        // its next step drops the jump or ends the arrival, as it would have had the world never been closed.
+        if (state.Jump == JumpPhase.Tunnel && flight.Ftl == FtlKind.None)
+            return "it is in transit without a jump drive";
         if (state.Jump == JumpPhase.Tunnel && (hull.Order.Kind != OrderKind.Jump
             || state.JumpTunnelElapsed > state.JumpTunnelSeconds || state.JumpTunnelSeconds <= 0))
             return "its transit has no destination or valid clock";
