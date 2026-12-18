@@ -13,7 +13,7 @@ public sealed class PartShieldSurfaceTests(ITestOutputHelper output)
     private static HullCollider Box(int owner, Vector3 center, Vector3 half, float angle = 0) =>
         new(owner, 0, center, half, Quaternion.CreateFromAxisAngle(Vector3.UnitZ, angle), BlockShape.Box);
 
-    private static float Distance(Vector3 p, HullCollider box) =>
+    internal static float Distance(Vector3 p, HullCollider box) =>
         Vector3.Max(Vector3.Abs(box.Local(p - box.Center)) - box.Half, Vector3.Zero).Length();
 
     private readonly record struct Shell(ShellVertex[] Vertices, ushort[] Indices)
@@ -108,40 +108,45 @@ public sealed class PartShieldSurfaceTests(ITestOutputHelper output)
             }
             var face = Vector3.Cross(shell[i + 1] - shell[i], shell[i + 2] - shell[i]);
             Assert.True(Vector3.Dot(face, normal) > 0, $"triangle at {shell[i]}");
-            Clear(shell[i], shell[i + 1], shell[i + 2], live);
+            Clear(shell[i], shell[i + 1], shell[i + 2], live, Math.Max(1.2f, 1.74f * _builder.Step + 0.01f));
         }
         foreach (var (a, b) in edges) Assert.Contains((b, a), edges);
         return shell;
     }
 
     // Distance to the union is 1-Lipschitz. Certify the entire triangle from its centre, subdividing if needed.
-    private static void Clear(Vector3 a, Vector3 b, Vector3 c, HullCollider[] live)
+    private static void Clear(Vector3 a, Vector3 b, Vector3 c, HullCollider[] live, float limit)
     {
         var p = (a + b + c) / 3;
         float reach = Math.Max((a - p).Length(), Math.Max((b - p).Length(), (c - p).Length()));
         float d = float.PositiveInfinity;
         foreach (var box in live) d = Math.Min(d, Distance(p, box));
-        Assert.InRange(d, 0.005f, 1.2f);
-        if (d - reach >= 0.005f && d + reach <= 1.2f) return;
+        Assert.InRange(d, 0.005f, limit);
+        if (d - reach >= 0.005f && d + reach <= limit) return;
         Assert.True(reach > 0.00001f);
         var ab = (a + b) / 2;
         var ac = (a + c) / 2;
         var bc = (b + c) / 2;
-        Clear(a, ab, ac, live);
-        Clear(b, bc, ab, live);
-        Clear(c, ac, bc, live);
-        Clear(ab, ac, bc, live);
+        Clear(a, ab, ac, live, limit);
+        Clear(b, bc, ab, live, limit);
+        Clear(c, ac, bc, live, limit);
+        Clear(ab, ac, bc, live, limit);
     }
 
     [Theory]
-    [InlineData("skiff")]
-    [InlineData("prospector")]
-    [InlineData("modules")]
-    public void Example(string name)
+    [InlineData("skiff", "05126C41E17918DB4C233FE6EAB30000CA249B9A84005D1140672F45CD17A052")]
+    [InlineData("prospector", "9C80317042D5315B1BCF2871B05B228EC6D9E622AD57AE957E9AB37D0A42DE0D")]
+    [InlineData("modules", "3B93C62D3881A4E906C5ED70658181EF26205E48980DC320E94535FA41442C3A")]
+    public void Example(string name, string expected)
     {
         var tree = PartShieldCostProbe.Example(name);
         var boxes = HullCollider.Expand(tree);
-        Build(boxes, [ulong.MaxValue]);
+        var original = Build(boxes, [ulong.MaxValue]);
+        Assert.Equal(1f / 3, _builder.Step);
+        using var hash = System.Security.Cryptography.IncrementalHash.CreateHash(System.Security.Cryptography.HashAlgorithmName.SHA256);
+        hash.AppendData(System.Runtime.InteropServices.MemoryMarshal.AsBytes(original.Vertices.AsSpan()));
+        hash.AppendData(System.Runtime.InteropServices.MemoryMarshal.AsBytes(original.Indices.AsSpan()));
+        Assert.Equal(expected, Convert.ToHexString(hash.GetHashAndReset()));
         Build(boxes, [0x6db6db6d]);
     }
 
@@ -200,26 +205,56 @@ public sealed class PartShieldSurfaceTests(ITestOutputHelper output)
         Assert.InRange(rotation, 0, 0.2f);
     }
 
-    [Fact]
-    public void ALongWideTreeCanExceedTheMeshLimitEvenAtTheLastLevel()
+    [Theory]
+    [InlineData("spineS")]
+    [InlineData("spineM")]
+    [InlineData("original")]
+    [InlineData("wideS")]
+    [InlineData("wideM")]
+    [InlineData("dense")]
+    [InlineData("trusses")]
+    [InlineData("span")]
+    [InlineData("randomS", 83)]
+    [InlineData("randomS", 123)]
+    [InlineData("randomS", 987)]
+    [InlineData("randomM", 83)]
+    [InlineData("randomM", 123)]
+    [InlineData("randomM", 456)]
+    [InlineData("randomM", 987)]
+    public void ShippedLimits(string name, int seed = 0)
     {
-        var parts = new List<PartInstance> { new("cockpit", "M") };
-        int parent = 0;
-        for (int i = 0; i < 24; i++)
+        var tree = PartShieldCostProbe.LimitTree(name, seed);
+        var boxes = HullCollider.Expand(tree);
+        if (name == "span")
         {
-            int id = parts.Count;
-            parts.Add(new("fuselage", "M", 4, parent, new("tail", "nose", new(Z: 90))));
-            parts.Add(new("ftl", "M", 0, id, new("portFore", "base")));
-            parts.Add(new("ftl", "M", 0, id, new("starboardFore", "base")));
-            parts.Add(new("ftl", "M", 0, id, new("portAft", "base")));
-            parts.Add(new("ftl", "M", 0, id, new("starboardAft", "base")));
-            parent = id;
+            Assert.Equal(-100, boxes.Min(b => b.Center.Z - b.Half.Z));
+            Assert.Equal(100, boxes.Max(b => b.Center.Z + b.Half.Z));
         }
-        Assert.True(PartRules.TryCreate(TestDesigns.Content.Parts, parts.ToArray(), out var tree, out var error), error);
-        Assert.Equal(-1, _builder.Build(HullCollider.Expand(tree!), [ulong.MaxValue, (1UL << 57) - 1], ShellShape.Default,
-            _vertices, _indices, out int m));
-        Assert.Equal(0, m);
-        Assert.Equal("vertices", _builder.Work.Overflow);
+        var alive = new ulong[BlockSet.WordCount(tree.Parts.Length)];
+        BlockSet.Fill(alive, tree.Parts.Length);
+        Build(boxes, alive);
+        var step = _builder.Step;
+        var order = Enumerable.Range(0, tree.Parts.Length).ToArray();
+        new Random(seed + 246).Shuffle(order);
+        foreach (int i in order.AsSpan(0, order.Length / 3)) BlockSet.Remove(alive, i);
+        var damaged = Build(boxes, alive);
+        Assert.Equal(step, _builder.Step);
+        var cold = new PartShieldSurface();
+        var n = cold.Build(boxes, alive, ShellShape.Default, _vertices, _indices, out int m);
+        Assert.Equal(step, cold.Step);
+        Assert.Equal(damaged.Vertices, _vertices[..n]);
+        Assert.Equal(damaged.Indices, _indices[..m]);
+    }
+
+    [Fact]
+    public void EveryLevelKeepsMillimetreTipsInside()
+    {
+        HullCollider[] boxes = [Box(0, new(99, 98, 97), new(0.001f), 1.2f), Box(1, new(-80), new(12, 0.001f, 0.001f), 0.6f)];
+        foreach (float step in new float[] { 1f / 3, 0.5f, 2f / 3, 0.8f, 1, 1.25f, 1.5f, 2, 3, 4, 6, 8, 12, 16 })
+        {
+            Build(boxes, [3], step: step);
+            Assert.Equal(step, _builder.Step);
+        }
     }
 
     [Fact]
