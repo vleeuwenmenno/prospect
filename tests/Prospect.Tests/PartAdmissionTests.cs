@@ -146,6 +146,48 @@ public sealed class PartAdmissionTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void ASurfacePartTiltedOntoItsOwnPadPlaneIsRefusedWhateverTheTwistOfItsParent()
+    {
+        // A thruster tilted a quarter turn on its pad has its box's middle on the pad's plane, half of it buried in
+        // the fuselage. The exception for a tilted foot holds only while the middle is outside the plane by more than
+        // the overlap margin, worked out in doubles from the exact poses, so rounding never lets one through.
+        var tilts = new PartAngles[] { new(90, 0, 0), new(270, 0, 0), new(0, 90, 0), new(0, 270, 0) };
+        var admitted = new List<string>();
+        for (var twist = 0; twist < 360; twist++)
+            foreach (var tilt in tilts)
+            {
+                PartInstance[] parts =
+                [
+                    Part("cockpit", "S"),
+                    Part("fuselage", "S", 0, "tail", "nose", steps: 4, angles: new(0, 0, twist)),
+                    Part("thruster", "S", 1, "portFore", "base", angles: tilt),
+                ];
+                if (!PartRules.TryCreate(Catalog, parts, preorder: false, out var tree, out _, out _)) continue;
+                if (PartAdmission.Check(tree!, out _) != PartRefusal.Overlap) admitted.Add($"twist {twist}, tilt {tilt}");
+            }
+
+        Assert.True(admitted.Count == 0, $"{admitted.Count} admitted, first {string.Join("; ", admitted.Take(5))}");
+
+        // The reviewer's case, as bytes through the decoder.
+        PartInstance[] buried =
+        [
+            Part("cockpit", "S"),
+            Part("fuselage", "S", 0, "tail", "nose", steps: 4, angles: new(0, 0, 15)),
+            Part("thruster", "S", 1, "portFore", "base", angles: new(90, 0, 0)),
+        ];
+        Assert.Contains("lies inside", Refused(HostileParts.Design(Catalog, buried)));
+
+        // A slighter tilt keeps the middle well outside: the foot may bite into its pad, as before.
+        PartInstance[] tilted =
+        [
+            Part("cockpit", "S"),
+            Part("fuselage", "S", 0, "tail", "nose", steps: 4, angles: new(0, 0, 15)),
+            Part("thruster", "S", 1, "portFore", "base", angles: new(30, 0, 0)),
+        ];
+        Assert.Equal(3, Decode(HostileParts.Design(Catalog, tilted)).BlockCount);
+    }
+
+    [Fact]
     public void ADesignPastALimitIsRefusedAtThatLimit()
     {
         // Nozzles: a thruster has five, so twenty-six thrusters on the pads of seven fuselages are 130.

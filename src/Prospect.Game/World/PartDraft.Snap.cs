@@ -23,6 +23,7 @@ public sealed partial class PartDraft
     {
         internal readonly PartTree Tree;
         internal readonly BoxCollision Collision;
+        internal readonly PartSolid[] Exact;
         internal readonly ulong[] Alive;
         internal readonly Target[] Targets;
         internal readonly int[] Depth;
@@ -36,6 +37,7 @@ public sealed partial class PartDraft
         {
             Tree = tree;
             Collision = new(HullCollider.Expand(tree), true);
+            Exact = PartSolid.Expand(tree);
             Alive = new ulong[BlockSet.WordCount(tree.Parts.Length)];
             BlockSet.Fill(Alive, tree.Parts.Length);
             Depth = new int[tree.Parts.Length];
@@ -93,14 +95,14 @@ public sealed partial class PartDraft
                 if (!PartRules.Within(branch.Resolved[i], branch.Poses[i], limits.MaxExtentMm / 1000d))
                     return result with { Result = PartEdit.Limit };
             branch.Expand();
-            foreach (ref readonly var box in branch.Solids.AsSpan())
-                if (PartOverlap.Blocked(Collision, Alive, Tree.Parts, box, -1, box.Owner == 0 ? parent : -1, node.Kind, joint, join.Angles) >= 0)
+            foreach (ref readonly var box in branch.Exact.AsSpan())
+                if (PartOverlap.Blocked(Collision, Exact, Alive, Tree.Parts, box, -1, box.Owner == 0 ? parent : -1, node.Kind, joint, join.Angles) >= 0)
                     return result with { Result = PartEdit.Collides };
             return result;
         }
 
         internal bool Clash(int start, out int self, out int other) =>
-            PartOverlap.Clash(Collision, Alive, Tree.Parts, Tree.Resolved, Tree.Poses, start, start + Tree.Branch(start).Length, out self, out other);
+            PartOverlap.Clash(Collision, Exact, Alive, Tree.Parts, Tree.Resolved, Tree.Poses, start, start + Tree.Branch(start).Length, out self, out other);
     }
 
     private static void Nearest(ReadOnlySpan<HullCollider> boxes, Vector3 origin, Vector3 direction, ref PartHit hit)

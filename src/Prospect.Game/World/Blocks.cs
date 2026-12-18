@@ -680,11 +680,11 @@ public sealed class HullDesign
     /// </summary>
     internal static HullDesign OfParts(string name, HullClass kind, Vector3 color, PartTree tree, FlightRules rules, DesignLimits limits, string source = "part ship")
     {
-        if (PartAdmission.Check(tree, out var problem) != PartRefusal.None) throw new InvalidDataException($"{source}: {problem}");
+        if (PartAdmission.Check(tree, out var problem, out var solids) != PartRefusal.None) throw new InvalidDataException($"{source}: {problem}");
         PartDrives drives;
         try { drives = new PartDrives(tree); }
         catch (ArgumentException error) { throw new InvalidDataException($"{source}: {error.Message}", error); }
-        return new HullDesign(PartHull.Carrier(name, kind, color, tree, drives, limits, source), rules, tree, drives);
+        return new HullDesign(PartHull.Carrier(name, kind, color, tree, drives, limits, source), rules, tree, drives, solids);
     }
 
     internal FlightRules CollisionRules => _rules;
@@ -692,7 +692,7 @@ public sealed class HullDesign
     private readonly ulong[] _fullSet;
     private readonly ulong[] _coreSet;
 
-    private HullDesign(BoxDesign boxes, FlightRules rules, PartTree? parts = null, PartDrives? drives = null)
+    private HullDesign(BoxDesign boxes, FlightRules rules, PartTree? parts = null, PartDrives? drives = null, BoxCollision? solids = null)
     {
         _boxes = boxes;
         var blocks = boxes.Blocks;
@@ -828,7 +828,8 @@ public sealed class HullDesign
             Parts = parts;
             Drives = drives!;
             PartSums = new PartMassSums(parts);
-            Collision = new BoxCollision(HullCollider.Expand(parts), oriented: true);
+            // Admission built the tree of the same solids already.
+            Collision = solids ?? new BoxCollision(HullCollider.Expand(parts), oriented: true);
             PartHull.Bounds(Collision.Boxes, BlockOffsets, BlockHalfExtents);
             var low = new Vector3(float.PositiveInfinity);
             var high = new Vector3(float.NegativeInfinity);

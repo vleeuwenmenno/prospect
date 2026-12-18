@@ -13,8 +13,10 @@ public sealed partial class PartDraft
         internal readonly ResolvedPart[] Resolved;
         internal readonly PartPose[] Poses;
         internal readonly HullCollider[] Solids;
+        // The same boxes in exact figures, which every overlap is decided by, and the bounds of them all.
+        internal readonly PartSolid[] Exact;
         internal readonly int Depth;
-        internal Vector3 Low, High;
+        internal Double3 Low, High;
         // Faces of the root that hold its children, and so cannot join it to a parent.
         private readonly HashSet<string> _used = new(StringComparer.Ordinal);
 
@@ -36,6 +38,7 @@ public sealed partial class PartDraft
                 Depth = Math.Max(Depth, depth[i]);
             }
             Solids = new HullCollider[boxes];
+            Exact = new PartSolid[boxes];
         }
 
         private Branch(Branch from, Link[] links)
@@ -43,6 +46,7 @@ public sealed partial class PartDraft
             (Parts, Links, Resolved, Depth, _used) = (from.Parts, links, from.Resolved, from.Depth, from._used);
             Poses = [.. from.Poses];
             Solids = new HullCollider[from.Solids.Length];
+            Exact = new PartSolid[from.Exact.Length];
         }
 
         // The same branch in the same place, with poses of its own.
@@ -66,16 +70,21 @@ public sealed partial class PartDraft
 
         internal void Expand()
         {
-            Low = new(float.PositiveInfinity);
-            High = new(float.NegativeInfinity);
+            Low = new(double.PositiveInfinity, double.PositiveInfinity, double.PositiveInfinity);
+            High = new(double.NegativeInfinity, double.NegativeInfinity, double.NegativeInfinity);
             int next = 0;
             for (int i = 0; i < Parts.Length; i++)
-                next += HullCollider.Expand(Resolved[i], Poses[i], i, Solids.AsSpan(next));
-            foreach (ref readonly var box in Solids.AsSpan())
             {
-                var extent = PartFrame.Bounds(box.Half, box.Orientation);
-                Low = Vector3.Min(Low, box.Center - extent);
-                High = Vector3.Max(High, box.Center + extent);
+                HullCollider.Expand(Resolved[i], Poses[i], i, Solids.AsSpan(next));
+                next += PartSolid.Expand(Resolved[i], Poses[i], i, Exact.AsSpan(next));
+            }
+            foreach (ref readonly var box in Exact.AsSpan())
+            {
+                var extent = box.Bounds();
+                var low = box.Center - extent;
+                var high = box.Center + extent;
+                Low = new(Math.Min(Low.X, low.X), Math.Min(Low.Y, low.Y), Math.Min(Low.Z, low.Z));
+                High = new(Math.Max(High.X, high.X), Math.Max(High.Y, high.Y), Math.Max(High.Z, high.Z));
             }
         }
 
@@ -83,8 +92,8 @@ public sealed partial class PartDraft
         {
             if (Low.X > other.High.X || Low.Y > other.High.Y || Low.Z > other.High.Z ||
                 High.X < other.Low.X || High.Y < other.Low.Y || High.Z < other.Low.Z) return false;
-            foreach (ref readonly var a in Solids.AsSpan())
-                foreach (ref readonly var b in other.Solids.AsSpan())
+            foreach (ref readonly var a in Exact.AsSpan())
+                foreach (ref readonly var b in other.Exact.AsSpan())
                     if (PartOverlap.Overlap(a, b)) return true;
             return false;
         }
@@ -377,7 +386,7 @@ public sealed partial class PartDraft
         var solids = new BoxCollision(branch.Solids, true);
         var alive = new ulong[BlockSet.WordCount(branch.Parts.Length)];
         BlockSet.Fill(alive, branch.Parts.Length);
-        return PartOverlap.Clash(solids, alive, branch.Parts, branch.Resolved, branch.Poses, 0, branch.Parts.Length, out _, out _)
+        return PartOverlap.Clash(solids, branch.Exact, alive, branch.Parts, branch.Resolved, branch.Poses, 0, branch.Parts.Length, out _, out _)
             ? PartEdit.Collides : PartEdit.Done;
     }
 
