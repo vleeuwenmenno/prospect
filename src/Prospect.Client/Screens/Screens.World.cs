@@ -393,7 +393,7 @@ internal sealed partial class ScreenHost
         DrawFlightConsole(draw, snapshot, own, speed, world.Mode == ViewMode.Pilot && WorldInputEnabled && _app.PointerReleased);
         DrawJumpStrip(draw, snapshot, world, _jumpPrompt);
         var statusChipWidth = DrawOwnStatusChip(draw, own, alpha, world.Mode == ViewMode.Pilot && WorldInputEnabled && _app.PointerReleased);
-        DrawAlignLockStatus(draw, world, alpha, statusChipWidth);
+        DrawFlightTags(draw, snapshot, world, alpha, statusChipWidth);
 
         if (own.Order.Kind == OrderKind.MoveTo && world.Project(own.Order.Target, out var target))
             DrawTargetMarker(draw, target, Theme.Accent);

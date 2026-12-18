@@ -246,6 +246,12 @@ public sealed partial class ServerHost : ITickHandler, ITransportHandler, IDispo
         public int SnapshotCursor, SnapshotRemaining;
 
         /// <summary>
+        /// The hull slot whose turn it is to have its tanks told (<see cref="SnapshotTanks"/>): the first ship a
+        /// snapshot had no room for, which the next one that holds that slot starts with. Zero while all fit.
+        /// </summary>
+        public int TankCursor;
+
+        /// <summary>
         /// How many designs the manifest this client was sent lists; zero until it has asked for one. Designs from
         /// that number on were added later and are announced one by one.
         /// </summary>
@@ -432,7 +438,7 @@ public sealed partial class ServerHost : ITickHandler, ITransportHandler, IDispo
             SocialFailed = false;
             Blocks = null;
             CatalogueReady = false;
-            SnapshotCursor = SnapshotRemaining = 0;
+            SnapshotCursor = SnapshotRemaining = TankCursor = 0;
             ManifestDesigns = NoticedDesigns = 0;
             Array.Clear(ReadyDesigns);
             Array.Clear(FailedDesigns);
@@ -517,6 +523,9 @@ public sealed partial class ServerHost : ITickHandler, ITransportHandler, IDispo
     private readonly TickLoop _loop;
     private readonly DesignCatalogue _catalogue;
     private readonly byte[] _sendBuffer = new byte[64 * 1024];
+
+    // The slot of each record of the snapshot being written, in the order written.
+    private readonly ushort[] _snapshotSlots = new ushort[byte.MaxValue];
     private readonly HullStore _hulls = new();
     private readonly HullField _field;
 
@@ -1586,6 +1595,10 @@ public sealed partial class ServerHost : ITickHandler, ITransportHandler, IDispo
                     connection.Navigation.ResultHull = _hulls.HandleAt(index).Packed;
                 }
         }
+
+        // What those who see the hull are told of how it is flown: with the flight computer off nothing stops or
+        // steadies a ship of parts between two snapshots. An order is flown by the computer whatever the switch says.
+        info.ComputerOff = input.ComputerOff && info.Order.Kind == OrderKind.None && _content.Designs[info.Design].Parts is not null;
         var destroyed = _field.Step(index, input, _rocks, _tick, _impulses);
         if (!destroyed && preparing && state.Jump == JumpPhase.Tunnel)
         {
@@ -1735,6 +1748,7 @@ public sealed partial class ServerHost : ITickHandler, ITransportHandler, IDispo
         // The count is not known until the hulls are written; reserve the header and fill it in afterwards.
         header.Write(ref writer);
         var count = 0;
+
         for (var pass = 0; pass <= candidates; pass++)
         {
             var i = pass == 0 ? connection.Hull.Index : (cursor + pass - 1) % _hulls.Slots;
@@ -1753,6 +1767,7 @@ public sealed partial class ServerHost : ITickHandler, ITransportHandler, IDispo
                 Id = _hulls.HandleAt(i).Packed,
                 Owner = info.Owner,
                 Design = info.Design,
+                ComputerOff = info.ComputerOff,
                 Revision = _hulls.Revision(i),
                 VisualVersion = info.Visual.Version,
                 Spark = info.Visual.Spark,
@@ -1781,10 +1796,15 @@ public sealed partial class ServerHost : ITickHandler, ITransportHandler, IDispo
                 nextRemaining = candidates - pass + 1;
                 break;
             }
+            _snapshotSlots[count] = (ushort)i;
             record.Write(ref writer);
             count++;
         }
 
+        // The hulls after the player's own are those of `covered` slots from `cursor` on. Only a snapshot of remote
+        // hulls takes part in the turn of the tanks; one of the hulls in contact tells of those it holds.
+        var covered = !includeRemote ? 0 : nextRemaining > 0 ? candidates - nextRemaining : candidates;
+        var tankCursor = WriteTanks(ref writer, connection, count, cursor, covered, nextRemaining > 0 ? nextCursor : 0);
         var length = writer.Length;
         header.HullCount = (byte)count;
         var rewrite = new NetWriter(_sendBuffer);
@@ -1793,7 +1813,77 @@ public sealed partial class ServerHost : ITickHandler, ITransportHandler, IDispo
         {
             connection.SnapshotCursor = nextCursor;
             connection.SnapshotRemaining = nextRemaining;
+            connection.TankCursor = tankCursor;
         }
+    }
+
+    /// <summary>
+    /// Ends a snapshot with what the tanks hold of each ship of parts among its <paramref name="count"/> records,
+    /// the receiver's own left out: its tanks are in the header (<see cref="SnapshotTanks"/>). Only the room the
+    /// records left is used, so tanks never keep a hull out of a snapshot.
+    /// </summary>
+    /// <remarks>
+    /// Where that is not room for every ship, a turn goes round the hull slots (<see cref="Connection.TankCursor"/>).
+    /// The snapshot whose slots, <paramref name="covered"/> of them from <paramref name="first"/> on, hold the
+    /// turn tells from that ship onward, and the turn moves to the first ship that found no room, or, when all of
+    /// them found it, to <paramref name="after"/>: the slot the next snapshot's hulls start at. Whatever room is
+    /// left then goes to the ships before the turn, and a snapshot that does not hold the turn tells of its ships
+    /// from the first: neither moves the turn, unless the snapshot holds every slot, where the turn then waits at
+    /// the first ship left out. So every ship's tanks are told in a bounded number of snapshots for as long as one
+    /// ship's fit at all. Returns where the turn is after this snapshot.
+    /// </remarks>
+    private int WriteTanks(ref NetWriter writer, Connection connection, int count, int first, int covered, int after)
+    {
+        var room = _sendBuffer.Length - writer.Length - SnapshotTanks.CountSize;
+        var slots = _hulls.Slots;
+        if (count == 0 || slots == 0)
+            return connection.TankCursor;
+
+        // The first record is the receiver's own hull when it has one in the snapshot; the others are in the
+        // order of their slots from `first` on, round the end of the table.
+        var own = _hulls.HandleAt(_snapshotSlots[0]).Packed == connection.Hull.Packed ? 1 : 0;
+        var others = count - own;
+        var turn = (connection.TankCursor % slots - first % slots + slots) % slots;
+        var mine = turn < covered;
+        var start = 0;
+        if (mine)
+        {
+            while (start < others && (_snapshotSlots[own + start] - first % slots + slots) % slots < turn) start++;
+        }
+
+        var whole = covered >= slots;
+        var counted = writer.Length;
+        var told = 0;
+        var next = after;
+        var refused = false;
+        for (var n = 0; n < others; n++)
+        {
+            var at = own + (start + n) % others;
+            var slot = _snapshotSlots[at];
+            if (!_hulls.IsAliveAt(slot)) continue;
+            ref readonly var info = ref _hulls.Info(slot);
+            if (_content.Designs[info.Design].Parts is null) continue;
+            var levels = _hulls.BlockStates.Tanks(info.BlockState);
+            if (levels.Length is 0 or > SnapshotTanks.MaxTanks) continue;
+            if (told == byte.MaxValue || SnapshotTanks.EntrySize(levels.Length) > room)
+            {
+                // The turn waits here. A ship that found no room though it was the first to ask is passed over, or
+                // it would hold the turn for as long as room is that short. A ship before the turn that finds no
+                // room moves nothing, unless this snapshot is all there is.
+                if (!refused && (start + n < others || whole))
+                    next = told == 0 ? (slot + 1) % slots : slot;
+                refused = true;
+                continue;
+            }
+
+            if (told == 0) writer.WriteByte(0);
+            SnapshotTanks.Write(ref writer, (byte)at, levels);
+            room -= SnapshotTanks.EntrySize(levels.Length);
+            told++;
+        }
+
+        if (told > 0) _sendBuffer[counted] = (byte)told;
+        return mine ? next : connection.TankCursor;
     }
 
     /// <summary>

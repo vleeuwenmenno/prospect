@@ -98,7 +98,8 @@ public sealed class ProtocolTests
             Assert.Equal(duration, copy.State.JumpTunnelSeconds);
             Assert.Equal(elapsed, copy.State.JumpTunnelElapsed);
         }
-        Assert.True(SnapshotHeader.MaxWireSize + byte.MaxValue * (HullRecord.MaxWireSize - HullRecord.MaxHealth * 6) < 65536);
+        Assert.Equal(HullRecord.BareSize, HullRecord.MaxWireSize - HullRecord.MaxHealth * 6);
+        Assert.True(SnapshotHeader.MaxWireSize + byte.MaxValue * HullRecord.BareSize < 65536);
         Assert.Equal(11, (65536 - SnapshotHeader.MaxWireSize) / HullRecord.MaxWireSize);
     }
 
@@ -116,6 +117,7 @@ public sealed class ProtocolTests
         {
             HasHealth = true,
             HealthCount = HullRecord.MaxHealth,
+            ComputerOff = true,
             LossCount = HullRecord.MaxLosses,
             Revision = HullRecord.MaxLosses,
             State = new HullState { Orientation = Quaternion.Identity, Jump = JumpPhase.Charge, JumpCalculation = calculation },
@@ -126,7 +128,9 @@ public sealed class ProtocolTests
             record.DamagedBlocks[block] = (ushort)block;
             record.RemainingHealth[block] = 1;
         }
+        Assert.Equal(HullRecord.MaxWireSize, record.WireBound);
         record.Write(ref writer);
+        Assert.Equal(252, HullRecord.BareSize);
         Assert.Equal(5712, HullRecord.MaxWireSize);
         Assert.Equal(HullRecord.MaxWireSize, writer.Length);
         var reader = new NetReader(writer.Written);
@@ -137,7 +141,7 @@ public sealed class ProtocolTests
             reader = new NetReader(writer.Written[..length]);
             Assert.False(HullRecord.TryRead(ref reader, out _));
         }
-        Assert.Equal(81u, ProtocolInfo.Version);
+        Assert.Equal(82u, ProtocolInfo.Version);
     }
 
     [Fact]

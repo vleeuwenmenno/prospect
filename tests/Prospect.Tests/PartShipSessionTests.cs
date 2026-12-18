@@ -470,7 +470,10 @@ public sealed class PartShipSessionTests(ITestOutputHelper output)
         for (var n = 0; n < 200 && !rig.Snap().OwnIsDrone; n++) rig.Step();
         Assert.True(rig.Snap().OwnIsDrone, "the client flies the drone");
         rig.Step(180);
-        rig.Refuel(rig.Slot);
+
+        // The ship has flown: its tanks are well under full, which the client hears of as it hears of the hull.
+        var burned = rig.Drain(rig.Slot);
+        Assert.True(burned > 1000, $"{burned:0} kg of fuel gone");
         var watch = new NearWatch(rig, rig.Slot);
 
         // Thrown away from the drone and set spinning, where only the server knows of it: left alone the ship brakes
@@ -483,16 +486,16 @@ public sealed class PartShipSessionTests(ITestOutputHelper output)
         output.WriteLine($"own part ship, steadying itself: {watch.Figures}");
 
         // An order: the autopilot turns the ship and flies it off on its engine until it is too far to meet the drone
-        // soon. The engine burns a fifth of a kilogram a tick, and the copy burns on through the ticks it is flown
-        // ahead while the server's tanks are topped up behind it: that kilogram of a small ship is the millimetres
-        // a second allowed here. Flown without its order the copy would be most of a metre a second off.
-        watch = new NearWatch(rig, rig.Slot) { KeepFull = true };
+        // soon. The engine burns a fifth of a kilogram a tick, and the copy burns the same from the tanks it was told
+        // of through the ticks it is flown ahead. Flown without its order the copy would be most of a metre a second
+        // off; flown on full tanks, millimetres a second.
+        watch = new NearWatch(rig, rig.Slot);
         var target = rig.State.Position + Vector3.Transform(new Vector3(40, -60, -300), rig.State.Orientation);
         rig.Clients[0].Input.IssueFleetOrder(rig.Own, new HullOrder { Kind = OrderKind.MoveTo, Target = target });
         watch.Skip(20);
         for (var n = 0; n < 300; n++) watch.Step();
         Assert.True(rig.State.Velocity.Length() > 5, $"the ship flew off under its order: {rig.State.Velocity.Length():0.0} m/s");
-        watch.AssertAgreed("under an order", least: 60, metresPerSecond: 4e-3f);
+        watch.AssertAgreed("under an order", least: 60);
         output.WriteLine($"own part ship, under an order: {watch.Figures}");
     }
 
@@ -515,8 +518,11 @@ public sealed class PartShipSessionTests(ITestOutputHelper output)
         rig.Clients[1].Input.Submit(default);
         rig.Step(60);
 
-        // Its flight computer still stops a tumble, on wheels and jets, and the jets burn: the tanks are kept full.
-        var watch = new NearWatch(rig, other) { KeepFull = true };
+        // Its flight computer still stops a tumble, on wheels and jets, and the jets burn, from tanks that are well
+        // under full: the first client is told what they hold with every record of the ship.
+        var burned = rig.Drain(other);
+        Assert.True(burned > 1000, $"{burned:0} kg of fuel gone");
+        var watch = new NearWatch(rig, other);
         var drift = Vector3.Transform(new Vector3(0, 0.5f, -0.4f), rig.State.Orientation);
         for (var round = 0; round < 3; round++)
         {
@@ -536,7 +542,7 @@ public sealed class PartShipSessionTests(ITestOutputHelper output)
         var engine = Array.FindIndex(design.Parts!.Resolved.ToArray(), part => part.Definition.Role == "engine");
         Assert.True(engine > 0);
         Assert.True(rig.Hulls.BlockStates.Hit(rig.Hulls.Info(other).BlockState, engine, 1e9f));
-        watch = new NearWatch(rig, other) { KeepFull = true };
+        watch = new NearWatch(rig, other);
         rig.Hulls.State(other).Velocity = -drift;
         rig.Hulls.State(other).AngularVelocity = new Vector3(-0.8f, 0.3f, 0.6f);
         watch.Skip(12);
@@ -554,7 +560,7 @@ public sealed class PartShipSessionTests(ITestOutputHelper output)
         for (var n = 0; n < 200 && !rig.Snap().OwnIsDrone; n++) rig.Step();
         Assert.True(rig.Snap().OwnIsDrone, "the client flies the drone");
         rig.Step(180);
-        rig.Refuel(rig.Slot);
+        rig.Drain(rig.Slot);
 
         // A server makes no wreck of a part ship yet, so the owner is taken away by hand: what a client is told is
         // a hull with no owner, and it must fly what it is told, as the server does, whoever made the hull so.

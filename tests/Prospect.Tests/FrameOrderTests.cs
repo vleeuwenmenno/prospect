@@ -5369,6 +5369,65 @@ public sealed class FrameOrderTests : IDisposable
     }
 
     [Fact]
+    public void TheComputerKeyAsksForTheSwitchAndWithTheComputerOffOnlyTheHeldButtonTurnsTheHull()
+    {
+        LookAside();
+
+        // The key asks once a press; the simulation decides whether the flown hull has a computer to switch off.
+        Frame(() => Key(GlfwKey.GraveAccent, true));
+        Assert.True(Sent().ToggleComputer);
+        Frame();
+        Assert.False(Sent().ToggleComputer);
+        Frame(() => Key(GlfwKey.GraveAccent, false));
+        Assert.False(Sent().ToggleComputer);
+
+        // The computer on: thrust swings the hull onto the view.
+        Frame(() => Key(GlfwKey.W, true));
+        var sent = Sent();
+        Assert.True(sent.Align);
+        Assert.True(sent.Forward > 0f);
+
+        // Off, as the session says of a ship of parts: thrust fires its jets and turns nothing.
+        _snapshot.ComputerOff = true;
+        Frame();
+        sent = Sent();
+        Assert.False(sent.Align);
+        Assert.True(sent.Forward > 0f);
+
+        // The held button turns the hull, beside the thrust that no longer does.
+        Frame(() => Button(GlfwMouseButton.Left, true));
+        sent = Sent();
+        Assert.True(sent.Align);
+        Assert.True(sent.Forward > 0f);
+        Assert.True(Vector3.Dot(sent.Aim, Nose) < 0.99f);
+
+        // Let go, the turn jets stop at once: nothing would end a click's turn on the view, so none carries on.
+        Frame(() => Button(GlfwMouseButton.Left, false));
+        Assert.False(Sent().Align);
+        Frame(() => Key(GlfwKey.W, false));
+        Frame(() => Button(GlfwMouseButton.Left, true));
+        Assert.True(Sent().Align);
+        Frame(() => Button(GlfwMouseButton.Left, false));
+        Assert.False(Sent().Align);
+        Frame();
+        Assert.False(Sent().Align);
+
+        // The lock is a held button: it turns the hull with the computer off too.
+        Frame(() => Key(GlfwKey.V, true));
+        Frame(() => Key(GlfwKey.V, false));
+        Assert.True(_world.AlignLockOn);
+        Assert.True(Sent().Align);
+
+        // On again: a click finishes its turn as it always did.
+        Frame(() => Key(GlfwKey.V, true));
+        Frame(() => Key(GlfwKey.V, false));
+        _snapshot.ComputerOff = false;
+        Frame(() => Button(GlfwMouseButton.Left, true));
+        Frame(() => Button(GlfwMouseButton.Left, false));
+        Assert.True(Sent().Align);
+    }
+
+    [Fact]
     public void ARightDragBegunOnTheInterfaceNeverTurnsTheCamera()
     {
         PilotWithShift();

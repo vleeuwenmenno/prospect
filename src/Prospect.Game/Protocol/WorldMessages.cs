@@ -148,18 +148,77 @@ public static class RockDeltasMessage
     }
 }
 
+/// <summary>
+/// The tanks of ships of parts other than the receiver's own, at the end of a snapshot: a count, then for each ship
+/// the place of its record among the snapshot's records, how many tanks it has, and the kilograms in each to the last
+/// bit, in design order. A ship of parts weighs what its fuel weighs, so whoever flies a copy of one forward needs
+/// them to get the tick the server got.
+/// </summary>
+/// <remarks>
+/// The section rides in the room the records left and is never counted against them: a snapshot with no room has
+/// none, and one with too little says of as many ships as fit, a different run of them each time. A receiver keeps
+/// what it was last told of a ship the section leaves out. A snapshot of a world with no such ship ends with its
+/// last record, as it always did.
+/// </remarks>
+public static class SnapshotTanks
+{
+    /// <summary>The most tanks one entry carries: those a ship of parts may have.</summary>
+    public const int MaxTanks = TankFuel.MaxPartTanks;
+
+    /// <summary>The count that opens the section.</summary>
+    public const int CountSize = 1;
+
+    /// <summary>What one ship's entry takes: the place of its record, its tank count and eight bytes a tank.</summary>
+    public static int EntrySize(int tanks) => 2 + tanks * 8;
+
+    /// <summary>Writes one ship's entry. The caller has made sure it fits and writes the count itself.</summary>
+    public static void Write(ref NetWriter writer, byte record, ReadOnlySpan<double> kilograms)
+    {
+        writer.WriteByte(record);
+        writer.WriteByte((byte)kilograms.Length);
+        foreach (var level in kilograms) writer.WriteDouble(level);
+    }
+
+    /// <summary>
+    /// Reads one ship's entry into <paramref name="kilograms"/>, which holds <see cref="MaxTanks"/>. False for an
+    /// entry that names no record of the snapshot, has no tank or too many, or holds a figure that is no weight:
+    /// the rest of the section is then not to be trusted either.
+    /// </summary>
+    public static bool TryRead(ref NetReader reader, int records, out int record, scoped Span<double> kilograms, out int tanks)
+    {
+        record = reader.ReadByte();
+        tanks = reader.ReadByte();
+        if (!reader.IsValid || record >= records || tanks is 0 or > MaxTanks)
+            return false;
+        for (var i = 0; i < tanks; i++)
+        {
+            kilograms[i] = reader.ReadDouble();
+            if (!double.IsFinite(kilograms[i]) || kilograms[i] < 0) return false;
+        }
+
+        return reader.IsValid;
+    }
+}
+
 /// <summary>A hull as it appears in a snapshot.</summary>
 public struct HullRecord
 {
     /// <summary>
     /// Id, owner, design, block revision and losses, position, velocity, orientation, spin, heat, flags, the jump's four figures,
     /// energy, shield, hull and shield delay, the shield's newest hit and the age of its last change, what the
-    /// thrust parts did, and the order's target. A hull's tanks are not here: 255 records without health must fit
-    /// one snapshot beside its header, so the receiver's own hull has its tanks in the
-    /// <see cref="SnapshotHeader"/> and no other hull's are sent.
+    /// thrust parts did, and the order's target: <see cref="BareSize"/> bytes at most. A hull's tanks are not here:
+    /// 255 records without health must fit one snapshot beside its header, so the receiver's own hull has its tanks
+    /// in the <see cref="SnapshotHeader"/>, other ships of parts have theirs after the records where there is room
+    /// (<see cref="SnapshotTanks"/>), and no other block hull's are sent.
     /// </summary>
     public const int MaxHealth = GeometryAdmission.MaxBlocks;
-    public const int MaxWireSize = 1 + 26 + 3 + MaxHealth * 6 + 4 + 4 + 1 + 4 + 4 + 1 + 4 * MaxLosses + 24 + 12 + 16 + 12 + 4 + 1 + 4 + 4 + 4 + 8 + 16 + 6 + 1 + ThrustBytes + 24;
+
+    /// <summary>A record with no health entry, at its largest: what every hull's record may take at least.</summary>
+    public const int BareSize = 1 + 26 + 3 + 4 + 4 + 1 + 4 + 4 + 1 + 4 * MaxLosses + 24 + 12 + 16 + 12 + 4 + 1 + 4 + 4 + 4 + 8 + 16 + 6 + 1 + ThrustBytes + 24;
+    public const int MaxWireSize = BareSize + MaxHealth * 6;
+
+    private const byte HealthBit = 1;
+    private const byte ComputerOffBit = 2;
 
     /// <summary>A hull's <see cref="ThrustState"/>: three throttles and a byte of flags, in every record.</summary>
     public const int ThrustBytes = 4;
@@ -194,6 +253,13 @@ public struct HullRecord
     public HealthIds DamagedBlocks;
     public HealthValues RemainingHealth;
 
+    /// <summary>
+    /// The hull is a ship of parts whose pilot flew its last tick with the flight computer off
+    /// (<see cref="FlightInput.ComputerOff"/>): nothing stops or steadies it between two snapshots, and a copy
+    /// flown on with the computer on would steady itself.
+    /// </summary>
+    public bool ComputerOff;
+
 
     /// <summary>
     /// The hull's motion and charge. <see cref="HullState.Fuel"/> does not travel in a record and reads empty:
@@ -204,12 +270,12 @@ public struct HullRecord
     public HullEnvironment Environment;
     public HullOrder Order;
     /// <summary>Conservative actual record bound, excluding unused health entries.</summary>
-    public readonly int WireBound => MaxWireSize - (MaxHealth - HealthCount) * 6;
+    public readonly int WireBound => BareSize + HealthCount * 6;
 
     public readonly void Write(ref NetWriter writer)
     {
         writer.WriteByte((byte)Environment);
-        writer.WriteByte(HasHealth ? (byte)1 : (byte)0);
+        writer.WriteByte((byte)((HasHealth ? HealthBit : 0) | (ComputerOff ? ComputerOffBit : 0)));
         writer.WriteUInt16(HealthCount);
         for (var i = 0; i < HealthCount; i++)
         {
@@ -262,10 +328,11 @@ public struct HullRecord
         record = default;
         record.Environment = (HullEnvironment)reader.ReadByte();
         if (((byte)record.Environment & ~7) != 0 || (record.Environment & HullEnvironment.SensorsDisrupted) != 0 && (record.Environment & HullEnvironment.InLightningCloud) == 0) return false;
-        var health = reader.ReadByte();
-        record.HasHealth = health == 1;
+        var carried = reader.ReadByte();
+        record.HasHealth = (carried & HealthBit) != 0;
+        record.ComputerOff = (carried & ComputerOffBit) != 0;
         record.HealthCount = reader.ReadUInt16();
-        if (health > 1 || record.HealthCount > MaxHealth || (!record.HasHealth && record.HealthCount != 0)) return false;
+        if ((carried & ~(HealthBit | ComputerOffBit)) != 0 || record.HealthCount > MaxHealth || (!record.HasHealth && record.HealthCount != 0)) return false;
         for (var i = 0; i < record.HealthCount; i++)
         {
             record.DamagedBlocks[i] = reader.ReadUInt16();

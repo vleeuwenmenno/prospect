@@ -34,6 +34,7 @@
     { "tab": "Ship editor", "action": "WorkshopDelete", "label": "Workshop: Discard or delete", "scope": ["Workshop"] },
     { "tab": "Flight", "action": "Boost", "label": "Boost", "scope": ["Pilot"] },
     { "tab": "Flight", "action": "ToggleDampeners", "label": "Dampeners on / off", "scope": ["Pilot"] },
+    { "tab": "Flight", "action": "ToggleFlightComputer", "label": "Flight computer on / off (a ship built of parts only; off, the keys fire its thrusters directly)", "scope": ["Pilot"] },
     { "tab": "Flight", "axis": "Strafe", "label": "Strafe left / right", "negative": "Strafe left", "positive": "Strafe right", "scope": ["Pilot", "Command", "Map"] },
     { "tab": "Flight", "axis": "Vertical", "label": "Down / up", "negative": "Move down", "positive": "Move up", "scope": ["Pilot"] },
     { "tab": "Flight", "axis": "Forward", "label": "Back / forward", "negative": "Thrust back", "positive": "Thrust forward", "scope": ["Pilot", "Command", "Map"] },

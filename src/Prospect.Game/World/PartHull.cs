@@ -297,7 +297,7 @@ internal static class PartHull
         var before = Pose(state.Orientation);
         ship.Restore(new PartMotion(state.Position, Double(state.Velocity), Double(state.AngularVelocity), before,
             state.Energy, state.Heat, state.Boosting, state.BoostLocked), alive, tanks);
-        ship.Step(input, computerOff: false, cold: flight.Cold, wreck: flight.Wreck);
+        ship.Step(input, input.ComputerOff, cold: flight.Cold, wreck: flight.Wreck);
 
         state.Position = ship.Position;
         state.Velocity = Single(ship.Velocity);

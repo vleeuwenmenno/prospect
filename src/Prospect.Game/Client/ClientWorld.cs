@@ -195,6 +195,22 @@ internal sealed partial class ClientWorld : IDisposable
     /// </summary>
     private static readonly FlightInput Coast = new();
 
+    /// <summary>
+    /// As <see cref="Coast"/>, for another player's ship of parts whose pilot has the flight computer off, which
+    /// its record says (<see cref="HullRecord.ComputerOff"/>): no key held, and no computer to steady the turn it
+    /// was last seen in.
+    /// </summary>
+    private static readonly FlightInput Adrift = new() { ComputerOff = true };
+
+    // What a hull nobody here flies is flown forward with: the player's own other hulls as the server flies them,
+    // another player's as it was going.
+    private static ref readonly FlightInput Unflown(bool mine, bool computerOff)
+    {
+        if (mine) return ref Hold;
+        if (computerOff) return ref Adrift;
+        return ref Coast;
+    }
+
     private struct Pending
     {
         public InputRecord Record;
@@ -208,6 +224,9 @@ internal sealed partial class ClientWorld : IDisposable
         public long Tick;
         public HullState State;
         public HullOrder Order;
+
+        /// <summary>The record said the hull's pilot flies with the flight computer off (<see cref="HullRecord.ComputerOff"/>).</summary>
+        public bool ComputerOff;
     }
 
     private struct Remote
@@ -277,6 +296,7 @@ internal sealed partial class ClientWorld : IDisposable
     private HullOrder _orderDefinition;
     private ushort _orderId;
     private bool _dampeners = true;
+    private bool _computerOff;
     private RockField? _rocks;
     private int _lead;
     private int _assignmentPause;
@@ -383,6 +403,13 @@ internal sealed partial class ClientWorld : IDisposable
     public bool Dampeners => _dampeners;
 
     /// <summary>
+    /// True while the pilot's switch is off and the flown hull is a ship of parts, the only kind with a flight
+    /// computer: this is what every input record of such a tick says (<see cref="FlightInput.ComputerOff"/>). The
+    /// switch is the pilot's, as the dampeners are: it stays as it was set through the drone and back.
+    /// </summary>
+    public bool ComputerOff => _computerOff && OwnDesign.Parts is not null;
+
+    /// <summary>
     /// How far the server's answer has recently been from what the client predicted, in metres: the largest
     /// recent correction, fading over about a second. Zero when prediction and authority agree.
     /// </summary>
@@ -485,6 +512,11 @@ internal sealed partial class ClientWorld : IDisposable
         if (controls.ToggleDampeners)
             _dampeners = !_dampeners;
 
+        // Only a ship of parts has a flight computer. In any other hull the key does nothing, so the switch is never
+        // thrown where the pilot cannot see what it did.
+        if (controls.ToggleComputer && OwnDesign.Parts is not null)
+            _computerOff = !_computerOff;
+
         if (hasOrder)
             SetOrder(order);
 
@@ -513,6 +545,7 @@ internal sealed partial class ClientWorld : IDisposable
             Roll = FlightInput.Quantize(controls.Roll),
             Boost = controls.Boost,
             Dampeners = _dampeners,
+            ComputerOff = ComputerOff,
         };
 
         // Taking the controls ends a standing move order. A jump order is not ended by input: only halt cancels it.
@@ -594,7 +627,13 @@ internal sealed partial class ClientWorld : IDisposable
 
         var own = default(HullRecord);
         var hasOwn = false;
-        for (var i = 0; i < header.HullCount; i++)
+
+        // Where each record's hull is kept, for the tanks that follow the records: -1 for a record that was not
+        // taken as the newest word on a hull that is not the player's.
+        Span<short> kept = stackalloc short[byte.MaxValue];
+        kept.Fill(-1);
+        var read = 0;
+        for (; read < header.HullCount; read++)
         {
             if (!HullRecord.TryRead(ref reader, out var record))
                 break;
@@ -615,9 +654,13 @@ internal sealed partial class ClientWorld : IDisposable
             }
             else
             {
-                StoreRemote(record, header.ServerTick, clientTick);
+                kept[read] = (short)StoreRemote(record, header.ServerTick, clientTick);
             }
         }
+
+        // Before the player's hull is reconciled: the hulls near it are flown forward on the tanks told here.
+        if (read == header.HullCount)
+            ReadTanks(ref reader, header.HullCount, kept);
 
         // Reconcile only after reading every remote, even though the own record is serialized first.
         if (!hasOwn)
@@ -886,17 +929,19 @@ internal sealed partial class ClientWorld : IDisposable
             _near.Flight(i).Cold = _near.Info(i).Cold;
             var age = Math.Clamp(_predictionTick - serverTick, 0, NearStaleTicks);
             var parts = _field.IsPartHull(i);
+            _near.Info(i).ComputerOff = parts && record.ComputerOff;
+            ref readonly var unflown = ref Unflown(mine, _near.Info(i).ComputerOff);
             for (var step = 0; step < age; step++)
             {
                 // A ship of parts flies by its own step alone, here as in the ticks that follow (see BuildNear).
                 if (parts)
                 {
-                    _field.AgeParts(i, mine ? Hold : Coast, serverTick + step + 1);
+                    _field.AgeParts(i, unflown, serverTick + step + 1);
                     continue;
                 }
 
                 HullSim.AdvanceShieldClock(ref _near.State(i));
-                HullSim.Step(ref _near.State(i), ref _near.Info(i).Order, mine ? Hold : Coast, _near.Flight(i), serverTick + step + 1);
+                HullSim.Step(ref _near.State(i), ref _near.Info(i).Order, unflown, _near.Flight(i), serverTick + step + 1);
             }
         }
     }
@@ -1057,7 +1102,45 @@ internal sealed partial class ClientWorld : IDisposable
         _predicted = state;
     }
 
-    private void StoreRemote(in HullRecord record, long serverTick, long clientTick)
+    /// <summary>
+    /// Takes what a snapshot says after its records of the tanks of ships of parts (<see cref="SnapshotTanks"/>) into
+    /// the hulls its records were kept as. A ship of parts weighs what its fuel weighs: told its tanks to the last
+    /// bit, the copy flown forward here is the hull the server has. A ship the section leaves out keeps the tanks it
+    /// was last told of, full for one never told of. Tanks for a hull that is no ship of parts, or that do not fit
+    /// its design, are not that hull's and are left out; a section that does not read ends there.
+    /// </summary>
+    private void ReadTanks(ref NetReader reader, int records, scoped ReadOnlySpan<short> kept)
+    {
+        if (reader.Remaining == 0)
+            return;
+        var ships = reader.ReadByte();
+        Span<double> told = stackalloc double[SnapshotTanks.MaxTanks];
+        for (var n = 0; n < ships; n++)
+        {
+            if (!SnapshotTanks.TryRead(ref reader, records, out var record, told, out var tanks))
+                return;
+            if (kept[record] < 0)
+                continue;
+            ref var remote = ref _remotes[kept[record]];
+            var design = _content.Designs[remote.Design];
+            if (design.Parts is null || tanks != design.Tanks.Length || told[..tanks].SequenceEqual(_blocks.Tanks(remote.Blocks)))
+                continue;
+            if (!_blocks.SetTanks(remote.Blocks, told[..tanks]))
+                continue;
+            _blocks.Figures(design, remote.Blocks, out remote.Flight, out remote.Stats, loads: false);
+            if (remote.Owner == 0) remote.Flight.MakeWreck();
+
+            // The player's other ships are flown forward under their orders on what the server says they hold.
+            if (remote.Owner == _playerId && remote.Count > 0)
+                _samples[kept[record] * SamplesPerHull + remote.Newest].State.Fuel = TankFuel.Total(_blocks.Tanks(remote.Blocks), design.Tanks);
+        }
+    }
+
+    /// <summary>
+    /// Keeps a record of a hull that is not the player's, and returns the place the hull is kept at when the record
+    /// was the newest word on it; -1 for a record that came late or found no place.
+    /// </summary>
+    private int StoreRemote(in HullRecord record, long serverTick, long clientTick)
     {
         var slot = -1;
         for (var i = 0; i < _remotes.Length; i++)
@@ -1073,7 +1156,7 @@ internal sealed partial class ClientWorld : IDisposable
         }
 
         if (slot < 0)
-            return;
+            return -1;
 
         ref var remote = ref _remotes[slot];
         var known = remote.Used && remote.Id == record.Id;
@@ -1083,7 +1166,7 @@ internal sealed partial class ClientWorld : IDisposable
         // A record that arrives late says nothing new, about where the hull is or about what it has left.
         remote.LastSeenTick = clientTick;
         if (remote.Count > 0 && _samples[slot * SamplesPerHull + remote.Newest].Tick >= serverTick)
-            return;
+            return -1;
 
         // The replica accepted the record, so the design is one the world has.
         var design = record.Design;
@@ -1120,13 +1203,17 @@ internal sealed partial class ClientWorld : IDisposable
             State = record.State,
             Environment = record.Environment,
             Order = record.Order,
+            ComputerOff = record.ComputerOff && _content.Designs[design].Parts is not null,
         };
 
-        // The player's other hulls are flown forward here under their orders, and nothing says what their tanks
-        // hold: they are taken as full, which is wrong only for one that has run dry.
+        // The player's other hulls are flown forward here under their orders. Nothing says what a block ship's
+        // tanks hold: they are taken as full, which is wrong only for one that has run dry. A ship of parts flies
+        // on the tanks the snapshots told of (ReadTanks).
         if (record.Owner == _playerId)
-            sample.State.Fuel = remote.Flight.FuelCapacity;
+            sample.State.Fuel = _content.Designs[design].Parts is null ? remote.Flight.FuelCapacity : TankFuel.Total(_blocks.Tanks(remote.Blocks), _content.Designs[design].Tanks);
+        return slot;
     }
+
 
     /// <summary>
     /// Rebuilds the predicted world from a snapshot: the player's hull as the server has it, and each hull near
@@ -1202,16 +1289,18 @@ internal sealed partial class ClientWorld : IDisposable
             // is another model, a centimetre and a third of a degree off within the two ticks between the
             // snapshots that carry other hulls.
             var parts = _field.IsPartHull(index);
+            info.ComputerOff = parts && sample.ComputerOff;
+            ref readonly var unflown = ref Unflown(mine, info.ComputerOff);
             for (var age = snapshotTick - sample.Tick; age > 0; age--)
             {
                 if (parts)
                 {
-                    _field.AgeParts(index, mine ? Hold : Coast, snapshotTick - age + 1);
+                    _field.AgeParts(index, unflown, snapshotTick - age + 1);
                     continue;
                 }
 
                 HullSim.AdvanceShieldClock(ref state);
-                HullSim.Step(ref state, ref info.Order, mine ? Hold : Coast, flight, snapshotTick - age + 1);
+                HullSim.Step(ref state, ref info.Order, unflown, flight, snapshotTick - age + 1);
             }
         }
         _field.SetTraversal(_canonical.AsSpan(0, _canonicalCount));
@@ -1247,7 +1336,7 @@ internal sealed partial class ClientWorld : IDisposable
         {
             var i = _canonical[at];
             if (_near.IsAliveAt(i))
-                _field.Step(i, i == 0 ? input : _near.Info(i).Owner == _playerId ? Hold : Coast, _rocks, _predictionTick);
+                _field.Step(i, i == 0 ? input : Unflown(_near.Info(i).Owner == _playerId, _near.Info(i).ComputerOff), _rocks, _predictionTick);
         }
         var scan = _modules.Scan;
         if (scan.State == ModuleScanState.Scanning && scan.Hull == _ownHullId

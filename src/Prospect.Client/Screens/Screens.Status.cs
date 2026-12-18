@@ -190,15 +190,16 @@ internal sealed partial class ScreenHost
     }
 
     /// <summary>
-    /// The auto-align lock tag in the bottom flight console cluster: sits in the status slot above the left of
-    /// the console, and slides smoothly aside when an environmental status chip occupies that slot.
+    /// The flight tags in the bottom flight console cluster: "COMPUTER OFF" while the flown ship of parts has its
+    /// flight computer switched off, then the auto-align lock's tag. They sit in the status slot above the left of
+    /// the console, and slide smoothly aside when an environmental status chip occupies that slot.
     /// </summary>
-    private void DrawAlignLockStatus(ImDrawListPtr draw, WorldView world, float alpha, float chipWidth)
+    private void DrawFlightTags(ImDrawListPtr draw, SessionSnapshot snapshot, WorldView world, float alpha, float chipWidth)
     {
         if (chipWidth > 0f)
             _ownStatusChipWidth = chipWidth / Kit.Scale;
         var shift = Kit.Animate(AlignLockSlideId, chipWidth > 0f ? 1f : 0f);
-        if (!world.AlignLockOn)
+        if (!world.AlignLockOn && !snapshot.ComputerOff)
             return;
 
         var previous = Kit.Fade;
@@ -210,11 +211,24 @@ internal sealed partial class ScreenHost
         var slide = shift * (Kit.Px(_ownStatusChipWidth) + gap);
         var x = MathF.Round(layout.LeftX + slide);
 
-        var tag = world.AlignLockKeyName.Length == 0 ? "AUTO-ALIGN"u8 : Kit.F($"AUTO-ALIGN [{world.AlignLockKeyName}]");
-        var paused = world.FreeLook || _app.PointerReleased;
-        var tagSize = Kit.Measure(_ui.SansMedium, Theme.FontCaption, tag);
-        var y = MathF.Round(top + (height - tagSize.Y) * 0.5f);
-        Kit.Text(draw, _ui.SansMedium, Theme.FontCaption, new float2(x, y), paused ? Theme.TextDim : Theme.Accent, tag);
+        // Nothing stops or balances the ship while its computer is off, so the tag is never dimmed.
+        if (snapshot.ComputerOff)
+        {
+            var off = world.ComputerKeyName.Length == 0 ? "COMPUTER OFF"u8 : Kit.F($"COMPUTER OFF [{world.ComputerKeyName}]");
+            var offSize = Kit.Measure(_ui.SansMedium, Theme.FontCaption, off);
+            Kit.Text(draw, _ui.SansMedium, Theme.FontCaption, new float2(x, MathF.Round(top + (height - offSize.Y) * 0.5f)), Theme.Accent, off);
+            x = MathF.Round(x + offSize.X + Kit.Px(Theme.Space3));
+        }
+
+        if (world.AlignLockOn)
+        {
+            var tag = world.AlignLockKeyName.Length == 0 ? "AUTO-ALIGN"u8 : Kit.F($"AUTO-ALIGN [{world.AlignLockKeyName}]");
+            var paused = world.FreeLook || _app.PointerReleased;
+            var tagSize = Kit.Measure(_ui.SansMedium, Theme.FontCaption, tag);
+            var y = MathF.Round(top + (height - tagSize.Y) * 0.5f);
+            Kit.Text(draw, _ui.SansMedium, Theme.FontCaption, new float2(x, y), paused ? Theme.TextDim : Theme.Accent, tag);
+        }
+
         Kit.Fade = previous;
     }
 }

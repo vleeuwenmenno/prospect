@@ -13,6 +13,7 @@ public struct FlightInput
     public const int WireSize = 7;
     private const byte BoostBit = 1;
     private const byte DampenersBit = 2;
+    private const byte ComputerOffBit = 4;
 
     public sbyte Strafe;
     public sbyte Vertical;
@@ -22,6 +23,15 @@ public struct FlightInput
     public sbyte Roll;
     public bool Boost;
     public bool Dampeners;
+
+    /// <summary>
+    /// The pilot has switched the flight computer off: the keys fire a ship of parts' thruster groups directly, with
+    /// no auto-stop and no balancing (<see cref="PartFlight.Step"/>). It travels in the pilot's record with the
+    /// keys, so the server and the predicting client fly the tick the same way. Only a pilot sets it: an order's
+    /// autopilot, a jump and a missing record all fly with the computer on. A ship of blocks has no computer to
+    /// switch off and never reads it.
+    /// </summary>
+    public bool ComputerOff;
 
     /// <summary>Converts an axis value in -1..1 to its wire form.</summary>
     public static sbyte Quantize(float value) => (sbyte)MathF.Round(Math.Clamp(value, -1f, 1f) * 127f);
@@ -36,7 +46,7 @@ public struct FlightInput
         writer.WriteByte((byte)Pitch);
         writer.WriteByte((byte)Yaw);
         writer.WriteByte((byte)Roll);
-        writer.WriteByte((byte)((Boost ? BoostBit : 0) | (Dampeners ? DampenersBit : 0)));
+        writer.WriteByte((byte)((Boost ? BoostBit : 0) | (Dampeners ? DampenersBit : 0) | (ComputerOff ? ComputerOffBit : 0)));
     }
 
     public static FlightInput Read(ref NetReader reader)
@@ -51,6 +61,7 @@ public struct FlightInput
         var flags = reader.ReadByte();
         input.Boost = (flags & BoostBit) != 0;
         input.Dampeners = (flags & DampenersBit) != 0;
+        input.ComputerOff = (flags & ComputerOffBit) != 0;
         return input;
     }
 

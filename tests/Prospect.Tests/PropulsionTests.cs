@@ -1037,7 +1037,7 @@ public sealed class PropulsionTests
         Assert.Equal(DraftEdit.Done, draft.Add(new GridSize(0, 1, 0), One, tank));
 
         // The limit is what keeps the wire's promise: a header with every tank still leaves room for 255 records.
-        Assert.True(SnapshotHeader.MaxWireSize + byte.MaxValue * (HullRecord.MaxWireSize - HullRecord.MaxHealth * 6) < 65536);
+        Assert.True(SnapshotHeader.MaxWireSize + byte.MaxValue * HullRecord.BareSize < 65536);
     }
 
     [Fact]
@@ -1439,10 +1439,10 @@ public sealed class PropulsionTests
         }
 
         // 255 records without health still fit one snapshot beside a header with every tank a design may have and
-        // the heat of every laser: that is what holds a design to 255 tanks, and a record to no more than what it
-        // carries now.
-        Assert.True(SnapshotHeader.MaxWireSize + byte.MaxValue * (HullRecord.MaxWireSize - HullRecord.MaxHealth * 6) < 65536);
-        Assert.False(SnapshotHeader.MaxWireSize + byte.MaxValue * (HullRecord.MaxWireSize - HullRecord.MaxHealth * 6 + 1) < 65536);
+        // the heat of every laser: that is what holds a design to 255 tanks, and a bare record to no more than what
+        // it carries now. A part ship's tanks are no part of a record: they follow the records in the room left.
+        Assert.True(SnapshotHeader.MaxWireSize + byte.MaxValue * HullRecord.BareSize < 65536);
+        Assert.False(SnapshotHeader.MaxWireSize + byte.MaxValue * (HullRecord.BareSize + 1) < 65536);
     }
 
     [Fact]

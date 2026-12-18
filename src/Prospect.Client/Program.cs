@@ -117,6 +117,8 @@ internal static class Program
                                   nose from ahead); with --open laser, from the moment its beam is on
           --align-at <sec>        With --capture or --bench, pilot view: click the align button for a moment this many
                                  seconds after the splash (use with --look <degrees>)
+          --computer-off <sec>    With --capture or --bench and --open part-fly: switch the ship's flight computer off
+                                  this many seconds after the splash, as its key would (0 to 600)
          --zoom <0.5..8>         With --capture or --bench, pilot view: the camera's distance, as the scroll wheel sets it
           --mount-size <n>        With --open edit-mount and --capture or --bench: hold the cold gas array's ghost in
                                   this size (1, 2 or 3 nozzles a side) instead of the default
@@ -645,6 +647,10 @@ internal static class Program
                     break;
                 case "--align-lock":
                     options.AlignLock = true;
+                    break;
+                case "--computer-off" when hasValue && float.TryParse(args[i + 1], out var computerOffAt) && computerOffAt is >= 0f and <= 600f:
+                    options.ComputerOffAt = computerOffAt;
+                    i++;
                     break;
                 case "--align-at" when hasValue && float.TryParse(args[i + 1], out var alignAt) && alignAt is >= 0f and <= 600f:
                     options.AlignAt = alignAt;
