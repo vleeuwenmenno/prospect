@@ -1245,7 +1245,12 @@ A ship built of parts is a hull like any other on the wire. Rules and limits: [s
 - **Who may send one.** Only a server, in its catalogue after welcome (`DesignDownload`, `DesignAppend`). The client
   holds it to the same hash, canonical bytes and finite figures as any design, and to the part rules.
   An editor upload that starts with -1 is "Unknown design encoding".
-- **Limits.** 1,024 parts, 127 tanks, 128 nozzles, and the part catalogue's own. One more refuses the design.
+- **Limits.** The part catalogue's `maxParts` (128 in the shipped content), 127 tanks and 128 nozzles. One more
+  refuses the design.
+  - Whatever the content says, a server's catalogue admits at most 910 parts (`GeometryAdmission.Count`, which
+    `DesignCatalogue` asks of every design: 36 surface vertices a block in 32,768). That is also the most blocks
+    a record carries the health of (`HullRecord.MaxHealth`).
+  - `PartHull.MaxParts` (1,024) is a bound of the part step's buffers. The catalogue refuses a design long before it.
 - **Refused.** An edit or a repair of a part ship answers `EditorReason.PartShip` (29). With no edit open, no commit,
   fill or container request can name the hull.
   - A commit of a block ship's edit that names a part design's hash answers `WrongKind`: a design known by its hash

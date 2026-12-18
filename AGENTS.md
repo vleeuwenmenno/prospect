@@ -1775,7 +1775,7 @@ A ship built of parts is a real hull in a session and in a saved world. The plan
     (`EditorReason.PartShip`). A new way for a client to name a catalogue design must ask it too.
 - **Bytes.** A part design's bytes start with `DesignBytes.PartsVersion` (-1) and carry the tree (`PartBytes`).
   `Decode` takes them only with `parts: true`: from a server's catalogue (`DesignDownload`, `DesignAppend`) or a
-  saved world's (`RestoreWorld`), never from an editor upload.
+  saved world's (`ServerSave.RestoreContent`), never from an editor upload.
 - **Saved worlds (codec 24).** A part hull is saved as any hull: no field of its own. What changed is around it.
   - The pod, the drone, the work drone and the starting fleet must be block designs: a save that names a part
     design for one is refused. A role asked of a design is asked of blocks.
@@ -1830,7 +1830,8 @@ A ship built of parts is a real hull in a session and in a saved world. The plan
   with an order between, the client's copy of a nearby part ship against the server's (`NearWatch`: its own under an
   order, another player's coasting, one with no owner), a commit that names the part ship's bytes, every role
   refused, a second client, no memory), `PartShipDrawTests`, `ContentIdentityTests`, `DedicatedWorldTests`.
-- **Capture:** `--open part-fly` (scripted runs only, unsaved private local game): the Skiff in the pilot view.
+- **Capture:** `--open part-fly` (scripted runs only, private local game, saved with `--worlds`): the Skiff in the
+  pilot view.
   `--thrust`, `--look`, `--zoom`, `--ram` and `--target` work as for any ship; `--sector -5,0,0` is open space.
   `part-fly-info` opens the Ship window on it, `part-fly-command` the command view. Each capture prints the parts and
   hulls drawn, whether every model was built, speed, hull points, fuel, place, attitude and whether the computer is

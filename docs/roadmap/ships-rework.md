@@ -646,7 +646,9 @@ Rules the review of P1 added:
 
 Limits of a part ship in play:
 
-- At most 1,024 parts, 127 tanks and 128 nozzles.
+- At most the part catalogue's `maxParts` (128 shipped), 127 tanks and 128 nozzles.
+- No content can raise parts past 910: a server's catalogue admits no design of more blocks
+  (`GeometryAdmission.Count`, the same figure as `HullRecord.MaxHealth`). `PartHull.MaxParts` (1,024) is never reached.
 - 127 tanks is the room of the snapshot header: a part ship's own tanks are sent as doubles.
 - Contact turns a part ship by the diagonal of its inertia only.
 - A capture cannot join a dedicated server. The second client is shown by a session test, not a picture.

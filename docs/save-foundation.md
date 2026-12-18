@@ -31,7 +31,7 @@ Saved multiplayer and moving a world between machines stay undelivered until ver
 | Type | What it is |
 | --- | --- |
 | `WorldSnapshot` | The bounded state of a world between two intervals. A buffer, never live memory. |
-| `WorldSnapshotCodec` | The save's own byte layout, `Version` 23. Reading trusts nothing. |
+| `WorldSnapshotCodec` | The save's own byte layout, `Version` 24. Reading trusts nothing. |
 | `SaveLimits` | Aggregate bounds of a world and of a save: owners, hulls, blocks, asteroids, sectors. |
 | `IWorldStore` | A leased store: `Commit`, `Backup`, `Dispose`. One worker thread uses it. |
 | `SqliteWorldStore` | The store on disk: one SQLite database per world folder. |
@@ -580,6 +580,10 @@ Load rule, the whole save refused otherwise:
   that is no number, below nothing or over the tank's capacity, or fuel in a lost tank, refuses the save.
 - A part hull has no rack, bin or bay, so a record that gives it cargo, ore or drones is refused by that role's
   own rule. Hit points over a part's, hull points over the design's and charge over the battery refuse it too.
+- A part hull is never an escape drone: one saved as one is refused.
+- A hull names a design the save holds (`WorldSnapshot.DesignCount`), never one the server added after it.
+- Any hull, of parts or blocks, saved in the jump tunnel without a jump drive is refused. Without a drive a hull
+  may be saved aligning, charging or arriving: a drive lost then drops the order, or the jump ends on its own.
 
 What a save must match:
 
@@ -587,7 +591,14 @@ What a save must match:
   A retuned part file refuses older worlds, as `blocks.json` does.
 - `SaveCompatibility.DesignEncoding` is `DesignBytes.SaveEncoding`: the block encoding, the part encoding and the
   version of the tree's records in one number. A change to any refuses older worlds before a design is read.
-- Layouts before 24 are refused without migration, worlds with no part ship included.
+
+Every world saved before codec 24 is refused, those with no part ship included. Three things changed:
+
+- The design encoding field: it now names the part encoding too, so an older world's number differs.
+- The content identity: the part catalogue joined it, so an older world's identity differs.
+- The layout: bit 1 of a hull's flags byte is the cold flag, a bit an older codec refused.
+
+There is no migration. The world list shows such a world as "OTHER VERSION".
 
 A loaded world flies on as the one that was never saved, to the bit:
 
