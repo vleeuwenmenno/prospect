@@ -135,7 +135,21 @@ public sealed class ProtocolTests
         Assert.Equal(HullRecord.MaxWireSize, writer.Length);
         var reader = new NetReader(writer.Written);
         Assert.Equal(valid, HullRecord.TryRead(ref reader, out var copy));
-        if (valid) Assert.Equal(calculation, copy.State.JumpCalculation);
+        if (valid)
+        {
+            Assert.Equal(calculation, copy.State.JumpCalculation);
+            Assert.True(copy.HasHealth);
+            Assert.True(copy.ComputerOff);
+
+            // The second byte has two bits, health and the computer's switch; a record with any other is refused.
+            for (var bit = 2; bit < 8; bit++)
+            {
+                var spoiled = writer.Written.ToArray();
+                spoiled[1] |= (byte)(1 << bit);
+                reader = new NetReader(spoiled);
+                Assert.False(HullRecord.TryRead(ref reader, out _), $"bit {bit} of the second byte");
+            }
+        }
         for (var length = 0; length < writer.Length; length++)
         {
             reader = new NetReader(writer.Written[..length]);

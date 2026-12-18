@@ -274,6 +274,90 @@ public sealed class PartShipTankWireTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void AClientTakesNoEntryAfterTheFirstItCannotRead()
+    {
+        using var world = new TankWorld(Skiffs, ships: 3, output);
+        world.Run(ticks: 12);
+        var good = world.LastRemote!;
+        var tanks = world.TanksOfDesign;
+        var from = good.Length - SnapshotTanks.CountSize - 3 * SnapshotTanks.EntrySize(tanks);
+        Assert.Equal(3, good[from]);
+        var full = world.Content.Designs[^1].Drives!.Tanks.Sum(tank => tank.Capacity);
+
+        // Read as sent, every ship is told what its tanks hold, less than they can.
+        using (var client = Taken(world, good))
+        {
+            var told = Kept(client);
+            Assert.Equal(3, told.Count);
+            Assert.All(told.Values, ship => Assert.True(ship.Kilograms < full - 1));
+        }
+
+        // The first entry's last tank holds no number. The reader then stands where the second entry starts, and
+        // the two entries after it read well; the client takes neither, and keeps every ship as never told: full.
+        var spoiled = (byte[])good.Clone();
+        BitConverter.TryWriteBytes(spoiled.AsSpan(from + SnapshotTanks.CountSize + 2 + 8 * (tanks - 1)), double.NaN);
+        using (var client = Taken(world, spoiled))
+        {
+            var kept = Kept(client);
+            Assert.Equal(3, kept.Count);
+            Assert.All(kept.Values, ship => Assert.Equal(full, ship.Kilograms, 6));
+        }
+    }
+
+    [Fact]
+    public void AShipWithNoOwnerIsKeptAsAWreckWhenItsTanksAreTold()
+    {
+        // The client keeps a hull's figures with the blocks and tanks it has; told new tanks, it works them out again,
+        // and those of a hull with no owner are a wreck's, as when its record was kept.
+        using var world = new TankWorld(Skiffs, ships: 3, output);
+        var abandoned = world.Abandon(1);
+        world.Run(ticks: 12);
+        using var client = Taken(world, world.LastRemote!);
+        var full = world.Content.Designs[^1].Drives!.Tanks.Sum(tank => tank.Capacity);
+        var kept = Kept(client);
+        Assert.Equal(3, kept.Count);
+        foreach (var (id, ship) in kept)
+        {
+            Assert.True(ship.Kilograms < full - 1, "every ship's tanks were told");
+            Assert.Equal(id == abandoned, ship.Wreck);
+        }
+    }
+
+    /// <summary>A new client of the world's first player that has taken one snapshot.</summary>
+    private static ClientWorld Taken(TankWorld world, byte[] payload)
+    {
+        var client = new ClientWorld(world.Content);
+        client.SetPlayer(1);
+        client.SetOwnHull(world.Own);
+        var reader = new NetReader(payload.AsSpan(1));
+        Assert.True(SnapshotHeader.TryRead(ref reader, out var header));
+        reader = new NetReader(payload.AsSpan(1));
+        client.OnSnapshot(ref reader, header.ServerTick);
+        return client;
+    }
+
+    /// <summary>What a client keeps of each other ship of parts: the kilograms in its tanks, and whether its figures are a wreck's.</summary>
+    private static Dictionary<uint, (double Kilograms, bool Wreck)> Kept(ClientWorld client)
+    {
+        const BindingFlags Hidden = BindingFlags.Instance | BindingFlags.NonPublic;
+        var blocks = (BlockStateStore)typeof(ClientWorld).GetField("_blocks", Hidden)!.GetValue(client)!;
+        var content = (GameContent)typeof(ClientWorld).GetField("_content", Hidden)!.GetValue(client)!;
+        var kept = new Dictionary<uint, (double, bool)>();
+        foreach (var remote in (Array)typeof(ClientWorld).GetField("_remotes", Hidden)!.GetValue(client)!)
+        {
+            var type = remote!.GetType();
+            if (!(bool)type.GetField("Used")!.GetValue(remote)! || content.Designs[(byte)type.GetField("Design")!.GetValue(remote)!].Parts is null)
+                continue;
+            var kilograms = 0d;
+            foreach (var tank in blocks.Tanks((BlockStateHandle)type.GetField("Blocks")!.GetValue(remote)!))
+                kilograms += tank;
+            kept[(uint)type.GetField("Id")!.GetValue(remote)!] = (kilograms, ((FlightParams)type.GetField("Flight")!.GetValue(remote)!).Wreck);
+        }
+
+        return kept;
+    }
+
+    [Fact]
     public void TellingOfTanksTakesNoMemoryOnTheServer()
     {
         using var world = new TankWorld(Skiffs, ships: 60, output, observe: false);
@@ -521,6 +605,20 @@ public sealed class PartShipTankWireTests(ITestOutputHelper output)
                 Assert.InRange(payload.Length, 1, 65536);
                 Read(payload);
             };
+        }
+
+        /// <summary>Leaves the server's ship of parts that was made <paramref name="nth"/> (from zero) with no owner, a wreck, and returns its number.</summary>
+        internal uint Abandon(int nth)
+        {
+            for (var i = 0; i < _part.Length; i++)
+            {
+                if (!_part[i] || nth-- > 0) continue;
+                _hulls.Info(i).Owner = 0;
+                _hulls.Info(i).Wreck = true;
+                return _hulls.HandleAt(i).Packed;
+            }
+
+            throw new InvalidOperationException("no such ship");
         }
 
         /// <summary>Hulls alive on the server.</summary>

@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Reflection;
 using Prospect.Engine.Net;
 using Prospect.Game.Client;
 using Prospect.Game.World;
@@ -248,6 +249,67 @@ public sealed class PartShipComputerTests(ITestOutputHelper output)
         Assert.True(pushed.Length() > 1f);
         rig.AssertNeverCorrected("after the order, the computer off again");
         output.WriteLine($"an order with the switch off took {ticks} ticks and ended {left:0.0} m off; {rig.Figures}");
+    }
+
+    [Fact]
+    public void UnderAnOrderTheHullAndItsRecordSayTheComputerIsOnWhateverTheSwitch()
+    {
+        // Two players, each seeing the other's ship however far an order takes it (a ship of parts sees only its
+        // proximity radius, raised here). The first throws the switch, then orders the ship about.
+        using var files = new ContentCopy();
+        files.Replace("rules/exploration.json", "\"proximityRadius\": 250", "\"proximityRadius\": 4000");
+        using var rig = new PartShipRig(clients: 2, content: files.Load());
+        Throw(rig, off: true);
+        rig.Step(12);
+        Assert.True(rig.Info.ComputerOff);
+        Assert.True(RecordSaysOff(rig, 1));
+
+        var target = rig.State.Position + Vector3.Transform(new Vector3(30, -20, -350), rig.State.Orientation);
+        rig.Clients[0].Input.IssueOrder(new HullOrder { Kind = OrderKind.MoveTo, Target = target });
+        for (var n = 0; n < 200 && rig.Info.Order.Kind != OrderKind.MoveTo; n++) rig.Step();
+        Assert.Equal(OrderKind.MoveTo, rig.Info.Order.Kind);
+
+        // While the order runs the hull is flown by the computer, and every record of it says so: past the first
+        // records, which were written before the order.
+        var checkedRecords = 0;
+        for (var n = 0; n < 9000 && rig.Info.Order.Kind == OrderKind.MoveTo; n++)
+        {
+            Assert.False(rig.Info.ComputerOff, "the hull under an order");
+            rig.Step();
+            if (n >= 12 && rig.Info.Order.Kind == OrderKind.MoveTo)
+            {
+                Assert.False(RecordSaysOff(rig, 1), "a record of the hull under an order");
+                checkedRecords++;
+            }
+        }
+
+        Assert.Equal(OrderKind.None, rig.Info.Order.Kind);
+        Assert.True(checkedRecords > 60, $"{checkedRecords} ticks under the order");
+
+        // The order done, the pilot's switch is what the hull and its records say again.
+        rig.Step(12);
+        Assert.True(rig.Info.ComputerOff);
+        Assert.True(RecordSaysOff(rig, 1));
+    }
+
+    // Whether a client's newest record of the first player's ship says its computer is off.
+    private static bool RecordSaysOff(PartShipRig rig, int client)
+    {
+        const BindingFlags Hidden = BindingFlags.Instance | BindingFlags.NonPublic;
+        var world = (ClientWorld)typeof(ClientSession).GetField("_world", Hidden)!.GetValue(rig.Clients[client])!;
+        var remotes = (Array)typeof(ClientWorld).GetField("_remotes", Hidden)!.GetValue(world)!;
+        var samples = (Array)typeof(ClientWorld).GetField("_samples", Hidden)!.GetValue(world)!;
+        var perHull = (int)typeof(ClientWorld).GetField("SamplesPerHull", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
+        for (var i = 0; i < remotes.Length; i++)
+        {
+            var remote = remotes.GetValue(i)!;
+            var type = remote.GetType();
+            if (!(bool)type.GetField("Used")!.GetValue(remote)! || (uint)type.GetField("Id")!.GetValue(remote)! != rig.Own) continue;
+            var sample = samples.GetValue(i * perHull + (int)type.GetField("Newest")!.GetValue(remote)!)!;
+            return (bool)sample.GetType().GetField("ComputerOff")!.GetValue(sample)!;
+        }
+
+        throw new InvalidOperationException("the client has no record of the first player's ship");
     }
 
     [Fact]

@@ -433,6 +433,38 @@ public class PartShipSaveTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void ASavedHullWithAFlagTheCodecDoesNotKnowIsRefused()
+    {
+        var folder = SaveRig.NewWorld(Shipped);
+        using (var rig = Open(folder))
+        {
+            rig.Join();
+            rig.Tick(20);
+            Assert.True(rig.Close().Clean);
+        }
+
+        // The one byte that differs between a hull saved out of a cold cloud and in one is its flags byte.
+        Assert.True(WorldSnapshotCodec.TryDecode(folder.Bytes, SaveLimits.Default, out var world, out var error), error);
+        world.Hulls[0].Cold = false;
+        var plain = WorldSnapshotCodec.Encode(world);
+        world.Hulls[0].Cold = true;
+        var cold = WorldSnapshotCodec.Encode(world);
+        var flags = Enumerable.Range(0, plain.Length).Single(i => plain[i] != cold[i]);
+        Assert.Equal(plain[flags] | 2, cold[flags]);
+        Assert.True(WorldSnapshotCodec.TryDecode(cold, SaveLimits.Default, out var back, out error), error);
+        Assert.True(back.Hulls[0].Cold);
+
+        // Two bits are known, the escape drone and the cold; a save with any other is refused.
+        for (var bit = 2; bit < 8; bit++)
+        {
+            var spoiled = (byte[])plain.Clone();
+            spoiled[flags] |= (byte)(1 << bit);
+            Assert.False(WorldSnapshotCodec.TryDecode(spoiled, SaveLimits.Default, out _, out error), $"bit {bit}");
+            Assert.Equal("a hull's record is malformed", error);
+        }
+    }
+
+    [Fact]
     public void AShipOfBlocksSavedInTransitWithoutAJumpDriveIsRefused()
     {
         // The same rule as a part ship's (the case "in transit with no drive" above), for the ship of blocks a
