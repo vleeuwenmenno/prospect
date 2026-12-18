@@ -60,12 +60,25 @@ Editor for big builds:
 4. Can a station be moved?
 5. Is a station a map marker and a jump target?
 
+## Decided: insurance
+
+Agreed 2026-12-18.
+
+- **Insurance brings back the ship and its parts.** Cargo, ore and whatever else was on board are lost.
+
 ## Open: getting back what was destroyed
 
-The owner wants a way back for stations and ships: without one the game is very hardcore. Not decided. Ideas:
+Ideas, not decided:
 
-- **The blueprint survives.** A destroyed ship or station leaves its plan as holograms. Rebuilding costs materials
+- **The blueprint survives.** An uninsured ship or station leaves its plan as holograms. Rebuilding costs materials
   and projector time, not design work.
 - **Wreckage keeps value.** Part of the materials can be salvaged from the wreck and go into the rebuild.
-- **Insurance (the owner leans this way).** A station or shipyard rebuilds an insured ship for a share of its cost.
 - **A world setting** for how much is lost: nothing, some, all.
+
+Questions:
+
+1. What a premium is paid with, and whether it rises after a claim.
+2. Where and how fast an insured ship comes back.
+3. Whether a station can be insured, or only ships.
+4. Whether fuel comes back with the ship.
+5. What stands in for insurance before stations exist.
