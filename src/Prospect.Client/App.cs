@@ -403,6 +403,9 @@ internal sealed class AppOptions
     /// <summary>Scripted private capture: cut the flown hull.</summary>
     public bool CutHull { get; set; }
 
+    /// <summary>Scripted private capture (<c>--cut-part index,seconds</c>): the flown ship of parts loses this part; below zero for none.</summary>
+    public int CutPart { get; set; } = -1;
+
     /// <summary>Target the asteroid nearest the ship once its sector has loaded; for captures of the target panel.</summary>
     public bool TargetRock { get; set; }
 
@@ -478,7 +481,7 @@ internal sealed class App : IDisposable
     private static int ScriptedEscorts(AppOptions options) =>
         options.OpenView is "jump-fleet" or "jump-fleet-ahead" or "map-ftl" or "command-fog-pair" or "command-fog-far"
             or "command-menu-fleet" or "exhaust-shield" or "exhaust-shield-cold"
-        || options.HurtFleetSeconds is not null && !options.HurtFleetTank && !options.HurtFleetCargo && !options.CutHull
+        || options.HurtFleetSeconds is not null && !options.HurtFleetTank && !options.HurtFleetCargo && !options.CutHull && options.CutPart < 0
         || options.TargetNearest ? 2 : 0;
 
     public const string VersionLabel = "PROSPECT 0.1.0";
@@ -939,6 +942,7 @@ internal sealed class App : IDisposable
                 ScriptedFleetHurtTank = _options.HurtFleetTank,
                 ScriptedFleetHurtCargo = _options.HurtFleetCargo,
                 ScriptedCutHull = _options.CutHull,
+                ScriptedCutPart = _options.CutPart,
                 SpawnSector = spawn,
                 ChartedRadius = _options.ChartedRadius,
                 Visibility = hosting.Visibility,
@@ -2195,6 +2199,22 @@ internal sealed class App : IDisposable
                 {
                     var built = World.Workshop is { Shown: true, Bound: true } bound ? $"workshop on hull {World.Editor.Hull} ({(bound.Fresh ? "new" : "flown")}), draft {bound.Draft.Count} parts" : "workshop closed";
                     Console.WriteLine($"capture {_capturesTaken:D2} part build at {_sinceSplash:F1}s: {built}; edit {World.Editor.Stage}; flying {(snapshot is { OwnIsDrone: true } ? "the drone" : snapshot is { OwnHull: >= 0 } ? snapshot.Content.Designs[World.Own.Design].Name : "nothing")} of {(snapshot is { OwnHull: >= 0 } && snapshot.Content.Designs[World.Own.Design].Parts is { } flown ? $"{flown.Parts.Length} parts" : "blocks")}; {World.DrawnParts} parts of {World.DrawnPartHulls} hulls drawn, models built {World.PartHullsBuilt}; speed {World.Own.Velocity.Length():F1} m/s, fuel {World.Own.Fuel.Amount.Bipropellant:F0} kg");
+                }
+
+                if (_options.PartFly && _options.CutPart >= 0 && snapshot is not null)
+                {
+                    // What a lost part left: the wrecks this client was told of, and what the player flies now.
+                    var wrecks = 0;
+                    var wreckParts = 0;
+                    for (var h = 0; h < snapshot.HullCount; h++)
+                    {
+                        if (snapshot.Hulls[h].Owner != 0 || snapshot.Content.Designs[snapshot.Hulls[h].Design].Parts is null) continue;
+                        wrecks++;
+                        wreckParts += BlockSet.Count(snapshot.Hulls[h].Blocks.Span);
+                    }
+
+                    var ownParts = snapshot.OwnHull >= 0 ? BlockSet.Count(World.Own.Blocks.Span) : 0;
+                    Console.WriteLine($"capture {_capturesTaken:D2} part loss at {_sinceSplash:F1}s: part {_options.CutPart} cut at {_options.HurtFleetSeconds:F1}s; flying {(snapshot.OwnIsDrone ? "the drone" : $"a hull of {ownParts} live parts")}; {wrecks} wrecks of {wreckParts} parts seen");
                 }
 
                 if (_options.PartFly)

@@ -85,6 +85,12 @@ public sealed class ServerConfig
     public bool ScriptedCutHull { get; init; }
 
     /// <summary>
+    /// With <see cref="ScriptedFleetHurtSeconds"/>: instead of hurting the other hulls, the flown ship of parts loses
+    /// this part, by its index in the tree, as a hit that destroys it would take it. Below zero for none.
+    /// </summary>
+    public int ScriptedCutPart { get; init; } = -1;
+
+    /// <summary>
     /// Debug: whether the ship editor's Fill tank button works (<see cref="EditorRequestKind.FillTank"/>): it fills the
     /// tanks of the hull being edited to capacity. Off by default; a private local game turns it on and a dedicated
     /// server only with <c>--debug-fill</c>. To be removed with the button.
@@ -640,6 +646,7 @@ public sealed partial class ServerHost : ITickHandler, ITransportHandler, IDispo
                 _scriptedFleetHurtTank = config.ScriptedFleetHurtTank;
                 _scriptedFleetHurtCargo = config.ScriptedFleetHurtCargo;
                 _scriptedCutHull = config.ScriptedCutHull;
+                _scriptedCutPart = config.ScriptedCutPart;
                 _scriptedFleetHurtTick = (long)MathF.Ceiling(hurtAt / HullSim.Dt);
             }
             _visualBenchmark = config.VisualBenchmark;
