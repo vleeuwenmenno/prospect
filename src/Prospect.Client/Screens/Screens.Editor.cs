@@ -618,18 +618,9 @@ internal sealed partial class ScreenHost
             _palette.TankFuel = content.Blocks.Types[editor.Part].Tank;
 
         // The search: typing here never reaches the world, which takes no keys while a field has the keyboard.
-        ImGui.SetNextItemWidth(width);
-        ImGui.PushFont(_ui.Sans, Theme.FontSmall);
-        if (ImGui.InputTextWithHint("##partsearch"u8, "Search parts"u8, _partSearch.Buffer, ImGuiInputTextFlags.NoUndoRedo))
-        {
-            _partSearch.EvaluateLength();
+        if (DrawEditorSearch("##partsearch"u8, _partSearch, width))
             // Only when the text changes; a frame with nothing typed allocates nothing.
             _palette.Query = _partSearch.ToString().Trim();
-        }
-
-        ImGui.PopFont();
-        if (ImGui.IsItemActive())
-            ImGui.GetWindowDrawList().AddRect(ImGui.GetItemRectMin(), ImGui.GetItemRectMax(), Kit.Color(Theme.Accent));
         Kit.Space(Theme.Space2);
 
         var gap = Kit.Px(Theme.Space1);
@@ -699,16 +690,94 @@ internal sealed partial class ScreenHost
         }
 
         Kit.Space(Theme.Space1);
-        var pair = MathF.Floor((width - gap) * 0.5f);
-        if (EditorPalette.HandBack(EditorButton("##shapebox"u8, "Box"u8, new float2(pair, Kit.Px(26)), editor.CanEdit, false, editor.PartShape == BlockShape.Box)))
+        var pair = EqualCell(width, 2, gap);
+        if (EditorRowButton(0, "##shapebox"u8, "Box"u8, pair, Kit.Px(26), gap, false, editor.CanEdit, editor.PartShape == BlockShape.Box))
             editor.SetPartShape(BlockShape.Box);
-        ImGui.SameLine(0, gap);
-        if (EditorPalette.HandBack(EditorButton("##shapewedge"u8, "Wedge"u8, new float2(pair, Kit.Px(26)), editor.CanEdit && !editor.PartBoxOnly, false, editor.PartShape != BlockShape.Box)))
+        if (EditorRowButton(1, "##shapewedge"u8, "Wedge"u8, pair, Kit.Px(26), gap, true, editor.CanEdit && !editor.PartBoxOnly, editor.PartShape != BlockShape.Box))
             editor.SetPartShape(editor.PartShape == BlockShape.Box ? BlockShape.WedgeXPlusPlus : editor.PartShape);
         DrawMirrorRow(editor, width, gap);
         DrawSnapRow(editor, width, gap);
         ImGui.EndChild();
         EndEditorPanel();
+    }
+
+    /// <summary>The search field at the top of an editor's part list, accented while focused. True when text changed.</summary>
+    private bool DrawEditorSearch(ImString id, ImInputString search, float width)
+    {
+        ImGui.SetNextItemWidth(width);
+        ImGui.PushFont(_ui.Sans, Theme.FontSmall);
+        var changed = ImGui.InputTextWithHint(id, "Search parts"u8, search.Buffer, ImGuiInputTextFlags.NoUndoRedo);
+        if (changed)
+            search.EvaluateLength();
+        ImGui.PopFont();
+        if (ImGui.IsItemActive())
+            ImGui.GetWindowDrawList().AddRect(ImGui.GetItemRectMin(), ImGui.GetItemRectMax(), Kit.Color(Theme.Accent));
+        return changed;
+    }
+
+    /// <summary>One icon button on the left category rail, with its accent bar when chosen. True when pressed.</summary>
+    private bool DrawRailButton(ImDrawListPtr draw, int id, float2 min, float2 size, EditorIcon glyph, float radius, float stroke, bool chosen, out bool hot)
+    {
+        var max = min + size;
+        ImGui.SetCursorScreenPos(min);
+        ImGui.PushID(id);
+        var pressed = ImGui.InvisibleButton("##category"u8, size);
+        hot = ImGui.IsItemHovered();
+        ImGui.PopID();
+        Kit.ChamferFill(draw, min, max, Kit.Color(chosen || hot ? Theme.PanelRaised : Theme.Panel, chosen ? 0.95f : 0.8f), Kit.Px(5));
+        Kit.ChamferOutline(draw, min, max, Kit.Color(chosen ? Theme.Accent : hot ? Theme.LineStrong : Theme.Line), Kit.Px(5));
+        if (chosen)
+            draw.AddRectFilled(min + new float2(0, Kit.Px(4)), min + new float2(Kit.Px(2), size.Y - Kit.Px(4)), Kit.Color(Theme.Accent));
+        var tone = chosen ? Theme.Accent : hot ? Theme.AccentBright : Theme.TextDim;
+        EditorIcons.Draw(draw, glyph, new float2(MathF.Floor((min.X + max.X) * 0.5f) + 0.5f, MathF.Floor((min.Y + max.Y) * 0.5f) + 0.5f), radius, Kit.Color(tone), stroke);
+        return EditorPalette.HandBack(pressed);
+    }
+
+    /// <summary>The tooltip beside a hovered category rail button, clamped inside the window.</summary>
+    private void DrawRailTooltip(float2 tipMin, ReadOnlySpan<byte> nameText, ReadOnlySpan<byte> tipText)
+    {
+        var fore = ImGui.GetForegroundDrawList();
+        var title = Kit.Measure(_ui.SansMedium, Theme.FontSmall, nameText);
+        var line = Kit.Measure(_ui.Sans, Theme.FontCaption, tipText);
+        var pad = Kit.Px(Theme.Space2);
+        var box = new float2(MathF.Ceiling(Math.Max(title.X, line.X)) + pad * 2, pad * 2 + Kit.Px(20) + Kit.Px(16));
+        tipMin.X = Math.Min(tipMin.X, Math.Max(0f, _ui.DisplaySize.X - box.X - Kit.Px(6)));
+        tipMin.Y = Math.Min(tipMin.Y, Math.Max(0f, _ui.DisplaySize.Y - box.Y - Kit.Px(6)));
+        Kit.PanelFrame(fore, tipMin, tipMin + box);
+        Kit.Text(fore, _ui.SansMedium, Theme.FontSmall, tipMin + new float2(pad, pad), Theme.Text, nameText);
+        Kit.Text(fore, _ui.Sans, Theme.FontCaption, tipMin + new float2(pad, pad + Kit.Px(20)), Theme.TextDim, tipText);
+    }
+
+    /// <summary>The width of each button in an equal-width row.</summary>
+    private static float EqualCell(float width, int count, float gap) =>
+        MathF.Floor((width - (count - 1) * gap) / count);
+
+    /// <summary>One button of an equal-width toggle row, handing keyboard focus back to the world on click.</summary>
+    private bool EditorRowButton(int id, ImString key, ReadOnlySpan<byte> label, float width, float height, float gap, bool sameLine, bool enabled, bool chosen)
+    {
+        if (sameLine)
+            ImGui.SameLine(0, gap);
+        ImGui.PushID(id);
+        var pressed = EditorPalette.HandBack(EditorButton(key, label, new float2(width, height), enabled, false, chosen));
+        ImGui.PopID();
+        return pressed;
+    }
+
+    /// <summary>A part card's chamfered frame and colour swatch, shared by both editors.</summary>
+    private static void DrawPartCardFrame(ImDrawListPtr draw, float2 at, float2 size, bool chosen, bool hot, bool accent, uint swatchRgb, float swatchPixels = 10f)
+    {
+        var max = at + size;
+        Kit.ChamferFill(draw, at, max, Kit.Color(chosen || hot ? Theme.PanelRaised : Theme.Panel, chosen ? 0.95f : 0.8f), Kit.Px(5));
+        Kit.ChamferOutline(draw, at, max, Kit.Color(accent ? Theme.Accent : hot ? Theme.LineStrong : Theme.Line), Kit.Px(5));
+        var swatch = at + new float2(Kit.Px(8), Kit.Px(9));
+        draw.AddRectFilled(swatch, swatch + new float2(Kit.Px(swatchPixels), Kit.Px(swatchPixels)), Kit.Color(swatchRgb));
+    }
+
+    /// <summary>The two lines at the left of a bottom editor bar: status on top, key hints beneath.</summary>
+    private void DrawEditorBarLines(ImDrawListPtr draw, float2 origin, float left, float width, uint tone, ReadOnlySpan<byte> status, ReadOnlySpan<byte> hints)
+    {
+        Kit.ClippedText(draw, _ui.SansMedium, Theme.FontSmall, origin + new float2(left, Kit.Px(2)), tone, status, Math.Max(0f, width - left));
+        Kit.ClippedText(draw, _ui.Sans, Theme.FontCaption, origin + new float2(0, Kit.Px(24)), Theme.TextMute, hints, width);
     }
 
     /// <summary>The category the tooltip is held open for by a scripted capture (<c>--open edit-palette-tip</c>); -1 for none.</summary>
@@ -749,30 +818,18 @@ internal sealed partial class ScreenHost
             if (!_palette.TabHasParts(tuning, types, i))
                 continue;
             var min = origin + new float2(0, y);
-            var max = min + size;
-            ImGui.SetCursorScreenPos(min);
-            ImGui.PushID(i);
-            var pressed = ImGui.InvisibleButton("##category"u8, size);
-            var hot = ImGui.IsItemHovered();
-            ImGui.PopID();
             var chosen = _palette.Query.Length == 0 && _palette.Category == i;
-            Kit.ChamferFill(draw, min, max, Kit.Color(chosen || hot ? Theme.PanelRaised : Theme.Panel, chosen ? 0.95f : 0.8f), Kit.Px(5));
-            Kit.ChamferOutline(draw, min, max, Kit.Color(chosen ? Theme.Accent : hot ? Theme.LineStrong : Theme.Line), Kit.Px(5));
-            if (chosen)
-                draw.AddRectFilled(min + new float2(0, Kit.Px(4)), min + new float2(Kit.Px(2), size.Y - Kit.Px(4)), Kit.Color(Theme.Accent));
-            var tone = chosen ? Theme.Accent : hot ? Theme.AccentBright : Theme.TextDim;
-            EditorIcons.Draw(draw, categories[i].Glyph, new float2(MathF.Floor((min.X + max.X) * 0.5f) + 0.5f, MathF.Floor((min.Y + max.Y) * 0.5f) + 0.5f), radius, Kit.Color(tone), stroke);
-            if (hot || i == _railTipScripted)
-            {
-                tipped = i;
-                tipMin = new float2(max.X + Kit.Px(6), min.Y);
-            }
-
-            if (EditorPalette.HandBack(pressed))
+            if (DrawRailButton(draw, i, min, size, categories[i].Glyph, radius, stroke, chosen, out var hot))
             {
                 _palette.Category = i;
                 _partSearch.Clear();
                 _palette.Query = "";
+            }
+
+            if (hot || i == _railTipScripted)
+            {
+                tipped = i;
+                tipMin = new float2(min.X + size.X + Kit.Px(6), min.Y);
             }
 
             y += size.Y + gap;
@@ -781,16 +838,7 @@ internal sealed partial class ScreenHost
         if (tipped < 0)
             return;
         var category = categories[tipped];
-        var fore = ImGui.GetForegroundDrawList();
-        var title = Kit.Measure(_ui.SansMedium, Theme.FontSmall, category.NameText);
-        var line = Kit.Measure(_ui.Sans, Theme.FontCaption, category.TipText);
-        var pad = Kit.Px(Theme.Space2);
-        var box = new float2(MathF.Ceiling(Math.Max(title.X, line.X)) + pad * 2, pad * 2 + Kit.Px(20) + Kit.Px(16));
-        tipMin.X = Math.Min(tipMin.X, Math.Max(0f, _ui.DisplaySize.X - box.X - Kit.Px(6)));
-        tipMin.Y = Math.Min(tipMin.Y, Math.Max(0f, _ui.DisplaySize.Y - box.Y - Kit.Px(6)));
-        Kit.PanelFrame(fore, tipMin, tipMin + box);
-        Kit.Text(fore, _ui.SansMedium, Theme.FontSmall, tipMin + new float2(pad, pad), Theme.Text, category.NameText);
-        Kit.Text(fore, _ui.Sans, Theme.FontCaption, tipMin + new float2(pad, pad + Kit.Px(20)), Theme.TextDim, category.TipText);
+        DrawRailTooltip(tipMin, category.NameText, category.TipText);
     }
 
     /// <summary>The height <see cref="DrawMirrorRow"/> takes: its caption and the checkboxes, with the space above them.</summary>
@@ -843,16 +891,12 @@ internal sealed partial class ScreenHost
         Kit.Caption("SNAP (CELLS)"u8);
         Kit.Space(Theme.Space1);
         var steps = BuildDraft.SnapSteps;
-        var cell = MathF.Floor((width - (steps.Length - 1) * gap) / steps.Length);
+        var cell = EqualCell(width, steps.Length, gap);
         for (var i = 0; i < steps.Length; i++)
         {
-            if (i > 0)
-                ImGui.SameLine(0, gap);
-            ImGui.PushID(i);
             var label = steps[i] == GridPoint.PerCell ? "1"u8 : steps[i] == GridPoint.PerCell / 2 ? "1/2"u8 : "1/4"u8;
-            if (EditorPalette.HandBack(EditorButton("##snap"u8, label, new float2(cell, Kit.Px(24)), editor.CanEdit, false, editor.SnapStep == steps[i])))
+            if (EditorRowButton(i, "##snap"u8, label, cell, Kit.Px(24), gap, i > 0, editor.CanEdit, editor.SnapStep == steps[i]))
                 editor.SetSnapStep(steps[i]);
-            ImGui.PopID();
         }
 
         // The key changes it too, so what is saved follows the editor rather than the press.
@@ -927,11 +971,8 @@ internal sealed partial class ScreenHost
         var chosen = editor.Placing && isPart;
         var carried = editor.Carry == EditorCarry.Part && isPart;
         var max = at + new float2(cardWidth, height);
-        Kit.ChamferFill(draw, at, max, Kit.Color(chosen || hot ? Theme.PanelRaised : Theme.Panel, chosen ? 0.95f : 0.8f), Kit.Px(5));
-        Kit.ChamferOutline(draw, at, max, Kit.Color(carried || chosen ? Theme.Accent : hot ? Theme.LineStrong : Theme.Line), Kit.Px(5));
+        DrawPartCardFrame(draw, at, new float2(cardWidth, height), chosen, hot, carried || chosen, Packed(EditorGeometry.BlockColor(hull, type)));
         var role = EditorGeometry.Role(type);
-        var swatch = at + new float2(Kit.Px(8), Kit.Px(9));
-        draw.AddRectFilled(swatch, swatch + new float2(Kit.Px(10), Kit.Px(10)), Kit.Color(Packed(EditorGeometry.BlockColor(hull, type))));
         var left = Kit.Px(26);
         var room = cardWidth - left - Kit.Px(6);
         var tag = 0f;
@@ -1723,15 +1764,6 @@ internal sealed partial class ScreenHost
             left = Kit.Px(20);
         }
 
-        Kit.ClippedText(draw, _ui.SansMedium, Theme.FontSmall, origin + new float2(left, Kit.Px(2)), tone, status, statusWidth - left);
-        if (editor.Stage == EditorStage.Applying && editor.Server is { Phase: EditorPhase.Receiving, TotalBytes: > 0 } sending)
-        {
-            var bar = origin + new float2(left, Kit.Px(20));
-            var length = Math.Max(0f, statusWidth - left);
-            draw.AddRectFilled(bar, bar + new float2(length, Kit.Px(2)), Kit.Color(Theme.LineStrong));
-            draw.AddRectFilled(bar, bar + new float2(length * Math.Clamp(sending.SentBytes / (float)sending.TotalBytes, 0f, 1f), Kit.Px(2)), Kit.Color(Theme.Accent));
-        }
-
         if (_editorHints is null)
         {
             var follow = _app.Actions.Bindings(InputAction.Follow);
@@ -1740,7 +1772,14 @@ internal sealed partial class ScreenHost
                 $"LEFT CLICK PLACE   HOLD A/D W/S (+SHIFT) + MOUSE SIZE PART   R TURN PART   MIDDLE CLICK SELECT (SHIFT ADDS)   DRAG SELECTED TO MOVE   {focus} FOCUS   RIGHT DRAG ORBIT   MIDDLE DRAG PAN   WHEEL ZOOM   CTRL+C / CTRL+V COPY / PASTE   CTRL+Z UNDO   CTRL+Y REDO   DELETE REMOVE   {EditorKey} OR ESC CANCEL");
         }
 
-        Kit.ClippedText(draw, _ui.Sans, Theme.FontCaption, origin + new float2(0, Kit.Px(24)), Theme.TextMute, (ReadOnlySpan<byte>)_editorHints, statusWidth);
+        DrawEditorBarLines(draw, origin, left, statusWidth, tone, status, (ReadOnlySpan<byte>)_editorHints);
+        if (editor.Stage == EditorStage.Applying && editor.Server is { Phase: EditorPhase.Receiving, TotalBytes: > 0 } sending)
+        {
+            var bar = origin + new float2(left, Kit.Px(20));
+            var length = Math.Max(0f, statusWidth - left);
+            draw.AddRectFilled(bar, bar + new float2(length, Kit.Px(2)), Kit.Color(Theme.LineStrong));
+            draw.AddRectFilled(bar, bar + new float2(length * Math.Clamp(sending.SentBytes / (float)sending.TotalBytes, 0f, 1f), Kit.Px(2)), Kit.Color(Theme.Accent));
+        }
 
         var height = Kit.Px(EditorLayout.ButtonHeight);
         var x = origin.X + inner.X - buttons;

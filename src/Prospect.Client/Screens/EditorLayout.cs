@@ -27,12 +27,16 @@ internal readonly record struct EditorLayout(HudRect Parts, HudRect Details, Hud
     // Cache these once: evaluating a primitive-span collection expression allocates on the current runtime.
     private static readonly float[] EditWidths = [72f, 72f, 84f, 116f];
     private static readonly float[] DesignWidths = [78f, 78f];
+    private static readonly float[] WorkshopWidths = [78f, 78f, 72f, 72f, 84f];
 
     /// <summary>The bar's buttons, in design pixels: Undo, Redo, Cancel and Apply, with the gaps between them.</summary>
     public static ReadOnlySpan<float> ButtonWidths => EditWidths;
 
     /// <summary>The two buttons before them, in design pixels: Save... and Load..., which open the saved designs dialogs.</summary>
     public static ReadOnlySpan<float> DesignButtonWidths => DesignWidths;
+
+    /// <summary>The workshop bar's buttons, in design pixels: Save..., Load..., Undo, Redo and Leave.</summary>
+    public static ReadOnlySpan<float> WorkshopButtonWidths => WorkshopWidths;
     public const float ButtonGap = 8f;
     public const float ButtonHeight = 34f;
     public const float Pad = 12f;
@@ -103,4 +107,13 @@ internal readonly record struct EditorLayout(HudRect Parts, HudRect Details, Hud
     /// </summary>
     public static bool DesignButtonsFit(float barWidth, float scale) =>
         ButtonsWidth(scale) + DesignButtonsWidth(scale) + MathF.Round(200f * scale) <= barWidth;
+
+    /// <summary>The width the workshop bar's five buttons take with the gaps between them, at an interface scale.</summary>
+    public static float WorkshopButtonsWidth(float scale)
+    {
+        var width = 0f;
+        for (var i = 0; i < WorkshopWidths.Length; i++)
+            width += MathF.Round(WorkshopWidths[i] * scale) + (i > 0 ? MathF.Round(ButtonGap * scale) : 0f);
+        return width;
+    }
 }

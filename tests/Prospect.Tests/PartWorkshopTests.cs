@@ -2,6 +2,7 @@ using System.Numerics;
 using Brutal.Numerics;
 using Prospect.Client.Designs;
 using Prospect.Client.Input;
+using Prospect.Client.Screens;
 using Prospect.Client.World;
 using Prospect.Engine.IO;
 using Prospect.Game.World;
@@ -52,7 +53,8 @@ public sealed class PartWorkshopTests
     {
         var w = new PartWorkshop();
         w.Setup(view);
-        w.Update(new() { Muted = true }, Keys, false, false, .5f, Size, .016f);
+        w.Update(new() { Muted = true }, Keys, false, true, .5f, Size, .016f);
+        Assert.False(w.OverPanel);
         Assert.Equal(PartEdit.Done, w.Snap.Result);
         Assert.Equal(count, w.Draft.GhostCount);
         int before = w.Draft.Count;
@@ -112,16 +114,89 @@ public sealed class PartWorkshopTests
     }
 
     [Theory]
-    [InlineData(800, 480, 2)]
+    [InlineData(960, 540, 1)]
+    [InlineData(960, 540, 2)]
     [InlineData(1280, 720, 1)]
+    [InlineData(1280, 720, 2)]
+    [InlineData(1655, 688, 2)]
     [InlineData(1920, 1080, 2)]
     public void PanelsLeaveTheMiddleClear(float width, float height, float scale)
     {
         var t = new PartWorkshop().Look;
-        float used = t.PanelScale(width, height, scale);
-        Assert.InRange(used, .5f, scale);
-        Assert.True((t.PaletteWidth + t.StatsWidth + 32) * used < width * .6f);
-        Assert.True((t.BarHeight + 6 * t.CardHeight) * used <= height);
+        var layout = EditorLayout.Of(new float2(width, height), scale);
+        float Px(float design) => MathF.Round(design * scale);
+        Assert.True(layout.Parts.Top >= HudLayout.TopBarBottom(scale));
+        Assert.True(layout.Details.Top >= HudLayout.TopBarBottom(scale));
+        Assert.False(layout.Parts.Overlaps(layout.Details));
+        Assert.False(layout.Parts.Overlaps(layout.Bar));
+        Assert.False(layout.Details.Overlaps(layout.Bar));
+        Assert.True(layout.Details.Left - layout.Parts.Right >= width / 3f);
+        Assert.True(EditorLayout.WorkshopButtonsWidth(scale) <= layout.Bar.Width - Px(EditorLayout.Pad) * 2);
+        var railHeight = layout.Parts.Height - Px(EditorLayout.Pad) * 2;
+        var button = EditorLayout.RailButtonHeight(railHeight, t.Groups.Length, scale);
+        Assert.InRange(button, Px(EditorLayout.RailMinButton), Px(EditorLayout.RailButton));
+    }
+
+    [Fact]
+    public void SlideShowsTwoHandlesOnSurfacePartsAndMovesThePart()
+    {
+        var w = new PartWorkshop();
+        w.Setup("part-edit-slide");
+        var devices = new InputDevices();
+        w.Update(devices, Keys, true, false, .5f, Size, .016f);
+        Assert.Equal(WorkshopTool.Slide, w.Tool);
+        Assert.Equal(0b11, w.Handles);
+        int selected = w.Selected;
+        Assert.Equal(PartJoin.Surface, w.Draft.JointOf(selected).Node.Kind);
+
+        // Both axes span both sides of the hub so either direction can be grabbed.
+        for (int axis = 0; axis < 2; axis++)
+        {
+            int first = axis * (PartWorkshop.Segments + 1);
+            var neg = w.Lines[first];
+            var pos = w.Lines[first + 1];
+            Assert.True(Vector2.Distance(neg, w.Hub) > 20f);
+            Assert.True(Vector2.Distance(pos, w.Hub) > 20f);
+            Assert.True(Vector2.Distance(neg + pos, w.Hub * 2) < 0.01f);
+        }
+
+        // Dragging the positive U handle moves U and commits one undo step.
+        var startU = w.Draft.Tree.Parts[selected].Join.U;
+        var uPos = w.Lines[1];
+        var uDir = Vector2.Normalize(uPos - w.Hub);
+        w.HandlesAt(Size, 720, new(uPos.X, uPos.Y));
+        Assert.Equal(0, w.Hot);
+        Assert.True(w.BeginHandle(new(uPos.X, uPos.Y)));
+        w.Adjust(new(uPos.X + uDir.X * 20f, uPos.Y + uDir.Y * 20f), true, false);
+        w.Adjust(new(uPos.X + uDir.X * 20f, uPos.Y + uDir.Y * 20f), false, false);
+        Assert.NotEqual(startU, w.Draft.Tree.Parts[selected].Join.U);
+        Assert.Equal(1, w.Draft.UndoDepth);
+
+        // Dragging the negative V handle moves V and commits a second undo step.
+        w.Update(devices, Keys, true, false, .5f, Size, .016f);
+        var startV = w.Draft.Tree.Parts[selected].Join.V;
+        var vNeg = w.Lines[PartWorkshop.Segments + 1];
+        var vDir = Vector2.Normalize(w.Lines[PartWorkshop.Segments + 2] - w.Hub);
+        w.HandlesAt(Size, 720, new(vNeg.X, vNeg.Y));
+        Assert.Equal(1, w.Hot);
+        Assert.True(w.BeginHandle(new(vNeg.X, vNeg.Y)));
+        w.Adjust(new(vNeg.X - vDir.X * 20f, vNeg.Y - vDir.Y * 20f), true, false);
+        w.Adjust(new(vNeg.X - vDir.X * 20f, vNeg.Y - vDir.Y * 20f), false, false);
+        Assert.NotEqual(startV, w.Draft.Tree.Parts[selected].Join.V);
+        Assert.Equal(2, w.Draft.UndoDepth);
+
+        // A fuselage surface thruster also gets both handles; a stack part gets none.
+        int noseThruster = Array.FindIndex(w.Draft.Tree.Parts.ToArray(), p => p.Type == "thruster" && p.Join.On == "starboardFore");
+        Assert.True(noseThruster > 0);
+        w.Select(noseThruster);
+        w.Update(devices, Keys, true, false, .5f, Size, .016f);
+        Assert.Equal(0b11, w.Handles);
+
+        int stackTank = Array.FindIndex(w.Draft.Tree.Parts.ToArray(), p => p.Type == "tank");
+        Assert.True(stackTank > 0);
+        w.Select(stackTank);
+        w.Update(devices, Keys, true, false, .5f, Size, .016f);
+        Assert.Equal(0, w.Handles);
     }
 
     [Fact]
@@ -283,8 +358,22 @@ public sealed class PartWorkshopTests
         Assert.False(w.Look.Shows(tail, fuel, ""));
         Assert.True(w.Look.Shows(tail, fuel, "tail cap"));
         Assert.False((w.Look with { Cards = new(w.Look.Cards.Where(c => c.Key != "tailCap")) }).Covers(w.Catalog));
-        Assert.False((w.Look with { Cards = new(w.Look.Cards) { ["tank"] = new("Tank", "thrust", "kN") } }).Covers(w.Catalog));
-        Assert.False((w.Look with { Cards = new(w.Look.Cards) { ["tank"] = new("Tank", "capacity") } }).Valid());
+        Assert.False((w.Look with { Cards = new(w.Look.Cards) { ["tank"] = new("Tank", "thrust", "kN", "Fuel tank", "83A0A6") } }).Covers(w.Catalog));
+        Assert.False((w.Look with { Cards = new(w.Look.Cards) { ["tank"] = new("Tank", "capacity", null, "Fuel tank", "83A0A6") } }).Valid());
+        Assert.False((w.Look with { Cards = new(w.Look.Cards) { ["tank"] = new("Tank", "capacity", "t", "", "83A0A6") } }).Valid());
+        Assert.False((w.Look with { Cards = new(w.Look.Cards) { ["tank"] = new("Tank", "capacity", "t", "Fuel tank", "BAD") } }).Valid());
+        Assert.False((w.Look with { Groups = [.. w.Look.Groups.Select(g => g with { Tip = "" })] }).Valid());
+        Assert.All(w.Look.Cards.Values, c =>
+        {
+            Assert.NotEmpty(c.TitleText);
+            Assert.NotEmpty(c.DescriptionText);
+        });
+        Assert.All(w.Look.Groups, g =>
+        {
+            Assert.NotEmpty(g.Label);
+            Assert.NotEmpty(g.NameText);
+            Assert.NotEmpty(g.TipText);
+        });
     }
 
     [Fact]
@@ -293,15 +382,7 @@ public sealed class PartWorkshopTests
         var w = new PartWorkshop();
         w.Measure();
         Assert.Equal(["iron", "nickel", "titanium", "copper"], w.Ores.Select(ore => ore.Key));
-    }
-
-    [Fact]
-    public void AResizeBakesTheFontsAFewTimesAtMost()
-    {
-        var look = new PartWorkshop().Look;
-        HashSet<float> scales = [];
-        for (int width = 640; width <= 2560; width++) scales.Add(look.PanelScale(width, width * 9 / 16, 2));
-        Assert.InRange(scales.Count, 2, 7);
+        Assert.Equal(["IRON", "NICKEL", "TITANIUM", "COPPER"], w.OreLabels.Select(System.Text.Encoding.UTF8.GetString));
     }
 
     [Fact]

@@ -172,6 +172,8 @@ internal sealed partial class ScreenHost
     /// </summary>
     private void ChooseAccount(AccountView view)
     {
+        if (BarInGame && _app.World.BuildingParts)
+            return;
         if (view.State == AccountState.SignedOut)
         {
             if (!view.Busy)
@@ -221,6 +223,9 @@ internal sealed partial class ScreenHost
                 OpenSettings(Screen.Session);
             return;
         }
+
+        if (_app.World.BuildingParts)
+            return;
 
         if (_screen != Screen.Session)
             Show(Screen.Session);

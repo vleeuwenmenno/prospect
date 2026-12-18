@@ -366,11 +366,16 @@ The player starts with the Prospector. Load also offers a single S or M cockpit.
 There is no Apply. Flight, the server and saved worlds still use block ships.
 
 - Pick a card or branch. A green copy fits, a red one does not. Click empty space to park.
-- Use Slide, Rotate or Length on attached parts. Each drag is one undo step.
-- The right panel shows what you hold, figures and warnings. Warnings of one kind are one row with a count.
-  A click on it goes to the next part.
+- Use Slide, Rotate or Length on attached parts; clicking a part selects it in place. Each drag is one undo step.
+- Slide shows double-ended U and V arrow handles on surface attachments and explains when a selected part cannot slide.
 - Designs in `designs/parts` use `PartBytes` JSON. Loading is one undo step. Loose branches stay out of files.
 - See the [controls](../controls.md#part-workshop). Only the industrial variant ships.
+
+Layout, matching the block ship editor:
+
+- Left panel: category icon rail, search, part cards with S/M chips and TOOL, SYMMETRY, SNAP rows below.
+- Right panel: aligned SHIP, RAW ORE, HAND rows and wrapped WARNINGS; clicking a warning button goes to the next part.
+- Bottom bar: centred status line, key hints and Save…, Load…, Undo, Redo and Leave.
 
 What the screen promises:
 
@@ -380,7 +385,7 @@ What the screen promises:
 - A tool key never empties the hand.
 - Closing the window waits for a save, then asks about unsaved work. A stuck disk never holds you.
 
-Card titles, figures and units are data: `cards` in `content/visuals/part_editor.json`.
+Card titles, descriptions, swatches, figures and group tips are data: `cards` and `groups` in `content/visuals/part_editor.json`.
 
 The screen sends gestures to `PartDraft`.
 

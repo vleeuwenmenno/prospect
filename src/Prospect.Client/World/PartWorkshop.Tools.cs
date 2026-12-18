@@ -52,11 +52,18 @@ internal sealed partial class PartWorkshop
             Handles |= 1 << a;
             int first = a * (Segments + 1);
             Vector2 direction = length ? Project(Draft.Tree.Poses[i].Z.RelativeTo(default)) : axes[a];
-            if (direction.LengthSquared() < .01f) direction = Vector2.UnitX;
+            if (direction.LengthSquared() < .01f)
+            {
+                if (!length && !rotate && axes[1 - a].LengthSquared() >= .01f)
+                    direction = new(-axes[1 - a].Y, axes[1 - a].X);
+                else
+                    direction = a == 1 ? Vector2.UnitY : Vector2.UnitX;
+            }
+            bool slide = !length && !rotate;
             for (int j = 0; j <= (rotate ? Segments : 1); j++)
             {
                 var (sin, cos) = MathF.SinCos(j * MathF.Tau / Segments);
-                var v = rotate ? axes[(a + 1) % 3] * cos + axes[(a + 2) % 3] * sin : Vector2.Normalize(direction) * j;
+                var v = rotate ? axes[(a + 1) % 3] * cos + axes[(a + 2) % 3] * sin : Vector2.Normalize(direction) * (slide ? 2 * j - 1 : j);
                 var point = Lines[first + j] = Hub + v * (Look.RingPixels * Scale);
                 if (j == 0 || Dragging) continue;
                 var diff = point - Lines[first + j - 1];
