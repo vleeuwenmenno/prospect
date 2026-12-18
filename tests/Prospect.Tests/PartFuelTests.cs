@@ -194,6 +194,100 @@ public sealed class PartFuelTests
     }
 
     [Fact]
+    public void FuelPumpedInAmountsBelowTheRoundingOfTheSpillIsNeverMade()
+    {
+        // A full medium tank whose place changes spills 124,800 kg, whose last bit is 2^-36 kg. Forty-eight small
+        // tanks before the new medium one have 7 * 2^-40 kg of room each, which subtracting from the spill leaves it
+        // as it was. Credited with what was asked rather than what the spill gave, the small tanks gained fuel
+        // nobody had: 3.1e-10 kg in all, with nothing dumped.
+        // Two chains of small tanks behind a medium truss; the medium tank ends the longer one, which is the port
+        // chain before the edit and the starboard one after it.
+        PartInstance[] Chains(bool moved)
+        {
+            var parts = new List<PartInstance> { Part("cockpit", "S"), Part("adapter", "S", 0, "tail", "nose"), Part("truss", "M", 1, "tail", "nose", steps: 1) };
+            foreach (var (node, count, ends) in new[] { ("tailPort", moved ? 24 : 25, !moved), ("tailStarboard", moved ? 25 : 24, moved) })
+            {
+                for (var i = 0; i < count; i++)
+                    parts.Add(Part("tank", "S", i == 0 ? 2 : parts.Count - 1, i == 0 ? node : "tail", "nose", steps: 2));
+                if (!ends) continue;
+                parts.Add(Part("adapter", "S", parts.Count - 1, "tail", "nose"));
+                parts.Add(Part("tank", "M", parts.Count - 1, "tail", "nose", steps: 12));
+            }
+            return [.. parts];
+        }
+
+        using var files = new ContentCopy();
+        files.Replace("parts/industrial.json", "\"maxDepth\": 32", "\"maxDepth\": 64");
+        var content = files.Load();
+        var from = Ship(content, Chains(moved: false));
+        var to = Ship(content, Chains(moved: true));
+        Assert.Equal(50, from.Tanks.Length);
+        Assert.Equal(124800f, from.Tanks[25].Capacity);
+        Assert.Equal(124800f, to.Tanks[^1].Capacity);
+
+        var held = new double[from.Tanks.Length];
+        // The small tank the port chain loses is empty, so the medium tank's is the only spill.
+        for (var i = 0; i < held.Length; i++) held[i] = i == 25 ? 124800 : i == 24 ? 0 : 5200 - 7 * Math.Pow(2, -40);
+        Conserved(from, held, to);
+
+        // And for any levels, short of full or near it by a few of their last bits, either way round.
+        var random = new Random(83);
+        for (var n = 0; n < 400; n++)
+        {
+            for (var i = 0; i < held.Length; i++)
+            {
+                var capacity = (double)from.Tanks[i].Capacity;
+                held[i] = random.Next(4) switch
+                {
+                    0 => capacity,
+                    1 => capacity - random.Next(1, 64) * (Math.BitIncrement(capacity) - capacity),
+                    2 => capacity * random.NextDouble(),
+                    _ => random.NextDouble() * Math.Pow(2, -random.Next(0, 40)),
+                };
+            }
+
+            Conserved(from, held, to);
+            var back = new double[to.Tanks.Length];
+            for (var i = 0; i < back.Length; i++) back[i] = Math.Min(held[Math.Min(i, held.Length - 1)], to.Tanks[i].Capacity);
+            Conserved(to, back, from);
+        }
+
+        static void Conserved(HullDesign from, double[] held, HullDesign to)
+        {
+            var levels = new double[to.Tanks.Length];
+            var plan = PartFuel.Plan(from, held, to, levels);
+            var before = Exact(held);
+            var after = Exact(levels);
+            for (var j = 0; j < levels.Length; j++)
+                Assert.True(levels[j] >= 0 && levels[j] <= to.Tanks[j].Capacity, $"tank {j} holds {levels[j]:R} of {to.Tanks[j].Capacity:R}");
+            Assert.True(after <= before, $"{Kilograms(after - before):R} kg made by the edit");
+            // What is dumped is reported in single precision, so it is held to within that.
+            var dumped = Exact([plan.Dumped.Bipropellant]);
+            Assert.True(Kilograms(after + dumped - before) <= plan.Dumped.Bipropellant * 1e-7, $"{Kilograms(after + dumped - before):R} kg over");
+        }
+    }
+
+    // A sum of non-negative doubles with no rounding at all, in units of 2^-1100 kg.
+    private static System.Numerics.BigInteger Exact(double[] values)
+    {
+        var sum = System.Numerics.BigInteger.Zero;
+        foreach (var value in values)
+        {
+            Assert.True(double.IsFinite(value) && value >= 0);
+            var bits = BitConverter.DoubleToInt64Bits(value);
+            var exponent = (int)((bits >> 52) & 0x7FF);
+            var mantissa = bits & 0xFFFFFFFFFFFFFL;
+            if (exponent > 0) mantissa |= 1L << 52;
+            else exponent = 1;
+            sum += (System.Numerics.BigInteger)mantissa << (exponent - 1075 + 1100);
+        }
+
+        return sum;
+    }
+
+    private static double Kilograms(System.Numerics.BigInteger units) => (double)(units >> 1000) / Math.Pow(2, 100);
+
+    [Fact]
     public void CarryingFuelTakesNoMemory()
     {
         var from = Row(2, 4, 3, 2);

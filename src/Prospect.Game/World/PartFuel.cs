@@ -15,7 +15,9 @@ namespace Prospect.Game.World;
 /// like that of a tank that was taken away.
 /// </para>
 /// <para>
-/// Plain double arithmetic in tank order, so a server and anyone who previews the edit get the same kilograms.
+/// Plain double arithmetic in tank order, so a server and anyone who previews the edit get the same kilograms. No
+/// step makes fuel: what a tank takes is what really left the tank it came from, and a sum that rounds is rounded
+/// down, so the kilograms after an edit and those dumped never come to more than there were.
 /// </para>
 /// </remarks>
 public static class PartFuel
@@ -87,9 +89,7 @@ public static class PartFuel
             var part = same[after[j].Block];
             var tank = part < 0 ? -1 : from.TankOf(part);
             if (tank < 0 || before[tank].Kind != after[j].Kind) continue;
-            var kept = Math.Min(left[tank], after[j].Capacity);
-            levels[j] = kept;
-            left[tank] -= kept;
+            levels[j] = Math.Min(Take(ref left[tank], Math.Min(left[tank], after[j].Capacity)), after[j].Capacity);
         }
 
         // The rest of each fuel is pumped into the room that is left, in the tree's order.
@@ -103,17 +103,37 @@ public static class PartFuel
                 if (after[j].Kind != kind) continue;
                 var room = after[j].Capacity - levels[j];
                 if (!(room > 0)) continue;
-                var pumped = Math.Min(room, spill);
-                levels[j] += pumped;
-                spill -= pumped;
+                var pumped = Take(ref spill, Math.Min(room, spill));
+                levels[j] = Math.Min(Down(levels[j], pumped), after[j].Capacity);
                 moved[(int)kind] += pumped;
             }
 
-            dumped[(int)kind] += spill;
+            dumped[(int)kind] = Down(dumped[(int)kind], spill);
         }
 
         for (var j = 0; j < after.Length; j++)
             has[(int)after[j].Kind] += levels[j];
         return new EditFuelPlan(TankFuel.Fuel(had), TankFuel.Fuel(has), TankFuel.Fuel(moved), TankFuel.Fuel(dumped));
+    }
+
+    // Takes up to an amount out of what a tank has to give and returns what really left it. The difference of the
+    // two is rounded, and a tiny amount taken from a large one can leave it as it was; what left it is then the
+    // difference worked back, which is exact (the two lie within a factor of two, or the amount was more than half).
+    private static double Take(ref double from, double amount)
+    {
+        var rest = from - amount;
+        var taken = from - rest;
+        from = rest;
+        return taken;
+    }
+
+    // A sum rounded down, never up: a tank or the dumped figure that took an amount holds no more than it was given.
+    // The error of the rounded sum is worked out exactly (the two-sum of Knuth).
+    private static double Down(double a, double b)
+    {
+        var sum = a + b;
+        var back = sum - a;
+        var error = (a - (sum - back)) + (b - back);
+        return error < 0 ? Math.BitDecrement(sum) : sum;
     }
 }
