@@ -506,6 +506,16 @@ Open:
 3. The shape of the tree, and which parts a new player starts with.
 4. Whether the workshop shows locked parts, and how.
 
+## Decided: into play
+
+Agreed 2026-12-18. The owner tried the workshop: it feels good, and its basics stay.
+
+- **Hidden boxes feed what works on boxes today:** collision tree, shield shell, hull sums. Only what is drawn
+  and edited is replaced. The wire and saves carry the part tree; the boxes are worked out from it.
+- **Order.** Part ships in play (server, wire, saves, prediction, drawing). Then every role works from parts.
+  Then the starting ship is a part ship. Then the workshop replaces the block editor. Then research and more parts.
+- **Later, not now:** parts to build up and sideways, more and better parts, the research questions below.
+
 ## Decided: the gap
 
 - Block ships stay playable beside part ships until cargo, scanners, drone bays and mining exist as parts.
@@ -522,8 +532,6 @@ Background, not decisions. Where a study and this page differ, this page wins.
 
 Technical recommendations. Each needs a yes before it is built.
 
-- The hidden boxes keep feeding the systems that work on boxes today: collision tree, shield shell, hull sums,
-  the wire and saves. Only what is drawn and edited is replaced.
 - Wreck splitting follows the part tree, not touching faces.
 - If a crumpled part's unchanged collision shape shows, a part may swap to a "crushed" box set in steps.
 
