@@ -9,6 +9,10 @@ The product decisions are the persistence roadmap's; this is how the code keeps 
   The client creates, continues and loads private worlds (see "In the client" below); a hosted client game is not saved.
 - No account a server can verify, so a saved world lets in the host's own client and nobody else.
 - No claim, no offline protection, no migration between builds, no catalogue compaction.
+- No ship built of parts. A server asked for them (`ServerConfig.PartShips`, `--part-ships`) refuses to open a world,
+  so no save holds a part hull or a part design, and `DesignBytes.Decode` refuses one in a saved catalogue.
+  The part catalogue is not in the save identity. Codec 23 is unchanged. Saving them is stage P2 of
+  [the ships rework](roadmap/ships-rework.md).
 
 Saved multiplayer and moving a world between machines stay undelivered until verified accounts land.
 
@@ -29,7 +33,7 @@ Saved multiplayer and moving a world between machines stay undelivered until ver
 | Type | What it is |
 | --- | --- |
 | `WorldSnapshot` | The bounded state of a world between two intervals. A buffer, never live memory. |
-| `WorldSnapshotCodec` | The save's own byte layout, `Version` 18. Reading trusts nothing. |
+| `WorldSnapshotCodec` | The save's own byte layout, `Version` 23. Reading trusts nothing. |
 | `SaveLimits` | Aggregate bounds of a world and of a save: owners, hulls, blocks, asteroids, sectors. |
 | `IWorldStore` | A leased store: `Commit`, `Backup`, `Dispose`. One worker thread uses it. |
 | `SqliteWorldStore` | The store on disk: one SQLite database per world folder. |

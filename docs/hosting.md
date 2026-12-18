@@ -83,6 +83,8 @@ The settings file may hold the server's own values under `"server"`, beside the 
 - A file with a password in it should be readable by the server's user only.
 - A name is 1 to 48 characters after cleaning, the listing server's own rule.
 - `limits` is optional; what it can hold is under [Connection limits](#connection-limits).
+- `--part-ships` gives every player the example ship built of parts in place of the starting ship. It is refused
+  with `--world`. See [Part ships](#part-ships-protocol-81).
 
 ## The hello
 
@@ -127,6 +129,8 @@ The identity covers:
 - `content/galaxy/galaxy.json`: the galaxy rules and sector modules.
 - `content/galaxy/interiors.json`: what is inside every asteroid (crust, veins, pockets).
 - `content/net/blocks.json`: block recovery and bulk transfer bounds.
+- `content/parts/industrial.json`: the part catalogue a ship built of parts is made from: boxes, nodes, mass and
+  figures. It is not in the save identity yet: no saved world holds such a ship.
 
 It also includes the evaluator version, `ContentIdentity.EvaluatorVersion`, a number in code.
 
@@ -1223,3 +1227,34 @@ Active module spending is shared with client prediction through `ModuleScanRules
 - No message changed. The meaning of a rack's facing did: it is the rack's one open face, through which tractors load
   and releases leave. Both sides must agree, so the protocol and `ContentIdentity.EvaluatorVersion` were bumped.
 - Saved worlds made before are refused by the content identity; design files of version 9 and older convert on load.
+
+### Part ships (protocol 81)
+
+A ship built of parts is a hull like any other on the wire. Rules and limits: [ships rework](roadmap/ships-rework.md),
+"P1 as built".
+
+- **Who has one.** A server started with `ServerConfig.PartShips` adds the content's example part ship (`partShip`
+  in `fleet.json`) to its catalogue and gives every player one in place of the starting ship. Escorts of a scripted
+  run stay block ships.
+  - A dedicated server takes `--part-ships`. The client sets it only for a scripted `--open part-fly` run.
+  - Refused with a saved world, and when the content names no part ship: the server does not start.
+- **Design bytes.** A part design starts with the int32 -1 where a block design has its encoding (7). Then the name,
+  class and colour as ever, the length of the tree's records, and the records (`PartBytes`), which name each part by
+  its place in the part catalogue. Collision solids, mass and figures are worked out from the tree and never sent.
+- **Who may send one.** Only a server, in its catalogue after welcome (`DesignDownload`, `DesignAppend`). The client
+  holds it to the same hash, canonical bytes and finite figures as any design, and to the part rules.
+  An editor upload or a saved catalogue that starts with -1 is "Unknown design encoding".
+- **Limits.** 1,024 parts, 127 tanks, 128 nozzles, and the part catalogue's own. One more refuses the design.
+- **Snapshot header.** Bit 2 of the flags byte says the own hull is a part ship (`OwnTanksExact`). Its tanks then
+  travel as doubles: eight bytes a tank, at most 127.
+  - 127 tanks of eight bytes are fewer bytes than 255 of four, so `SnapshotHeader.MaxWireSize` is unchanged.
+  - Refused: a count over 127 with the bit, a figure that is no number or below nothing, a flags byte over 7.
+  - Why doubles: a part ship's mass, centre and turning move with its fuel. A client's next tick is the server's
+    only if it starts from the very kilograms the server holds.
+- **Hull records** are unchanged. A part hull's pose, motion, charge and thrust are the floats every record carries,
+  and its step starts from those floats on both sides.
+- **Refused.** An edit or a repair of a part ship answers `EditorReason.PartShip` (29). With no edit open, no commit,
+  fill or container request can name the hull.
+- **Content identity** gains `parts/industrial.json`. Evaluator 28 is unchanged: a block design evaluates as before.
+- **Disclosure.** Nothing new. A part hull is seen through `MaySeeHull`; nobody is sent another hull's tanks.
+- **Not saved.** A part hull is in no save and no codec byte was added.

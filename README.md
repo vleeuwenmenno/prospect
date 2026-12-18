@@ -15,7 +15,25 @@ or that local game opened to other players. There is one simulation and one code
 Build a part tree in place, or start from an S or M cockpit under Load.
 Part cards show a preview picture of each part, and resting the pointer on a card opens a hover panel beside the list with a larger view and its figures.
 Save and load designs in the config folder under `designs/parts`. Only the attached ship is saved.
-Part ships cannot fly yet. The workshop leaves your flying ship alone.
+A ship you build in the workshop cannot fly yet. The workshop leaves your flying ship alone.
+
+**Ships built of parts fly, in one place only.** A dedicated server started with `--part-ships` gives every player the
+example part ship, the Skiff (`content/parts/skiff.json`: a cockpit, a fuselage, three service bays with a reactor, a
+gyro and two batteries, eight thruster blocks of five nozzles each, a tank and a main engine; 20 parts, 65.7 t full),
+in place of the Prospector. It is a hull the server owns like any other.
+
+- It flies on the ordinary flight keys with the flight computer on: thrust pushes where each jet sits, fuel has mass,
+  and the client predicts it with the server's own code. It is drawn from its parts, with a plume at each firing jet.
+- It strikes rocks and block ships and takes damage part by part. A part at zero is gone; with none left the hull is.
+- Other players are sent its design and see it. You can step out into the escape drone, order it to a point and step
+  back in.
+- Not built: saving (the server refuses `--part-ships` with a world), flying a ship of your own from the workshop,
+  editing or repairing one, a shield, a jump drive, a sensor (it sees only as far as a hull with no sensor does),
+  cargo, tractor beams, lasers, drone bays and scanners. A lost part goes alone: what hung on it stays, and nothing
+  breaks off as a wreck.
+- Not built: the switch that turns the flight computer off. Plumes show only where the ship is pushed along its own
+  axes, so jets that only turn it show none. The Ship window lists its parts as "Blocks" and its volume as 0.
+- A local game has it only in a scripted run (`--open part-fly` with `--capture` or `--bench`).
 
 Ships split into unowned wrecks when block loss disconnects shared faces. Wrecks retain HP, fuel and spin,
 collide, split again, and survive saves. Cleanup is configurable; salvage and reclaiming fuel are not built.
@@ -1011,6 +1029,7 @@ make server ARGS="--settings my-world.json"                                     
 ## Hosting and joining
 
 Dedicated server options and defaults: `make server ARGS="--help"`.
+`--part-ships` starts every player in the example ship built of parts; it needs a server that keeps no world.
 CLI options override the settings file. Password precedence is CLI, then nonempty `PROSPECT_PASSWORD`, then file.
 An empty CLI password clears it.
 
