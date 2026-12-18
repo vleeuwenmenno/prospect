@@ -17,22 +17,30 @@ Part cards show a preview picture of each part, and resting the pointer on a car
 Save and load designs in the config folder under `designs/parts`. Only the attached ship is saved.
 A ship you build in the workshop cannot fly yet. The workshop leaves your flying ship alone.
 
-**Ships built of parts fly, in one place only.** A dedicated server started with `--part-ships` gives every player the
-example part ship, the Skiff (`content/parts/skiff.json`: a cockpit, a fuselage, three service bays with a reactor, a
-gyro and two batteries, eight thruster blocks of five nozzles each, a tank and a main engine; 20 parts, 65.7 t full),
-in place of the Prospector. It is a hull the server owns like any other.
+**Ships built of parts fly and are saved, in one place only.** A dedicated server started with `--part-ships` gives
+every new player the example part ship, the Skiff (`content/parts/skiff.json`: a cockpit, a fuselage, three service
+bays with a reactor, a gyro and two batteries, eight thruster blocks of five nozzles each, a tank and a main engine;
+20 parts, 65.7 t full), in place of the Prospector. It is a hull the server owns like any other.
 
-- It flies on the ordinary flight keys with the flight computer on: thrust pushes where each jet sits, fuel has mass,
-  and the client predicts it with the server's own code. It is drawn from its parts, with a plume at each firing jet.
+- It flies on the ordinary flight keys: thrust pushes where each jet sits, fuel has mass, and the client predicts it
+  with the server's own code. It is drawn from its parts, with a plume at each firing jet.
+- Its flight computer has a switch, the grave accent key (`` ` ``). On, the computer stops the ship, steadies it and
+  balances a push that is off its centre. Off, the keys fire the thruster groups directly and nothing stops or
+  steadies the ship; "COMPUTER OFF" shows above the flight console. Thrust then no longer turns the hull onto the view:
+  only the held align button does, and nothing stops that turn. An order and the drone are flown with the computer.
+- It is saved with its world: place, motion, spin, lost parts, damage and what each tank holds. A world loaded
+  again flies on exactly as one that was never saved. Worlds saved by older builds are refused, as after every
+  change of the save layout.
 - It strikes rocks and block ships and takes damage part by part. A part at zero is gone; with none left the hull is.
 - Other players are sent its design and see it. You can step out into the escape drone, order it to a point and step
   back in.
-- Not built: saving (the server refuses `--part-ships` with a world), flying a ship of your own from the workshop,
-  editing or repairing one, a shield, a jump drive, a sensor (it sees only as far as a hull with no sensor does),
-  cargo, tractor beams, lasers, drone bays and scanners. A lost part goes alone: what hung on it stays, and nothing
-  breaks off as a wreck.
-- Not built: the switch that turns the flight computer off. Plumes show only where the ship is pushed along its own
+- Not built: flying a ship of your own from the workshop, editing or repairing one, a shield, a jump drive, a
+  sensor (it sees only as far as a hull with no sensor does), cargo, tractor beams, lasers, drone bays and scanners.
+  A lost part goes alone: what hung on it stays, and nothing breaks off as a wreck.
+- Not built: keys for pitch and yaw with the computer off. Plumes show only where the ship is pushed along its own
   axes, so jets that only turn it show none. The Ship window lists its parts as "Blocks" and its volume as 0.
+- No world remembers that it hands out part ships: a server asks for them with `--part-ships` each time it starts,
+  and without it a new player gets the Prospector. Ships already in the world stay what they are.
 - A local game has it only in a scripted run (`--open part-fly` with `--capture` or `--bench`).
 
 Ships split into unowned wrecks when block loss disconnects shared faces. Wrecks retain HP, fuel and spin,
@@ -743,6 +751,7 @@ This works with middle mouse in pilot view and left-click in command view; movin
 | Boost | `Space` | Left stick click |
 | Show the cursor (pilot view) | Hold `Shift`; with it, right-drag over space turns the camera, and pointing at a console bar shows its figures | |
 | Dampeners on / off | `Z` | `X` |
+| Flight computer on / off (a ship built of parts only) | `` ` `` | |
 | Scan the sector you are in; again to cancel (flight, command view, map) | `K` | D-pad left |
 | Asteroid scanner: scan the targeted asteroid (flight, command view) | `X` | |
 | Gas scanner: sample the gas cloud you are in or beside | `C` | |
@@ -1029,7 +1038,7 @@ make server ARGS="--settings my-world.json"                                     
 ## Hosting and joining
 
 Dedicated server options and defaults: `make server ARGS="--help"`.
-`--part-ships` starts every player in the example ship built of parts; it needs a server that keeps no world.
+`--part-ships` starts every new player in the example ship built of parts, with or without `--world`.
 CLI options override the settings file. Password precedence is CLI, then nonempty `PROSPECT_PASSWORD`, then file.
 An empty CLI password clears it.
 

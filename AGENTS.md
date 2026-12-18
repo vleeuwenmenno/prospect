@@ -1709,10 +1709,11 @@ Scripted captures with `--start local --sector 290,0,100` and `--capture-after 6
   `--part-refused` turns ghosts red. Target defaults to the first compatible node. Size defaults to S.
   Nodes alone assume a held S thruster. For empty bay slots use `prospector.json` and `--part-nodes --part-ghost gyro:S`.
 
-## Part ships in play (P1)
+## Part ships in play (P1, P2)
 
-A ship built of parts is a real hull in a session. The plan, what is built and what is not:
-`docs/roadmap/ships-rework.md`, "Into play: stages" and "P1 as built". Wire: `docs/hosting.md`, "Part ships (protocol 81)".
+A ship built of parts is a real hull in a session and in a saved world. The plan, what is built and what is not:
+`docs/roadmap/ships-rework.md`, "Into play: stages", "P1 as built" and "P2 as built". Wire: `docs/hosting.md`,
+"Part ships (protocol 82)". Saves: `docs/save-foundation.md`, "Part ships (codec 24)".
 
 - **The design.** `HullDesign.OfParts` makes a `HullDesign` with `Parts` (the `PartTree`) and its drives. It has one
   stand-in block a part (`PartHull.Carrier`), so a part's index is its block index everywhere: alive bits, hit points,
@@ -1725,6 +1726,10 @@ A ship built of parts is a real hull in a session. The plan, what is built and w
   - Figures are read again from the alive bits and the tank kilograms at the start of every `HullField.Step`
     (`PartHull.Figures`); the step writes mass, centre and inertia back. Never keep a part hull's `FlightParams`
     across a tick.
+  - After its step, and after `AgeParts`, a part hull's figures are read once more (`HullField.ReadFigures`): between
+    ticks they are those of the parts and tanks it has now, never what the tick started from. A hull that strikes it
+    first, a client told its tanks and a world loaded from a save all read these. Any new place a part hull is
+    stepped must end the same way, or a loaded world parts from the one that was never saved.
   - An attitude goes through `PartHull.Settle` before and after the step. `HullRecord.TryRead` normalises every
     attitude and normalising is not idempotent: without it server and client parted by 0.0004 rad/s where a spin came
     to rest. Any new float a part step starts from must be a fixed point of what the wire does to it.
@@ -1743,19 +1748,41 @@ A ship built of parts is a real hull in a session. The plan, what is built and w
     The five-argument `HullSim.Step` is block arithmetic: on the Skiff it was 0.026 m and 0.28 m/s off in 12 ticks.
   - Tanks are doubles (`BlockStateStore.TankLevels`); the own hull's go out to the last bit
     (`SnapshotHeader.SetTanks(..., exact: true)`, at most `TankFuel.MaxPartTanks` 127).
+- **The flight computer's switch** is `FlightInput.ComputerOff`: bit 2 of the pilot record's flags, seven bytes as
+  before (protocol 82). `PartHull.Step` hands it to `PartFlight.Step`; a block ship never reads it.
+  - Off: no dampening, no rate control, and `PartAllocator.Direct` fires the key groups. On: the computer as in P1.
+  - Only a pilot's record sets it. `InputTimeline.Fallback`, `Autopilot.Steer` and a jump's input keep the computer
+    on, so an order, the drone and a hull nobody flies are flown with it. A new source of input must say which it is.
+  - The switch is the pilot's (`ClientWorld._computerOff`, per session, not saved): thrown only in a part hull, and
+    as it was left after a spell in the drone. `SessionSnapshot.ComputerOff` is what the interface reads.
+  - The server notes `HullInfo.ComputerOff` each step (the pilot's input, no order, a part design) and every record
+    carries it (`HullRecord.ComputerOff`, bit 1 of the byte that says health follows). A client flies its copy of
+    such a ship with `Adrift` (`ClientWorld.Unflown`): a copy flown with the computer on would steady itself.
 - **Server.** `ServerConfig.PartShips` (`ServerPartShips.cs`): `GameContent.WithPartShip` appends the content's example
   (`partShip` in `fleet.json`, `content/parts/skiff.json`) through `DesignBytes.Decode(parts: true)`, and `SpawnFleet`
-  gives each player one through `CreateHull` and `SetHull`. Refused with a world. `BeginEdit` answers
+  gives each new owner one (`FirstShip`) through `CreateHull` and `SetHull`. `BeginEdit` answers
   `EditorReason.PartShip`. `SplitWreckage` leaves a part ship whole: a lost part is gone alone. `DesignCatalogue` and
   `CatalogueMeshes` skip shield admission for a part design: it has no shield, and `ShieldSurface` reads cells.
+  - With a saved world (`WithWorldPartShip`) the ship is found in the world's catalogue by its bytes, or appended
+    once. The flag is asked at every start and nothing in a save says it: it only decides what a new owner is given.
   - No edit makes, replaces or becomes a part hull. A `Commit` may name a design already in the catalogue by its
     hash, the part ship's included, and that path decodes nothing: `ServerEditor.SameKind` therefore asks that both
     designs are of blocks (`WrongKind`), and `ReplaceHull` and `CreateNewShip` ask again where the hull is made
     (`EditorReason.PartShip`). A new way for a client to name a catalogue design must ask it too.
 - **Bytes.** A part design's bytes start with `DesignBytes.PartsVersion` (-1) and carry the tree (`PartBytes`).
-  `Decode` takes them only with `parts: true`: from a server's catalogue (`DesignDownload`, `DesignAppend`), never from
-  an editor upload or a save.
-- **Content.** `parts/industrial.json` goes through `Shared(...)` into the network identity, not the save identity.
+  `Decode` takes them only with `parts: true`: from a server's catalogue (`DesignDownload`, `DesignAppend`) or a
+  saved world's (`RestoreWorld`), never from an editor upload.
+- **Saved worlds (codec 24).** A part hull is saved as any hull: no field of its own. What changed is around it.
+  - The pod, the drone, the work drone and the starting fleet must be block designs: a save that names a part
+    design for one is refused. A role asked of a design is asked of blocks.
+  - `SaveCompatibility.DesignEncoding` is `DesignBytes.SaveEncoding` (block encoding, part encoding and
+    `PartBytes.Version` in one number). A change to the tree's records must bump `PartBytes.Version`.
+  - `SavedHull.Cold` keeps `HullInfo.Cold` (bit 1 of the hull's flags byte): the server looks at the gas once in a
+    while, and a load without it flew by other heat rates until the next look.
+  - A loaded server and one that never saved must agree to the bit (`PartShipSaveTests`, two servers side by
+    side). Anything a part step reads that a save does not hold breaks that: save it, or work it out again.
+- **Content.** `parts/industrial.json` goes through `Shared(...)` into the network identity and the save identity:
+  a retuned part file refuses saved worlds, as `blocks.json` does.
   Its `hullPerTonne` (100 hit points a tonne) stays until the damage stage, as decided in the rework page. Ship
   files are not in the identity, the Skiff included.
 - **Client.** `PartShowcase.Share(Content.Parts)` makes one catalogue instance the renderer, the workshop and a
@@ -1766,12 +1793,30 @@ A ship built of parts is a real hull in a session. The plan, what is built and w
   never a copy read again: the renderer finds a model by its definition object and builds it from that catalogue's
   sizes. `WorldView.DrawPartHull` draws the parts a hull still has through `ShipPartRenderer.Draw`.
   `ShieldVisuals` skips part designs.
-  - A client is told the tanks of the hull it flies and of no other, and takes another hull's as full. Its copy of
-    another part ship is off by what the burned fuel weighs (0.0007 m, 0.007 m/s with 20 to 40 kg gone). A test of
-    such a copy fills the server's tanks first (`PartShipRig.Refuel`, `NearWatch.KeepFull`), so it measures the step.
+- **Other part ships' tanks (protocol 82).** After a snapshot's last record comes `SnapshotTanks`: a count, then
+  for each other part ship its record's place, its tank count and the kilograms as doubles.
+  - The server writes it in `ServerHost.WriteTanks`, only into the room the records left: a tank never costs a hull
+    its record, and the 255-record budget has no tank in it. Never count tanks into `HullRecord.WireBound`.
+  - Where room is short a turn goes round the hull slots (`Connection.TankCursor`): the snapshot that holds the
+    slot tells from it on, the turn moves to the first ship left out, leftover room goes to the ships before it.
+  - The client reads it in `ClientWorld.ReadTanks` after every record was read: only for a record it kept, of a
+    part design, with that design's tank count. A bad entry ends the section; the hulls are kept.
+  - A test of a near copy empties the server's tanks part way first (`PartShipRig.Drain`), so a client that took
+    them as full is caught: three tests fail by up to 0.24 m when `ReadTanks` is left out.
+- **The switch in the client.** `InputAction.ToggleFlightComputer` (the grave accent key; every letter was taken),
+  read in the pilot view into `PlayerControls.ToggleComputer`, a one-shot like the dampeners'.
+  - With the computer off, thrust no longer sets `PlayerControls.Align` (`WorldView`): only the held align button
+    or the align lock does, and letting go clears the latch. Pitch and yaw have no keys (Open 5 in the rework page).
+  - The tag is `ScreenHost.DrawFlightTags` ("COMPUTER OFF" and the key, in the slot above the left of the console,
+    before the AUTO-ALIGN tag), named from `WorldView.ComputerKeyName`. The console's dampeners word reads off
+    while the computer is off: nothing dampens then.
 - **Not built** is listed in the rework page and README. A new role must not reach a part design by accident: the
   design lists no mount, laser, tractor, bay, rack, bin or sensor block, and `PartShipSessionTests` asks for each.
-- **Tests:** `PartShipTests` (design, figures, step, bytes, header, settled attitudes, a hull with no owner),
+- **Tests:** `PartShipSaveTests` (round trip to the bit, two servers side by side, eighteen refusals, a real
+  client), `PartShipComputerTests` (the bit, agreement off, on and thrown in mid-manoeuvre, a lost thruster, an
+  order, the drone, another player's ship with it off), `PartShipTankWireTests` (entries, a full world of 255
+  hulls, the turn where room is short and in a snapshot sent in pieces, a section a client cannot trust),
+  `PartShipTests` (design, figures, step, bytes, header, settled attitudes, a hull with no owner),
   `PartShipSessionTests` (a real server and clients ticked by hand: a long manoeuvre with no correction, a knock
   corrected, a rock, a block ship, a lost part, parts lost in mid-manoeuvre with the client ahead, the drone and back
   with an order between, the client's copy of a nearby part ship against the server's (`NearWatch`: its own under an
@@ -1780,8 +1825,13 @@ A ship built of parts is a real hull in a session. The plan, what is built and w
 - **Capture:** `--open part-fly` (scripted runs only, unsaved private local game): the Skiff in the pilot view.
   `--thrust`, `--look`, `--zoom`, `--ram` and `--target` work as for any ship; `--sector -5,0,0` is open space.
   `part-fly-info` opens the Ship window on it, `part-fly-command` the command view. Each capture prints the parts and
-  hulls drawn, whether every model was built, speed, hull points and fuel. The views wait for the hull: its design is
-  downloaded first, so it arrives later than a shipped ship's. `make bench` runs `part-fly` for 12 s under boost.
+  hulls drawn, whether every model was built, speed, hull points, fuel, place, attitude and whether the computer is
+  on. The views wait for the hull: its design is downloaded first, so it arrives later than a shipped ship's.
+  `make bench` runs `part-fly` for 12 s under boost.
+  - `--computer-off <s>` (scripted runs only) throws the switch that many seconds after the splash: with
+    `--thrust forward --thrust-until 6 --computer-off 3` the ship keeps its speed after the keys are let go.
+  - Saved: `--worlds <scratch folder> --start local --open part-fly` makes a world with the Skiff in it, and
+    `--start continue --open part-fly` opens it again: the same place, attitude and fuel in the printed line.
 - A capture cannot join a dedicated server (the sign-in), so another player's part ship is held by the two-client
   session test, not by a picture.
 

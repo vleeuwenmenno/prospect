@@ -9,10 +9,8 @@ The product decisions are the persistence roadmap's; this is how the code keeps 
   The client creates, continues and loads private worlds (see "In the client" below); a hosted client game is not saved.
 - No account a server can verify, so a saved world lets in the host's own client and nobody else.
 - No claim, no offline protection, no migration between builds, no catalogue compaction.
-- No ship built of parts. A server asked for them (`ServerConfig.PartShips`, `--part-ships`) refuses to open a world,
-  so no save holds a part hull or a part design, and `DesignBytes.Decode` refuses one in a saved catalogue.
-  The part catalogue is not in the save identity. Codec 23 is unchanged. Saving them is stage P2 of
-  [the ships rework](roadmap/ships-rework.md).
+- No world remembers that it hands out ships built of parts: that is a launch flag (`--part-ships`), asked
+  again each time the world is opened. Open in [the ships rework](roadmap/ships-rework.md).
 
 Saved multiplayer and moving a world between machines stay undelivered until verified accounts land.
 
@@ -559,6 +557,46 @@ Generation 8 and codec 5 made older worlds incompatible; they are refused withou
   design has and a group it may take. Otherwise the save is refused whole.
 - Beams, strokes and ore not yet broken off are not saved: a laser starts over after a load.
 - `mining.json` is in the save identity. Layouts before 20 are refused without migration.
+
+## Part ships (codec 24)
+
+A world holds ships built of parts as it holds any hull. Rules: [ships rework](roadmap/ships-rework.md), "P2 as built".
+
+- **The catalogue** may hold a part design: bytes that start with -1 (`DesignBytes.PartsVersion`) and carry the
+  part tree. They go through the one validator at load (`DesignBytes.Decode`, the part rules and limits).
+- **A part hull is a saved hull.** A part's index is its block index, so alive bits, hit points and losses are the
+  block fields. Each tank's kilograms are the doubles every hull saves. No byte was added for a part.
+- **Roles stay block designs.** The pod, the escape drone, the work drone and the starting fleet must be designs of
+  blocks: a save that names a part design for one is refused.
+- **The cold flag.** Bit 1 of a hull's flags byte (bit 0 is the escape drone) keeps whether the server's last look
+  found it in a cold cloud (`SavedHull.Cold`). Any other bit refuses the save.
+- **Who gets one.** Nothing in the save says. A server started with `ServerConfig.PartShips` looks for the example
+  ship in the catalogue by its bytes and adds it at the end once, if the catalogue has room (else it does not start).
+
+Load rule, the whole save refused otherwise:
+
+- A part design's bytes are canonical and decode under the content's part catalogue.
+- A hull's alive bits, hit points and tank count fit its design, as for a block hull (`TryRestoreTanks`): a level
+  that is no number, below nothing or over the tank's capacity, or fuel in a lost tank, refuses the save.
+- A part hull has no rack, bin or bay, so a record that gives it cargo, ore or drones is refused by that role's
+  own rule. Hit points over a part's, hull points over the design's and charge over the battery refuse it too.
+
+What a save must match:
+
+- The save identity gains `parts/industrial.json`: a saved part ship only fits the parts as they were.
+  A retuned part file refuses older worlds, as `blocks.json` does.
+- `SaveCompatibility.DesignEncoding` is `DesignBytes.SaveEncoding`: the block encoding, the part encoding and the
+  version of the tree's records in one number. A change to any refuses older worlds before a design is read.
+- Layouts before 24 are refused without migration, worlds with no part ship included.
+
+A loaded world flies on as the one that was never saved, to the bit:
+
+- A part hull's figures between ticks are those of the parts and tanks it has, read again after its step
+  (`HullField.Step`, `AgeParts`). A load reads the same ones.
+- A save is the same bytes when it is loaded and saved again.
+- `PartShipSaveTests` runs two servers side by side, one loaded from the other's save: 1,019 ticks, every bit.
+
+Not saved: the flight computer's switch (it is the pilot's, for a session), and what a connection holds.
 
 ## Tractor acquisition (codec 15)
 
