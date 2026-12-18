@@ -16,13 +16,13 @@ namespace Prospect.Game.World;
 internal static class PartHull
 {
     /// <summary>
-    /// The most parts a design in play may have, whatever its catalogue allows: the figures are worked out on the
-    /// stack, a word of alive bits at a time.
+    /// The most parts a design in play may have, whatever its catalogue allows (<see cref="PartAdmission.MaxParts"/>):
+    /// the figures are worked out on the stack, a word of alive bits at a time.
     /// </summary>
-    internal const int MaxParts = 1024;
+    internal const int MaxParts = PartAdmission.MaxParts;
 
     /// <summary>The most tanks a part design may have: what a snapshot's header has room for in double precision.</summary>
-    internal const int MaxTanks = TankFuel.MaxPartTanks;
+    internal const int MaxTanks = PartAdmission.MaxTanks;
 
     /// <summary>The side, in stand-in blocks, of the grid the stand-ins are laid out in.</summary>
     private const int Row = 8;

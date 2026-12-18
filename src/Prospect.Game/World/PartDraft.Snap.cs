@@ -94,64 +94,13 @@ public sealed partial class PartDraft
                     return result with { Result = PartEdit.Limit };
             branch.Expand();
             foreach (ref readonly var box in branch.Solids.AsSpan())
-                if (Blocked(Collision, Alive, Tree.Parts, box, -1, box.Owner == 0 ? parent : -1, node.Kind, joint, join.Angles) >= 0)
+                if (PartOverlap.Blocked(Collision, Alive, Tree.Parts, box, -1, box.Owner == 0 ? parent : -1, node.Kind, joint, join.Angles) >= 0)
                     return result with { Result = PartEdit.Collides };
             return result;
         }
 
         internal bool Clash(int start, out int self, out int other) =>
-            PartDraft.Clash(Collision, Alive, Tree.Parts, Tree.Resolved, Tree.Poses, start, start + Tree.Branch(start).Length, out self, out other);
-    }
-
-    // The collision tree and SAT use floats. Ignore penetrations up to a tenth of a millimetre.
-    private static bool Overlap(in HullCollider a, in HullCollider b)
-    {
-        var turn = HullCollider.Compose(Quaternion.Conjugate(b.Orientation), a.Orientation);
-        return BoxCollision.Contact<PartFrame>(b.Local(a.Center - b.Center), a.Half, turn, b.Half, out _, out float depth) && depth > 0.0001f;
-    }
-
-    // The part a box runs into, or -1. A slot is inside the bay solid. A tilted surface foot may bite into its own
-    // pad only while the box centre remains outside. Neither exception extends to another part.
-    private static int Blocked(BoxCollision solids, ReadOnlySpan<ulong> alive, ReadOnlySpan<PartInstance> parts, in HullCollider box,
-        int self, int parent, PartJoin kind, in PartPose joint, PartAngles angles)
-    {
-        var half = PartFrame.Bounds(box.Half, box.Orientation);
-        int cursor = 0, visits = solids.NodeCount;
-        while (solids.Next(ref cursor, box.Center - half, box.Center + half, alive, ref visits, out int id))
-        {
-            ref readonly var other = ref solids.Boxes[id];
-            if (other.Owner == self) continue;
-            // Internal pairs are checked from the child, which knows its pad or slot.
-            if (self >= 0 && parts[other.Owner].Parent == self) continue;
-            if (other.Owner == parent && (kind == PartJoin.Slot || kind == PartJoin.Surface &&
-                (angles.X != 0 || angles.Y != 0) &&
-                Vector3.Dot(box.Center - joint.Origin.RelativeTo(default), joint.Z.RelativeTo(default)) > 0)) continue;
-            if (Overlap(box, other)) return other.Owner;
-        }
-        return -1;
-    }
-
-    // The first two parts that overlap, of which the first lies between start and end.
-    private static bool Clash(BoxCollision solids, ReadOnlySpan<ulong> alive, ReadOnlySpan<PartInstance> parts,
-        ReadOnlySpan<ResolvedPart> resolved, ReadOnlySpan<PartPose> poses, int start, int end, out int self, out int other)
-    {
-        for (self = start; self < end; self++)
-        {
-            var p = parts[self];
-            var node = default(PartNode);
-            var joint = default(PartPose);
-            if (p.Parent >= 0)
-            {
-                var parent = resolved[p.Parent];
-                node = parent.Node(parent.Definition.Index(p.Join.On));
-                joint = poses[p.Parent].Compose(node.Frame(p.Join.U, p.Join.V));
-            }
-            var (first, last) = solids.Of(self);
-            for (int j = first; j < last; j++)
-                if ((other = Blocked(solids, alive, parts, solids.Boxes[j], self, p.Parent, node.Kind, joint, p.Join.Angles)) >= 0) return true;
-        }
-        other = -1;
-        return false;
+            PartOverlap.Clash(Collision, Alive, Tree.Parts, Tree.Resolved, Tree.Poses, start, start + Tree.Branch(start).Length, out self, out other);
     }
 
     private static void Nearest(ReadOnlySpan<HullCollider> boxes, Vector3 origin, Vector3 direction, ref PartHit hit)

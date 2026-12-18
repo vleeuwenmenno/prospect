@@ -85,7 +85,7 @@ public sealed partial class PartDraft
                 High.X < other.Low.X || High.Y < other.Low.Y || High.Z < other.Low.Z) return false;
             foreach (ref readonly var a in Solids.AsSpan())
                 foreach (ref readonly var b in other.Solids.AsSpan())
-                    if (Overlap(a, b)) return true;
+                    if (PartOverlap.Overlap(a, b)) return true;
             return false;
         }
 
@@ -377,7 +377,7 @@ public sealed partial class PartDraft
         var solids = new BoxCollision(branch.Solids, true);
         var alive = new ulong[BlockSet.WordCount(branch.Parts.Length)];
         BlockSet.Fill(alive, branch.Parts.Length);
-        return Clash(solids, alive, branch.Parts, branch.Resolved, branch.Poses, 0, branch.Parts.Length, out _, out _)
+        return PartOverlap.Clash(solids, alive, branch.Parts, branch.Resolved, branch.Poses, 0, branch.Parts.Length, out _, out _)
             ? PartEdit.Collides : PartEdit.Done;
     }
 
