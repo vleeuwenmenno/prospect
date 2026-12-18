@@ -935,7 +935,8 @@ internal sealed partial class ScreenHost
         if (w.Bound && w.Feedback is null && !d.Holding && _app.World.Editor is { Damaged: true })
         {
             tone = Theme.Bad;
-            return "Repair first: the ship has lost parts. Repair rebuilds it as built, lost tanks empty."u8;
+            // Short enough for the bar at every interface scale: a longer line was cut off after "rebuilds it as".
+            return "Repair first: lost parts come back, their tanks empty"u8;
         }
 
         if (w.Feedback is { } feedback)

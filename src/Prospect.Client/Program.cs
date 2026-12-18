@@ -141,7 +141,8 @@ internal static class Program
                                   or the tooltip of an action group's cell (its digit), as the pointer on it does
           --cut-hull <sec>        Scripted unsaved private local game: cut the flown hull across its middle.
           --cut-part <part>,<sec> Scripted unsaved private local game, with --open part-fly: the flown ship of parts
-                                  loses that part of its tree (0 is the command part) that many seconds in
+                                  loses that part of its tree (0 is the command part) that many seconds in; with
+                                  --open part-build-edit the workshop then opens on the damaged ship, Repair lit
           --hurt-fleet <sec>      With --capture or --bench: hurt the other owned hulls that many seconds in;
                                   --hurt-kind damaged, broken, or tank (the flown hull loses its last fuel tank)
           --fill-bins <sec>       With --capture or --bench: fill the flown hull's ore bins that many seconds in, so the

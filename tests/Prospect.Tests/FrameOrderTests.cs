@@ -7181,6 +7181,65 @@ public sealed class FrameOrderTests : IDisposable
     }
 
     [Fact]
+    public void AShipOfPartsThatLostABranchIsRepairedByTheWorkshopsRepairButton()
+    {
+        var drone = UseDrone();
+        _drawOver = DrawPartBuild;
+        OpenNewShipDialog();
+        PartClick(_newShip.PartsButton);
+        PartFrame();
+        Type("Heron");
+        PartKey(GlfwKey.Enter);
+        Assert.True(PlayPartUntil(() => _world.Workshop is { Shown: true, Bound: true }), $"{_newShip.Stage} {_world.Editor.Stage}");
+        var editor = _world.Editor;
+        var w = _world.Workshop!;
+        PartFrame();
+        var catalog = editor.Parts!.Catalog;
+        Assert.True(PartBytes.TryJson(catalog, File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "content", "parts", "skiff.json")), out var skiff, out var error), error);
+        Assert.True(w.Load(skiff!, saved: false));
+        var count = w.Draft.Count;
+        Tick((int)(_snapshot.Content.Editor.CommitSeconds + 1) * TickLoop.SimulationHz);
+        PartFrame();
+        PartClick(_partLink.ApplyButton);
+        Assert.True(PlayPartUntil(() => editor.Stage == EditorStage.Closed), $"{_snapshot.Editor.Phase}/{_snapshot.Editor.Reason}");
+        Assert.True(PlayPartUntil(() => !_snapshot.OwnIsDrone && _snapshot.Hulls[_snapshot.OwnHull].Id != drone), "the player should fly the launched ship");
+        var ship = _snapshot.Hulls[_snapshot.OwnHull].Id;
+        var slot = (int)(ship & 0xFFFF);
+        var design = _snapshot.Content.Designs[_snapshot.Hulls[_snapshot.OwnHull].Design];
+
+        // The tank is hit away on the server, as a strike would take it. The engine hung on it: both are gone from
+        // the ship, and the engine drifts beside it as a wreck.
+        const int tank = 6;
+        Assert.Equal(tank, design.Parts!.Parts[tank + 1].Parent);
+        var hulls = ServerHulls;
+        var before = hulls.Count;
+        Assert.True(hulls.BlockStates.Hit(hulls.Info(slot).BlockState, tank, float.MaxValue));
+        Assert.True(PlayPartUntil(() => BlockSet.Count(hulls.Blocks(slot)) == count - 2), "the branch should have left the ship");
+        Assert.Equal(before + 1, hulls.Count);
+        hulls.Info(slot).DamageTick = long.MinValue;
+        Tick((int)(_snapshot.Content.Editor.CommitSeconds + 1) * TickLoop.SimulationHz);
+
+        // The editor key opens the workshop on the damaged ship. Its bar offers Repair where Apply was, and says why.
+        PartKey(GlfwKey.B);
+        Assert.True(PlayPartUntil(() => _world.Workshop is { Shown: true, Bound: true }), $"{editor.Stage} {_snapshot.Editor.Phase}/{_snapshot.Editor.Reason}");
+        PartFrame();
+        Assert.True(editor.Damaged);
+        Assert.True(editor.CanRepairParts);
+        Assert.Equal(count, w.Draft.Count);
+        Assert.True(_partLink.ApplyButton.Width > 0);
+
+        // A click on it, by the pointer: the server rebuilds the ship by its own design, and the player flies it whole.
+        PartClick(_partLink.ApplyButton);
+        Assert.True(PlayPartUntil(() => editor.Stage == EditorStage.Closed), $"{_snapshot.Editor.Phase}/{_snapshot.Editor.Reason} {w.Feedback}");
+        Assert.True(PlayPartUntil(() => !_snapshot.OwnIsDrone && HullIndex(ship) < 0 && _snapshot.Hulls[_snapshot.OwnHull].Id != ship), "the player should fly the repaired ship");
+        var repaired = (int)(_snapshot.Hulls[_snapshot.OwnHull].Id & 0xFFFF);
+        Assert.Same(design, _snapshot.Content.Designs[_snapshot.Hulls[_snapshot.OwnHull].Design]);
+        Assert.Equal(count, BlockSet.Count(hulls.Blocks(repaired)));
+        Assert.False(design.NeedsRepair(hulls.Revision(repaired), hulls.State(repaired).Hull));
+        Assert.False(w.Shown);
+    }
+
+    [Fact]
     public void CancellingTheEditOfABuiltShipLeavesItAsMadeAndPutsThePlayerInIt()
     {
         var drone = UseDrone();
