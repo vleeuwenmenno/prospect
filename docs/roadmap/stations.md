@@ -65,6 +65,10 @@ Editor for big builds:
 Agreed 2026-12-18.
 
 - **Insurance brings back the ship and its parts.** Cargo, ore and whatever else was on board are lost.
+- **Stations can be insured too.**
+- **The premium moves.** It goes up after a claim and comes down over time, between a floor and a ceiling.
+- **A short grace period.** An insured ship comes back after a short wait, not at once.
+- **Fuel is an extra.** The ship comes back empty; the insurer fills it if you choose, and you pay for the fuel.
 
 ## Open: getting back what was destroyed
 
@@ -77,8 +81,8 @@ Ideas, not decided:
 
 Questions:
 
-1. What a premium is paid with, and whether it rises after a claim.
-2. Where and how fast an insured ship comes back.
-3. Whether a station can be insured, or only ships.
-4. Whether fuel comes back with the ship.
+1. What a premium is paid with.
+2. The floor, the ceiling, and how fast the premium falls.
+3. How long the grace period is, and where the ship comes back.
+4. How an insured station comes back: whole, or as holograms to project again.
 5. What stands in for insurance before stations exist.
