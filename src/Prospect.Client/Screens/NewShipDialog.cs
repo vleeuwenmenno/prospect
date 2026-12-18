@@ -51,7 +51,7 @@ internal sealed class NewShipDialog
 {
     /// <summary>The panel's width and height in design pixels, before it is narrowed to fit the window.</summary>
     public const float PanelWidth = 460f;
-    public const float PanelHeight = 316f;
+    public const float PanelHeight = 386f;
 
     private uint _sentSerial;
 
@@ -66,6 +66,19 @@ internal sealed class NewShipDialog
 
     /// <summary>What the server last refused the name for, shown under the field until the next try; none when there is nothing to say.</summary>
     public EditorReason Refusal { get; private set; }
+
+    /// <summary>
+    /// What the ship is to be built of: false for blocks, edited in the ship editor; true for parts, a lone command
+    /// part built on in the part workshop. The choice is kept from one ship to the next within a session.
+    /// </summary>
+    public bool Parts { get; private set; }
+
+    /// <summary>Chooses what the ship is built of, while a name is being typed.</summary>
+    public void Choose(bool parts)
+    {
+        if (Stage is NewShipStage.Naming or NewShipStage.Closed)
+            Parts = parts;
+    }
 
     /// <summary>Opens the dialog on an empty refusal. Does nothing when it is already open.</summary>
     public void Begin()
@@ -145,7 +158,7 @@ internal sealed class NewShipDialog
         return editor.HandleKeys(actions, devices, own, bridge, typing, pointerOwned);
     }
 
-    /// <summary>Closes the dialog whatever it was doing, for a session that ended.</summary>
+    /// <summary>Closes the dialog whatever it was doing, for a session that ended. The kind of ship last chosen is kept.</summary>
     public void Reset()
     {
         Stage = NewShipStage.Closed;
@@ -194,7 +207,7 @@ internal sealed class NewShipDialog
     /// </summary>
     public bool Submit(ReadOnlySpan<char> name, SessionSnapshot snapshot, PlayerInputBridge bridge)
     {
-        if (Stage != NewShipStage.Naming || Check(name) != NameProblem.None || !bridge.RequestNewShip(name))
+        if (Stage != NewShipStage.Naming || Check(name) != NameProblem.None || !bridge.RequestNewShip(name, Parts))
             return false;
         _sentSerial = snapshot.NewShip.Serial;
         Refusal = EditorReason.None;

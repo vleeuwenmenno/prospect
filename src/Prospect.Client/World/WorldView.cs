@@ -487,6 +487,14 @@ internal sealed partial class WorldView
     internal PartWorkshop? Workshop { get; private set; }
     internal bool BuildingParts => Workshop is { Shown: true };
 
+    /// <summary>
+    /// Where the workshop's draft stands and how it is turned: the edited hull's own place and attitude while the
+    /// workshop shows an edit of a ship of parts, so that the ship is built where it floats; the flown hull's place,
+    /// unturned, for the free-standing workshop.
+    /// </summary>
+    internal Double3 WorkshopAnchor => Workshop is { Bound: true } ? EditedPosition : OwnDrawnPosition;
+    internal Quaternion WorkshopTurn => Workshop is { Bound: true } ? EditedOrientation : Quaternion.Identity;
+
     internal PartWorkshop OpenWorkshop()
     {
         var w = Workshop ??= new();
@@ -1304,11 +1312,14 @@ internal sealed partial class WorldView
         if (Workshop is { Shown: true } w)
         {
             _tanHalfFov = MathF.Tan(CommandFov / 2);
-            w.Update(_devices, _actions, inputEnabled, PointerOverPanel, _tanHalfFov, _screen, dt);
-            CameraPosition = OwnDrawnPosition + w.Camera.Position;
-            _right = w.Camera.Right;
-            _up = w.Camera.Up;
-            _forward = w.Camera.Forward;
+            // A tree on its way to the server is the one the ship will be: the draft waits for the answer.
+            w.Update(_devices, _actions, inputEnabled && !(w.Bound && Editor.Stage == EditorStage.Applying), PointerOverPanel, _tanHalfFov, _screen, dt);
+            // The workshop's camera lives in the draft's own frame; the world is seen from it through the anchor.
+            var turn = WorkshopTurn;
+            CameraPosition = WorkshopAnchor + Vector3.Transform(w.Camera.Position, turn);
+            _right = Vector3.Transform(w.Camera.Right, turn);
+            _up = Vector3.Transform(w.Camera.Up, turn);
+            _forward = Vector3.Transform(w.Camera.Forward, turn);
         }
         else UpdateCamera(dt);
         if (_devices.Muted && GasView is { } gasView && gasView is not ("pilot" or "pilot-absent"))
@@ -1446,7 +1457,8 @@ internal sealed partial class WorldView
             ref var hull = ref snapshot.Hulls[i];
             ref readonly var visual = ref visuals[i];
 
-            if (BuildingParts && hull.IsOwn) continue;
+            // The workshop's draft stands in for one hull: the edited one, or for the free-standing workshop the flown one.
+            if (BuildingParts && (Workshop!.Bound ? hull.Id == Editor.Hull : hull.IsOwn)) continue;
             // A hull whose design has no mesh yet is left out, never drawn as another design.
             if (hull.Design >= InstalledDesigns || hull.Design >= _designs.Length)
                 continue;
@@ -1563,7 +1575,7 @@ internal sealed partial class WorldView
         }
 
         DrawPartShowcase(camera);
-        if (BuildingParts) Workshop!.Draw(_scene.ShipParts!, OwnDrawnPosition, camera);
+        if (BuildingParts) Workshop!.Draw(_scene.ShipParts!, WorkshopAnchor, WorkshopTurn, camera);
 
         if (ExhaustRock is { } capture)
         {

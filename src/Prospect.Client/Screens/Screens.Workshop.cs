@@ -8,6 +8,7 @@ using Prospect.Client.Input;
 using Prospect.Client.Render;
 using Prospect.Client.Ui;
 using Prospect.Client.World;
+using Prospect.Game.Protocol;
 using Prospect.Game.World;
 
 namespace Prospect.Client.Screens;
@@ -40,6 +41,83 @@ internal sealed partial class ScreenHost
         public int PartIndex;
         public bool Chosen;
         public bool Hot;
+    }
+
+    // The workshop is showing the ship editor's edit of a ship of parts (ShipEditor.Building), and which of the
+    // editor's answers it has already told the player.
+    private bool _partBuild;
+    private float _partRefusalAt = float.NegativeInfinity;
+
+    /// <summary>
+    /// Keeps the part workshop and the ship editor's edit of a ship of parts together, once a frame before either is
+    /// drawn. The editor has the protocol (the grant, the commit, the server's answers, the ship to fly afterwards);
+    /// the workshop has the draft and the view. An edit that opens brings the workshop up on the hull's own tree,
+    /// where the hull is; the player leaving the workshop cancels the edit, by the workshop's own question when
+    /// there are changes; an edit that ends, applied or closed by the server, takes the workshop away.
+    /// </summary>
+    private void TrackPartBuild()
+    {
+        var world = _app.World;
+        var editor = world.Editor;
+        var bridge = _app.Session?.Client.Input;
+        if (editor.Building && bridge is not null)
+        {
+            if (!_partBuild)
+            {
+                _partBuild = true;
+                OpenWorkshop();
+                world.Workshop!.Bind(editor.Parts!, editor.Source!.Name, editor.BuildingNew);
+                _partRefusalAt = editor.RefusalAt;
+            }
+            else if (world.Workshop is { Shown: false } left)
+            {
+                // Leave, or Discard after the workshop's question: the edit is given back. A ship just built is
+                // left as it was made, and the editor hands the player over to it.
+                left.Unbind();
+                _partBuild = false;
+                editor.Cancel(bridge);
+            }
+            else if (editor.RefusalAt != _partRefusalAt && world.Workshop is { } shown)
+            {
+                // The server turned the tree down and the edit stays open: its reason, in the bar.
+                _partRefusalAt = editor.RefusalAt;
+                if (editor.Refusal != EditorReason.None)
+                    shown.Say(Encoding.UTF8.GetString(ReasonText(editor.Refusal, editor.RefusalWait)));
+            }
+        }
+        else if (_partBuild)
+        {
+            _partBuild = false;
+            if (world.Workshop is { Bound: true } over)
+            {
+                over.Unbind();
+                over.Shown = false;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Sends the workshop's tree for the edit it shows: Launch for a ship just asked for, Apply for the one flown.
+    /// What stands against it is said in the bar and nothing is sent.
+    /// </summary>
+    internal void ApplyPartBuild(PartWorkshop w)
+    {
+        var editor = _app.World.Editor;
+        if (!w.Bound || _app.Session?.Client.Input is not { } bridge || !editor.CanBuild)
+            return;
+        if (w.Draft.Holding || w.Dragging)
+        {
+            w.Say("Put the held part down first");
+            return;
+        }
+
+        var tree = w.Draft.Tree;
+        if (editor.Unchanged(tree))
+            w.Say("Nothing to apply: the ship is as it was", Theme.TextDim);
+        else if (editor.PartsProblem(tree) is { } problem)
+            w.Say(problem);
+        else if (!editor.ApplyParts(bridge, tree))
+            w.Say("The design could not be sent");
     }
 
     internal void OpenWorkshop(string? sample = null)
@@ -91,18 +169,24 @@ internal sealed partial class ScreenHost
         var world = _app.World;
         var draw = ImGui.GetBackgroundDrawList();
         w.Measure();
-        DrawPartMarks(draw, world, world.OwnDrawnPosition, Quaternion.Identity, w.Marks(), w.Draft.Dry.Center.RelativeTo(default), ShipPartLook.Current, w.Look.MarkScale);
+        DrawPartMarks(draw, world, world.WorkshopAnchor, world.WorkshopTurn, w.Marks(), w.Draft.Dry.Center.RelativeTo(default), ShipPartLook.Current, w.Look.MarkScale);
         DrawHandles(w, draw);
         var layout = EditorLayout.Of(screen, Kit.Scale);
         w.Palette = layout.Parts;
         bool dialog = w.Dialog != default;
+        // While a tree is on its way to the server the draft waits for the answer; the bar stays, to leave by.
+        bool sending = w.Bound && world.Editor.Stage == EditorStage.Applying;
         if (dialog) ImGui.BeginDisabled();
+        if (sending) ImGui.BeginDisabled();
         WorkshopPalette(w, layout.Parts, out var hoveredCard, out var hoveredVariant, out var hoveredTop, out var scriptedHover);
         WorkshopFigures(w, layout.Details);
+        if (sending) ImGui.EndDisabled();
         WorkshopBottomBar(w, layout.Bar);
         if (dialog) ImGui.EndDisabled();
         if (w.Dialog != default) WorkshopFiles(w);
         if (BackPressed()) w.Escape(_ui.WantsTextInput);
+        // The editor key leaves an edit of a ship in the world as Escape does, as it leaves the block editor.
+        else if (w.Bound && _app.Actions.InterfaceShortcutPressed(_app.Devices, InputAction.ToggleEditor, _ui.WantsTextInput, false)) w.Escape(false);
         if (w.QuitNow)
         {
             w.QuitNow = false;
@@ -809,7 +893,15 @@ internal sealed partial class ScreenHost
         var origin = ImGui.GetCursorScreenPos();
         var inner = ImGui.GetContentRegionAvail();
         var gap = Kit.Px(EditorLayout.ButtonGap);
-        var rawButtons = EditorLayout.WorkshopButtonsWidth(Kit.Scale);
+        var editor = _app.World.Editor;
+        var bridge = _app.Session?.Client.Input;
+        // An edit of a ship in the world adds the buttons that send it; Fill tanks only where the server allows it.
+        var build = w.Bound && bridge is not null;
+        var fill = build && editor.Server.DebugFill;
+        var widths = build ? EditorLayout.BuildButtonWidths : EditorLayout.WorkshopButtonWidths;
+        var rawButtons = EditorLayout.WorkshopButtonsWidth(Kit.Scale, build);
+        if (build && !fill) rawButtons -= Kit.Px(widths[5]) + gap;
+        var idle = !(build && editor.Stage == EditorStage.Applying);
         var fit = rawButtons > inner.X && rawButtons > 0 ? inner.X / rawButtons : 1f;
         var buttons = rawButtons * fit;
         var statusWidth = Math.Max(0f, inner.X - buttons - Kit.Px(Theme.Space3));
@@ -822,29 +914,53 @@ internal sealed partial class ScreenHost
         var height = Kit.Px(EditorLayout.ButtonHeight);
         var x = origin.X + inner.X - buttons;
         var y = origin.Y + MathF.Round((inner.Y - height) * 0.5f);
-        var widths = EditorLayout.WorkshopButtonWidths;
         var buttonGap = MathF.Floor(gap * fit);
         ImGui.SetCursorScreenPos(new float2(x, y));
-        if (EditorPalette.HandBack(EditorButton("##worksave"u8, "Save..."u8, new float2(MathF.Floor(Kit.Px(widths[0]) * fit), height), !d.Holding && w.Store != null)))
+        if (EditorPalette.HandBack(EditorButton("##worksave"u8, "Save..."u8, new float2(MathF.Floor(Kit.Px(widths[0]) * fit), height), idle && !d.Holding && w.Store != null)))
             w.Dialog = WorkshopDialog.Save;
         ImGui.SameLine(0, buttonGap);
-        if (EditorPalette.HandBack(EditorButton("##workload"u8, "Load..."u8, new float2(MathF.Floor(Kit.Px(widths[1]) * fit), height), !d.Holding)))
+        if (EditorPalette.HandBack(EditorButton("##workload"u8, "Load..."u8, new float2(MathF.Floor(Kit.Px(widths[1]) * fit), height), idle && !d.Holding)))
             w.Dialog = WorkshopDialog.Load;
         ImGui.SameLine(0, buttonGap);
-        if (EditorPalette.HandBack(EditorButton("##workundo"u8, "Undo"u8, new float2(MathF.Floor(Kit.Px(widths[2]) * fit), height), d.UndoDepth > 0 || d.Holding)))
+        if (EditorPalette.HandBack(EditorButton("##workundo"u8, "Undo"u8, new float2(MathF.Floor(Kit.Px(widths[2]) * fit), height), idle && (d.UndoDepth > 0 || d.Holding))))
             w.History(false);
         ImGui.SameLine(0, buttonGap);
-        if (EditorPalette.HandBack(EditorButton("##workredo"u8, "Redo"u8, new float2(MathF.Floor(Kit.Px(widths[3]) * fit), height), d.RedoDepth > 0)))
+        if (EditorPalette.HandBack(EditorButton("##workredo"u8, "Redo"u8, new float2(MathF.Floor(Kit.Px(widths[3]) * fit), height), idle && d.RedoDepth > 0)))
             w.History(true);
         ImGui.SameLine(0, buttonGap);
         if (EditorPalette.HandBack(EditorButton("##workleave"u8, "Leave"u8, new float2(MathF.Floor(Kit.Px(widths[4]) * fit), height), true)))
             w.Leave();
+        if (build)
+        {
+            var open = editor.CanBuild;
+            if (fill)
+            {
+                ImGui.SameLine(0, buttonGap);
+                if (EditorPalette.HandBack(EditorButton("##workfill"u8, "Fill tanks"u8, new float2(MathF.Floor(Kit.Px(widths[5]) * fit), height), editor.CanFillParts)))
+                    editor.FillParts(bridge!);
+            }
+
+            ImGui.SameLine(0, buttonGap);
+            var sending = editor.Stage == EditorStage.Applying;
+            var label = sending ? "Sending"u8 : w.Fresh ? "Launch"u8 : "Apply"u8;
+            if (EditorPalette.HandBack(EditorButton("##workapply"u8, label, new float2(MathF.Floor(Kit.Px(widths[6]) * fit), height), open && !d.Holding && !editor.Unchanged(d.Tree), true)))
+                ApplyPartBuild(w);
+        }
+
         EndEditorPanel();
     }
 
     private ReadOnlySpan<byte> WorkshopStatus(PartWorkshop w, out uint tone)
     {
         var d = w.Draft;
+        if (w.Bound && _app.World.Editor is { Stage: EditorStage.Applying } applying)
+        {
+            tone = Theme.Info;
+            return applying.Server is { Phase: EditorPhase.Receiving, TotalBytes: > 0 } sending
+                ? Kit.F($"Sending the design... {sending.SentBytes * 100 / sending.TotalBytes} %")
+                : w.Fresh ? "Launching: the server is checking the design..."u8 : "Applying: the server is checking the design..."u8;
+        }
+
         if (w.Feedback is { } feedback)
         {
             tone = w.FeedbackInk;
@@ -912,6 +1028,10 @@ internal sealed partial class ScreenHost
         }
 
         tone = Theme.TextDim;
+        if (w.Bound && w.Tool == WorkshopTool.Move)
+            return _app.World.Editor.Unchanged(d.Tree)
+                ? w.Fresh ? "Drag parts onto the cockpit, then Launch"u8 : "Change the ship, then Apply"u8
+                : w.Fresh ? "Launch builds the ship as it stands here"u8 : "Apply rebuilds the ship as it stands here"u8;
         return w.Tool switch
         {
             WorkshopTool.Slide => "Slide: select a part mounted on a surface"u8,

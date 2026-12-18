@@ -19,6 +19,9 @@ public static class PartDesigns
     /// </summary>
     public static int MaxBytes(PartCatalog catalog) => HeaderBytes + catalog.Limits.MaxBytes;
 
+    /// <summary>The bytes a part design with this name and this many parts is, without encoding it.</summary>
+    public static int Length(string name, int parts) => HeaderBytes - 255 + System.Text.Encoding.UTF8.GetByteCount(name) + PartBytes.Length(parts);
+
     /// <summary>
     /// The canonical bytes of a part design with this name, class, colour and tree, without building the design.
     /// Throws <see cref="InvalidDataException"/> for a name that is empty or longer than 255 UTF-8 bytes.

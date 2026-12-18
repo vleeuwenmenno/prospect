@@ -1,0 +1,112 @@
+using Prospect.Game.Client;
+using Prospect.Game.Protocol;
+using Prospect.Game.World;
+
+namespace Prospect.Client.World;
+
+// The edit of a ship built of parts. Everything between the player and the server is this editor's, as for a ship of
+// blocks: the request, the grant, the hull a new ship is awaited as, the commit, the server's answers, the notices and
+// the ship to fly afterwards. What is different is the draft: a ship of parts has none here. Its tree is edited in the
+// part workshop (PartWorkshop), which WorldView opens on the granted hull while Building is true, and which hands
+// its tree back to ApplyParts.
+internal sealed partial class ShipEditor
+{
+    /// <summary>
+    /// The tree of the hull being edited when it is built of parts, as its design has it: what the part workshop
+    /// starts from. Null for a ship of blocks, and meaningful only while an edit is open.
+    /// </summary>
+    public PartTree? Parts { get; private set; }
+
+    /// <summary>True while an edit of a ship of parts is open or on its way to the ship: the part workshop shows it.</summary>
+    public bool Building => Stage is EditorStage.Editing or EditorStage.Applying && Parts is not null;
+
+    /// <summary>True while a ship of parts' tree may be sent: the edit is open and nothing is on its way.</summary>
+    public bool CanBuild => Stage == EditorStage.Editing && Parts is not null && Source is not null && Server.Phase == EditorPhase.Open && !Server.Pending && Token != 0;
+
+    /// <summary>True when the edit is of a ship the player has just asked for from the drone, not of the one flown.</summary>
+    public bool BuildingNew => Building && Hull != _pilotHull;
+
+    private void EnterParts(SessionSnapshot snapshot, in HullView own)
+    {
+        // No block draft, no check job and nothing kept from an earlier edit: the workshop has the draft.
+        Source = snapshot.Content.Designs[own.Design];
+        Draft = null;
+        DraftKept = false;
+        _depth = 0;
+        _sourceHull = 0;
+        ClearSelection();
+        Stage = EditorStage.Editing;
+        _ownHull = own.Hull;
+        _ownRevision = own.Revision;
+        _ownDents = own.Visual.Count;
+        Notice = Refusal = EditorReason.None;
+        NoticeApplied = false;
+        Carry = EditorCarry.None;
+        FocusRequested = false;
+    }
+
+    /// <summary>
+    /// What stands against sending a tree, in the player's words, or null: the limits every ship of parts is held
+    /// to (<see cref="PartAdmission.Check"/>, the server's own rule) and the size its bytes may have. The server
+    /// checks all of it again; this only saves the player an upload that would be refused.
+    /// </summary>
+    public string? PartsProblem(PartTree tree)
+    {
+        if (Content is not { } content)
+            return "No edit is open";
+        return PartAdmission.Check(tree, out _) switch
+        {
+            PartRefusal.TooManyParts => "Too many parts for one ship",
+            PartRefusal.TooManyTanks => "Too many tanks for one ship",
+            PartRefusal.TooManyNozzles => "Too many engines and thrusters for one ship",
+            PartRefusal.Overlap => "Parts overlap",
+            _ => Source is { } source && PartDesigns.Length(source.Name, tree.Parts.Length) > content.Editor.PartDesignBytes
+                ? "The design is too large to send"
+                : null,
+        };
+    }
+
+    /// <summary>
+    /// Commits a tree for the open edit of a ship of parts, under the name, class and colour the ship has. The
+    /// tree is frozen: the workshop's draft may go on changing. False, and nothing is sent, when the edit cannot
+    /// take it now or the tree is the one the ship has. The answer arrives as any commit's does.
+    /// </summary>
+    public bool ApplyParts(PlayerInputBridge bridge, PartTree tree)
+    {
+        if (!CanBuild || Source is not { } source || PartsProblem(tree) is not null || Unchanged(tree))
+            return false;
+        if (!bridge.CommitEdit(Token, PartDesigns.Encode(source.Name, source.Class, source.Color, tree)))
+        {
+            Refuse(EditorReason.TooLarge, 0);
+            return false;
+        }
+
+        Stage = EditorStage.Applying;
+        _commitSerial = Server.Serial;
+        Refusal = EditorReason.None;
+        return true;
+    }
+
+    /// <summary>Whether a tree is, part for part, the one the edited ship has.</summary>
+    public bool Unchanged(PartTree tree) => Parts is { } parts && parts.Parts.SequenceEqual(tree.Parts);
+
+    /// <summary>
+    /// Debug, for local games: whether the server would fill the edited part ship's tanks now. The hull's tanks are
+    /// those of the design it has, never the workshop's draft: a tank that is only in the draft is filled after it
+    /// has been applied. To be removed with the block editor's Fill tank button.
+    /// </summary>
+    public bool CanFillParts => CanBuild && Server.DebugFill && Source is { Tanks.Length: > 0 };
+
+    /// <summary>Debug: asks the server to fill the edited part ship's tanks, as many as one request names.</summary>
+    public bool FillParts(PlayerInputBridge bridge)
+    {
+        if (!CanFillParts)
+            return false;
+        var tanks = Source!.Tanks;
+        Span<int> blocks = stackalloc int[Math.Min(tanks.Length, EditorRequestMessage.MaxFill)];
+        for (var i = 0; i < blocks.Length; i++)
+            blocks[i] = tanks[i].Block;
+        bridge.FillTanks(Token, blocks);
+        return true;
+    }
+}

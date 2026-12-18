@@ -48,10 +48,22 @@ internal sealed partial class ScreenHost
                 }
                 if (snapshot.OwnHull < 0 || snapshot.Galaxy is null)
                     break;
+                TrackPartBuild();
                 if (_app.World.Workshop is { Shown: true } workshop)
                 {
+                    // An edit of a ship in the world has answers to show: the dialog that asked for the ship is
+                    // followed to its end, and the notices are tracked and drawn over the workshop.
+                    if (workshop.Bound)
+                    {
+                        UpdateNewShip(snapshot);
+                        TrackNotices(snapshot, _app.World);
+                        PlanNotices(snapshot, _app.World);
+                    }
+
                     DrawWorkshop(workshop);
                     DrawTopBar(snapshot);
+                    if (workshop.Bound)
+                        DrawNotices();
                     break;
                 }
                 if (_controlsOpen)

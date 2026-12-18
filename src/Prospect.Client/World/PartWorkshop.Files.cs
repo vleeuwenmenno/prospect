@@ -100,7 +100,8 @@ internal sealed partial class PartWorkshop
         bool shown = Dialog == WorkshopDialog.Save;
         if (status == DesignSaveStatus.Saved)
         {
-            Saved = _savingTree!;
+            // Bound to an edit, what there is to lose is measured against the ship, not against a file.
+            if (!Bound) Saved = _savingTree!;
             Tell("Design saved", Theme.Good);
             if (shown) Dialog = default;
         }

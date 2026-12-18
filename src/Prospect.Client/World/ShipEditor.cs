@@ -113,7 +113,7 @@ internal enum RepairBlock : byte
 /// sent with the token of the edit that is open now. Runs on the render thread; the worker only ever sees a
 /// frozen <see cref="DraftCopy"/>, never the draft being edited.
 /// </summary>
-internal sealed class ShipEditor(JobSystem jobs)
+internal sealed partial class ShipEditor(JobSystem jobs)
 {
     /// <summary>Seconds after the last edit before the draft is checked, so a burst of clicks is checked once.</summary>
     public const float CheckDelay = 0.2f;
@@ -191,8 +191,11 @@ internal sealed class ShipEditor(JobSystem jobs)
     /// <summary>Where the edit stands.</summary>
     public EditorStage Stage { get; private set; }
 
-    /// <summary>True while the draft is shown around the ship instead of the ship itself.</summary>
-    public bool Shown => Stage is EditorStage.Editing or EditorStage.Applying;
+    /// <summary>
+    /// True while the draft is shown around the ship instead of the ship itself. Never for a ship of parts: its
+    /// edit is shown by the part workshop (<see cref="Building"/>), and nothing of this editor's own is drawn.
+    /// </summary>
+    public bool Shown => Stage is EditorStage.Editing or EditorStage.Applying && Parts is null;
 
     /// <summary>True while the draft can be looked at and its blocks selected: granted, and not on its way to the ship.</summary>
     public bool CanInspect => Stage == EditorStage.Editing && Draft is not null;
@@ -2442,6 +2445,13 @@ internal sealed class ShipEditor(JobSystem jobs)
         Hull = own.Id;
         Content = snapshot.Content;
         DraftRestarted = false;
+        Parts = snapshot.Content.Designs[own.Design].Parts;
+        if (Parts is not null)
+        {
+            EnterParts(snapshot, own);
+            return;
+        }
+
         // Damage changes the live blocks, not the blueprint that the player's draft edits.
         var reuse = Draft is not null && _sourceHull == own.Id && _sourceDesign == own.Design;
         if (!reuse)
