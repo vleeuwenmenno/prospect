@@ -661,6 +661,25 @@ Limits of a part ship in play:
 - Contact turns a part ship by the diagonal of its inertia only.
 - A capture cannot join a dedicated server. The second client is shown by a session test, not a picture.
 
+## P5 groundwork: the shell builder
+
+`PartShieldSurface` builds a shell from the turned boxes of surviving parts. No ship uses it yet.
+
+- Like `ShieldSurface`, it closes the boxes with 53 probes and cuts the grid into tetrahedra.
+  A distance bound keeps even a thin tip inside when the grid gets coarser.
+- It returns indexed `ShellVertex` data and bounds, or a refusal. The limits are 32,768 vertices and 196,608 indices.
+  A 121-part tree with four drives on each of 24 fuselages exceeds the vertex limit even at the coarsest step.
+- A worker can reuse samples outside the tiles of a lost part. It builds the triangles and normals again.
+- Contacts use solids (`HullSim.TouchSolids`). Only the client reads triangles for drawing and exhaust.
+  No mesh goes on the wire or in a save.
+
+Where to connect it in P5
+
+- Admit the intact shell in `DesignCatalogue` and on the `CatalogueMeshes` worker. Keep its shape and grid step.
+- In `ShieldVisuals`, use the damage worker and intact fallback. Size the alive cache for part owners too.
+  `Store` already groups triangles and bounds them for `ShieldExhaust`.
+- Keep the hit point from collision. For ripples against another part ship, find the patch in the local frame of each surviving solid.
+
 ## Decided: the gap
 
 - Block ships stay playable beside part ships until cargo, scanners, drone bays and mining exist as parts.
@@ -701,6 +720,16 @@ Working assumptions for stage 3 only
   The sample uses bipropellant. A tank defaults to it. A jet without fuel runs on electricity alone.
 - Gyros take idle power and supply their rated torque (kN·m) independently per axis.
   Boost covers every firing jet during a commanded push. Speed and turn ratings use the block rules and live directional limits.
+
+### Open shield choices
+
+Working assumptions to confirm for P5
+
+- Use a metre as the reference block, with the block shield margin, roundness and blend?
+- Try steps of ⅓, ½ and ⅔ m, allowing the protective offset to grow to 0.588 m at the last step?
+- Make the grid steps and work limits content, starting at 4,096 four-cell tiles and 24,576 box references per attempt?
+- Refuse intact overflow even for a tree without an emitter?
+- Keep the intact step as the finest one after damage?
 
 ### Open editor choices
 
