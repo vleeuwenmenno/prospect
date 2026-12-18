@@ -1284,10 +1284,16 @@ Other part ships' tanks (`SnapshotTanks`), after the last hull record of a snaps
   - The budget is unchanged: 1,183 bytes of header and 255 records of 252 are 65,443. No tank is in that sum.
   - 254 Skiffs round a player's ship: one snapshot of 44,417 bytes, every ship's tanks in it.
 - **The turn.** Where room is short the server keeps a turn per connection (`Connection.TankCursor`, a hull slot).
-  The snapshot that holds that slot tells from it onward; the turn moves to the first ship left out, or to the
-  next snapshot's first slot. Room left over goes to the ships before the turn.
+  The rule is `TankTurn.Plan`, a pure function.
+  - Ships are told in slot order from the turn, round the table, as many as fit one after another. The turn
+    stops at the first ship that would have fit with less told before it; the next snapshot tells it first.
+  - So no ship is told twice before every other ship that fits has been told once.
+  - A ship whose entry is larger than the snapshot's whole room is passed over and counted
+    (`ServerHost.TanksPassedOver`). Its copy flies on what was last told, full at first. Nothing waits for it.
+  - A snapshot in pieces: only the piece that holds the turn tells. Once it has told all its ships, the turn moves
+    to the next piece's first slot. Only a snapshot of every slot goes on round the end of the table.
+  - A snapshot of the hulls in contact (between remote snapshots) tells the ships it holds and leaves the turn.
   - 200 ships of 40 tanks: 100 told a snapshot, none waits more than two snapshots of remote hulls.
-  - A ship whose entry never fits the room left is not told. Its copy flies on what was last told, full at first.
 - **The client** takes an entry only for a record it kept, of a part design, with that design's tank count.
   A section it cannot read is dropped from the first bad entry on; the snapshot's hulls are kept
   (`ClientWorld.ReadTanks`). Refused in an entry: a record the snapshot does not hold, no tank or over 127, a

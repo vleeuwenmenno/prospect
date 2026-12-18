@@ -1,5 +1,6 @@
 using System.Numerics;
 using System.Reflection;
+using System.Security.Cryptography;
 using System.Text;
 using Prospect.Engine.Net;
 using Prospect.Game.Client;
@@ -157,6 +158,65 @@ public sealed class PartShipTankWireTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void ShipsOfMixedSizesAreToldInTurnAndNoBatchIsToldAgainBeforeTheRest()
+    {
+        // One snapshot of every hull with under a kilobyte left after its records: room for some fifty ships of two
+        // tanks (18 bytes an entry) and for none of 127 tanks (1,018 bytes), one ship in three. A large ship is
+        // passed over wherever it comes; the small ones are told round in turn, and a batch of them told in one
+        // snapshot is not told again in the next while the small ships after it wait.
+        using var smallFiles = new ContentCopy();
+        smallFiles.Replace("rules/exploration.json", "5000", "20000");
+        smallFiles.Write("parts/skiff.json", ManyTanks(2));
+        using var largeFiles = new ContentCopy();
+        LargeTanks(largeFiles);
+        var smallBytes = smallFiles.Load().PartShipBytes();
+
+        // The large ship's content allows its parts; the small ship is read under it and goes in last.
+        var large = DamagedPods(largeFiles.Load(), blocks: 26).WithPartShip();
+        var content = large.WithDesign(DesignBytes.Decode(smallBytes, SHA256.HashData(smallBytes), large, parts: true));
+        using var world = new TankWorld(content, ships: 100, output, damaged: 150, mixed: 3);
+        Assert.Equal(2, world.TanksOfDesign);
+        world.Run(ticks: 240);
+        var round = (66 + world.Fewest - 1) / world.Fewest;
+        output.WriteLine($"TANKS mixed sizes: {world.Remote} snapshots ({world.Short} short, largest {world.Largest} bytes), {world.Fewest} to {world.Most} ships told in one, " +
+            $"{world.Untold} ships never told ({world.PassedOver} times passed over), each ship told {world.FewestTellings} to {world.MostTellings} times, " +
+            $"longest gap {world.LongestGap} (a round is {round}), told again first {world.ToldTwiceFirst}");
+
+        Assert.True(world.Remote >= 70);
+        Assert.Equal(world.Remote, world.Full);
+        Assert.Equal(world.Remote, world.Short);
+        Assert.InRange(world.Largest, 64000, 65536);
+        Assert.Equal(34, world.Untold);
+        Assert.True(world.PassedOver > 0);
+        Assert.Equal(0, world.ToldTwiceFirst);
+        Assert.InRange(world.LongestGap, 2, round + 1);
+    }
+
+    [Fact]
+    public void APieceWithNoRoomForAnyShipsTanksHandsTheTurnOnAndTheShipsOfTheNextAreAllTold()
+    {
+        // Ships of a hundred tanks, 802 bytes an entry, between damaged block ships whose records take 702 bytes: a
+        // piece is cut where the next record does not fit, so the first piece of a round never has room for an
+        // entry. Its ships are passed over at once, and the turn goes on round the ships of the last piece: the
+        // last of them is told as often as the first.
+        using var files = new ContentCopy();
+        LargeTanks(files);
+        using var world = new TankWorld(DamagedPods(files.Load(), blocks: 90).WithPartShip(), ships: 130, output, damaged: 124);
+        Assert.Equal(1018, SnapshotTanks.EntrySize(world.TanksOfDesign));
+        world.Run(ticks: 600);
+        output.WriteLine($"TANKS no room in a piece: {world.Remote} rounds in {world.Pieces} snapshots, {world.Untold} ships never told " +
+            $"({world.PassedOver} times passed over), each ship told {world.FewestTellings} to {world.MostTellings} times, longest gap {world.LongestGap} snapshots, " +
+            $"told again first {world.ToldTwiceFirst}");
+
+        Assert.True(world.Pieces >= world.Remote * 2, $"{world.Pieces} snapshots in {world.Remote} rounds");
+        Assert.True(world.Untold > 0, "the ships in the first piece are never told");
+        Assert.True(world.PassedOver > 0);
+        Assert.Equal(0, world.ToldTwiceFirst);
+        Assert.True(world.FewestTellings * 3 >= world.MostTellings * 2, $"every ship told is told about as often as another: {world.FewestTellings} to {world.MostTellings} times");
+        Assert.InRange(world.LongestGap, 2, 12);
+    }
+
+    [Fact]
     public void ASnapshotOfAWorldWithNoOtherPartShipEndsOnItsLastRecordAsItAlwaysDid()
     {
         using var world = new TankWorld(Skiffs, ships: 0, output, blocks: 6);
@@ -222,6 +282,32 @@ public sealed class PartShipTankWireTests(ITestOutputHelper output)
         for (var n = 0; n < 120; n++)
             while (probe.Measuring()) world.Rig.Tick();
         Assert.Equal(0, probe.Bytes);
+    }
+
+    /// <summary>
+    /// Content whose example part ship has as many tanks as a snapshot's entry carries: an entry of 1,018 bytes, larger
+    /// than the records of the damaged block ships these tests set beside it.
+    /// </summary>
+    private static void LargeTanks(ContentCopy files)
+    {
+        files.Replace("rules/exploration.json", "5000", "20000");
+        files.Replace("parts/industrial.json", "\"maxParts\": 128", "\"maxParts\": 160");
+        files.Replace("parts/industrial.json", "\"maxDepth\": 32", "\"maxDepth\": 96");
+        files.Replace("parts/industrial.json", "\"maxExtentMm\": 100000", "\"maxExtentMm\": 800000");
+        files.Write("parts/skiff.json", ManyTanks(SnapshotTanks.MaxTanks));
+    }
+
+    /// <summary>
+    /// The content with a pod of <paramref name="blocks"/> blocks in place of the shipped one, which <see cref="TankWorld"/>
+    /// damages: a record of 6 bytes a block more than a bare one. The record sizes set where a snapshot is cut.
+    /// </summary>
+    private static GameContent DamagedPods(GameContent content, int blocks)
+    {
+        var boxes = new DesignBox[blocks];
+        for (var i = 0; i < boxes.Length; i++)
+            boxes[i] = new DesignBox(new GridSize(i % 35 * 2, i / 35 * 2, 0), new GridSize(2, 2, 2), content.Blocks.Get(i == 0 ? "core" : i == 1 ? "sensor" : "hull"));
+        content.Designs[content.PodDesign] = HullDesign.Of(new BoxDesign("Health snapshot fixture", 1, boxes, content.Blocks.Limits, "snapshot"), content.Rules);
+        return content;
     }
 
     /// <summary>
@@ -311,7 +397,60 @@ public sealed class PartShipTankWireTests(ITestOutputHelper output)
         /// <summary>The newest snapshot of every hull, as it was sent.</summary>
         internal byte[]? LastRemote;
 
-        internal TankWorld(GameContent content, int ships, ITestOutputHelper output, int damaged = 0, int blocks = 0, bool observe = true)
+        /// <summary>For each slot, the snapshots of the remote hulls (counted by <see cref="Pieces"/>) that told its tanks.</summary>
+        private readonly List<int>[] _history = Enumerable.Range(0, byte.MaxValue + 1).Select(_ => new List<int>()).ToArray();
+
+        /// <summary>How many times each ship's tanks were told, the fewest and the most, over the ships told at all.</summary>
+        internal int FewestTellings => Told.Min(slot => _history[slot].Count);
+
+        /// <inheritdoc cref="FewestTellings" />
+        internal int MostTellings => Told.Max(slot => _history[slot].Count);
+
+        /// <summary>The ships of parts whose tanks were told at least once.</summary>
+        internal IEnumerable<int> Told => Enumerable.Range(0, _part.Length).Where(slot => _part[slot] && _history[slot].Count > 0);
+
+        /// <summary>How often the server passed over a ship whose tanks did not fit the room its snapshot left.</summary>
+        internal long PassedOver => Rig.Server.TanksPassedOver;
+
+        /// <summary>The ships of parts never told.</summary>
+        internal int Untold => Enumerable.Range(0, _part.Length).Count(slot => _part[slot] && _history[slot].Count == 0);
+
+        /// <summary>
+        /// How often a ship was told again before another ship that is told at all had been told once since: the turn
+        /// goes round every ship before it comes back, so none. Each case is a pair of tellings of one ship with a ship
+        /// between them that none told.
+        /// </summary>
+        internal int ToldTwiceFirst
+        {
+            get
+            {
+                var told = Told.ToArray();
+                var cases = 0;
+                foreach (var slot in told)
+                {
+                    var mine = _history[slot];
+                    for (var k = 1; k < mine.Count; k++)
+                    {
+                        var (from, to) = (mine[k - 1], mine[k]);
+                        foreach (var other in told)
+                            if (other != slot && !_history[other].Any(at => at >= from && at <= to)) cases++;
+                    }
+                }
+
+                return cases;
+            }
+        }
+
+        /// <summary>The most snapshots of the remote hulls between two tellings of one ship, or before its first.</summary>
+        internal int LongestGap => Told.Max(slot =>
+        {
+            var mine = _history[slot];
+            var gap = mine[0] + 1;
+            for (var k = 1; k < mine.Count; k++) gap = Math.Max(gap, mine[k] - mine[k - 1]);
+            return gap;
+        });
+
+        internal TankWorld(GameContent content, int ships, ITestOutputHelper output, int damaged = 0, int blocks = 0, bool observe = true, int mixed = 0)
         {
             Content = content;
             _ships = ships;
@@ -328,9 +467,12 @@ public sealed class PartShipTankWireTests(ITestOutputHelper output)
             _hulls.State(0).Position = origin;
             Own = _hulls.HandleAt(0).Packed;
             var partDesign = (byte)(Content.Designs.Length - 1);
-            var design = Content.Designs[partDesign];
-            Assert.NotNull(design.Parts);
-            TanksOfDesign = design.Tanks.Length;
+            Assert.NotNull(Content.Designs[partDesign].Parts);
+            TanksOfDesign = Content.Designs[partDesign].Tanks.Length;
+
+            // With `mixed`, every `mixed`th ship is of the design before the last, another ship of parts.
+            var otherDesign = (byte)(Content.Designs.Length - 2);
+            if (mixed > 0) Assert.NotNull(Content.Designs[otherDesign].Parts);
             var pod = Content.Designs[Content.PodDesign];
 
             // Part ships and block ships take turns in the slots, so a piece of a snapshot holds some of each.
@@ -342,7 +484,9 @@ public sealed class PartShipTankWireTests(ITestOutputHelper output)
                 var isPart = partsLeft > 0 && (blocksLeft == 0 || made % (1 + ships / Math.Max(1, damaged + blocks)) != 0);
                 var cell = ++made;
                 var position = origin + new Vector3(cell % 7 - 3, cell / 7 % 7 - 3, cell / 49 + 1) * 500f;
-                var handle = _hulls.Create((uint)(100 + made), isPart ? partDesign : (byte)Content.PodDesign, isPart ? design : pod, position);
+                var number = mixed > 0 && (ships - partsLeft) % mixed == 0 ? otherDesign : partDesign;
+                var design = Content.Designs[number];
+                var handle = _hulls.Create((uint)(100 + made), isPart ? number : (byte)Content.PodDesign, isPart ? design : pod, position);
                 ref var info = ref _hulls.Info(handle.Index);
                 _part[handle.Index] = isPart;
                 if (isPart)
@@ -401,6 +545,7 @@ public sealed class PartShipTankWireTests(ITestOutputHelper output)
             _round = 0;
             Array.Fill(_told, 0);
             Array.Fill(_seen, Rig.Server.Status.Tick);
+            foreach (var list in _history) list.Clear();
             Rig.Tick(ticks);
         }
 
@@ -440,6 +585,7 @@ public sealed class PartShipTankWireTests(ITestOutputHelper output)
                     for (var t = 0; t < tanks; t++)
                         Assert.Equal(BitConverter.DoubleToInt64Bits(levels[t]), BitConverter.DoubleToInt64Bits(told[t]));
                     _told[slot] = _round + 1;
+                    if (remote) _history[slot].Add(Pieces);
                 }
 
                 Assert.Equal(0, reader.Remaining);

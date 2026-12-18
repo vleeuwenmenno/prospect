@@ -246,8 +246,8 @@ public sealed partial class ServerHost : ITickHandler, ITransportHandler, IDispo
         public int SnapshotCursor, SnapshotRemaining;
 
         /// <summary>
-        /// The hull slot whose turn it is to have its tanks told (<see cref="SnapshotTanks"/>): the first ship a
-        /// snapshot had no room for, which the next one that holds that slot starts with. Zero while all fit.
+        /// The hull slot whose turn it is to have its tanks told (<see cref="SnapshotTanks"/>, <see cref="TankTurn"/>):
+        /// the first ship a snapshot ran out of room for, which the next one that holds that slot starts with.
         /// </summary>
         public int TankCursor;
 
@@ -1820,18 +1820,11 @@ public sealed partial class ServerHost : ITickHandler, ITransportHandler, IDispo
     /// <summary>
     /// Ends a snapshot with what the tanks hold of each ship of parts among its <paramref name="count"/> records,
     /// the receiver's own left out: its tanks are in the header (<see cref="SnapshotTanks"/>). Only the room the
-    /// records left is used, so tanks never keep a hull out of a snapshot.
+    /// records left is used, so tanks never keep a hull out of a snapshot. Where that room does not hold every ship,
+    /// they are told in turn (<see cref="TankTurn"/>, <see cref="Connection.TankCursor"/>): the snapshot's slots are
+    /// <paramref name="covered"/> of them from <paramref name="first"/> on, and the next piece of the snapshot starts
+    /// at <paramref name="after"/>. Returns where the turn is after this snapshot. Takes no memory.
     /// </summary>
-    /// <remarks>
-    /// Where that is not room for every ship, a turn goes round the hull slots (<see cref="Connection.TankCursor"/>).
-    /// The snapshot whose slots, <paramref name="covered"/> of them from <paramref name="first"/> on, hold the
-    /// turn tells from that ship onward, and the turn moves to the first ship that found no room, or, when all of
-    /// them found it, to <paramref name="after"/>: the slot the next snapshot's hulls start at. Whatever room is
-    /// left then goes to the ships before the turn, and a snapshot that does not hold the turn tells of its ships
-    /// from the first: neither moves the turn, unless the snapshot holds every slot, where the turn then waits at
-    /// the first ship left out. So every ship's tanks are told in a bounded number of snapshots for as long as one
-    /// ship's fit at all. Returns where the turn is after this snapshot.
-    /// </remarks>
     private int WriteTanks(ref NetWriter writer, Connection connection, int count, int first, int covered, int after)
     {
         var room = _sendBuffer.Length - writer.Length - SnapshotTanks.CountSize;
@@ -1843,48 +1836,41 @@ public sealed partial class ServerHost : ITickHandler, ITransportHandler, IDispo
         // order of their slots from `first` on, round the end of the table.
         var own = _hulls.HandleAt(_snapshotSlots[0]).Packed == connection.Hull.Packed ? 1 : 0;
         var others = count - own;
-        var turn = (connection.TankCursor % slots - first % slots + slots) % slots;
-        var mine = turn < covered;
-        var start = 0;
-        if (mine)
-        {
-            while (start < others && (_snapshotSlots[own + start] - first % slots + slots) % slots < turn) start++;
-        }
-
-        var whole = covered >= slots;
-        var counted = writer.Length;
-        var told = 0;
-        var next = after;
-        var refused = false;
+        Span<int> sizes = stackalloc int[byte.MaxValue];
         for (var n = 0; n < others; n++)
         {
-            var at = own + (start + n) % others;
-            var slot = _snapshotSlots[at];
+            var slot = _snapshotSlots[own + n];
+            sizes[n] = 0;
             if (!_hulls.IsAliveAt(slot)) continue;
             ref readonly var info = ref _hulls.Info(slot);
             if (_content.Designs[info.Design].Parts is null) continue;
-            var levels = _hulls.BlockStates.Tanks(info.BlockState);
-            if (levels.Length is 0 or > SnapshotTanks.MaxTanks) continue;
-            if (told == byte.MaxValue || SnapshotTanks.EntrySize(levels.Length) > room)
-            {
-                // The turn waits here. A ship that found no room though it was the first to ask is passed over, or
-                // it would hold the turn for as long as room is that short. A ship before the turn that finds no
-                // room moves nothing, unless this snapshot is all there is.
-                if (!refused && (start + n < others || whole))
-                    next = told == 0 ? (slot + 1) % slots : slot;
-                refused = true;
-                continue;
-            }
-
-            if (told == 0) writer.WriteByte(0);
-            SnapshotTanks.Write(ref writer, (byte)at, levels);
-            room -= SnapshotTanks.EntrySize(levels.Length);
-            told++;
+            var tanks = _hulls.BlockStates.Tanks(info.BlockState).Length;
+            if (tanks is 0 or > SnapshotTanks.MaxTanks) continue;
+            sizes[n] = SnapshotTanks.EntrySize(tanks);
         }
 
-        if (told > 0) _sendBuffer[counted] = (byte)told;
-        return mine ? next : connection.TankCursor;
+        Span<byte> tell = stackalloc byte[byte.MaxValue];
+        var turn = TankTurn.Plan(_snapshotSlots.AsSpan(own, others), sizes[..others], room, connection.TankCursor, first, covered, slots, after, tell, out var told, out var passed);
+        TanksPassedOver += passed;
+        if (told == 0)
+            return turn;
+
+        writer.WriteByte((byte)told);
+        for (var n = 0; n < told; n++)
+        {
+            var at = own + tell[n];
+            SnapshotTanks.Write(ref writer, (byte)at, _hulls.BlockStates.Tanks(_hulls.Info(_snapshotSlots[at]).BlockState));
+        }
+
+        return turn;
     }
+
+    /// <summary>
+    /// How often a ship of parts was left out of a snapshot because its tanks' entry did not fit the room the
+    /// records left even with nothing told before it (<see cref="TankTurn"/>): a ship that is always so is never
+    /// told, and the receiver flies its copy on the tanks it was last told of, full for one never told of.
+    /// </summary>
+    internal long TanksPassedOver { get; private set; }
 
     /// <summary>
     /// Answers a hello. Without a password, or on the in-process link of the host's own client, the player is

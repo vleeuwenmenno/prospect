@@ -1797,8 +1797,11 @@ A ship built of parts is a real hull in a session and in a saved world. The plan
   for each other part ship its record's place, its tank count and the kilograms as doubles.
   - The server writes it in `ServerHost.WriteTanks`, only into the room the records left: a tank never costs a hull
     its record, and the 255-record budget has no tank in it. Never count tanks into `HullRecord.WireBound`.
-  - Where room is short a turn goes round the hull slots (`Connection.TankCursor`): the snapshot that holds the
-    slot tells from it on, the turn moves to the first ship left out, leftover room goes to the ships before it.
+  - Where room is short a turn goes round the hull slots (`Connection.TankCursor`). The rule is `TankTurn.Plan`
+    (pure; `TankTurnTests` holds it over random mixes and pieces): ships in slot order from the turn, the turn
+    stops at the first that would have fit, a ship larger than the whole room is passed over and counted
+    (`TanksPassedOver`), and in a snapshot sent in pieces only the piece that holds the turn tells. Never tell a
+    ship again before every ship that fits has been told.
   - The client reads it in `ClientWorld.ReadTanks` after every record was read: only for a record it kept, of a
     part design, with that design's tank count. A bad entry ends the section; the hulls are kept.
   - A test of a near copy empties the server's tanks part way first (`PartShipRig.Drain`), so a client that took
@@ -1812,10 +1815,11 @@ A ship built of parts is a real hull in a session and in a saved world. The plan
     while the computer is off: nothing dampens then.
 - **Not built** is listed in the rework page and README. A new role must not reach a part design by accident: the
   design lists no mount, laser, tractor, bay, rack, bin or sensor block, and `PartShipSessionTests` asks for each.
-- **Tests:** `PartShipSaveTests` (round trip to the bit, two servers side by side, eighteen refusals, a real
-  client), `PartShipComputerTests` (the bit, agreement off, on and thrown in mid-manoeuvre, a lost thruster, an
-  order, the drone, another player's ship with it off), `PartShipTankWireTests` (entries, a full world of 255
-  hulls, the turn where room is short and in a snapshot sent in pieces, a section a client cannot trust),
+- **Tests:** `PartShipSaveTests` (round trip to the bit, two servers side by side, twenty-three refusals, a ship
+  of blocks in transit without a drive, a real client), `PartShipComputerTests` (the bit, agreement off, on and
+  thrown in mid-manoeuvre, a lost thruster, an order, the drone, another player's ship with it off), `PartShipTankWireTests` (entries, a full world of 255
+  hulls, the turn where room is short, in a snapshot sent in pieces, with ships of mixed sizes and with a piece
+  that has no room, a section a client cannot trust), `TankTurnTests` (the turn's rule over random worlds),
   `PartShipTests` (design, figures, step, bytes, header, settled attitudes, a hull with no owner),
   `PartShipSessionTests` (a real server and clients ticked by hand: a long manoeuvre with no correction, a knock
   corrected, a rock, a block ship, a lost part, parts lost in mid-manoeuvre with the client ahead, the drone and back

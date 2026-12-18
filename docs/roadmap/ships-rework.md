@@ -701,8 +701,11 @@ Not in the plan's P2. It was the limit P1 left, fixed with the same protocol bum
 - After a snapshot's hull records comes a section: each other part ship in it, and its tanks as doubles (`SnapshotTanks`).
 - It takes only the room the records left. 255 records and the largest header still fit: no tank is in that sum.
 - A full world, 254 Skiffs round the player's ship, is one snapshot of 44,417 bytes with every ship's tanks in it.
-- Where room is short a turn goes round the hull slots. 200 ships of 40 tanks each: 100 told a snapshot, none waits
-  more than two. Sent in three pieces with 30 broken block ships between: none waits more than eight rounds.
+- Where room is short a turn goes round the hull slots (`TankTurn`). 200 ships of 40 tanks each: 100 told a
+  snapshot, none waits more than two. Sent in three pieces with 30 broken block ships between: none waits more than
+  eight rounds.
+- No ship is told twice before every ship that fits has been told once. A ship whose entry is larger than its
+  snapshot's whole room is passed over and counted; nothing waits for it.
 - A client's copy of another part ship now keeps to the server's with over a tonne of fuel gone: 0.000000 m apart.
 
 ### What is not there
