@@ -481,6 +481,11 @@ Agreed 2026-12-17.
 - **An order the ship cannot fly is tried.** The ship gives what its thrusters can; nothing is refused.
   The editor warns about a direction a ship cannot push or turn in.
 
+Agreed 2026-12-18.
+
+- **No gyro, no guarantee.** A ship without a gyro stops with its thrusters alone.
+  If they cannot bring it to rest, it does not come to rest. Nothing helps it.
+
 ## Decided: the gap
 
 - Block ships stay playable beside part ships until cargo, scanners, drone bays and mining exist as parts.
