@@ -101,6 +101,11 @@ internal sealed class AppOptions
 
     /// <summary>Open the command view or the map once in space; for scripted screenshots.</summary>
     public string? OpenView { get; set; }
+
+    /// <summary>Whether the run starts in the example ship built of parts: the pilot view, or it with the Ship
+    /// window or in the command view.</summary>
+    public bool PartFly => OpenView is "part-fly" or "part-fly-info" or "part-fly-command";
+
     /// <summary>Muted deterministic camera placement around a generated cloud.</summary>
     public string? GasView { get; set; }
     /// <summary>Muted run only: the gas quality to draw with, in place of the setting (which is neither read nor saved over).</summary>
@@ -586,6 +591,8 @@ internal sealed class App : IDisposable
         // preference, so it goes where the popup writes it.
         ApplyLocatorFilterOptions(options);
         if (options.VisualBenchmark is { } scenario) Content = scenario.PrepareContent(Content);
+        // One part catalogue for the workshop, the capture sheets and part ships in flight: the content's own.
+        PartShowcase.Share(Content.Parts);
         NewGameSettings = Content.SettingCatalog.Build(null, options.WorldSettingArgs, message => Logs.App.Warning(message));
         NewGameHosting = options.Hosting.Clone();
         if (options.JoinHost is null)
@@ -910,6 +917,8 @@ internal sealed class App : IDisposable
                 ScriptedRockScrapeRest = Devices.Muted && _options.OpenView == "rock-scrape" ? _options.RockScrapeRest : null,
                 ScriptedExhaustShield = Devices.Muted ? _options.OpenView switch { "exhaust-shield" => 1, "exhaust-shield-cold" => 2, _ => 0 } : 0,
                 ScriptedEscorts = Devices.Muted && !hosted ? ScriptedEscorts(_options) : 0,
+                // The first stage of ships built of parts in play: a scripted run's own ship is the example part ship.
+                PartShips = Devices.Muted && !hosted && _options.PartFly,
                 ScriptedFleetHurtSeconds = _options.HurtFleetSeconds,
                 ScriptedFillBinsSeconds = _options.FillBinsSeconds,
                 ScriptedFillBinsOther = _options.FillBinsOther,
@@ -1187,6 +1196,7 @@ internal sealed class App : IDisposable
             {
                 _scene.ReplaceShipMeshes(prepared);
                 World.ShipMeshes = prepared;
+                World.InstallPartHulls(designs!);
                 _catalogueMeshes.Accept(designs!, prepared);
             }
 
@@ -1600,7 +1610,10 @@ internal sealed class App : IDisposable
             ShowParts();
         }
 
-        if (_options.OpenView is { } view && !_viewOpened && Session is not null && _sinceSplash > 0.6f)
+        // A ship built of parts is a design the server adds when it starts, so its hull is sent only once the client
+        // has that design's models: its views wait for the hull, where the others open on the shipped ship at once.
+        var partHullAwaited = _options.PartFly && World.Own.Id == 0;
+        if (_options.OpenView is { } view && !_viewOpened && Session is not null && _sinceSplash > 0.6f && !partHullAwaited)
         {
             _viewOpened = true;
             if (_options.MapCell is { } mapCell && view != "galaxy")
@@ -1876,6 +1889,18 @@ internal sealed class App : IDisposable
                 // The world with only what is always shown: the navigation bar, the party list, the passive chat
                 // lines and any pinned social window.
             }
+            else if (view == "part-fly")
+            {
+                // The pilot view of the ship built of parts the server spawned: nothing to open, the flight keys
+                // of --thrust and the camera of --look do the rest.
+            }
+            else if (view == "part-fly-info")
+                _screens.OpenShipWindow();
+            else if (view == "part-fly-command")
+            {
+                World.SetMode(ViewMode.Command);
+                World.SelectAllOwned();
+            }
             else if (view == "galaxy")
                 _screens.OpenGalaxyOverview();
             else if (view is "map-reach" or "map-reach-tilt")
@@ -2141,6 +2166,8 @@ internal sealed class App : IDisposable
                     Console.WriteLine($"capture {_capturesTaken:D2} exhaust-rock {_options.ExhaustKind}: age {_ui.Time - exhaustCapture.Started:F3} s; firing {exhaustCapture.Hull.Thrust.Flags != 0}; plumes {World.DrawnPlumes}");
                 if (_options.RamSpeed is not null)
                     Console.WriteLine($"capture shield: strength {World.Own.ShieldHit.Strength}, age {World.Own.ShieldHitAge}, position {World.Own.Position}, patch {World.Shields.LatestPatch(World.Own.Id)}");
+                if (_options.PartFly)
+                    Console.WriteLine($"capture {_capturesTaken:D2} part ship at {_sinceSplash:F1}s: {World.DrawnParts} parts of {World.DrawnPartHulls} hulls drawn, models built {World.PartHullsBuilt}; speed {World.Own.Velocity.Length():F1} m/s, hull {World.Own.Hull:F0} of {World.Own.Stats.HullPoints:F0}, fuel {World.Own.Fuel.Amount.Bipropellant:F0} kg");
                 if (_options.Thrust is not null)
                 {
                     var thrust = World.Own.Thrust;
@@ -2256,6 +2283,9 @@ internal sealed class App : IDisposable
                 "edit-mirror" => World.Editor.HasGhost && World.Editor.Mirror == (MirrorAxes.X | MirrorAxes.Z),
                 "part-edit-full" => World.Workshop is { Shown: true, Draft.Count: 128, Draft.GhostCount: 2, Snap.Result: PartEdit.Limit } workshop
                     && workshop.Draft.HeldSymmetry == PartSymmetry.Mirror(),
+                // The flown hull is a part ship, every part of it was drawn from a built model, and it flew.
+                "part-fly" or "part-fly-info" or "part-fly-command" => World.DrawnPartHulls >= 1 && World.PartHullsBuilt && World.DrawnParts >= 2
+                    && (_options.Thrust is null || World.Own.Velocity.Length() > 1f),
                 // Launch, hold and recall all happen inside the measurement: drones were seen out and every one is home.
                 "drones" => _benchmarkSawDrones && _dronesOut == 0 && _dronesHome,
                 // The scan was asked for, ordered once the drones held their places, and its result came back for the rock.
@@ -2271,6 +2301,8 @@ internal sealed class App : IDisposable
                 Console.WriteLine($"  Mining laser         beam seen {_benchmarkSawBeam}, {_laserEditsSeen} edits, chunk seen {_benchmarkSawChunk}");
             if (_options.OpenView == "ore")
                 Console.WriteLine($"  Ore collection       chunk in a beam {_benchmarkSawChunkPull}, bins hold {ShipSheet.OreHeld(World.Own.Ore.Span):F0} kg");
+            if (_options.PartFly)
+                Console.WriteLine($"  Part ship            {World.DrawnParts} parts of {World.DrawnPartHulls} hulls drawn, models built {World.PartHullsBuilt}, {World.Own.Velocity.Length():F1} m/s, {World.DrawnPlumes} plumes");
             if (_options.OpenView == "rock-scrape")
                 Console.WriteLine($"  Rock scrape          {World.RockEditsKnown} edits, patch built {World.RockPatchWork.Built} times (last {World.RockPatchWork.Milliseconds:F1} ms, {World.RockPatchWork.Vertices} vertices)");
             Console.WriteLine($"  Sky                  {World.SkyWork.Bakes} bakes (last {World.SkyWork.BakeMilliseconds:F0} ms, {World.SkyWork.BakeWorkMilliseconds:F0} ms of work on workers; longest {World.SkyCost.LongestBake:F0} ms, most work {World.SkyCost.MostWork:F0} ms), {World.SkyWork.StarSets} star sets (last {World.SkyWork.StarMilliseconds:F1} ms), {World.SkyShown.Stars} stars drawn");

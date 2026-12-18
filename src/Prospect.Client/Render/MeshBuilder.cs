@@ -84,6 +84,52 @@ internal static class MeshBuilder
     }
 
     /// <summary>
+    /// The catalogue entry of a part ship: no geometry, as its parts are drawn each as its own model
+    /// (<see cref="ShipPartRenderer"/>), and its nozzles for the plumes, one a nozzle of its engines and thrusters in
+    /// the order flight fires them. A nozzle's exit and width are the ones the part's model is built with
+    /// (<see cref="PropulsionModels.BuildShipPart"/>); a plume leaves along the hull axis nearest the nozzle's own.
+    /// </summary>
+    public static MeshData PartHull(HullDesign design, PropulsionLook? look = null, ShipPartLook? parts = null)
+    {
+        look ??= PropulsionLook.Shared;
+        parts ??= ShipPartLook.Current;
+        var tree = design.Parts ?? throw new ArgumentException("Not a part ship.", nameof(design));
+        var mesh = new MeshData { BoundingRadius = design.Flight.Radius };
+        var engine = look.Plumes.ContainsKey(parts.EnginePlume) ? look.PlumeIndex(parts.EnginePlume) : -1;
+        var thruster = look.Plumes.ContainsKey(parts.ThrusterPlume) ? look.PlumeIndex(parts.ThrusterPlume) : -1;
+        var nozzles = new ThrustNozzle[design.PartNozzles.Length];
+        for (var i = 0; i < nozzles.Length; i++)
+        {
+            var nozzle = design.PartNozzles[i];
+            ref readonly var part = ref tree.Resolved[nozzle.Part];
+            var facing = BlockFacing.Back;
+            var best = float.NegativeInfinity;
+            for (var f = 0; f < 6; f++)
+            {
+                var along = Vector3.Dot(Facings.Vector((BlockFacing)f), nozzle.Out);
+                if (along > best) (best, facing) = (along, (BlockFacing)f);
+            }
+
+            float radius;
+            var main = part.Definition.Role == "engine";
+            if (main)
+                radius = 0.5f * nozzle.ClassWidth * parts.BellExit;
+            else
+            {
+                // A thruster block's nozzles are shares of its own box; the one along the block's axis is the wide one.
+                var own = tree.Poses[nozzle.Part].Z;
+                var axial = Math.Abs(own.X * nozzle.Out.X + own.Y * nozzle.Out.Y + own.Z * nozzle.Out.Z) > 0.9;
+                radius = part.Box(0).Max.X / 1000f * parts.ThrusterNozzle * (axial ? parts.ThrusterAxialNozzle : 1f);
+            }
+
+            nozzles[i] = new ThrustNozzle(nozzle.Part, nozzle.Fuel, facing, nozzle.Exit, radius, radius, main ? engine : thruster, i);
+        }
+
+        mesh.Nozzles = nozzles;
+        return mesh;
+    }
+
+    /// <summary>
     /// The mesh of the work drone's design: its own model (<see cref="PropulsionModels.BuildWorkDrone"/>) in place of
     /// the blocks, with the design's thrusters listed as nozzles on the model's pods. Without a work drone look it is
     /// the block hull, as for any design.

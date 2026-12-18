@@ -153,6 +153,18 @@ internal sealed class ShipPartLook
     /// <summary>See <see cref="ThrusterBody"/>.</summary>
     public float ThrusterNozzle { get; set; } = 0.2f;
 
+    /// <summary>
+    /// The plumes a part ship's nozzles fire, by name in <c>propulsion.json</c>'s <c>plumes</c>: a main engine's bell
+    /// and a thruster block's nozzles.
+    /// </summary>
+    public string EnginePlume { get; set; } = "engine";
+
+    /// <summary>See <see cref="EnginePlume"/>.</summary>
+    public string ThrusterPlume { get; set; } = "hot";
+
+    /// <summary>A thruster block's nozzle that fires along the block's own axis is this many times as wide as those on its sides.</summary>
+    public float ThrusterAxialNozzle { get; set; } = 1.6f;
+
     /// <summary>The thickness of a service bay's walls.</summary>
     public float BayWall { get; set; } = 0.07f;
 
@@ -233,6 +245,8 @@ internal sealed class ShipPartLook
         if (!(Within(ThrusterBody, 0.3f, 0.8f) && Within(ThrusterNozzle, 0.05f, 0.4f) && ThrusterBody + 2f * ThrusterNozzle <= 1.4f
             && Within(BayWall, 0.02f, 0.2f)))
             throw new InvalidDataException("ship_parts.json: a thruster or bay figure is out of range.");
+        if (string.IsNullOrWhiteSpace(EnginePlume) || string.IsNullOrWhiteSpace(ThrusterPlume) || !Within(ThrusterAxialNozzle, 1f, 3f))
+            throw new InvalidDataException("ship_parts.json: enginePlume and thrusterPlume name plumes of propulsion.json, and thrusterAxialNozzle is 1 to 3.");
         if (ReactorFins is < 6 or > 12 || BatteryCells is < 2 or > 4 || WheelSpokes is < 3 or > 8
             || ShieldPetals is < 6 or > 12 || DriveCoils is < 2 or > 4)
             throw new InvalidDataException("ship_parts.json: a module detail count is out of range.");

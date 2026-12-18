@@ -103,6 +103,13 @@ internal sealed class CatalogueMeshes(JobSystem jobs)
                         continue;
                     }
 
+                    // A part ship has no mesh of its own and no shield yet: its entry is its nozzles.
+                    if (designs[i].Parts is not null)
+                    {
+                        meshes[i] = MeshBuilder.PartHull(designs[i]);
+                        continue;
+                    }
+
                     // Every design reaches a catalogue admitted, its intact shield shell with it; one that somehow did
                     // not is admitted here, on the worker, so a hull of it is never drawn without a shield to fall back to.
                     if (designs[i].IntactShell.IsEmpty)

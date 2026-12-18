@@ -53,8 +53,20 @@ internal sealed partial class PartShowcase
         Radius = 0.5f * (high - low).Length();
     }
 
-    /// <summary>The shipped industrial catalogue (<c>content/parts/industrial.json</c>).</summary>
-    public static PartCatalog LoadCatalog() => PartCatalog.Load(File.ReadAllText(AppPaths.Content("parts", "industrial.json")));
+    private static PartCatalog? _shared;
+
+    /// <summary>
+    /// Names the catalogue the game's content was loaded with as the one every part view draws from. A part ship in
+    /// a session is read under that very catalogue, and the part renderer keeps one cache a catalogue, so the
+    /// workshop, the capture sheets and hulls in flight must all hand it the same one.
+    /// </summary>
+    public static void Share(PartCatalog catalog) => Volatile.Write(ref _shared, catalog);
+
+    /// <summary>
+    /// The industrial catalogue (<c>content/parts/industrial.json</c>): the loaded content's own once
+    /// <see cref="Share"/> has named it, else read from the file.
+    /// </summary>
+    public static PartCatalog LoadCatalog() => Volatile.Read(ref _shared) ?? PartCatalog.Load(File.ReadAllText(AppPaths.Content("parts", "industrial.json")));
 
     /// <summary>
     /// Every part of the catalogue that has a model, procedural parts at <paramref name="steps"/> steps (within their

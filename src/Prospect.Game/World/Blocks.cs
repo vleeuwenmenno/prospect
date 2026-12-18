@@ -526,9 +526,10 @@ public sealed class BlockCatalog
 
 /// <summary>
 /// One nozzle of a part ship in the hull's frame: the part it is on, where its exit is in metres, the way its gas
-/// leaves as a unit vector (the hull is pushed the other way) and what it burns.
+/// leaves as a unit vector (the hull is pushed the other way), what it burns, and the width in metres of its part's
+/// size class, which a model's proportions are shares of.
 /// </summary>
-public readonly record struct HullNozzle(int Part, Vector3 Exit, Vector3 Out, FuelKind Fuel);
+public readonly record struct HullNozzle(int Part, Vector3 Exit, Vector3 Out, FuelKind Fuel, float ClassWidth);
 
 /// <summary>The figures on a hull's data sheet. All of them follow from its blocks.</summary>
 public struct HullStats
@@ -839,7 +840,8 @@ public sealed class HullDesign
             for (var i = 0; i < _nozzles.Length; i++)
             {
                 ref readonly var jet = ref drives.Jets[i];
-                _nozzles[i] = new HullNozzle(jet.Owner, jet.Position.RelativeTo(default), new Vector3((float)-jet.Push.X, (float)-jet.Push.Y, (float)-jet.Push.Z), jet.Fuel);
+                _nozzles[i] = new HullNozzle(jet.Owner, jet.Position.RelativeTo(default), new Vector3((float)-jet.Push.X, (float)-jet.Push.Y, (float)-jet.Push.Z), jet.Fuel,
+                    parts.Catalog.Sizes[parts.Resolved[jet.Owner].Definition.Size].WidthMm / 1000f);
             }
 
             _tanks = [.. drives.Tanks];
