@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "parts": [
+    {"type": "cockpit", "size": "S"},
+    {"type": "sensorMast", "size": "S", "parent": 0, "join": {"on": "top", "using": "base"}},
+    {"type": "fuselage", "size": "S", "steps": 2, "parent": 0, "join": {"on": "tail", "using": "nose"}},
+    {"type": "gasScanner", "size": "S", "parent": 2, "join": {"on": "portFore", "using": "base"}},
+    {"type": "asteroidScanner", "size": "S", "parent": 2, "join": {"on": "starboardFore", "using": "base"}},
+    {"type": "asteroidLocator", "size": "S", "parent": 2, "join": {"on": "portAft", "using": "base"}},
+    {"type": "advancedLocator", "size": "S", "parent": 2, "join": {"on": "starboardAft", "using": "base"}},
+    {"type": "oreHopper", "size": "S", "parent": 2, "join": {"on": "tail", "using": "nose"}},
+    {"type": "serviceBay", "size": "S", "parent": 7, "join": {"on": "tail", "using": "nose"}},
+    {"type": "battery", "size": "S", "parent": 8, "join": {"on": "S1"}},
+    {"type": "miningLaser", "size": "S", "parent": 8, "join": {"on": "port", "using": "base"}},
+    {"type": "miningLaser", "size": "S", "parent": 8, "join": {"on": "starboard", "using": "base"}},
+    {"type": "adapter", "size": "S", "parent": 8, "join": {"on": "tail", "using": "nose"}},
+    {"type": "serviceBay", "size": "M", "parent": 12, "join": {"on": "tail", "using": "nose"}},
+    {"type": "reactor", "size": "M", "parent": 13, "join": {"on": "M1"}},
+    {"type": "tractorBeam", "size": "M", "parent": 13, "join": {"on": "port", "using": "base"}},
+    {"type": "tractorBeam", "size": "M", "parent": 13, "join": {"on": "starboard", "using": "base"}},
+    {"type": "oreBin", "size": "M", "steps": 2, "parent": 13, "join": {"on": "tail", "using": "nose"}},
+    {"type": "cargoRack", "size": "M", "steps": 3, "parent": 17, "join": {"on": "tail", "using": "nose"}},
+    {"type": "droneBay", "size": "M", "parent": 18, "join": {"on": "tail", "using": "nose"}},
+    {"type": "tank", "size": "M", "steps": 2, "parent": 19, "join": {"on": "tail", "using": "nose"}},
+    {"type": "truss", "size": "M", "steps": 2, "parent": 20, "join": {"on": "tail", "using": "nose"}},
+    {"type": "engine", "size": "S", "parent": 21, "join": {"on": "tailPort", "using": "nose"}},
+    {"type": "engine", "size": "S", "parent": 21, "join": {"on": "tailStarboard", "using": "nose"}}
+  ]
+}

@@ -1,0 +1,228 @@
+{
+  "parts": [
+    {
+      "id": "cargoRack",
+      "role": "cargoRack",
+      "variant": "industrial",
+      "size": "S",
+      "nodes": [{"id": "nose", "kind": "stack", "size": "S", "at": {}, "angles": {"y": 180}}, {"id": "tail", "kind": "stack", "size": "S", "at": {"end": true}}],
+      "boxes": [{"min": {"x": -1000, "y": -1000, "z": 0}, "max": {"x": 1000, "y": 1000, "end": true}, "massShare": 10000}],
+      "figures": {"mass": {"fixed": 0.5, "perStep": 2.25}},
+      "materials": {"iron": 7000, "nickel": 2000, "titanium": 1000},
+      "length": {"stepMm": 1000, "minSteps": 2, "maxSteps": 6}
+    },
+    {
+      "id": "oreBin",
+      "role": "oreBin",
+      "variant": "industrial",
+      "size": "S",
+      "nodes": [{"id": "nose", "kind": "stack", "size": "S", "at": {}, "angles": {"y": 180}}, {"id": "tail", "kind": "stack", "size": "S", "at": {"end": true}}],
+      "boxes": [{"min": {"x": -1000, "y": -1000, "z": 0}, "max": {"x": 1000, "y": 1000, "end": true}, "massShare": 10000}],
+      "figures": {"mass": {"fixed": 0.5, "perStep": 4}},
+      "materials": {"iron": 7000, "nickel": 2000, "titanium": 1000},
+      "length": {"stepMm": 1000, "minSteps": 2, "maxSteps": 6}
+    },
+    {
+      "id": "oreHopper",
+      "role": "oreHopper",
+      "variant": "industrial",
+      "size": "S",
+      "nodes": [{"id": "nose", "kind": "stack", "size": "S", "at": {}, "angles": {"y": 180}}, {"id": "tail", "kind": "stack", "size": "S", "at": {"z": 2000}}],
+      "boxes": [{"min": {"x": -1000, "y": -1000, "z": 0}, "max": {"x": 1000, "y": 1000, "z": 2000}, "massShare": 10000}],
+      "figures": {"mass": {"fixed": 6}},
+      "materials": {"iron": 7000, "nickel": 2000, "titanium": 1000}
+    },
+    {
+      "id": "droneBay",
+      "role": "droneBay",
+      "variant": "industrial",
+      "size": "S",
+      "nodes": [{"id": "nose", "kind": "stack", "size": "S", "at": {}, "angles": {"y": 180}}, {"id": "tail", "kind": "stack", "size": "S", "at": {"z": 2000}}],
+      "boxes": [{"min": {"x": -1000, "y": -1000, "z": 0}, "max": {"x": 1000, "y": 1000, "z": 2000}, "massShare": 10000}],
+      "figures": {"mass": {"fixed": 5}},
+      "materials": {"iron": 7000, "nickel": 2000, "titanium": 1000}
+    },
+    {
+      "id": "tractorBeam",
+      "role": "tractorBeam",
+      "variant": "industrial",
+      "size": "S",
+      "nodes": [{"id": "base", "kind": "stack", "size": "S", "at": {}, "angles": {"y": 180}, "onSurface": true}],
+      "boxes": [{"min": {"x": -380, "y": -380, "z": 0}, "max": {"x": 380, "y": 380, "z": 700}, "massShare": 10000}],
+      "figures": {"mass": {"fixed": 0.15}},
+      "materials": {"iron": 4000, "copper": 3000, "nickel": 1500, "titanium": 1000, "silver": 500}
+    },
+    {
+      "id": "miningLaser",
+      "role": "miningLaser",
+      "variant": "industrial",
+      "size": "S",
+      "nodes": [{"id": "base", "kind": "stack", "size": "S", "at": {}, "angles": {"y": 180}, "onSurface": true}],
+      "boxes": [{"min": {"x": -380, "y": -380, "z": 0}, "max": {"x": 380, "y": 380, "z": 775}, "massShare": 10000}],
+      "figures": {"mass": {"fixed": 0.2}},
+      "materials": {"iron": 4000, "copper": 3000, "nickel": 1500, "titanium": 1000, "silver": 500}
+    },
+    {
+      "id": "gasScanner",
+      "role": "gasScanner",
+      "variant": "industrial",
+      "size": "S",
+      "nodes": [{"id": "base", "kind": "stack", "size": "S", "at": {}, "angles": {"y": 180}, "onSurface": true}],
+      "boxes": [{"min": {"x": -380, "y": -380, "z": 0}, "max": {"x": 380, "y": 380, "z": 430}, "massShare": 10000}],
+      "figures": {"mass": {"fixed": 0.4}},
+      "materials": {"iron": 4000, "copper": 3000, "nickel": 1500, "titanium": 1000, "silver": 500}
+    },
+    {
+      "id": "asteroidScanner",
+      "role": "asteroidScanner",
+      "variant": "industrial",
+      "size": "S",
+      "nodes": [{"id": "base", "kind": "stack", "size": "S", "at": {}, "angles": {"y": 180}, "onSurface": true}],
+      "boxes": [{"min": {"x": -380, "y": -380, "z": 0}, "max": {"x": 380, "y": 380, "z": 500}, "massShare": 10000}],
+      "figures": {"mass": {"fixed": 0.5}},
+      "materials": {"iron": 4000, "copper": 3000, "nickel": 1500, "titanium": 1000, "silver": 500}
+    },
+    {
+      "id": "asteroidLocator",
+      "role": "asteroidLocator",
+      "variant": "industrial",
+      "size": "S",
+      "nodes": [{"id": "base", "kind": "stack", "size": "S", "at": {}, "angles": {"y": 180}, "onSurface": true}],
+      "boxes": [{"min": {"x": -380, "y": -380, "z": 0}, "max": {"x": 380, "y": 380, "z": 570}, "massShare": 10000}],
+      "figures": {"mass": {"fixed": 0.6}},
+      "materials": {"iron": 4000, "copper": 3000, "nickel": 1500, "titanium": 1000, "silver": 500}
+    },
+    {
+      "id": "advancedLocator",
+      "role": "advancedLocator",
+      "variant": "industrial",
+      "size": "S",
+      "nodes": [{"id": "base", "kind": "stack", "size": "S", "at": {}, "angles": {"y": 180}, "onSurface": true}],
+      "boxes": [{"min": {"x": -380, "y": -380, "z": 0}, "max": {"x": 380, "y": 380, "z": 660}, "massShare": 10000}],
+      "figures": {"mass": {"fixed": 1.1}},
+      "materials": {"iron": 4000, "copper": 3000, "nickel": 1500, "titanium": 1000, "silver": 500}
+    },
+    {
+      "id": "sensorMast",
+      "role": "sensorMast",
+      "variant": "industrial",
+      "size": "S",
+      "nodes": [{"id": "base", "kind": "stack", "size": "S", "at": {}, "angles": {"y": 180}, "onSurface": true}],
+      "boxes": [{"min": {"x": -380, "y": -380, "z": 0}, "max": {"x": 380, "y": 380, "z": 1350}, "massShare": 10000}],
+      "figures": {"mass": {"fixed": 2}},
+      "materials": {"iron": 4000, "copper": 3000, "nickel": 1500, "titanium": 1000, "silver": 500}
+    },
+    {
+      "id": "cargoRack",
+      "role": "cargoRack",
+      "variant": "industrial",
+      "size": "M",
+      "nodes": [{"id": "nose", "kind": "stack", "size": "M", "at": {}, "angles": {"y": 180}}, {"id": "tail", "kind": "stack", "size": "M", "at": {"end": true}}],
+      "boxes": [{"min": {"x": -2000, "y": -2000, "z": 0}, "max": {"x": 2000, "y": 2000, "end": true}, "massShare": 10000}],
+      "figures": {"mass": {"fixed": 2.0, "perStep": 9.0}},
+      "materials": {"iron": 7000, "nickel": 2000, "titanium": 1000},
+      "length": {"stepMm": 1000, "minSteps": 2, "maxSteps": 6}
+    },
+    {
+      "id": "oreBin",
+      "role": "oreBin",
+      "variant": "industrial",
+      "size": "M",
+      "nodes": [{"id": "nose", "kind": "stack", "size": "M", "at": {}, "angles": {"y": 180}}, {"id": "tail", "kind": "stack", "size": "M", "at": {"end": true}}],
+      "boxes": [{"min": {"x": -2000, "y": -2000, "z": 0}, "max": {"x": 2000, "y": 2000, "end": true}, "massShare": 10000}],
+      "figures": {"mass": {"fixed": 2.0, "perStep": 16}},
+      "materials": {"iron": 7000, "nickel": 2000, "titanium": 1000},
+      "length": {"stepMm": 1000, "minSteps": 2, "maxSteps": 6}
+    },
+    {
+      "id": "oreHopper",
+      "role": "oreHopper",
+      "variant": "industrial",
+      "size": "M",
+      "nodes": [{"id": "nose", "kind": "stack", "size": "M", "at": {}, "angles": {"y": 180}}, {"id": "tail", "kind": "stack", "size": "M", "at": {"z": 4000}}],
+      "boxes": [{"min": {"x": -2000, "y": -2000, "z": 0}, "max": {"x": 2000, "y": 2000, "z": 4000}, "massShare": 10000}],
+      "figures": {"mass": {"fixed": 24}},
+      "materials": {"iron": 7000, "nickel": 2000, "titanium": 1000}
+    },
+    {
+      "id": "droneBay",
+      "role": "droneBay",
+      "variant": "industrial",
+      "size": "M",
+      "nodes": [{"id": "nose", "kind": "stack", "size": "M", "at": {}, "angles": {"y": 180}}, {"id": "tail", "kind": "stack", "size": "M", "at": {"z": 4000}}],
+      "boxes": [{"min": {"x": -2000, "y": -2000, "z": 0}, "max": {"x": 2000, "y": 2000, "z": 4000}, "massShare": 10000}],
+      "figures": {"mass": {"fixed": 20}},
+      "materials": {"iron": 7000, "nickel": 2000, "titanium": 1000}
+    },
+    {
+      "id": "tractorBeam",
+      "role": "tractorBeam",
+      "variant": "industrial",
+      "size": "M",
+      "nodes": [{"id": "base", "kind": "stack", "size": "M", "at": {}, "angles": {"y": 180}, "onSurface": true}],
+      "boxes": [{"min": {"x": -760, "y": -760, "z": 0}, "max": {"x": 760, "y": 760, "z": 1400}, "massShare": 10000}],
+      "figures": {"mass": {"fixed": 0.6}},
+      "materials": {"iron": 4000, "copper": 3000, "nickel": 1500, "titanium": 1000, "silver": 500}
+    },
+    {
+      "id": "miningLaser",
+      "role": "miningLaser",
+      "variant": "industrial",
+      "size": "M",
+      "nodes": [{"id": "base", "kind": "stack", "size": "M", "at": {}, "angles": {"y": 180}, "onSurface": true}],
+      "boxes": [{"min": {"x": -760, "y": -760, "z": 0}, "max": {"x": 760, "y": 760, "z": 1550}, "massShare": 10000}],
+      "figures": {"mass": {"fixed": 0.8}},
+      "materials": {"iron": 4000, "copper": 3000, "nickel": 1500, "titanium": 1000, "silver": 500}
+    },
+    {
+      "id": "gasScanner",
+      "role": "gasScanner",
+      "variant": "industrial",
+      "size": "M",
+      "nodes": [{"id": "base", "kind": "stack", "size": "M", "at": {}, "angles": {"y": 180}, "onSurface": true}],
+      "boxes": [{"min": {"x": -760, "y": -760, "z": 0}, "max": {"x": 760, "y": 760, "z": 860}, "massShare": 10000}],
+      "figures": {"mass": {"fixed": 1.6}},
+      "materials": {"iron": 4000, "copper": 3000, "nickel": 1500, "titanium": 1000, "silver": 500}
+    },
+    {
+      "id": "asteroidScanner",
+      "role": "asteroidScanner",
+      "variant": "industrial",
+      "size": "M",
+      "nodes": [{"id": "base", "kind": "stack", "size": "M", "at": {}, "angles": {"y": 180}, "onSurface": true}],
+      "boxes": [{"min": {"x": -760, "y": -760, "z": 0}, "max": {"x": 760, "y": 760, "z": 1000}, "massShare": 10000}],
+      "figures": {"mass": {"fixed": 2.0}},
+      "materials": {"iron": 4000, "copper": 3000, "nickel": 1500, "titanium": 1000, "silver": 500}
+    },
+    {
+      "id": "asteroidLocator",
+      "role": "asteroidLocator",
+      "variant": "industrial",
+      "size": "M",
+      "nodes": [{"id": "base", "kind": "stack", "size": "M", "at": {}, "angles": {"y": 180}, "onSurface": true}],
+      "boxes": [{"min": {"x": -760, "y": -760, "z": 0}, "max": {"x": 760, "y": 760, "z": 1140}, "massShare": 10000}],
+      "figures": {"mass": {"fixed": 2.4}},
+      "materials": {"iron": 4000, "copper": 3000, "nickel": 1500, "titanium": 1000, "silver": 500}
+    },
+    {
+      "id": "advancedLocator",
+      "role": "advancedLocator",
+      "variant": "industrial",
+      "size": "M",
+      "nodes": [{"id": "base", "kind": "stack", "size": "M", "at": {}, "angles": {"y": 180}, "onSurface": true}],
+      "boxes": [{"min": {"x": -760, "y": -760, "z": 0}, "max": {"x": 760, "y": 760, "z": 1320}, "massShare": 10000}],
+      "figures": {"mass": {"fixed": 4.4}},
+      "materials": {"iron": 4000, "copper": 3000, "nickel": 1500, "titanium": 1000, "silver": 500}
+    },
+    {
+      "id": "sensorMast",
+      "role": "sensorMast",
+      "variant": "industrial",
+      "size": "M",
+      "nodes": [{"id": "base", "kind": "stack", "size": "M", "at": {}, "angles": {"y": 180}, "onSurface": true}],
+      "boxes": [{"min": {"x": -760, "y": -760, "z": 0}, "max": {"x": 760, "y": 760, "z": 2700}, "massShare": 10000}],
+      "figures": {"mass": {"fixed": 8}},
+      "materials": {"iron": 4000, "copper": 3000, "nickel": 1500, "titanium": 1000, "silver": 500}
+    }
+  ]
+}

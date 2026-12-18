@@ -14,15 +14,15 @@ namespace Prospect.Tests;
 /// </summary>
 public sealed class ShipPartModelTests
 {
-    private static readonly PartCatalog Catalog = PartShowcase.LoadCatalog();
+    private static readonly PartCatalog Catalog = PartShowcase.LoadCaptureCatalog();
     private static readonly ShipPartLook Look = ShipPartLook.Load(AppPaths.Content("visuals", "ship_parts.json"));
 
     private static Vector3 P(MeshVertex v) => new(v.Position.X, v.Position.Y, v.Position.Z);
 
     // Every part of the catalogue as the sheet resolves it (procedural ones at the given steps), with its model.
-    private static List<(ResolvedPart Part, List<MeshVertex> Vertices, List<uint> Indices)> Built(int steps = 3)
+    private static List<(ResolvedPart Part, List<MeshVertex> Vertices, List<uint> Indices)> Built(int steps = 3, string? size = null, string? role = null)
     {
-        var sheet = PartShowcase.Sheet(Catalog, Look, null, steps);
+        var sheet = PartShowcase.Sheet(Catalog, Look, size, steps, role);
         var built = new List<(ResolvedPart, List<MeshVertex>, List<uint>)>();
         foreach (var item in sheet.Items)
         {
@@ -45,9 +45,118 @@ public sealed class ShipPartModelTests
 
     private static string Name(in ResolvedPart part) => $"{part.Definition.Id} {part.Definition.Size}";
 
+    [Fact]
+    public void ShowcasePartsStayOutOfSessionsAndTheWorkshop()
+    {
+        var content = GameContent.Load();
+        using var copy = new ContentCopy();
+        foreach (var file in new[] { "parts/industrial_round2.json", "parts/hauler.json", "visuals/ship_parts.json" })
+            copy.Write(file, "invalid");
+        var without = copy.Load();
+        Assert.Equal(content.Identity, without.Identity);
+        Assert.Equal(content.SaveIdentity, without.SaveIdentity);
+        static (string Id, string Size)[] Keys(PartCatalog catalog) => catalog.Parts.ToArray().Select(p => (p.Id, p.Size)).ToArray();
+        var shared = Keys(content.Parts);
+        Assert.Equal(shared, Keys(without.Parts));
+        var workshop = new PartWorkshop();
+        Assert.Equal(shared, Keys(workshop.Catalog));
+        var extra = Keys(Catalog).Except(shared).ToArray();
+        Assert.Equal(22, extra.Length);
+        Assert.Equal(0, Catalog.HullPerTonne);
+        var bytes = File.ReadAllBytes(AppPaths.Content("parts", "hauler.json"));
+        Assert.False(PartBytes.TryJson(content.Parts, bytes, out _, out _));
+        Assert.True(PartBytes.TryJson(Catalog, bytes, out var tree, out var error), error);
+        foreach (var role in extra.Select(key => key.Id).Distinct())
+        {
+            Assert.Contains((role, "S"), extra);
+            Assert.Contains((role, "M"), extra);
+            Assert.False(workshop.Look.Cards.ContainsKey(role));
+            Assert.DoesNotContain(content.Parts.Parts.ToArray(), p => p.Role == role);
+            Assert.Contains(tree!.Resolved.ToArray(), p => p.Definition.Role == role);
+        }
+    }
+
+    [Fact]
+    public void EveryHaulerJointPassesTheWorkshopOverlapCheck()
+    {
+        var bytes = File.ReadAllBytes(AppPaths.Content("parts", "hauler.json"));
+        Assert.True(PartBytes.TryJson(Catalog, bytes, out var tree, out var error), error);
+        // Prefixes of a canonical tree keep the same parent indices.
+        for (int i = 1; i < tree!.Parts.Length; i++)
+        {
+            Assert.True(PartRules.TryCreate(Catalog, tree.Parts[..i], out var prefix, out error), error);
+            var draft = new PartDraft(prefix!);
+            var item = tree.Parts[i];
+            Assert.Equal(PartEdit.Done, draft.Hold(item.Type, item.Size, item.Steps));
+            Assert.Equal(PartEdit.Done, draft.Check(item.Parent, item.Join).Result);
+        }
+    }
+
+    // Use the bounding box of every triangle so that even a panel whose corners are
+    // outside the opening cannot bridge it. The path extends beyond the lip.
+    private static void Clear(ShipPartDraw item, Vector3 low, Vector3 high)
+    {
+        var vertices = Triangles(item);
+        for (int i = 0; i < vertices.Length; i += 3)
+        {
+            var a = P(vertices[i]);
+            var b = P(vertices[i + 1]);
+            var c = P(vertices[i + 2]);
+            var min = Vector3.Min(a, Vector3.Min(b, c));
+            var max = Vector3.Max(a, Vector3.Max(b, c));
+            bool outside = false;
+            for (int axis = 0; axis < 3; axis++)
+                outside |= min[axis] >= high[axis] - 1e-5f || max[axis] <= low[axis] + 1e-5f;
+            Assert.True(outside, $"{Name(item.Part)} triangle {i / 3} reaches into the opening at {a}");
+        }
+    }
+
+    [Theory]
+    [InlineData("S", 3)]
+    [InlineData("M", 6)]
+    public void TheEntirePackedGridCanPassThroughTheRack(string size, int across)
+    {
+        var cargo = Look.Instruments.Cargo;
+        for (int steps = 2; steps <= 6; steps++)
+        {
+            var rack = Assert.Single(PartShowcase.Sheet(Catalog, Look, size, steps, "cargoRack").Items);
+            var grid = new GridSize(across, across, 2 * steps - 1);
+            var units = CargoPacking.Capacity(cargo, grid, cargo.UnitSize);
+            Assert.Equal(across * across * (2 * steps - 1), units);
+            var largest = CargoPacking.Largest(cargo, grid, cargo.UnitSize);
+            Assert.Equal(size == "S" ? "M" : steps == 2 ? "XL" : "XXL", cargo.Sizes[largest].Name);
+            Assert.True(CargoPacking.TryPack(cargo, grid, cargo.UnitSize, [largest], new byte[units], new CargoPlacement[1]));
+            var half = across * cargo.UnitSize / 2;
+            var end = (rack.Part.LengthMm / 1000f - grid.Z * cargo.UnitSize) / 2;
+            Clear(rack, new(-half, -half, end), new(half, float.PositiveInfinity, steps - end));
+        }
+    }
+
+    [Theory]
+    [InlineData("S")]
+    [InlineData("M")]
+    public void TheIntakeAndLaunchPathAreClear(string size)
+    {
+        var content = GameContent.Load();
+        var hopper = Assert.Single(PartShowcase.Sheet(Catalog, Look, size, roleFilter: "oreHopper").Items);
+        var bay = Assert.Single(PartShowcase.Sheet(Catalog, Look, size, roleFilter: "droneBay").Items);
+        var h = Half(bay.Part);
+        var throat = content.Mining.ChunkIntakeMetres * h / 2;
+        Clear(hopper, new(-throat, -throat, h - throat), new(throat, float.PositiveInfinity, h + throat));
+        var drone = MeshBuilder.WorkDrone(content.Designs[content.WorkDroneDesign], Look.Instruments);
+        var half = .55f * h;
+        foreach (var v in drone.Vertices)
+        {
+            var p = Vector3.Abs(P(v));
+            Assert.True(p.X < half && p.Y < half && p.Z < half);
+        }
+        Clear(bay, new(-half, -.48f * h, h - half), new(half, float.PositiveInfinity, h + half));
+    }
+
     [Theory]
     [InlineData("prospector.json", 12)]
     [InlineData("modules.json", 16)]
+    [InlineData("hauler.json", 24)]
     public void TheShippedCatalogueAndExampleShipLoad(string file, int count)
     {
         Assert.Contains(Catalog.Parts.ToArray(), p => p.Role == "cockpit");
@@ -90,7 +199,6 @@ public sealed class ShipPartModelTests
             ];
             Assert.True(PartRules.TryCreate(Catalog, parts, out var tree, out var error), error);
             var ship = PartShowcase.Ship(Catalog, Look, tree!, role);
-            var bayVertices = Triangles(ship.Items[1]);
             var bay = ship.Items[1];
             var module = ship.Items[2];
             var intoBay = Quaternion.Conjugate(bay.Rotation);
@@ -110,30 +218,18 @@ public sealed class ShipPartModelTests
                 for (int axis = 0; axis < 3; axis++)
                     Assert.InRange(p[axis], low[axis] - Epsilon, high[axis] + Epsilon);
             }
-            // Even the bounding box of each bay triangle must stay out of that space.
-            for (int i = 0; i < bayVertices.Length; i += 3)
-            {
-                var a = P(bayVertices[i]);
-                var b = P(bayVertices[i + 1]);
-                var c = P(bayVertices[i + 2]);
-                var min = Vector3.Min(a, Vector3.Min(b, c));
-                var max = Vector3.Max(a, Vector3.Max(b, c));
-                bool outside = false;
-                for (int axis = 0; axis < 3; axis++)
-                    outside |= min[axis] >= high[axis] - Epsilon || max[axis] <= low[axis] + Epsilon;
-                Assert.True(outside, $"{baySize} bay triangle {i / 3} reaches into {slot} at {a}");
-            }
+            Clear(bay, low, high);
         }
     }
 
     [Fact]
-    public void BareModulesStandOnTheirBasesAndFitTheirBoxesWithoutAMargin()
+    public void SurfacePartsStandOnTheirBasesAndFitTheirBoxesWithoutAMargin()
     {
         var built = Built();
         var bayIndices = built.Where(p => p.Part.Definition.Role == "serviceBay").Max(p => p.Indices.Count);
         foreach (var (part, vertices, indices) in built)
         {
-            if (part.Definition.Module is null) continue;
+            if (!part.Definition.Nodes.Any(n => n.OnSurface) || part.Definition.Role == "thruster") continue;
             Assert.True(indices.Count <= bayIndices, $"{Name(part)} exceeds the largest service bay triangle count");
             var box = part.Box(0);
             Assert.Equal(0f, vertices.Min(v => v.Position.Z));
@@ -252,7 +348,7 @@ public sealed class ShipPartModelTests
             var first = Math.Max(length.MinSteps, 2);
             for (var steps = first; steps < first + 3 && steps <= length.MaxSteps; steps++)
             {
-                var part = Built(steps).First(b => b.Part.Definition == definition);
+                var part = Built(steps, definition.Size, definition.Role).Single();
                 Assert.Equal(steps * length.StepMm, part.Part.LengthMm);
                 var far = part.Vertices.Max(v => v.Position.Z);
                 var near = part.Vertices.Min(v => v.Position.Z);
@@ -277,7 +373,7 @@ public sealed class ShipPartModelTests
             File.WriteAllText(path, text);
             ShipPartLook.Load(path);
             // A chamfer that eats the outline, a colour past one, a bell wider than its box, an oversized cooling slot and a broken file.
-            foreach (var (from, to) in new[] { ("\"chamfer\": 0.3", "\"chamfer\": 0.8"), ("\"accent\": [0.80", "\"accent\": [1.80"), ("\"bellExit\": 0.86", "\"bellExit\": 0.99"), ("\"coolingSlot\": 0.28", "\"coolingSlot\": 1.2"), ("\"driveCoils\": 3", "\"driveCoils\": 0"), ("{", "[") })
+            foreach (var (from, to) in new[] { ("\"chamfer\": 0.3", "\"chamfer\": 0.8"), ("\"accent\": [0.80", "\"accent\": [1.80"), ("\"bellExit\": 0.86", "\"bellExit\": 0.99"), ("\"coolingSlot\": 0.28", "\"coolingSlot\": 1.2"), ("\"driveCoils\": 3", "\"driveCoils\": 0"), ("\"rackRollers\": 4", "\"rackRollers\": 0"), ("{", "[") })
             {
                 Assert.Contains(from, text);
                 File.WriteAllText(path, ReplaceFirst(text, from, to));

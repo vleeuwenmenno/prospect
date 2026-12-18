@@ -157,7 +157,7 @@ The workshop draws the industrial set, classes S and M, as code-built models.
 - **Where.** Catalogue `content/parts/industrial.json`, example ship `content/parts/prospector.json`,
   look `content/visuals/ship_parts.json` (`ShipPartLook`). Builders: `PropulsionModels.ShipParts.cs`, shared
   pieces `PropulsionModels.ShipKit.cs`.
-- **Client only.** The catalogue is not in the content identity, nor simulated, sent or saved.
+- **Shared since P1.** The catalogue is in the network identity. The models and look stay on the client.
 - **Pure.** A model is a function of the resolved part (class, length, nodes, boxes) and the look. Built on workers.
 - **Bounds.** Structure stays inside the hidden boxes; details reach past them by at most `detailMargin` of half
   the class width.
@@ -185,6 +185,14 @@ Modules in [the example ship](../../content/parts/modules.json), built by `Propu
 - The second M bay holds two S modules side by side, a spoked reaction wheel and a battery with bus bars.
 - All five come in S and M. The same cradle exposes its coolant lines and radiator outside a bay.
 - The capture catalogue allows both mounts for comparison. Mass and ore shares are sample values.
+
+Round two is capture only. `PartShowcase` adds `industrial_round2.json` to a private copy for sheets and [the hauler](../../content/parts/hauler.json).
+The workshop and server keep the P1 catalogue.
+
+- The rack and sealed bin grow in metre steps. The rack, hopper and drone hatch open upward.
+- Both turrets use the block models on industrial feet, frozen straight out from the skin.
+- The gas dome, asteroid dish, two locator variants and sensor mast mount on surfaces.
+- Mass and ore shares are examples. Cargo, mining, drones and scanning still need P6–P9.
 
 Left out: models above M and the rules for which modules need a bay to run.
 
