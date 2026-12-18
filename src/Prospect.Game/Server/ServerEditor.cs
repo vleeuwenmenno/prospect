@@ -288,16 +288,19 @@ public sealed partial class ServerHost
             return;
         }
 
-        // A ship of parts has a limit of its own, which bounds its parts before a buffer is taken.
+        // A design the catalogue holds is named by its hash and takes no buffer and no decode, whatever its size: it
+        // is found first. Only what is to be sent is held to a size.
         var current = _hulls.Info(connection.EditHull.Index).Design;
+        var known = _catalogue.Find(hash, request.Total);
+
+        // A ship of parts has a limit of its own, which bounds its parts before a buffer is taken.
         var most = _content.Designs[current].Parts is null ? _content.BlockTransfers.MaxBytes : _content.Editor.PartDesignBytes;
-        if (request.Total < 1 || request.Total > most)
+        if (known < 0 && (request.Total < 1 || request.Total > most))
         {
             ReplyEdit(connection, EditorReason.TooLarge);
             return;
         }
 
-        var known = _catalogue.Find(hash, request.Total);
         if (known == current)
         {
             // The same design again is no edit; the hull keeps what it has. A repair is asked for by name.
@@ -378,7 +381,19 @@ public sealed partial class ServerHost
         }
 
         reader.ReadBytes(count).CopyTo(upload.Buffer.AsSpan(offset));
+        var before = upload.Received;
         upload.Received += count;
+
+        // Once a part design's name length is in, the announced size is held to the largest design of that name the
+        // catalogue admits: a short name leaves no room for records past the catalogue's part limit.
+        if (before <= PartDesigns.NameLengthAt && upload.Received > PartDesigns.NameLengthAt && PartDesigns.Claims(upload.Buffer.AsSpan(0, upload.Received))
+            && _content.Designs[_hulls.Info(connection.EditHull.Index).Design].Parts is not null
+            && upload.Total > PartDesigns.MaxBytes(_content.Parts, upload.Buffer[PartDesigns.NameLengthAt]))
+        {
+            FailUpload(connection, EditorReason.TooLarge);
+            return;
+        }
+
         if (upload.Received < upload.Total)
             return;
 

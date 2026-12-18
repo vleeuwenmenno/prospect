@@ -28,11 +28,13 @@ public sealed class EditorRules
     public string NewPartShipSize { get; init; } = "S";
 
     /// <summary>
-    /// The most bytes a player's design of parts may be, name and all. No more than a design may be at all
-    /// (<c>net/blocks.json</c>, <c>maxBytes</c>), and no less than the lone part a new ship starts as. It bounds the
-    /// parts with it, at 24 bytes each, before a buffer is taken or a byte is read.
+    /// The most bytes a player's design of parts may be, name and all. No more than the largest design the part
+    /// catalogue admits (<see cref="PartDesigns.MaxBytes(PartCatalog)"/>, 3,357 for the shipped one) nor than a design
+    /// may be at all (<c>net/blocks.json</c>, <c>maxBytes</c>), and no less than the lone part a new ship starts as
+    /// with the longest name. The announced size is held to it before an upload is taken; once the name's length
+    /// is in, to <see cref="PartDesigns.MaxBytes(PartCatalog, int)"/>, so no more records arrive than may be read.
     /// </summary>
-    public int PartDesignBytes { get; init; } = 4373;
+    public int PartDesignBytes { get; init; } = 3357;
 
     /// <summary>Designs the server holds at once while they are received and checked, over all players.</summary>
     public int Uploads { get; init; }

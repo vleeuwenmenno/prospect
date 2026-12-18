@@ -764,8 +764,9 @@ way in asks it: an editor upload, a saved world's catalogue, a downloaded catalo
 
 The bytes are the attacker's. Nothing is decoded on the tick.
 
-- **Before a buffer is taken:** the announced size is held to `partDesignBytes` (4,373: a 255-byte name and 128
-  parts). So at most 128 parts, 256 hidden boxes and 65,280 pair tests reach the worker, whatever the bytes say.
+- **Before a buffer is taken:** the announced size is held to `partDesignBytes` (3,357: a 255-byte name and 128
+  parts). Once the name's length is in, to the largest design of that name. So at most 128 records arrive, and at
+  most 128 parts, 256 hidden boxes and 65,280 pair tests reach the worker, whatever the bytes say.
 - **Before a decode:** the first four bytes must claim the kind the edited hull is. Else `WrongKind`.
 - **On the worker:** hash, canonical bytes, the tree's rules (a tree, known ids and sizes, lengths, angles, a
   command part at the root), then the admission rule, then finite figures.

@@ -1317,16 +1317,20 @@ A player builds a ship of parts through the ship editor's own messages. No messa
 - **Limits** (`content/net/editor.json`, `EditorRules`):
   - `newPartShipRoot` (`cockpit`) and `newPartShipSize` (`S`): the lone command part a new ship starts as.
     Loading refuses a part the catalogue lacks or one that is no command part.
-  - `partDesignBytes` (4,373): the most bytes a part design upload may announce. It is the header with a 255-byte
-    name and `maxParts` (128) records of 24 bytes. Loading refuses a figure that cannot hold that.
+  - `partDesignBytes` (3,357): the most bytes a part design upload may announce. At most the largest design the
+    part catalogue admits (`PartDesigns.MaxBytes`: 277 bytes of header with a 255-byte name, an 8-byte count and
+    `maxParts` (128) records of 24 bytes), at least the lone part with that name (309). Loading refuses any other.
   - Every other limit is the block editor's: `uploads`, `uploadSeconds`, `commitSeconds`, `readySeconds`,
     `peerWaitSeconds`, `maxOwnedShips`, `quietSeconds`.
 - **A new ship.** The drone's pilot only, by the checks of "New ships from a drone": name, ship limit, clear spot,
   catalogue room. The server makes the lone command part through `CreateHull` with the pod's class and colour and
   grants its edit. Its tanks, when it has any, are empty.
 - **Begin.** A part hull is edited as any hull is, when it has every part. With one lost: `PartDamaged`.
-- **Commit.** Announced size over `partDesignBytes`: `TooLarge`, before a buffer is taken. A hash already in the
-  catalogue: that design, if it is of parts, decoded no more. Otherwise the chunks, as for blocks.
+- **Commit.** A hash already in the catalogue: that design, if it is of parts, decoded no more, whatever its size.
+  Otherwise an announced size over `partDesignBytes` is `TooLarge`, before a buffer is taken, and the chunks follow
+  as for blocks. Once the name's length is in (the fifth byte), the size is held to the largest design of that name
+  the catalogue admits (`PartDesigns.MaxBytes(catalog, name)`): a short name leaves no room for a 129th record,
+  and the upload ends `TooLarge` there.
 - **Checked** in this order. Each refusal leaves the edit open.
   1. On the tick, when the last chunk is in: the first int32 must be -1. Else `WrongKind`. Nothing is decoded.
   2. On a worker: hash, canonical bytes, name, class and colour of the edited hull.
@@ -1334,7 +1338,7 @@ A player builds a ship of parts through the ship editor's own messages. No messa
      lengths and angles in range, at most `maxParts` parts and `maxBoxes` hidden boxes.
   4. Admission (`PartAdmission.Check`): 910 parts, 127 tanks, 128 nozzles, no parts inside each other.
   5. Finite figures. A design need not fly.
-- **Bounded work.** 4,373 bytes are at most 128 parts and 256 hidden boxes, so at most 65,280 box pairs.
+- **Bounded work.** An upload is at most 128 parts and 256 hidden boxes, so at most 65,280 box pairs.
   Measured: 5 to 9 ms for the shipped limits all at once, on a worker, one check per held design.
 - **Applied** as a block edit is: the owner's client ready (`DesignReady`), other clients after `peerWaitSeconds`.
   A client is sent hulls of the design only once it has it.

@@ -312,11 +312,14 @@ public sealed class GameContent
         var editor = EditorRules.Load(Path.Combine(directory, "net", "editor.json"), transfers);
 
         // The part a new ship of parts starts as must be a ship on its own, and small enough to be sent under the
-        // editor's own limit with the longest name a ship may have: found here, not when the first player asks.
+        // editor's own limit with the longest name a ship may have: found here, not when the first player asks. The
+        // limit is never more than the largest design the catalogue admits, so it bounds the parts an upload carries.
         if (!PartDesigns.TryLone(parts, editor.NewPartShipRoot, editor.NewPartShipSize, out var lone, out var loneError))
             throw new InvalidDataException($"net/editor.json: newPartShipRoot is no ship on its own: {loneError}");
-        if (PartDesigns.MaxBytes(parts) - parts.Limits.MaxBytes + PartBytes.Length(lone!.Parts.Length) > editor.PartDesignBytes)
+        if (PartDesigns.Length(new string('x', 255), lone!.Parts.Length) > editor.PartDesignBytes)
             throw new InvalidDataException("net/editor.json: partDesignBytes is less than a new ship of parts takes.");
+        if (editor.PartDesignBytes > PartDesigns.MaxBytes(parts))
+            throw new InvalidDataException($"net/editor.json: partDesignBytes is more than the largest design the part catalogue admits ({PartDesigns.MaxBytes(parts)}).");
 
         foreach (var design in designs)
             if ((long)BlockSet.WordCount(design.BlockCount) * sizeof(ulong) > transfers.MaxBytes)

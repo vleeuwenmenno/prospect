@@ -10,17 +10,32 @@ namespace Prospect.Game.World;
 /// </summary>
 public static class PartDesigns
 {
-    /// <summary>The bytes before a part design's records: the encoding, a name with its length, class, colour and the records' length.</summary>
-    private const int HeaderBytes = 4 + 1 + 255 + 1 + 12 + 4;
+    /// <summary>The bytes before a part design's records with no name: the encoding, the name's length, class, colour and the records' length.</summary>
+    private const int Unnamed = 4 + 1 + 1 + 12 + 4;
+
+    /// <summary>The longest name a design has, in UTF-8 bytes.</summary>
+    private const int LongestName = 255;
 
     /// <summary>
-    /// The most bytes a part design can be under a catalogue: the longest name and as many records as the
-    /// catalogue's own limit allows. A server's editor rules may allow less, never more.
+    /// The most bytes a part design the catalogue admits can be: the longest name and as many records as the
+    /// catalogue's part limit (<c>maxParts</c>) and record bytes (<c>maxBytes</c>) both allow. 3,357 for the shipped
+    /// catalogue: 277 bytes of header and 128 records of 24 bytes after an 8-byte count. A server's editor rules may
+    /// allow less (<see cref="EditorRules.PartDesignBytes"/>), never more.
     /// </summary>
-    public static int MaxBytes(PartCatalog catalog) => HeaderBytes + catalog.Limits.MaxBytes;
+    public static int MaxBytes(PartCatalog catalog) => MaxBytes(catalog, LongestName);
+
+    /// <summary>
+    /// The most bytes a part design the catalogue admits can be with a name of this many UTF-8 bytes: what an upload
+    /// is held to once its name's length is known, so it carries no record the catalogue would refuse.
+    /// </summary>
+    public static int MaxBytes(PartCatalog catalog, int nameBytes) =>
+        Unnamed + nameBytes + Math.Min(catalog.Limits.MaxBytes, PartBytes.Length(catalog.Limits.MaxParts));
+
+    /// <summary>Where a part design's bytes say how long its name is: the byte after the encoding.</summary>
+    public const int NameLengthAt = 4;
 
     /// <summary>The bytes a part design with this name and this many parts is, without encoding it.</summary>
-    public static int Length(string name, int parts) => HeaderBytes - 255 + System.Text.Encoding.UTF8.GetByteCount(name) + PartBytes.Length(parts);
+    public static int Length(string name, int parts) => Unnamed + System.Text.Encoding.UTF8.GetByteCount(name) + PartBytes.Length(parts);
 
     /// <summary>
     /// The canonical bytes of a part design with this name, class, colour and tree, without building the design.

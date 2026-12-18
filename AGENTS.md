@@ -1862,12 +1862,15 @@ built by players (protocol 83)". What the player sees and every figure: the rewo
 - **Bytes.** `PartDesigns` (`World/PartDesigns.cs`): `Encode`, `Claims` (the first int32 says the kind, read before
   any decode), `Length`, `MaxBytes`, `TryLone` (the lone command part a new ship starts as).
 - **Limits** are `EditorRules` and `content/net/editor.json`: `newPartShipRoot`, `newPartShipSize`,
-  `partDesignBytes`. The last must hold a 255-byte name and the catalogue's `maxParts` records, or loading refuses.
+  `partDesignBytes`. The last lies between the lone part and the largest design the catalogue admits, both with a
+  255-byte name (`PartDesigns.MaxBytes`: 3,357 shipped), or loading refuses.
   Change all three places with `docs/hosting.md`.
 - **Server** (`ServerEditor.cs`, `ServerNewShip.cs`). `EditorRequestKind.NewPartShip` (8) makes the lone command
   part through `CreateHull`, by the block path's checks (`CheckNewShip`). `BeginEdit` opens a part hull that has
   every part, else `PartDamaged` (30); `RepairEdit` and `AddContainer` on one answer `PartShip`, damaged or not.
-  - `CommitEdit` holds the announced size to `partDesignBytes` for a part hull before it takes a buffer.
+  - `CommitEdit` finds a hash the catalogue has first, then holds the announced size to `partDesignBytes` for a
+    part hull before it takes a buffer. `ReceiveEditorData` holds it to `PartDesigns.MaxBytes(catalog, name)` once
+    the name's length byte is in.
   - `ReceiveEditorData` asks `PartDesigns.Claims` against the hull's kind before the worker decodes: `WrongKind`.
   - Kinds are asked again at `SameKind` (a commit by hash decodes nothing), `ReplaceHull`, `ReplacePartHull` and
     `CreateNewShip`. A new way for a client to name a design must ask too.

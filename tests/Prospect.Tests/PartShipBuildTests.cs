@@ -486,7 +486,7 @@ internal sealed class PartYard : IDisposable
     /// <paramref name="world"/> gives the saved world the server opens, from the yard's content: a new one, or one
     /// an earlier yard closed. <paramref name="escorts"/> gives each player that many block ships beside the part ship.
     /// </summary>
-    internal PartYard(int clients = 1, int quiet = 1, int commit = 0, int peerWait = 0, int ready = 5, int partBytes = 4373,
+    internal PartYard(int clients = 1, int quiet = 1, int commit = 0, int peerWait = 0, int ready = 5, int partBytes = 3357,
         int escorts = 0, Action<ContentCopy>? edit = null, Func<GameContent, MemoryWorld>? world = null)
     {
         _files.Write("net/editor.json", $$"""{ "quietSeconds": {{quiet}}, "uploads": 2, "uploadSeconds": 5, "readySeconds": {{ready}}, "peerWaitSeconds": {{peerWait}}, "commitSeconds": {{commit}}, "partDesignBytes": {{partBytes}} }""");

@@ -71,7 +71,8 @@ public sealed class PartShipUploadTests(ITestOutputHelper output)
         var good = Of(small);
         var cases = new (string Name, byte[] Bytes, EditorReason Reason)[]
         {
-            ("more parts than the catalogue allows", Of(many), EditorReason.Invalid),
+            // Its name's length leaves room for no more than the catalogue's 128 records: refused once that byte is in.
+            ("more parts than the catalogue allows", Of(many), EditorReason.TooLarge),
             ("more nozzles than a hull has plumes for", Of(HostileParts.Canonical(catalog, [.. nozzles])), EditorReason.Invalid),
             ("two parts inside each other", Of([.. small, Part("thruster", "S", 1, "portFore", "base", u: 1)]), EditorReason.Invalid),
             ("no command part", Of(Part("fuselage", "S", steps: 2)), EditorReason.Invalid),
@@ -93,7 +94,7 @@ public sealed class PartShipUploadTests(ITestOutputHelper output)
             ("noise after the encoding", [0xFF, 0xFF, 0xFF, 0xFF, .. RandomNumberGenerator.GetBytes(900)], EditorReason.Invalid),
             ("four bytes", [0xFF, 0xFF, 0xFF, 0xFF], EditorReason.Invalid),
             ("a ship under another name", HostileParts.Design(catalog, small, "Impostor"), EditorReason.WrongKind),
-            ("a ship of blocks", Renamed(DesignBytes.Encode(yard.Content.Pod)), EditorReason.WrongKind),
+            ("a ship of blocks", Renamed(DesignBytes.Encode(yard.Content.Designs[yard.Content.DroneDesign])), EditorReason.WrongKind),
             ("three bytes", [1, 2, 3], EditorReason.WrongKind),
         };
         foreach (var (name, bytes, reason) in cases)
@@ -111,6 +112,18 @@ public sealed class PartShipUploadTests(ITestOutputHelper output)
         var skewed = yard.Raw(0, good, chunk: 40, skew: true);
         Assert.Equal((EditorPhase.Open, EditorReason.UploadFailed), (skewed.Phase, skewed.Reason));
         Refused("chunks out of step");
+
+        // Records past the catalogue's part limit under a short name: the size alone fits the editor's limit,
+        // which holds the longest name, and the name's length refuses it at the first chunk.
+        var records = new byte[yard.Content.Editor.PartDesignBytes - 23];
+        BinaryPrimitives.WriteUInt16LittleEndian(records, 1);
+        BinaryPrimitives.WriteUInt16LittleEndian(records.AsSpan(2), (ushort)((records.Length - 8) / 24));
+        var shortName = HostileParts.Wrap("K", records);
+        Assert.Equal(yard.Content.Editor.PartDesignBytes, shortName.Length);
+        Assert.True((records.Length - 8) / 24 > catalog.Limits.MaxParts);
+        var named = yard.Raw(0, shortName);
+        Assert.Equal((EditorPhase.Open, EditorReason.TooLarge), (named.Phase, named.Reason));
+        Refused("records past the part limit under a one-byte name");
 
         // Sizes: refused at the announcement, before a buffer is taken or a byte is read.
         foreach (var total in new[] { yard.Content.Editor.PartDesignBytes + 1, yard.Content.BlockTransfers.MaxBytes, int.MaxValue, 0 })
@@ -150,6 +163,53 @@ public sealed class PartShipUploadTests(ITestOutputHelper output)
         }
     }
 
+    [Fact]
+    public void EditorRulesNoShipOfPartsCanBeBuiltOrBoundedUnderAreRefusedAtLoad()
+    {
+        // The lone part is a cockpit of 309 bytes under a 255-byte name; the largest design the shipped catalogue
+        // admits is 3,357 bytes: 277 of header and 128 records of 24 after a count of 8.
+        var catalog = PartShipRig.Shipped.Parts;
+        Assert.Equal(3357, PartDesigns.MaxBytes(catalog));
+        Assert.Equal(3357, PartShipRig.Shipped.Editor.PartDesignBytes);
+        Assert.Equal(22 + 1 + 3080, PartDesigns.MaxBytes(catalog, 1));
+
+        var refused = new (string Name, string Key, string Value)[]
+        {
+            ("a root the catalogue lacks", "newPartShipRoot", "\"warpCore\""),
+            ("a root that is no command part", "newPartShipRoot", "\"fuselage\""),
+            ("no root", "newPartShipRoot", "\" \""),
+            ("a size the root is not made in", "newPartShipSize", "\"XL\""),
+            ("no size", "newPartShipSize", "\"\""),
+            ("fewer bytes than the lone part takes", "partDesignBytes", "308"),
+            ("no bytes", "partDesignBytes", "0"),
+            ("more bytes than the largest design the catalogue admits", "partDesignBytes", "3358"),
+            ("more bytes than a design may be", "partDesignBytes", "40000"),
+        };
+        foreach (var (name, key, value) in refused)
+        {
+            using var files = new ContentCopy();
+            files.Write("net/editor.json", Rules(files, key, value));
+            var error = Assert.Throws<InvalidDataException>(files.Load);
+            output.WriteLine($"{name}: {error.Message}");
+            Assert.Contains("editor", error.Message);
+        }
+
+        // At either end of the range the rules load.
+        foreach (var bytes in new[] { 309, 3357 })
+        {
+            using var files = new ContentCopy();
+            files.Write("net/editor.json", Rules(files, "partDesignBytes", bytes.ToString()));
+            Assert.Equal(bytes, files.Load().Editor.PartDesignBytes);
+        }
+
+        static string Rules(ContentCopy files, string key, string value)
+        {
+            var rules = System.Text.Json.Nodes.JsonNode.Parse(files.Read("net/editor.json"))!.AsObject();
+            rules[key] = System.Text.Json.Nodes.JsonNode.Parse(value);
+            return rules.ToJsonString();
+        }
+    }
+
     /// <summary>A block design's bytes under a name of the same length the catalogue does not have.</summary>
     private static byte[] Renamed(byte[] bytes)
     {
@@ -173,7 +233,10 @@ public sealed class PartShipUploadTests(ITestOutputHelper output)
         Assert.Equal((pod.Name, pod.Class, pod.Color), (skiff.Name, skiff.Class, skiff.Color));
         var designs = yard.Designs;
         var parts = PartYard.Bytes(yard.Tree(Small()), pod);
-        var blocks = Renamed(DesignBytes.Encode(pod));
+        // Block bytes sent whole are held to the part ship's size limit first, which the pod's are over: the
+        // drone's go, refused for their kind before a decode, under any name.
+        var blocks = Renamed(DesignBytes.Encode(yard.Content.Designs[yard.Content.DroneDesign]));
+        Assert.True(DesignBytes.Encode(pod).Length > yard.Content.Editor.PartDesignBytes && blocks.Length <= yard.Content.Editor.PartDesignBytes);
 
         // The part ship, edited: the pod's bytes named by their hash, and block bytes sent whole.
         Assert.Equal(EditorPhase.Open, yard.Open(0).Phase);
