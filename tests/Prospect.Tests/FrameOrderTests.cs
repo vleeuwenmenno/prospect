@@ -364,6 +364,59 @@ public sealed class FrameOrderTests : IDisposable
     }
 
     [Fact]
+    public void WorkshopSlideClickSelectsSurfacePartAndDragsHandle()
+    {
+        var w = _world.OpenWorkshop();
+        Tap(GlfwKey.Number2);
+        Assert.Equal(WorkshopTool.Slide, w.Tool);
+        Assert.Equal(-1, w.Selected);
+        Assert.Equal(0, w.Handles);
+
+        // Find the starboard surface-mounted thruster and project its joint onto the screen.
+        int thruster = Array.FindIndex(w.Draft.Tree.Parts.ToArray(), p => p.Type == "thruster" && p.Join.On == "starboard");
+        Assert.True(thruster > 0);
+        Frame();
+        float2 Project(Vector3 local)
+        {
+            Assert.True(_world.Project(_world.OwnDrawnPosition + new Double3(local.X, local.Y, local.Z), out var pt));
+            return pt;
+        }
+
+        var thrusterAt = Project(w.Draft.Tree.Poses[thruster].Origin.RelativeTo(default));
+        Frame(() => Move(thrusterAt));
+        Assert.Equal(thruster, w.Hover);
+        // Clicking directly with Slide selects the part and computes both U/V handles on the same frame.
+        Frame(() => Click());
+        Assert.Equal(thruster, w.Selected);
+        Assert.Equal(0b11, w.Handles);
+
+        // Grab and drag the U handle to move the thruster along the surface pad.
+        var startU = w.Draft.Tree.Parts[thruster].Join.U;
+        var tip = w.Lines[1];
+        var dir = Vector2.Normalize(tip - w.Hub);
+        Frame(() => Move(new(tip.X, tip.Y)));
+        Assert.Equal(0, w.Hot);
+        Frame(() => Button(GlfwMouseButton.Left, true));
+        Assert.True(w.Dragging);
+        Frame(() => Move(new(tip.X + dir.X * 18f, tip.Y + dir.Y * 18f)));
+        Frame(() => Button(GlfwMouseButton.Left, false));
+        Assert.False(w.Dragging);
+        Assert.NotEqual(startU, w.Draft.Tree.Parts[thruster].Join.U);
+        Assert.Equal(1, w.Draft.UndoDepth);
+
+        // Clicking a stack-attached part selects it and clears the slide handles.
+        int tank = Array.FindIndex(w.Draft.Tree.Parts.ToArray(), p => p.Type == "tank");
+        Assert.True(tank > 0);
+        var tankBox = w.Draft.Tree.Resolved[tank].Box(0);
+        var tankCentre = w.Draft.Tree.Poses[tank].Point(new((tankBox.Min.X + tankBox.Max.X) * .0005, (tankBox.Min.Y + tankBox.Max.Y) * .0005, (tankBox.Min.Z + tankBox.Max.Z) * .0005)).RelativeTo(default);
+        Frame(() => Move(Project(tankCentre)));
+        Assert.Equal(tank, w.Hover);
+        Frame(() => Click());
+        Assert.Equal(tank, w.Selected);
+        Assert.Equal(0, w.Handles);
+    }
+
+    [Fact]
     public void WorkshopSearchOwnsTypingButTheFirstClickOutsideCounts()
     {
         var w = _world.OpenWorkshop();
@@ -9223,6 +9276,26 @@ public sealed class FrameOrderTests : IDisposable
             var details = layout.Details.Width - Px(EditorLayout.Pad) * 2;
             var chip = MathF.Floor((details - Px(Theme.Space1) * 2) / 3f);
             Assert.InRange(Kit.Measure(shipped.SansMedium, Theme.FontSmall, "+X"u8).X, 1f, chip - Px(4));
+
+            // The part workshop shares the same layout: its bottom bar buttons and palette labels fit too.
+            Assert.True(EditorLayout.WorkshopButtonsWidth(scale) <= layout.Bar.Width - Px(EditorLayout.Pad) * 2);
+            ReadOnlySpan<string> workBar = ["Save...", "Load...", "Undo", "Redo", "Leave"];
+            for (var i = 0; i < workBar.Length; i++)
+            {
+                var label = Kit.Measure(shipped.SansMedium, Theme.FontSmall, Encoding.UTF8.GetBytes(workBar[i])).X;
+                Assert.InRange(label, 1f, Px(EditorLayout.WorkshopButtonWidths[i]) - Px(4));
+            }
+
+            if (width / scale >= 800f)
+            {
+                var workGap = Px(Theme.Space1);
+                var triple = MathF.Floor((inner - workGap * 2) / 3f);
+                var pair = MathF.Floor((inner - workGap) / 2f);
+                foreach (var tool in new[] { "1 Move", "2 Slide", "3 Rotate" })
+                    Assert.InRange(Kit.Measure(shipped.SansMedium, Theme.FontSmall, Encoding.UTF8.GetBytes(tool)).X, 1f, triple - Px(4));
+                foreach (var ctl in new[] { "4 Length", "5 Select", "R Mirror", "R Radial", "X ×8", "C Snap", "F Frame" })
+                    Assert.InRange(Kit.Measure(shipped.SansMedium, Theme.FontSmall, Encoding.UTF8.GetBytes(ctl)).X, 1f, pair - Px(4));
+            }
         }
         finally
         {

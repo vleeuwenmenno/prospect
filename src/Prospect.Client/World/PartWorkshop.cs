@@ -39,6 +39,7 @@ internal sealed partial class PartWorkshop
     private PartTree? _measured;
     internal double Full;
     internal KeyValuePair<string, double>[] Ores = [];
+    internal byte[][] OreLabels = [];
     private bool _right, _pan;
     private float2 _press;
     internal int Selected => Draft.Selection.IndexOf(true);
@@ -79,6 +80,8 @@ internal sealed partial class PartWorkshop
         Array.Fill(fills, 1d);
         Full = sums.Refresh(alive, fills).Mass;
         Ores = [.. Draft.Ores.OrderByDescending(ore => ore.Value).ThenBy(ore => ore.Key, StringComparer.Ordinal)];
+        OreLabels = new byte[Ores.Length][];
+        for (int i = 0; i < Ores.Length; i++) OreLabels[i] = System.Text.Encoding.UTF8.GetBytes(Ores[i].Key.ToUpperInvariant());
     }
 
     internal static readonly PartWarningKind[] WarningKinds = Enum.GetValues<PartWarningKind>();
@@ -367,7 +370,7 @@ internal sealed partial class PartWorkshop
         bool active = enabled && Dialog == default;
         bool shift = d.KeyDown(GlfwKey.LeftShift) || d.KeyDown(GlfwKey.RightShift);
         if (active && !_typing) Keys(actions, d, shift);
-        OverPanel = over || Dialog != default;
+        OverPanel = !d.Muted && over || Dialog != default;
         if (Dragging) _right = _pan = false;
         if (active && CardDrag && d.RawMouseDown(GlfwMouseButton.Right)) { Back(); return; }
         if (Dragging && actions.Pressed(d, InputAction.Pause, true)) return;
@@ -411,6 +414,7 @@ internal sealed partial class PartWorkshop
             if (!Draft.Holding && BeginHandle(pointer)) return;
             Click(d.KeyDown(GlfwKey.LeftAlt) || d.KeyDown(GlfwKey.RightAlt), shift);
             if (Draft.Holding) Aim(Camera.Position, ray, Look.SnapPixels * Scale / pixels);
+            else HandlesAt(screen, pixels, pointer);
         }
     }
 

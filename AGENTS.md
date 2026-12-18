@@ -693,10 +693,16 @@ scenario run with `Run`, `Start` and `Stop`. `TEST_ENV` in the Makefile keeps co
   kept out of the edit's own refusals (`ShipEditor.FillResult`) and posted as notices. Remove the button, request,
   reasons, flag, notices and setting together when it is no longer needed.
 - **Part workshop:** private local game menu, `--start local --open part-edit` with a muted capture.
-  Append `-fit`, `-refused`, `-mirror`, `-radial`, `-loose`, `-rotate`, `-length`, `-bay`, `-search` or `-load`.
+  Append `-fit`, `-refused`, `-mirror`, `-radial`, `-loose`, `-slide`, `-rotate`, `-length`, `-bay`, `-search` or `-load`.
   Set `UiScale` to 2 in scratch settings for the large interface. `make bench` includes `part-edit-full` (128 parts, mirror).
-  `PartWorkshop` drives `PartDraft` and emits poses for `ShipPartRenderer`. `JointOf` supplies the frame for handles.
-  `Screens.Workshop.cs` uses `content/visuals/part_editor.json`. Keep the workshop out of flight, wire and world saves.
+  `PartWorkshop` drives `PartDraft` and emits poses for `ShipPartRenderer`. `JointOf` supplies the frame for handles;
+  Slide draws double-ended U and V arrow handles on surface attachments, Rotate draws rings, Length draws a handle.
+  `Screens.Workshop.cs` shares `EditorLayout.Of`, the category rail, search field, card frame, equal button rows, `StatRow`
+  and bottom bar layout with `Screens.Editor.cs`, under `DrawTopBar` (which stays visible and leaves Settings active).
+  Left panel: vertical icon rail with tooltips, search, category caption, scrolling cards (swatch, name, description,
+  size chips, mass and real figures only), then TOOL, SYMMETRY and SNAP rows below. Right panel: SHIP, RAW ORE, HAND
+  and wrapped WARNINGS in `Theme.Bad`. Centred bottom bar: status, key hints and Save…, Load…, Undo, Redo, Leave.
+  Figures and card/group copy live in `content/visuals/part_editor.json` (`WorkshopLook`). Keep the workshop out of flight, wire and world saves.
   `PartStore` uses the design folder's `parts` subfolder and `PartBytes`. Tests: `PartWorkshopTests`, `FrameOrderTests`.
   Saves, loads and the window's close request are in `PartWorkshop.Files.cs`: work on workers, taken by `Follow` in
   `Update`. Nothing may wait for a disk, and `Quit` ends with its dialog (the `Dialog` setter).

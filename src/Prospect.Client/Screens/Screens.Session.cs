@@ -51,6 +51,7 @@ internal sealed partial class ScreenHost
                 if (_app.World.Workshop is { Shown: true } workshop)
                 {
                     DrawWorkshop(workshop);
+                    DrawTopBar(snapshot);
                     break;
                 }
                 if (_controlsOpen)

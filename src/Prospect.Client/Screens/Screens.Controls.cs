@@ -31,6 +31,11 @@ internal sealed partial class ScreenHost
         _chatKey = KeyName(InputAction.ToggleChat);
         _editorKey = null;
         _editorHints = null;
+        _workshopHints = null;
+        _workshopHeldHints = null;
+        _workshopTurnHint = null;
+        _workshopResetHint = null;
+        RefreshWorkshopKeys();
         _tipCatalogue = _tipCatalogue.Rebind(_app.Actions);
         _tips.ReplaceCatalogue(_tipCatalogue);
         _noticeCatalogue = _noticeCatalogue.Rebind(_app.Actions);

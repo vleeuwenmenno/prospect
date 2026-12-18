@@ -55,6 +55,7 @@ internal sealed partial class PartWorkshop
                 Draft.Snap(default, default, 0, new(0, 5, 6));
                 Draft.Park();
                 break;
+            case "part-edit-slide": Select(Find("thruster", "starboard")); Tool = WorkshopTool.Slide; break;
             case "part-edit-rotate": Select(Find("thruster", "starboard")); Tool = WorkshopTool.Rotate; break;
             case "part-edit-length": Select(Find("tank")); Tool = WorkshopTool.Length; break;
             case "part-edit-search": Search = "thr"; break;

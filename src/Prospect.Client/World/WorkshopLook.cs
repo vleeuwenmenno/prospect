@@ -1,16 +1,28 @@
+using System.Globalization;
 using System.Numerics;
+using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Prospect.Client.Screens;
 using Prospect.Engine.IO;
 using Prospect.Game.World;
 
 namespace Prospect.Client.World;
 
-internal sealed record WorkshopCard(string Title, string? Figure = null, string? Unit = null);
-
-internal sealed record WorkshopGroup(string Title, string Icon, string[] Roles)
+internal sealed record WorkshopCard(string Title, string? Figure = null, string? Unit = null, string? Description = null, string? Color = null)
 {
-    public EditorIcon Symbol { get; set; }
+    [JsonIgnore] public byte[] TitleText { get; set; } = [];
+    [JsonIgnore] public byte[] DescriptionText { get; set; } = [];
+    [JsonIgnore] public uint Swatch { get; set; }
+}
+
+internal sealed record WorkshopGroup(string Title, string Icon, string Tip, string[] Roles)
+{
+    [JsonIgnore] public EditorIcon Symbol { get; set; }
+    [JsonIgnore] public byte[] Label { get; set; } = [];
+    [JsonIgnore] public byte[] NameText { get; set; } = [];
+    [JsonIgnore] public byte[] TipText { get; set; } = [];
+
     internal bool Matches(PartDefinition part, string query) => query.Length == 0
         ? Roles.Length == 0 || Array.IndexOf(Roles, part.Role) >= 0
         : part.Id.Contains(query, StringComparison.OrdinalIgnoreCase) || part.Role.Contains(query, StringComparison.OrdinalIgnoreCase)
@@ -19,8 +31,9 @@ internal sealed record WorkshopGroup(string Title, string Icon, string[] Roles)
 
 internal sealed record WorkshopLook(float Yaw, float Pitch, float Orbit, float Zoom, float Response, float Framing, float Clearance, float FarScale,
     float SnapPixels, float DragPixels, float RingPixels, float HandlePixels, int Turn, int Fine, float StepPixels, int SlideMm,
-    float MinimumWidth, float MinimumHeight, float PaletteWidth, float StatsWidth, float BarHeight, float CardHeight, float MarkScale, float[] LooseTint,
-    float FeedbackSeconds, WorkshopGroup[] Groups, Dictionary<string, WorkshopCard> Cards)
+    float CardHeight, float SwatchPixels, float SizeChipWidth, float SizeChipHeight, float ControlButtonHeight,
+    float DialogWidth, float LoadDialogHeight, float SmallDialogHeight,
+    float MarkScale, float[] LooseTint, float FeedbackSeconds, WorkshopGroup[] Groups, Dictionary<string, WorkshopCard> Cards)
 {
     internal static WorkshopLook Load(PartCatalog catalog)
     {
@@ -30,12 +43,11 @@ internal sealed record WorkshopLook(float Yaw, float Pitch, float Orbit, float Z
         return t;
     }
 
-    internal float PanelScale(float width, float height, float scale) =>
-        Math.Min(scale, Math.Max(.5f, MathF.Floor(4 * Math.Min(width / MinimumWidth, height / MinimumHeight)) / 4));
-
     // A new ship starts from a cockpit under Load, so none is on the palette.
     internal bool Shows(PartDefinition part, int group, string query) => part.Role != "cockpit" &&
-        (Groups[group].Matches(part, query) || query.Length > 0 && Cards[part.Id].Title.Contains(query, StringComparison.OrdinalIgnoreCase));
+        (Groups[group].Matches(part, query) || query.Length > 0 && (
+            Cards[part.Id].Title.Contains(query, StringComparison.OrdinalIgnoreCase)
+            || (Cards[part.Id].Description?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false)));
 
     internal bool Covers(PartCatalog catalog)
     {
@@ -48,19 +60,40 @@ internal sealed record WorkshopLook(float Yaw, float Pitch, float Orbit, float Z
     {
         if (Cards == null || FeedbackSeconds is not (>= .5f and <= 10)) return false;
         foreach (var card in Cards.Values)
-            if (card == null || string.IsNullOrWhiteSpace(card.Title) || card.Title.Length > 24 ||
-                (card.Figure == null ? card.Unit != null : string.IsNullOrWhiteSpace(card.Figure) || string.IsNullOrWhiteSpace(card.Unit))) return false;
+        {
+            if (card == null || string.IsNullOrWhiteSpace(card.Title) || card.Title.Length > 24
+                || string.IsNullOrWhiteSpace(card.Description) || card.Description.Length > 60
+                || !TryHexRgb(card.Color, out var swatch)
+                || (card.Figure == null ? card.Unit != null : string.IsNullOrWhiteSpace(card.Figure) || string.IsNullOrWhiteSpace(card.Unit)))
+                return false;
+            card.Swatch = swatch;
+            card.TitleText = Encoding.UTF8.GetBytes(card.Title);
+            card.DescriptionText = Encoding.UTF8.GetBytes(card.Description);
+        }
         if (Groups is not { Length: > 0 and <= 8 } || LooseTint is not { Length: 3 } || !LooseTint.All(x => x is >= 0 and <= 1)) return false;
         foreach (var g in Groups)
         {
-            if (g == null || string.IsNullOrWhiteSpace(g.Title) || g.Roles == null || g.Roles.Any(string.IsNullOrWhiteSpace) || !EditorIcons.TryParse(g.Icon, out var icon)) return false;
+            if (g == null || string.IsNullOrWhiteSpace(g.Title) || g.Title.Length > 24
+                || string.IsNullOrWhiteSpace(g.Tip) || g.Tip.Length > 80
+                || g.Roles == null || g.Roles.Any(string.IsNullOrWhiteSpace) || !EditorIcons.TryParse(g.Icon, out var icon))
+                return false;
             g.Symbol = icon;
+            g.Label = Encoding.UTF8.GetBytes(g.Title.ToUpperInvariant());
+            g.NameText = Encoding.UTF8.GetBytes(g.Title);
+            g.TipText = Encoding.UTF8.GetBytes(g.Tip);
         }
         return MarkScale is >= .25f and <= 2 && Yaw is >= -360 and <= 360 && Pitch is >= -89 and <= 89 && Orbit is > 0 and <= 1 && Zoom is > 0 and < 1 &&
             Response is > 0 and <= 100 && Framing is >= 1 and <= 4 && Clearance is > 0 and <= 10 && FarScale is >= 4 and <= 100 &&
             SnapPixels is > 0 and <= 200 && DragPixels is > 0 and <= 50 && RingPixels is >= 20 and <= 200 && HandlePixels is > 0 and <= 20 &&
             Turn is > 0 and <= 180 && Fine > 0 && Fine <= Turn && StepPixels is >= 1 and <= 200 && SlideMm is > 0 and <= 1000 &&
-            MinimumWidth is >= 800 and <= 1600 && MinimumHeight is >= 400 and <= 1000 && PaletteWidth + StatsWidth < MinimumWidth * .6f && PaletteWidth is >= 180 and <= 400 && StatsWidth is >= 160 and <= 400 && BarHeight is >= 80 and <= 150 && CardHeight is >= 50 and <= 150;
+            CardHeight is >= 50 and <= 150 && SwatchPixels is >= 6 and <= 20 && SizeChipWidth is >= 16 and <= 48 && SizeChipHeight is >= 14 and <= 32 &&
+            ControlButtonHeight is >= 20 and <= 36 && DialogWidth is >= 280 and <= 640 && LoadDialogHeight is >= 240 and <= 720 && SmallDialogHeight is >= 160 and <= 480;
+    }
+
+    private static bool TryHexRgb(string? hex, out uint rgb)
+    {
+        rgb = 0;
+        return hex is { Length: 6 } && uint.TryParse(hex, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out rgb);
     }
 }
 
