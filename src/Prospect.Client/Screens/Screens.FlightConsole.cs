@@ -92,7 +92,8 @@ internal sealed partial class ScreenHost
         var noEnergy = FlightConsole.BoostStarved(own, flight);
         var heatColor = own.BoostLocked || noEnergy ? Theme.Bad : FlightConsole.HeatColor(heat);
         ConsoleRow(draw, layout, layout.RightX, second, ConsoleIcon.Heat, own.Boosting ? "BOOSTING"u8 : "BOOST HEAT"u8, heatColor, out track, own.Boosting, hovered == ConsoleBar.Heat);
-        DrawHeatReadings(draw, layout, second, own.BoostLocked ? "OVERHEAT"u8 : noEnergy ? "NO ENERGY"u8 : Kit.F($"{heat * 100f:0} %"), own.BoostLocked || noEnergy, heatColor, snapshot.Dampeners, ref track);
+        // With a part ship's flight computer off nothing dampens, whatever the dampeners' own switch is left at.
+        DrawHeatReadings(draw, layout, second, own.BoostLocked ? "OVERHEAT"u8 : noEnergy ? "NO ENERGY"u8 : Kit.F($"{heat * 100f:0} %"), own.BoostLocked || noEnergy, heatColor, snapshot.Dampeners && !snapshot.ComputerOff, ref track);
         ConsoleBars.Segments(draw, track, heat, heat, own.BoostLocked ? Theme.Bad : heatColor, !own.BoostLocked);
 
         // While locked, the mark is where the drive has cooled enough to boost again.
