@@ -113,11 +113,11 @@ internal sealed class EditorClient
         if (!send)
             return;
 
-        if (bridge.ConsumeNewShip(out var name))
+        if (bridge.ConsumeNewShip(out var name, out var parts))
         {
             if (_pending || _state.Phase is not (EditorPhase.Closed or EditorPhase.Applied))
             { NewShip = new(NewShipStatus.Refused, EditorReason.Busy, 0, NewShip.Serial + 1); return; }
-            Request(transport, new EditorRequestMessage { Kind = EditorRequestKind.NewShip, Name = name });
+            Request(transport, new EditorRequestMessage { Kind = parts ? EditorRequestKind.NewPartShip : EditorRequestKind.NewShip, Name = name });
             NewShip = new(_pending ? NewShipStatus.Pending : NewShipStatus.Refused, _pending ? EditorReason.None : EditorReason.Unavailable, 0, NewShip.Serial + 1);
             return;
         }

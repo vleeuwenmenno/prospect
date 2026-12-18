@@ -311,6 +311,13 @@ public sealed class GameContent
         // Not shared either: only the server applies the editor's limits, and it tells a client what it decided.
         var editor = EditorRules.Load(Path.Combine(directory, "net", "editor.json"), transfers);
 
+        // The part a new ship of parts starts as must be a ship on its own, and small enough to be sent under the
+        // editor's own limit with the longest name a ship may have: found here, not when the first player asks.
+        if (!PartDesigns.TryLone(parts, editor.NewPartShipRoot, editor.NewPartShipSize, out var lone, out var loneError))
+            throw new InvalidDataException($"net/editor.json: newPartShipRoot is no ship on its own: {loneError}");
+        if (PartDesigns.MaxBytes(parts) - parts.Limits.MaxBytes + PartBytes.Length(lone!.Parts.Length) > editor.PartDesignBytes)
+            throw new InvalidDataException("net/editor.json: partDesignBytes is less than a new ship of parts takes.");
+
         foreach (var design in designs)
             if ((long)BlockSet.WordCount(design.BlockCount) * sizeof(ulong) > transfers.MaxBytes)
                 throw new InvalidDataException("A design's block set exceeds the bulk transfer limit.");

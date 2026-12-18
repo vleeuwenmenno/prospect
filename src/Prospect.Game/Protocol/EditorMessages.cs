@@ -113,8 +113,18 @@ public enum EditorReason : byte
     /// <summary>The proposed racks cannot retain every carried container.</summary>
     CargoFull = 28,
 
-    /// <summary>The hull is a ship built of parts, which this editor cannot edit or repair. No edit is opened.</summary>
+    /// <summary>
+    /// What was asked reads a hull of one kind as the other: a ship of blocks would be rebuilt as one of parts or a
+    /// ship of parts as one of blocks, or a ship of parts was asked for what only blocks have (a repair, a
+    /// container). Nothing is replaced; an edit that was open stays open unless the hull itself was to be made.
+    /// </summary>
     PartShip = 29,
+
+    /// <summary>
+    /// The ship of parts has lost a part or hull points. Repairing one is not built yet, and a damaged hull is
+    /// never rebuilt as another design, so no edit is opened.
+    /// </summary>
+    PartDamaged = 30,
 }
 
 /// <summary>What a client asks of the editor, reliable. The server answers every one with an <see cref="EditorStateMessage"/>.</summary>
@@ -146,6 +156,12 @@ public enum EditorRequestKind : byte
     AddContainer = 6,
     /// <summary>Release one selected container from the controlled hull; available in remote games too.</summary>
     JettisonContainer = 7,
+
+    /// <summary>
+    /// A new ship built of parts, asked from the escape drone like <see cref="NewShip"/> and with the same name:
+    /// the server makes a hull of one command part and opens an edit on it.
+    /// </summary>
+    NewPartShip = 8,
 }
 
 /// <summary>The block indices of a <see cref="EditorRequestKind.FillTank"/> request, fixed so reading one takes no memory.</summary>
@@ -200,7 +216,7 @@ public struct EditorRequestMessage
         writer.WriteByte((byte)MessageId.Editor);
         writer.WriteByte((byte)Kind);
         writer.WriteUInt32(Kind == EditorRequestKind.Begin ? Hull : Token);
-        if (Kind == EditorRequestKind.NewShip) { Name.Write(ref writer); return; }
+        if (Kind is EditorRequestKind.NewShip or EditorRequestKind.NewPartShip) { Name.Write(ref writer); return; }
         if (Kind == EditorRequestKind.JettisonContainer)
         {
             writer.WriteUInt32(Hull); writer.WriteInt32(CargoRack); writer.WriteByte((byte)CargoIndex); writer.WriteInt64(CargoTick); writer.WriteByte((byte)JettisonMode);
@@ -233,14 +249,14 @@ public struct EditorRequestMessage
         message = default;
         var kind = reader.ReadByte();
         var value = reader.ReadUInt32();
-        if (!reader.IsValid || kind > (byte)EditorRequestKind.JettisonContainer)
+        if (!reader.IsValid || kind > (byte)EditorRequestKind.NewPartShip)
             return false;
         message.Kind = (EditorRequestKind)kind;
         if (message.Kind == EditorRequestKind.Begin)
             message.Hull = value;
         else
             message.Token = value;
-        if (message.Kind == EditorRequestKind.NewShip) return ShipName.Read(ref reader, out message.Name);
+        if (message.Kind is EditorRequestKind.NewShip or EditorRequestKind.NewPartShip) return ShipName.Read(ref reader, out message.Name);
         if (message.Kind == EditorRequestKind.JettisonContainer)
         {
             message.Hull = reader.ReadUInt32(); message.CargoRack = reader.ReadInt32(); message.CargoIndex = reader.ReadByte(); message.CargoTick = reader.ReadInt64(); message.JettisonMode = (JettisonMode)reader.ReadByte();
@@ -363,7 +379,7 @@ public struct EditorStateMessage
         message.NewShip = (NewShipStatus)reader.ReadByte();
         var debug = reader.ReadByte();
         message.DebugFill = debug == 1;
-        if (!reader.IsValid || reader.Remaining != 0 || debug > 1 || phase > (byte)EditorPhase.Applied || reason > (byte)EditorReason.PartShip || reason == (byte)EditorReason.Unavailable || message.NewShip > NewShipStatus.Refused)
+        if (!reader.IsValid || reader.Remaining != 0 || debug > 1 || phase > (byte)EditorPhase.Applied || reason > (byte)EditorReason.PartDamaged || reason == (byte)EditorReason.Unavailable || message.NewShip > NewShipStatus.Refused)
             return false;
         message.Phase = (EditorPhase)phase;
         message.Reason = (EditorReason)reason;

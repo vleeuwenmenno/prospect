@@ -9,9 +9,10 @@ public sealed partial class ServerHost
     /// <summary>
     /// The design number of the example part ship every new player starts in, or -1 on a server that hands out none
     /// (<see cref="ServerConfig.PartShips"/>). A part ship is a hull like any other: made by <see cref="CreateHull"/>,
-    /// stepped by the one field, seen through <see cref="MaySeeHull"/>, saved and loaded with the world. What it
-    /// cannot do yet is refused where it is asked for: an edit or a repair (<see cref="BeginEdit"/>) and breaking up
-    /// (<see cref="SplitWreckage"/>).
+    /// stepped by the one field, seen through <see cref="MaySeeHull"/>, saved and loaded with the world, and edited
+    /// as parts by the player who flies it (<see cref="BeginEdit"/>, <see cref="ReplacePartHull"/>). What it cannot
+    /// do yet is refused where it is asked for: a repair (<see cref="RepairEdit"/>), an edit while it is damaged,
+    /// becoming a ship of blocks, and breaking up (<see cref="SplitWreckage"/>).
     /// </summary>
     private readonly int _partShip = -1;
 
