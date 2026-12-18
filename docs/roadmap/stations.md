@@ -1,0 +1,50 @@
+# Stations
+
+Not started. Comes after [the ship rework](ships-rework.md) is in play.
+
+## Decided
+
+Agreed 2026-12-18.
+
+- **Players build stations.** A station is built in place, where it floats.
+- **Upgradable for good.** A station is built out and changed at any time, as a ship is.
+- **Everything is physical.** Ores and components are carried to the site by ships. Nothing appears from nowhere.
+
+## The owner's ideas, to confirm
+
+- **Projector part.** A ship carries a projector. Its beam turns a hologram of a part into the real part.
+- **Later the other way round.** A station's projector builds parts onto ships.
+- **Three kinds of part.** Station only, ship only, and universal.
+- **Focus.** A button centres the editor's camera on a part. Arrow keys move the camera.
+
+## Proposed
+
+Each needs a yes before it is built.
+
+- **One kind of object.** A station is a part tree with a station core as its root and no engines. Collision,
+  saves, the wire and the editor then come from the ship work.
+- **Blueprint first.** A placed part is a hologram until its materials are delivered and projected.
+- **One flag a part** in the catalogue says station, ship or both. The part list shows only what fits.
+- **Anchored.** A station holds its place and takes no flight keys.
+- **Bigger classes.** Stations get L and XL parts.
+
+Station parts:
+
+- Station core, docking port, shipyard frame.
+- Refinery, storage, habitat.
+- Large solar and radiator panels, station-keeping thrusters.
+
+Editor for big builds:
+
+- `F` with a part selected frames that part; double-click does the same.
+- Arrow keys pan; Shift pans faster.
+- A parts list in the right panel; a click jumps to the part.
+- Hide or ghost sections to work inside.
+
+## Open
+
+1. Does a projector need line of sight and range, and how fast does it build?
+2. What does a half-built part do: collide, take damage, get stolen from?
+3. Who may build on a station: its owner, a party, anyone?
+4. Can a station be moved, attacked or destroyed?
+5. Is a station a map marker and a jump target?
