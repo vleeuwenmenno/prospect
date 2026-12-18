@@ -1727,6 +1727,19 @@ A ship built of parts is a real hull in a session. The plan, what is built and w
   - An attitude goes through `PartHull.Settle` before and after the step. `HullRecord.TryRead` normalises every
     attitude and normalising is not idempotent: without it server and client parted by 0.0004 rad/s where a spin came
     to rest. Any new float a part step starts from must be a fixed point of what the wire does to it.
+  - `Settle` ends only on an attitude `Quaternion.Normalize` leaves alone to the bit (`Kept`: the squares, summed in
+    pairs as the runtime sums them, round to a root of exactly one). It normalises once in doubles, then steps the
+    largest component a float at a time, nearest first, at most `SettleSteps` either way. Never "normalise a few
+    times": single precision has pairs that swap for ever, and 27 of 3,600 turning ticks ended on one.
+    `HullRecord.TryRead` is unchanged. An attitude written outside a step (a scripted fixture) is settled by the
+    hull's next step, not before.
+  - A hull with no owner is a wreck and inert: `FlightParams.MakeWreck` sets `FlightParams.Wreck`, and the part step
+    then drifts (`PartFlight.Drift`): no reactor, battery, wheel or jet works, whatever the input asks; it keeps its
+    speed, turns freely, cools and burns nothing. A block wreck needs no flag, its figures being zero; a part hull
+    flies by its parts' figures, so any new part system must be off in `Drift` too.
+  - Any hull flown forward outside `HullField.Step` goes through `HullField.AgeParts` when `HullField.IsPartHull`
+    says so (`ClientWorld.BuildNear`, `RefitNear`: nearby hulls brought from their sample to the snapshot's tick).
+    The five-argument `HullSim.Step` is block arithmetic: on the Skiff it was 0.026 m and 0.28 m/s off in 12 ticks.
   - Tanks are doubles (`BlockStateStore.TankLevels`); the own hull's go out to the last bit
     (`SnapshotHeader.SetTanks(..., exact: true)`, at most `TankFuel.MaxPartTanks` 127).
 - **Server.** `ServerConfig.PartShips` (`ServerPartShips.cs`): `GameContent.WithPartShip` appends the content's example
@@ -1734,6 +1747,10 @@ A ship built of parts is a real hull in a session. The plan, what is built and w
   gives each player one through `CreateHull` and `SetHull`. Refused with a world. `BeginEdit` answers
   `EditorReason.PartShip`. `SplitWreckage` leaves a part ship whole: a lost part is gone alone. `DesignCatalogue` and
   `CatalogueMeshes` skip shield admission for a part design: it has no shield, and `ShieldSurface` reads cells.
+  - No edit makes, replaces or becomes a part hull. A `Commit` may name a design already in the catalogue by its
+    hash, the part ship's included, and that path decodes nothing: `ServerEditor.SameKind` therefore asks that both
+    designs are of blocks (`WrongKind`), and `ReplaceHull` and `CreateNewShip` ask again where the hull is made
+    (`EditorReason.PartShip`). A new way for a client to name a catalogue design must ask it too.
 - **Bytes.** A part design's bytes start with `DesignBytes.PartsVersion` (-1) and carry the tree (`PartBytes`).
   `Decode` takes them only with `parts: true`: from a server's catalogue (`DesignDownload`, `DesignAppend`), never from
   an editor upload or a save.
@@ -1744,14 +1761,21 @@ A ship built of parts is a real hull in a session. The plan, what is built and w
   session's designs share. `MeshBuilder.PartHull` is the design's catalogue mesh: no geometry, one `ThrustNozzle` a jet
   (`HullDesign.PartNozzles`), so `ThrustEffects` draws its plumes from `HullView.Thrust` as for any hull.
   `WorldView.InstallPartHulls` (called where meshes are installed, never in a frame) lists each design's
-  `ShipPartDraw`s; `WorldView.DrawPartHull` draws the parts a hull still has through `ShipPartRenderer.Draw`.
+  `ShipPartDraw`s (`ListPartHulls`) and readies the part renderer under the trees' own catalogue (`PartTree.Catalog`),
+  never a copy read again: the renderer finds a model by its definition object and builds it from that catalogue's
+  sizes. `WorldView.DrawPartHull` draws the parts a hull still has through `ShipPartRenderer.Draw`.
   `ShieldVisuals` skips part designs.
+  - A client is told the tanks of the hull it flies and of no other, and takes another hull's as full. Its copy of
+    another part ship is off by what the burned fuel weighs (0.0007 m, 0.007 m/s with 20 to 40 kg gone). A test of
+    such a copy fills the server's tanks first (`PartShipRig.Refuel`, `NearWatch.KeepFull`), so it measures the step.
 - **Not built** is listed in the rework page and README. A new role must not reach a part design by accident: the
   design lists no mount, laser, tractor, bay, rack, bin or sensor block, and `PartShipSessionTests` asks for each.
-- **Tests:** `PartShipTests` (design, figures, step, bytes, header), `PartShipSessionTests` (a real server and clients
-  ticked by hand: a long manoeuvre with no correction, a knock corrected, a rock, a block ship, a lost part, the drone
-  and back with an order between, every role refused, a second client, no memory), `PartShipDrawTests`,
-  `ContentIdentityTests`, `DedicatedWorldTests`.
+- **Tests:** `PartShipTests` (design, figures, step, bytes, header, settled attitudes, a hull with no owner),
+  `PartShipSessionTests` (a real server and clients ticked by hand: a long manoeuvre with no correction, a knock
+  corrected, a rock, a block ship, a lost part, parts lost in mid-manoeuvre with the client ahead, the drone and back
+  with an order between, the client's copy of a nearby part ship against the server's (`NearWatch`: its own under an
+  order, another player's coasting, one with no owner), a commit that names the part ship's bytes, every role
+  refused, a second client, no memory), `PartShipDrawTests`, `ContentIdentityTests`, `DedicatedWorldTests`.
 - **Capture:** `--open part-fly` (scripted runs only, unsaved private local game): the Skiff in the pilot view.
   `--thrust`, `--look`, `--zoom`, `--ram` and `--target` work as for any ship; `--sector -5,0,0` is open space.
   `part-fly-info` opens the Ship window on it, `part-fly-command` the command view. Each capture prints the parts and

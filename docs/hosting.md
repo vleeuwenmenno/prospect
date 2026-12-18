@@ -1253,8 +1253,15 @@ A ship built of parts is a hull like any other on the wire. Rules and limits: [s
     only if it starts from the very kilograms the server holds.
 - **Hull records** are unchanged. A part hull's pose, motion, charge and thrust are the floats every record carries,
   and its step starts from those floats on both sides.
+  - A record's reader normalises the attitude. A part hull ends every tick on an attitude that normalising leaves
+    alone to the bit, so the reader changes nothing.
+  - A record with owner zero is a wreck: a client flies it as the server does, with nothing working.
 - **Refused.** An edit or a repair of a part ship answers `EditorReason.PartShip` (29). With no edit open, no commit,
   fill or container request can name the hull.
+  - A commit of a block ship's edit that names a part design's hash answers `WrongKind`: a design known by its hash
+    is not decoded again, so the server asks that both designs are of blocks. No edit makes or replaces a part hull.
 - **Content identity** gains `parts/industrial.json`. Evaluator 28 is unchanged: a block design evaluates as before.
 - **Disclosure.** Nothing new. A part hull is seen through `MaySeeHull`; nobody is sent another hull's tanks.
+  - So a client takes another part ship's tanks as full, and its copy for contact prediction is off by what the
+    burned fuel weighs. What is drawn is the snapshots.
 - **Not saved.** A part hull is in no save and no codec byte was added.

@@ -559,8 +559,8 @@ What every stage stands on:
 - Changes: protocol 81. The network identity gains `parts/industrial.json`.
   Save codec 23, the save identity and evaluator 28 are unchanged.
 - Only where no world is kept: a scripted local run, or a dedicated server with `--part-ships`.
-- Risk: a choice made on a rounded value parts server and client. Found once and fixed: the wire normalises an
-  attitude, so a step starts from one that normalising no longer moves (`PartHull.Settle`).
+- Risk: a choice made on a rounded value parts server and client. Found and fixed: the wire normalises an
+  attitude, so a step starts and ends on one that normalising leaves alone to the bit (`PartHull.Settle`).
 - Left out: shield, FTL, sensors, every role, saving, editing, repair and break-up. "P1 as built" has the list.
 
 **P2. Saved, and the computer's switch.**
@@ -633,14 +633,25 @@ What is there:
 - A session test flies 4,110 snapshots of hard manoeuvre. None corrects the client.
 - A lost part is gone alone. A hull with no part left is destroyed.
 
+Rules the review of P1 added:
+
+- **No edit makes or replaces a part hull.** A commit that names a part design's bytes is refused (`WrongKind`).
+  `ReplaceHull` and `CreateNewShip` refuse one too.
+- **An attitude is kept only if normalising leaves it alone to the bit.** Normalising four times did not get there:
+  single precision has pairs that swap for ever.
+- **A nearby part ship is flown forward by the part step,** as the server flies it (`HullField.AgeParts`).
+- **A part hull with no owner is a wreck:** nothing of it works, and it drifts and turns freely.
+- **Parts lost in mid-manoeuvre** cost one corrected snapshot each, with the client three ticks ahead. Then none.
+
 What is not, each named in `README.md`:
 
 1. No shield, FTL, sensor (the proximity radius only), cargo, tractor, laser, bay or scanner.
 2. No saved world, no edit, no repair, no break-up into wrecks.
 3. No switch for the flight computer: it is always on.
 4. Plumes show net thrust along the hull's axes only. Jets that only turn the ship show none.
-5. A client knows another part ship's fuel only as full tanks, and ages it from its last snapshot by block arithmetic.
-   Only contact prediction reads that guess; what is shown is the snapshots.
+5. A client knows another part ship's fuel only as full tanks. Nobody is sent another hull's tanks.
+   Its copy of that ship is off by what the burned fuel weighs: 0.0007 m and 0.007 m/s with 20 to 40 kg gone.
+   Only contact prediction reads that copy; what is shown is the snapshots.
    A strike on another player's part ship was corrected by 0.006 m/s at most.
 
 Limits of a part ship in play:
