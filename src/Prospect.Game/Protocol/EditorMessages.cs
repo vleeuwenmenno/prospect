@@ -115,16 +115,10 @@ public enum EditorReason : byte
 
     /// <summary>
     /// What was asked reads a hull of one kind as the other: a ship of blocks would be rebuilt as one of parts or a
-    /// ship of parts as one of blocks, or a ship of parts was asked for what only blocks have (a repair, a
-    /// container). Nothing is replaced; an edit that was open stays open unless the hull itself was to be made.
+    /// ship of parts as one of blocks, or a ship of parts was asked for what only blocks have (a container).
+    /// Nothing is replaced; an edit that was open stays open unless the hull itself was to be made.
     /// </summary>
     PartShip = 29,
-
-    /// <summary>
-    /// The ship of parts has lost a part or hull points. Repairing one is not built yet, and a damaged hull is
-    /// never rebuilt as another design, so no edit is opened.
-    /// </summary>
-    PartDamaged = 30,
 }
 
 /// <summary>What a client asks of the editor, reliable. The server answers every one with an <see cref="EditorStateMessage"/>.</summary>
@@ -379,7 +373,7 @@ public struct EditorStateMessage
         message.NewShip = (NewShipStatus)reader.ReadByte();
         var debug = reader.ReadByte();
         message.DebugFill = debug == 1;
-        if (!reader.IsValid || reader.Remaining != 0 || debug > 1 || phase > (byte)EditorPhase.Applied || reason > (byte)EditorReason.PartDamaged || reason == (byte)EditorReason.Unavailable || message.NewShip > NewShipStatus.Refused)
+        if (!reader.IsValid || reader.Remaining != 0 || debug > 1 || phase > (byte)EditorPhase.Applied || reason > (byte)EditorReason.PartShip || reason == (byte)EditorReason.Unavailable || message.NewShip > NewShipStatus.Refused)
             return false;
         message.Phase = (EditorPhase)phase;
         message.Reason = (EditorReason)reason;

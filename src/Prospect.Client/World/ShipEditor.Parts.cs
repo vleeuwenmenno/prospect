@@ -89,6 +89,29 @@ internal sealed partial class ShipEditor
         return true;
     }
 
+    /// <summary>
+    /// True while the edited ship of parts may be repaired: it has lost parts or hull points
+    /// (<see cref="Damaged"/>, the test the server makes) and the edit can take a request now. A damaged ship is
+    /// repaired before it is rebuilt as anything else, as a ship of blocks is.
+    /// </summary>
+    public bool CanRepairParts => CanBuild && Damaged;
+
+    /// <summary>
+    /// Asks the server to rebuild the edited ship of parts as the design it has, whole, with nothing uploaded: every
+    /// lost part back, a lost tank empty. The answer arrives as an apply's does. False, and nothing is sent, when
+    /// there is nothing to repair or the edit cannot take it now.
+    /// </summary>
+    public bool RepairParts(PlayerInputBridge bridge)
+    {
+        if (!CanRepairParts)
+            return false;
+        bridge.RepairEdit(Token);
+        Stage = EditorStage.Applying;
+        _commitSerial = Server.Serial;
+        Refusal = EditorReason.None;
+        return true;
+    }
+
     /// <summary>Whether a tree is, part for part, the one the edited ship has.</summary>
     public bool Unchanged(PartTree tree) => Parts is { } parts && parts.Parts.SequenceEqual(tree.Parts);
 

@@ -74,7 +74,9 @@ internal sealed partial class ScreenHost
     /// <summary>
     /// The buttons the workshop's bar gains while it shows an edit of a ship in the world, drawn on the bar's line
     /// after Leave: Fill tanks where the server allows it (debug, local games), then Launch for a ship just asked for
-    /// or Apply for the one flown. A helper of its own so the frame order tests draw what the game draws.
+    /// or Apply for the one flown. A ship that has lost parts or hull points gets Repair in that place instead: it
+    /// is repaired before it is rebuilt as anything else. A helper of its own so the frame order tests draw what
+    /// the game draws.
     /// </summary>
     internal static void WorkshopBuildButtons(UiContext ui, PartBuildLink link, PartWorkshop w, ShipEditor editor, PlayerInputBridge bridge, float fit, float height, float gap, bool fill)
     {
@@ -87,12 +89,16 @@ internal sealed partial class ScreenHost
         }
 
         ImGui.SameLine(0, gap);
-        var label = editor.Stage == EditorStage.Applying ? "Sending"u8 : w.Fresh ? "Launch"u8 : "Apply"u8;
+        var repair = editor.Damaged;
+        var label = editor.Stage == EditorStage.Applying ? "Sending"u8 : repair ? "Repair"u8 : w.Fresh ? "Launch"u8 : "Apply"u8;
         var size = new float2(MathF.Floor(Kit.Px(widths[6]) * fit), height);
         var at = ImGui.GetCursorScreenPos();
         link.ApplyButton = new HudRect(at.X, at.Y, at.X + size.X, at.Y + size.Y);
-        if (EditorPalette.HandBack(EditorButton(ui, "##workapply"u8, label, size, editor.CanBuild && !w.Draft.Holding && !editor.Unchanged(w.Draft.Tree), true)))
-            PartBuildLink.Apply(editor, w, bridge);
+        var ready = repair ? editor.CanRepairParts && !w.Draft.Holding : editor.CanBuild && !w.Draft.Holding && !editor.Unchanged(w.Draft.Tree);
+        if (!EditorPalette.HandBack(EditorButton(ui, "##workapply"u8, label, size, ready, true)))
+            return;
+        if (repair) PartBuildLink.Repair(editor, w, bridge);
+        else PartBuildLink.Apply(editor, w, bridge);
     }
 
     internal void OpenWorkshop(string? sample = null)
@@ -921,7 +927,15 @@ internal sealed partial class ScreenHost
             tone = Theme.Info;
             return applying.Server is { Phase: EditorPhase.Receiving, TotalBytes: > 0 } sending
                 ? Kit.F($"Sending the design... {sending.SentBytes * 100 / sending.TotalBytes} %")
+                : applying.Damaged ? "Repairing: the server is rebuilding the ship..."u8
                 : w.Fresh ? "Launching: the server is checking the design..."u8 : "Applying: the server is checking the design..."u8;
+        }
+
+        // Said until it is repaired, unless the workshop has something newer to say about what the player just did.
+        if (w.Bound && w.Feedback is null && !d.Holding && _app.World.Editor is { Damaged: true })
+        {
+            tone = Theme.Bad;
+            return "Repair first: the ship has lost parts. Repair rebuilds it as built, lost tanks empty."u8;
         }
 
         if (w.Feedback is { } feedback)

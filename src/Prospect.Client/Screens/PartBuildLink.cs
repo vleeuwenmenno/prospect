@@ -19,7 +19,7 @@ internal sealed class PartBuildLink
     public bool Active { get; private set; }
 
     /// <summary>
-    /// Where the bar's Launch or Apply button was last drawn, for a test that clicks it; empty while it is not drawn.
+    /// Where the bar's Launch, Apply or Repair button was last drawn, for a test that clicks it; empty while it is not drawn.
     /// </summary>
     public HudRect ApplyButton { get; set; }
 
@@ -104,5 +104,29 @@ internal sealed class PartBuildLink
         else
             workshop.Say(problem ?? "The design could not be sent");
         return false;
+    }
+
+    /// <summary>
+    /// Asks for the repair of the damaged ship the workshop shows: the server rebuilds it as it was built. Only from
+    /// an unchanged draft, so no change is thrown away, as the block editor's Repair asks. What stands against it is
+    /// said in the workshop's bar and nothing is sent. True when the request went out.
+    /// </summary>
+    public static bool Repair(ShipEditor editor, PartWorkshop workshop, PlayerInputBridge bridge)
+    {
+        if (!workshop.Bound || !editor.CanRepairParts)
+            return false;
+        if (workshop.Draft.Holding || workshop.Dragging)
+        {
+            workshop.Say("Put the held part down first");
+            return false;
+        }
+
+        if (!editor.Unchanged(workshop.Draft.Tree))
+        {
+            workshop.Say("Repair rebuilds the ship as built: undo your changes first");
+            return false;
+        }
+
+        return editor.RepairParts(bridge);
     }
 }

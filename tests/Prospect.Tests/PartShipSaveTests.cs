@@ -296,6 +296,9 @@ public class PartShipSaveTests(ITestOutputHelper output)
     [InlineData("an escape drone", "calls itself an escape drone")]
     [InlineData("in transit with no drive", "without a jump drive")]
     [InlineData("design the save lacks", "a design the catalogue does not have")]
+    [InlineData("a part lost above live parts", "do not hang together")]
+    [InlineData("the command part lost", "lost its command part")]
+    [InlineData("a wreck in pieces", "do not hang together")]
     public void ASavedPartShipThatDoesNotFitItsDesignIsRefusedWholeAndItsStoreReleased(string what, string? because = null)
     {
         var folder = SaveRig.NewWorld(Shipped);
@@ -416,6 +419,21 @@ public class PartShipSaveTests(ITestOutputHelper output)
                     Assert.Equal(world.DesignCount - 1, number);
                     world.DesignCount--;
                     break;
+                case "a part lost above live parts":
+                    // The fuselage is gone and what hung on it is still the ship's. No tick leaves a hull so: the
+                    // branches below a lost part leave in the tick it goes, before any save is taken.
+                    LosePart(world, ref hull, 1);
+                    break;
+                case "the command part lost":
+                    // What is left hangs together, and it is nobody's ship: a ship without its command part has ended.
+                    LosePart(world, ref hull, 0);
+                    break;
+                case "a wreck in pieces":
+                    // With no owner the same hull may lack its command part, but not be in two pieces.
+                    hull.Owner = 0;
+                    LosePart(world, ref hull, 0);
+                    LosePart(world, ref hull, 2);
+                    break;
                 default:
                     throw new InvalidOperationException(what);
             }
@@ -430,6 +448,139 @@ public class PartShipSaveTests(ITestOutputHelper output)
 
         // And nothing of the store was written: the world is still the one that loads.
         using (Open(folder)) { }
+    }
+
+    /// <summary>Takes a part from a saved hull as a hit that destroyed it would have: lost, with no hit points left.</summary>
+    private static void LosePart(WorldSnapshot world, ref SavedHull hull, int part)
+    {
+        world.Losses[hull.LossStart + hull.LossCount++] = part;
+        world.LossCount++;
+        hull.HitTotal -= world.HitPoints[hull.BlockStart + part];
+        world.HitPoints[hull.BlockStart + part] = 0;
+    }
+
+    [Fact]
+    public void AShipThatCameApartAndItsWrecksLoadAndFlyOnBitForBitAsTheOnesThatWereNeverSaved()
+    {
+        // As for one ship: the first server is never closed, the second is the world of one of its saves, and from
+        // that tick on the two hold the same hulls to the last bit. Here the ship has come apart by its tree: it
+        // flies on what hangs on its command part, and its branches drift as wrecks, one of them split again.
+        var folder = SaveRig.NewWorld(Shipped);
+        using var first = Open(folder);
+        first.Join();
+        var slot = Flown(first);
+        var design = first.Field.Designs[first.Hulls.Info(slot).Design];
+        Assert.NotNull(design.Parts);
+        first.Tick(20);
+        Knock(first, slot);
+        first.Tick(10);
+
+        void Hit(SaveRig rig, ulong entity, int part)
+        {
+            for (var i = 0; i < rig.Hulls.Slots; i++)
+            {
+                if (!rig.Hulls.IsAliveAt(i) || rig.Hulls.Info(i).Entity != entity) continue;
+                Assert.True(rig.Hulls.BlockStates.Hit(rig.Hulls.Info(i).BlockState, part, 1e9f), $"part {part} of hull {entity}");
+                rig.Hulls.Info(i).DamageTick = rig.WorldTick;
+                return;
+            }
+
+            Assert.Fail($"no hull {entity}");
+        }
+
+        ulong WreckWith(SaveRig rig, int part)
+        {
+            for (var i = 0; i < rig.Hulls.Slots; i++)
+                if (rig.Hulls.IsAliveAt(i) && rig.Hulls.Info(i).Wreck && BlockSet.Has(rig.Hulls.Blocks(i), part)) return rig.Hulls.Info(i).Entity;
+            Assert.Fail($"no wreck with part {part}");
+            return 0;
+        }
+
+        Dictionary<ulong, Print> Prints(SaveRig rig)
+        {
+            var prints = new Dictionary<ulong, Print>();
+            for (var i = 0; i < rig.Hulls.Slots; i++)
+                if (rig.Hulls.IsAliveAt(i)) prints.Add(rig.Hulls.Info(i).Entity, Print.Of(rig, i));
+            return prints;
+        }
+
+        // The middle bay goes: the last bay's piece leaves with the tank and its fuel, and three single parts.
+        var ship = first.Hulls.Info(slot).Entity;
+        Hit(first, ship, 4);
+        first.Tick(30);
+        Assert.Equal(5, first.Hulls.Count);
+
+        // The wreck with the tank loses its bay: the tank and engine stay it, its other parts each go their own way.
+        Hit(first, WreckWith(first, 6), 5);
+        first.Tick(30);
+        Assert.Equal(8, first.Hulls.Count);
+
+        var flown = new Dictionary<long, Dictionary<ulong, Print>>();
+        void Fly(int ticks)
+        {
+            for (var n = 0; n < ticks; n++)
+            {
+                first.Tick();
+                flown[first.WorldTick] = Prints(first);
+            }
+        }
+
+        flown[first.WorldTick] = Prints(first);
+        var commits = folder.Commits;
+        first.Autosave(wait: false);
+        flown[first.WorldTick] = Prints(first);
+        first.WaitIdle();
+        Assert.Equal(commits + 1, folder.Commits);
+        var saved = folder.Bytes!.ToArray();
+        var world = folder.Decode();
+        Assert.Equal(8, world.HullCount);
+        Assert.Equal(7, world.Hulls.AsSpan(0, world.HullCount).ToArray().Count(hull => hull.Owner == 0));
+
+        // After the save both worlds lose the same parts between the same ticks: the ship its adapter, so the first
+        // bay with its reactor leaves, and a wreck its tank, so nothing leaves.
+        Fly(200);
+        var again = first.WorldTick;
+        var tanked = WreckWith(first, 6);
+        Hit(first, ship, 2);
+        Hit(first, tanked, 6);
+        Fly(400);
+        Assert.Equal(9, first.Hulls.Count);
+
+        using var second = Open(new MemoryWorld { Bytes = saved, Generation = 1 });
+        Assert.Equal(8, second.Hulls.Count);
+        var at = second.WorldTick;
+        Assert.True(flown.ContainsKey(at), $"the save is of tick {at}");
+        void Same(string when)
+        {
+            var theirs = flown[second.WorldTick];
+            var ours = Prints(second);
+            Assert.Equal(theirs.Keys.Order(), ours.Keys.Order());
+            foreach (var (entity, print) in theirs)
+                Assert.True(print == ours[entity], $"{when}, hull {entity}:\n{print}\n{ours[entity]}");
+        }
+
+        Same("as loaded");
+        second.Join();
+        var compared = 0;
+        var moving = 0;
+        while (flown.ContainsKey(second.WorldTick + 1))
+        {
+            if (second.WorldTick == again)
+            {
+                Hit(second, ship, 2);
+                Hit(second, tanked, 6);
+            }
+
+            second.Tick();
+            Same($"tick {second.WorldTick}, {second.WorldTick - at} after the load");
+            compared++;
+        }
+
+        for (var i = 0; i < second.Hulls.Slots; i++)
+            if (second.Hulls.IsAliveAt(i) && second.Hulls.Info(i).Wreck && second.Hulls.State(i).Velocity.Length() > 20f && second.Hulls.State(i).AngularVelocity.Length() > 0.2f) moving++;
+        Assert.Equal(9, second.Hulls.Count);
+        Assert.True(compared >= 590 && moving >= 6, $"{compared} ticks were compared, {moving} wrecks moving and turning");
+        output.WriteLine($"{compared} ticks after the load agree to the bit for {second.Hulls.Count} hulls: the ship and {second.Hulls.Count - 1} wrecks, {moving} of them tumbling at over 20 m/s");
     }
 
     [Fact]

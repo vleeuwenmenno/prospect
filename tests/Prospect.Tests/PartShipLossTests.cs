@@ -1,0 +1,588 @@
+using System.Numerics;
+using System.Reflection;
+using Prospect.Game.Client;
+using Prospect.Game.Persistence;
+using Prospect.Game.Protocol;
+using Prospect.Game.Server;
+using Prospect.Game.World;
+using Xunit;
+
+namespace Prospect.Tests;
+
+/// <summary>
+/// Loss follows the tree in a session (docs/roadmap/ships-rework.md, "P4 as built"): a lost part takes its branch,
+/// the branch leaves as one wreck, a ship without its command part ends, and what is left flies on agreed between
+/// the server and a client that predicts. The rule itself is held by <see cref="PartBranchesTests"/>.
+/// The example ship's parts are named there: 0 cockpit, 1 fuselage, 2 adapter, bays 3, 4 and 5, 6 tank, 7 engine.
+/// </summary>
+public class PartShipLossTests(ITestOutputHelper output)
+{
+    private const int Cockpit = 0, Fuselage = 1, Adapter = 2, FirstBay = 3, MiddleBay = 4, LastBay = 5, Tank = 6, Engine = 7;
+
+    /// <summary>The slots of the wrecks a server holds, oldest first.</summary>
+    private static int[] Wrecks(HullStore hulls)
+    {
+        var wrecks = new List<int>();
+        for (var i = 0; i < hulls.Slots; i++)
+            if (hulls.IsAliveAt(i) && hulls.Info(i).Wreck) wrecks.Add(i);
+        wrecks.Sort((a, b) => hulls.Info(a).Entity.CompareTo(hulls.Info(b).Entity));
+        return [.. wrecks];
+    }
+
+    /// <summary>The parts a hull still has, by index.</summary>
+    private static int[] Parts(HullStore hulls, int slot)
+    {
+        var parts = new List<int>();
+        foreach (var part in BlockSet.Each(hulls.Blocks(slot))) parts.Add(part);
+        return [.. parts];
+    }
+
+    private static void Hit(PartShipRig rig, int slot, int part)
+    {
+        Assert.True(rig.Hulls.BlockStates.Hit(rig.Hulls.Info(slot).BlockState, part, 1e9f), $"part {part} should be destroyed");
+        rig.Hulls.Info(slot).DamageTick = rig.Tick;
+    }
+
+    /// <summary>
+    /// The shipped content with sight enough for a second player to keep a drifting wreck in view: a ship of parts
+    /// has no sensor yet and sees only its proximity radius, 250 m.
+    /// </summary>
+    private static GameContent FarSight(ContentCopy files)
+    {
+        files.Replace("rules/exploration.json", "\"proximityRadius\": 250", "\"proximityRadius\": 4000");
+        return files.Load();
+    }
+
+    [Fact]
+    public void ABranchKnockedOffInMidManoeuvreLeavesAsWrecksAndBothSidesFlyOnWithWhatIsLeft()
+    {
+        using var files = new ContentCopy();
+        using var rig = new PartShipRig(clients: 2, configure: PartShipRig.OpenSpace, content: FarSight(files));
+        var hulls = rig.Hulls;
+        var design = rig.Design;
+        Assert.Equal(20, design.BlockCount);
+
+        // The controls are held across each loss: the client has flown some ticks on with the branch when it hears.
+        int Hold(PlayerControls controls, int ticks)
+        {
+            rig.Clients[0].Input.Submit(controls);
+            var least = int.MaxValue;
+            for (var n = 0; n < ticks; n++)
+            {
+                var seen = rig.LastCorrection.Count;
+                rig.Step();
+                if (rig.LastCorrection.Count != seen) least = Math.Min(least, rig.LastCorrection.Ahead);
+            }
+
+            return least;
+        }
+
+        void Lose(string what, int part, int[] kept, int[][] left, PlayerControls held, PlayerControls after)
+        {
+            var lead = Hold(held, 90);
+            rig.AssertNeverCorrected($"before the {what} went");
+            Assert.True(lead >= 3, $"the client flew {lead} ticks ahead of the server");
+            var before = Wrecks(hulls).Length;
+            var fuel = TankHarness.Levels(hulls, rig.Slot).Sum();
+
+            Hit(rig, rig.Slot, part);
+            rig.Reset();
+            lead = Hold(held, 12);
+            output.WriteLine($"the {what} went: {rig.Figures}, {lead} ticks ahead at least");
+            Assert.True(lead >= 3, $"the client flew {lead} ticks ahead of the server as it heard");
+            Assert.True(rig.Corrected <= 1, $"a branch that left costs one corrected snapshot at most: {rig.Figures}");
+
+            // The ship keeps what hangs on its command part; each branch below the lost part is one wreck.
+            Assert.True(hulls.IsAliveAt(rig.Slot));
+            Assert.Equal(kept, Parts(hulls, rig.Slot));
+            Assert.Equal(hulls.Blocks(rig.Slot).ToArray(), rig.View().Blocks.ToArray());
+            var wrecks = Wrecks(hulls)[before..];
+            Assert.Equal(left.Length, wrecks.Length);
+            var wreckFuel = 0.0;
+            for (var i = 0; i < left.Length; i++)
+            {
+                var wreck = wrecks[i];
+                Assert.Equal(left[i], Parts(hulls, wreck));
+                Assert.Equal((0u, rig.Info.Design), (hulls.Info(wreck).Owner, hulls.Info(wreck).Design));
+                Assert.True(hulls.Flight(wreck).Wreck, "a wreck's figures are a wreck's");
+                Assert.Equal(default, hulls.State(wreck).Thrust);
+                wreckFuel += TankHarness.Levels(hulls, wreck).Sum();
+
+                // Both players are told of it, as of any hull they may see, and are shown the parts it has.
+                var id = hulls.HandleAt(wreck).Packed;
+                for (var client = 0; client < 2; client++)
+                {
+                    var seen = rig.Seen(id, client);
+                    Assert.True(seen is not null, $"client {client} sees the wreck of the {what}");
+                    Assert.Equal(0u, seen!.Value.Owner);
+                    Assert.Equal(hulls.Blocks(wreck).ToArray(), seen.Value.Blocks.ToArray());
+                    Assert.Equal(default, seen.Value.Thrust);
+                }
+            }
+
+            // Fuel went nowhere but into the engine, for the twelve ticks since, and out with a tank that was lost.
+            var now = TankHarness.Levels(hulls, rig.Slot).Sum() + wreckFuel;
+            Assert.True(now <= fuel && (part == Tank || now > fuel - 40.0), $"{fuel:0.000} kg before, {now:0.000} kg in the ship and its wrecks");
+            Assert.Equal(hulls.Blocks(rig.Slot).ToArray(), rig.Seen(rig.Own, 1)!.Value.Blocks.ToArray());
+
+            // From then on both fly what is left, the manoeuvre still going on.
+            rig.Reset();
+            lead = Math.Min(Hold(held, 120), Hold(after, 180));
+            Assert.True(lead >= 3);
+            rig.AssertNeverCorrected($"after the {what} went");
+            output.WriteLine($"after the {what}: {rig.Figures}");
+        }
+
+        // The tank, under boost: the engine hung on it and leaves alone, dry. Then the last bay, in a turn on the
+        // gyro: its thrusters and batteries each leave. Then the middle bay with what the last bay still was.
+        Lose("tank", Tank, [0, 1, 2, 3, 4, 5, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19], [[Engine]],
+            new PlayerControls { Forward = 1, Boost = true, Roll = 1 }, new PlayerControls { Forward = -1, Strafe = 1 });
+        Lose("last bay", LastBay, [0, 1, 2, 3, 4, 12, 13, 14, 15, 16, 17, 18, 19], [[8], [9], [10], [11]],
+            new PlayerControls { Align = true, Aim = rig.Aim(2.4f, 0.5f), Forward = 1 }, new PlayerControls { Roll = -1, Strafe = 1 });
+        Lose("adapter", Adapter, [0, 1, 18, 19], [[3, 4, 12, 13, 14, 15, 16, 17]],
+            new PlayerControls { Roll = 1, Vertical = 1 }, new PlayerControls { Align = true, Aim = rig.Aim(-1.6f, -0.3f) });
+        Assert.Equal(6, Wrecks(hulls).Length);
+        Assert.Equal(0, rig.Contacts);
+    }
+
+    [Fact]
+    public void TheSplitConservesMassMomentumTheMassCentreFuelAndHitPoints()
+    {
+        // The split alone, with no step of flight in it: the wreckage pass is run by hand on a ship that is thrown
+        // forward and tumbling, part empty and knocked about, at an attitude of its own.
+        foreach (var (what, lost, ends) in new[] { ("tank", Tank, false), ("middle bay", MiddleBay, false), ("fuselage", Fuselage, false), ("command part", Cockpit, true) })
+        {
+            using var rig = new PartShipRig(configure: PartShipRig.OpenSpace);
+            var hulls = rig.Hulls;
+            var states = hulls.BlockStates;
+            var design = rig.Design;
+            var slot = rig.Slot;
+            rig.Drain(slot);
+            var points = design.IntactHitPoints;
+            foreach (var part in new[] { Engine, 12, 17, 1 })
+                Assert.False(states.Hit(rig.Info.BlockState, part, points[part] * 0.3f));
+            rig.State.Orientation = PartHull.Settle(Quaternion.Normalize(new Quaternion(0.21f, -0.48f, 0.13f, 0.84f)));
+            rig.State.Velocity = new Vector3(14f, -6f, -52f);
+            rig.State.AngularVelocity = new Vector3(0.9f, -1.4f, 0.6f);
+
+            // The part is destroyed: it and what it held are gone. What is left is measured before any of it leaves.
+            Assert.True(states.Hit(rig.Info.BlockState, lost, 1e9f));
+            rig.Field.Refit(slot);
+            var before = rig.State;
+            var mass = (double)hulls.Flight(slot).Mass;
+            var centre = hulls.Flight(slot).CenterOfMass;
+            var alive = hulls.Blocks(slot).ToArray();
+            var hit = hulls.BlockHp(slot).ToArray();
+            var tanks = TankHarness.Levels(hulls, slot);
+            var count = hulls.Count;
+            WreckageTests.Tick(rig.Server)();
+
+            // Every hull the ship became: itself, unless it ended, and its wrecks.
+            var pieces = new List<int>();
+            if (ends) Assert.False(hulls.IsAlive(new HullHandle(slot, (int)(rig.Own >> 16))), "a ship without its command part has ended");
+            else pieces.Add(slot);
+            pieces.AddRange(Wrecks(hulls));
+            Assert.True(pieces.Count >= 2 || ends);
+
+            var massSum = 0.0;
+            var moment = Vector3.Zero;
+            var momentum = Vector3.Zero;
+            var union = new ulong[alive.Length];
+            var hitSum = new float[hit.Length];
+            var tankSum = new double[tanks.Length];
+            var parts = 0;
+            var worst = 0f;
+            foreach (var piece in pieces)
+            {
+                var state = hulls.State(piece);
+                var flight = hulls.Flight(piece);
+                Assert.Equal(before.Position, state.Position);
+                Assert.Equal(before.Orientation, state.Orientation);
+                Assert.Equal(before.AngularVelocity, state.AngularVelocity);
+
+                // A piece's mass centre goes as that point of the ship went.
+                var expected = before.Velocity + HullRotation.Rotate(Vector3.Cross(before.AngularVelocity, flight.CenterOfMass - centre), before.Orientation);
+                worst = Math.Max(worst, (state.Velocity - expected).Length());
+                massSum += flight.Mass;
+                moment += flight.CenterOfMass * flight.Mass;
+                momentum += state.Velocity * flight.Mass;
+                Assert.Equal((float)states.HitTotal(hulls.Info(piece).BlockState), state.Hull);
+                foreach (var part in BlockSet.Each(hulls.Blocks(piece)))
+                {
+                    Assert.False(BlockSet.Has(union, part), $"part {part} is in two hulls");
+                    BlockSet.Add(union, part);
+                    parts++;
+                }
+
+                var points2 = hulls.BlockHp(piece);
+                for (var i = 0; i < hit.Length; i++) hitSum[i] += points2[i];
+                var levels = TankHarness.Levels(hulls, piece);
+                for (var i = 0; i < tanks.Length; i++) tankSum[i] += levels[i];
+                if (piece == slot) continue;
+                Assert.Equal((0u, true, 0f), (hulls.Info(piece).Owner, flight.Wreck, state.Energy));
+                Assert.False(state.Boosting);
+            }
+
+            // Every live part is in exactly one hull, with the hit points it had and the fuel its tank held, to the bit.
+            Assert.Equal(alive, union);
+            Assert.Equal(BlockSet.Count(alive), parts);
+            Assert.Equal(hit, hitSum);
+            Assert.Equal(tanks, tankSum);
+
+            // Mass, the mass centre and momentum, to what single precision keeps of sums of this size.
+            var momentumBefore = before.Velocity * (float)mass;
+            var massGap = Math.Abs(massSum - mass) / mass;
+            var centreGap = (moment / (float)massSum - centre).Length();
+            var momentumGap = (momentum - momentumBefore).Length() / momentumBefore.Length();
+            output.WriteLine($"{what}: {pieces.Count} hulls of {parts} parts, {mass:0.000} t; mass off by {massGap:0.0e0} of itself, mass centre by {centreGap:0.0e0} m, momentum by {momentumGap:0.0e0} of itself, a piece's velocity by {worst:0.0e0} m/s at most; {tanks.Sum():0.000} kg of fuel and {hit.Sum():0.0} hit points kept to the bit");
+            Assert.True(massGap < 2e-6, $"{what}: mass {mass} became {massSum}");
+            Assert.True(centreGap < 2e-5, $"{what}: the mass centre moved {centreGap} m");
+            Assert.True(momentumGap < 5e-6, $"{what}: momentum {momentumBefore} became {momentum}");
+            Assert.True(worst < 1e-4f, $"{what}: a piece left {worst} m/s off its point's velocity");
+            Assert.Equal(ends ? count - 1 + pieces.Count + 1 : count + pieces.Count - 1, hulls.Count);
+        }
+    }
+
+    [Fact]
+    public void AShipThatLosesItsCommandPartEndsItsPilotIsInTheDroneAndWhatIsLeftIsAWreckThatSplitsAgain()
+    {
+        using var files = new ContentCopy();
+        using var rig = new PartShipRig(clients: 2, configure: PartShipRig.OpenSpace, content: FarSight(files));
+        var hulls = rig.Hulls;
+        var ship = rig.Own;
+        var design = rig.Info.Design;
+        rig.Fly(new PlayerControls { Forward = 1, Roll = 1 }, 150);
+        var fuel = TankHarness.Levels(hulls, rig.Slot).Sum();
+        Assert.True(rig.State.Velocity.Length() > 5f);
+
+        // The cockpit is shot away with the engine burning and the keys held.
+        Hit(rig, rig.Slot, Cockpit);
+        rig.Step();
+        Assert.False(hulls.IsAlive(new HullHandle(rig.Slot, (int)(ship >> 16))), "the ship has ended");
+        var wrecks = Wrecks(hulls);
+        var wreck = Assert.Single(wrecks);
+        Assert.Equal(Enumerable.Range(1, 19), Parts(hulls, wreck));
+        Assert.Equal((0u, design, true), (hulls.Info(wreck).Owner, hulls.Info(wreck).Design, hulls.Flight(wreck).Wreck));
+        var held = TankHarness.Levels(hulls, wreck).Sum();
+        Assert.True(held <= fuel && held > fuel - 5.0, $"the wreck has the fuel: {held:0.000} of {fuel:0.000} kg");
+        var id = hulls.HandleAt(wreck).Packed;
+        var velocity = hulls.State(wreck).Velocity;
+        var spin = hulls.State(wreck).AngularVelocity;
+
+        // The pilot is in the escape drone where the ship was, as after any loss, and both players see the wreck.
+        // The drone is at the head of the wreck and going as it goes; the pilot flies on ahead, clear of it.
+        Assert.True((hulls.State(rig.Slot).Velocity - velocity).Length() < 3f, $"the drone leaves at the ship's speed: {hulls.State(rig.Slot).Velocity} beside {velocity}");
+        rig.Reset();
+        rig.Fly(new PlayerControls { Forward = 1, Boost = true }, 30);
+        Assert.Equal(0, rig.Contacts);
+        output.WriteLine($"the drone left at {hulls.State(rig.Slot).Velocity.Length():0.0} m/s beside the wreck's {velocity.Length():0.0} m/s and is {(hulls.State(rig.Slot).Position - hulls.State(wreck).Position).Length:0.0} m from the wreck's pivot half a second on, untouched");
+        Assert.True(rig.Snap().OwnIsDrone, "the pilot is in the drone");
+        var drone = rig.View().Id;
+        Assert.NotEqual(ship, drone);
+        Assert.True((rig.View().Position - hulls.State(wreck).Position).Length < 60, "the drone is where the ship was");
+        for (var client = 0; client < 2; client++)
+        {
+            var gone = rig.Seen(ship, client);
+            Assert.True(gone is null, $"client {client} still shows the ship that ended: owner {gone?.Owner}, {BlockSet.Count((gone?.Blocks ?? default).Span)} parts, own {gone?.IsOwn}, drone {drone:x}, ship {ship:x}, wreck {id:x}");
+            var seen = rig.Seen(id, client);
+            Assert.True(seen is not null, $"client {client} sees the wreck");
+            Assert.Equal(hulls.Blocks(wreck).ToArray(), seen!.Value.Blocks.ToArray());
+            Assert.Equal(default, seen.Value.Thrust);
+        }
+
+        // Nothing of a wreck works, whatever it carries: it keeps its speed and its fuel and fires nothing, and the
+        // player's copy of it drifts as the server's does.
+        var watch = new NearWatch(rig, wreck);
+        for (var n = 0; n < 240; n++)
+        {
+            watch.Step();
+            Assert.Equal(default, hulls.State(wreck).Thrust);
+        }
+
+        Assert.Equal(velocity, hulls.State(wreck).Velocity);
+        Assert.Equal(spin.Length(), hulls.State(wreck).AngularVelocity.Length(), 3);
+        Assert.Equal(held, TankHarness.Levels(hulls, wreck).Sum());
+        watch.AssertAgreed("the wreck of a ship that lost its command part", least: 60);
+        output.WriteLine($"the wreck drifts: {watch.Figures}");
+
+        // A wreck that loses a part splits by the same rule. It has no command part to lose and never ends for one:
+        // it keeps the piece with its lowest part, and each other piece is a new wreck.
+        Hit(rig, wreck, Fuselage);
+        rig.Step(6);
+        wrecks = Wrecks(hulls);
+        Assert.Equal(3, wrecks.Length);
+        Assert.Equal(wreck, wrecks[0]);
+        Assert.Equal(Enumerable.Range(2, 16), Parts(hulls, wreck));
+        Assert.Equal([[18], [19]], new[] { Parts(hulls, wrecks[1]), Parts(hulls, wrecks[2]) });
+
+        Hit(rig, wreck, Adapter);
+        rig.Step(6);
+        Assert.Equal(3, Wrecks(hulls).Length);
+        Assert.Equal(Enumerable.Range(3, 15), Parts(hulls, wreck));
+        Hit(rig, wreck, FirstBay);
+        rig.Step(6);
+        wrecks = Wrecks(hulls);
+        Assert.Equal(6, wrecks.Length);
+        Assert.Equal(new[] { 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14 }, Parts(hulls, wreck));
+        Assert.Equal([[15], [16], [17]], wrecks[3..].Select(w => Parts(hulls, w)).ToArray());
+        for (var client = 0; client < 2; client++)
+            foreach (var w in wrecks)
+                Assert.Equal(hulls.Blocks(w).ToArray(), rig.Seen(hulls.HandleAt(w).Packed, client)!.Value.Blocks.ToArray());
+
+        // A wreck with no part left is gone, and nobody is put in a drone for it.
+        var count = hulls.Count;
+        foreach (var part in Parts(hulls, wreck)) hulls.BlockStates.Hit(hulls.Info(wreck).BlockState, part, 1e9f);
+        rig.Step(6);
+        Assert.False(hulls.IsAliveAt(wreck) && hulls.HandleAt(wreck).Packed == id);
+        Assert.Equal(count - 1, hulls.Count);
+        Assert.Equal(drone, rig.View().Id);
+        rig.Step(120);
+    }
+
+    [Fact]
+    public void AtTheHullCeilingTheOldestWrecksGiveWayAndWithNoneToGiveABranchIsLost()
+    {
+        using var rig = new PartShipRig(configure: PartShipRig.OpenSpace);
+        var hulls = rig.Hulls;
+        var pod = (byte)rig.Server.Content.PodDesign;
+
+        // The world is filled to the 255 hulls a snapshot can name: block ships of another owner, far off.
+        while (hulls.Count < 255)
+            hulls.Create(900, pod, rig.Field.Designs[pod], rig.State.Position + new Double3(0, 6_000.0 + hulls.Count * 60.0, 0));
+        rig.Step(3);
+
+        // Full, and no wreck to give way: the engine that hung on the lost tank is lost with it, and no hull is made.
+        Hit(rig, rig.Slot, Tank);
+        rig.Step(3);
+        Assert.Equal(255, hulls.Count);
+        Assert.Empty(Wrecks(hulls));
+        Assert.Equal(18, BlockSet.Count(hulls.Blocks(rig.Slot)));
+        Assert.Equal(hulls.Blocks(rig.Slot).ToArray(), rig.View().Blocks.ToArray());
+
+        // Two of the far ships are left as wrecks. The last bay goes and four pieces leave: the two old wrecks give
+        // way to the first two, and those in turn to the last two, oldest first.
+        var old = new List<uint>();
+        for (var i = 0; i < hulls.Slots && old.Count < 2; i++)
+        {
+            if (!hulls.IsAliveAt(i) || hulls.Info(i).Owner != 900) continue;
+            hulls.Info(i).Owner = 0;
+            hulls.Info(i).Wreck = true;
+            hulls.Info(i).Entity = (ulong)(1 + old.Count);
+            old.Add(hulls.HandleAt(i).Packed);
+        }
+
+        Hit(rig, rig.Slot, LastBay);
+        rig.Step(3);
+        Assert.Equal(255, hulls.Count);
+        var wrecks = Wrecks(hulls);
+        Assert.Equal([[10], [11]], wrecks.Select(w => Parts(hulls, w)).ToArray());
+        foreach (var id in old)
+            Assert.False(hulls.IsAlive(new HullHandle((int)(id & 0xFFFF), (int)(id >> 16))), "the old wrecks gave way");
+        Assert.Equal(new[] { 0, 1, 2, 3, 4, 12, 13, 14, 15, 16, 17, 18, 19 }, Parts(hulls, rig.Slot));
+
+        // The command part goes at the ceiling: the ship's one piece takes the oldest wreck's place, and the pilot
+        // the ship's own.
+        Hit(rig, rig.Slot, Cockpit);
+        rig.Step(30);
+        Assert.Equal(255, hulls.Count);
+        Assert.True(rig.Snap().OwnIsDrone);
+        wrecks = Wrecks(hulls);
+        Assert.Equal([[11], [1, 2, 3, 4, 12, 13, 14, 15, 16, 17, 18, 19]], wrecks.Select(w => Parts(hulls, w)).ToArray());
+        rig.Step(60);
+    }
+
+    [Fact]
+    public void ASavedWorldWithoutRoomForAnotherHullMakesNoWreckAndOneWithRoomForOneKeepsTheNewest()
+    {
+        // One owner, and blocks enough for the ship, the drone the save keeps back for its owner, and one more hull
+        // of the ship's design: a single wreck.
+        using var yard = new PartYard(world: content => SaveRig.NewWorld(content), limits: content =>
+        {
+            var ship = content.PartShip!.Tree.Parts.Length;
+            var drone = content.Designs[content.DroneDesign].BlockCount;
+            return SaveLimits.Default with { MaxOwners = 1, MaxBlocks = 2 * ship + drone };
+        });
+        var rig = yard.Rig;
+        var hulls = rig.Hulls;
+        var slot = PartYard.Index(yard.Own(0));
+
+        // The tank goes: the engine is one wreck, and there is room for it.
+        Hit(rig, slot, Tank);
+        yard.Step(3);
+        var first = Assert.Single(Wrecks(hulls));
+        Assert.Equal([Engine], Parts(hulls, first));
+        var engine = hulls.HandleAt(first);
+
+        // The last bay goes and four pieces leave, with room for one hull: each gives way to the next.
+        Hit(rig, slot, LastBay);
+        yard.Step(3);
+        Assert.False(hulls.IsAlive(engine), "the oldest wreck gave way");
+        var last = Assert.Single(Wrecks(hulls));
+        Assert.Equal([11], Parts(hulls, last));
+        Assert.Equal(2, hulls.Count);
+        Assert.Equal(new[] { 0, 1, 2, 3, 4, 12, 13, 14, 15, 16, 17, 18, 19 }, Parts(hulls, slot));
+        Assert.Equal(hulls.Blocks(slot).ToArray(), rig.View().Blocks.ToArray());
+        yard.Step(60);
+        yard.Close();
+    }
+
+    [Fact]
+    public void ADamagedPartShipIsRepairedFirstByItsOwnDesignWithItsFuelKeptAndLostTanksEmpty()
+    {
+        using var yard = new PartYard();
+        var rig = yard.Rig;
+        var hulls = rig.Hulls;
+        var ship = yard.Own(0);
+        var design = yard.DesignOf(ship);
+        var number = hulls.Info(PartYard.Index(ship)).Design;
+        var designs = yard.Designs;
+        var full = design.Tanks[0].Capacity;
+        yard.SetLevels(ship, full * 0.625);
+
+        // A thruster shot away and the engine hurt: nothing below either, so no wreck, and the ship needs repair.
+        Hit(rig, PartYard.Index(ship), 18);
+        Assert.False(hulls.BlockStates.Hit(hulls.Info(PartYard.Index(ship)).BlockState, Engine, design.IntactHitPoints[Engine] * 0.4f));
+        yard.Step(6);
+        Assert.Empty(Wrecks(hulls));
+
+        // An edit waits until the hull has been left alone a while, as for any ship.
+        yard.Step(90);
+
+        // The edit opens, as a damaged ship of blocks' does, and a commit is refused until the ship is repaired:
+        // its own tree, and a changed one.
+        Assert.Equal((EditorPhase.Open, EditorReason.None), (yard.Open(0).Phase, yard.Editor(0).Reason));
+        Assert.Equal(EditorReason.RepairFirst, yard.Commit(0, PartYard.Bytes(design.Parts!, design)).Reason);
+        Assert.Equal(EditorPhase.Open, yard.Editor(0).Phase);
+        Assert.Equal(designs, yard.Designs);
+        Assert.True(hulls.IsAlive(PartYard.Handle(ship)));
+
+        // The repair replaces the hull by the design it has: every part back, the same design number, nothing new in
+        // the catalogue, and the tank that was never lost holds what it held, to the bit.
+        uint Repair()
+        {
+            var held = yard.Levels(yard.Editor(0).Hull);
+            var serial = yard.Editor(0).Serial;
+            rig.Clients[0].Input.RepairEdit(yard.Editor(0).Token);
+            Assert.True(yard.Until(() => yard.Editor(0).Serial != serial && (yard.Editor(0).Reason != EditorReason.None || yard.Editor(0).Phase is EditorPhase.Applied or EditorPhase.Closed)), "the server should decide a repair");
+            Assert.True(yard.Editor(0).Phase == EditorPhase.Applied, $"the repair should be applied: {yard.Editor(0).Phase}, {yard.Editor(0).Reason}");
+            var next = yard.Editor(0).Hull;
+            Assert.True(yard.Until(() => rig.Seen(next) is not null), "the player should see the repaired hull");
+            var slot = PartYard.Index(next);
+            Assert.Equal(number, hulls.Info(slot).Design);
+            Assert.Same(design, yard.DesignOf(next));
+            Assert.Equal(designs, yard.Designs);
+            Assert.Equal(design.BlockCount, BlockSet.Count(hulls.Blocks(slot)));
+            Assert.Equal(design.IntactHitPoints.ToArray(), hulls.BlockHp(slot).ToArray());
+            Assert.False(design.NeedsRepair(hulls.Revision(slot), hulls.State(slot).Hull));
+            output.WriteLine($"repaired: {string.Join(", ", held.Select(kg => kg.ToString("0.000")))} kg before, {string.Join(", ", yard.Levels(next).Select(kg => kg.ToString("0.000")))} kg after");
+            return next;
+        }
+
+        var repaired = Repair();
+        Assert.Equal([full * 0.625], yard.Levels(repaired));
+        Assert.Equal(repaired, yard.Own(0));
+
+        // Whole again, there is nothing to repair, and its own tree is no change.
+        yard.Step(60);
+        Assert.Equal(EditorPhase.Open, yard.Open(0).Phase);
+        var again = yard.Editor(0).Serial;
+        rig.Clients[0].Input.RepairEdit(yard.Editor(0).Token);
+        Assert.True(yard.Until(() => yard.Editor(0).Serial != again));
+        Assert.Equal(EditorReason.NoChange, yard.Editor(0).Reason);
+        rig.Clients[0].Input.CancelEdit();
+        Assert.True(yard.Until(() => yard.Editor(0).Phase == EditorPhase.Closed));
+
+        // The last bay is lost with fuel in the tank: the tank leaves with its fuel, in a wreck. The repair gives the
+        // ship its tank back empty, and the fuel is still where it went: none is made.
+        var slotNow = PartYard.Index(repaired);
+        Hit(rig, slotNow, LastBay);
+        yard.Step(6);
+        var wrecks = Wrecks(hulls);
+        Assert.Equal(5, wrecks.Length);
+        Assert.Equal([Tank, Engine], Parts(hulls, wrecks[0]));
+        var adrift = TankHarness.Levels(hulls, wrecks[0]).Sum();
+        Assert.True(adrift > full * 0.5 && adrift <= full * 0.625);
+        Assert.Equal([0.0], yard.Levels(repaired));
+
+        // The wrecks lie exactly where their parts were. They are set off to one side, as wrecks that have drifted
+        // are: a ship rebuilt in the middle of its own wreckage has its new parts inside them.
+        for (var i = 0; i < wrecks.Length; i++)
+            hulls.State(wrecks[i]).Position += new Double3(0, 400.0 + i * 40.0, 0);
+        yard.Step(90);
+        Assert.Equal((EditorPhase.Open, EditorReason.None), (yard.Open(0).Phase, yard.Editor(0).Reason));
+        Assert.Equal(EditorReason.RepairFirst, yard.Commit(0, PartYard.Bytes(design.Parts!, design)).Reason);
+        yard.Step(120);
+        var rebuilt = Repair();
+        Assert.Equal([0.0], yard.Levels(rebuilt));
+        Assert.Equal(5, Wrecks(hulls).Length);
+        Assert.Equal(adrift, TankHarness.Levels(hulls, wrecks[0]).Sum());
+
+        // And the repaired ship is an ordinary ship again: an edit of it commits.
+        yard.Step(120);
+        Assert.Equal(EditorPhase.Open, yard.Open(0).Phase);
+        Assert.Equal(EditorReason.NoChange, yard.Commit(0, PartYard.Bytes(design.Parts!, design)).Reason);
+    }
+
+    [Fact]
+    public void TheWreckagePassOfAPartShipTakesNoMemory()
+    {
+        var probe = new AllocationProbe();
+        while (probe.Run())
+        {
+            using var rig = new PartShipRig(configure: PartShipRig.OpenSpace);
+            var tick = WreckageTests.Tick(rig.Server);
+            var hulls = rig.Hulls;
+
+            // A leaf, a branch that leaves as four wrecks, a wreck that splits again, and the command part.
+            Hit(rig, rig.Slot, 19);
+            probe.Start();
+            tick();
+            probe.Stop();
+            Hit(rig, rig.Slot, LastBay);
+            probe.Start();
+            tick();
+            probe.Stop();
+            Assert.Equal(5, Wrecks(hulls).Length);
+            Hit(rig, Wrecks(hulls)[0], Tank);
+            probe.Start();
+            tick();
+            probe.Stop();
+            Assert.Equal(5, Wrecks(hulls).Length);
+            Hit(rig, rig.Slot, MiddleBay);
+            probe.Start();
+            tick();
+            probe.Stop();
+            Assert.Equal(8, Wrecks(hulls).Length);
+        }
+
+        Assert.Equal(0, probe.Bytes);
+    }
+
+    [Fact]
+    public void TheTickAndThePredictingClientTakeNoMemoryWhileBranchesLeaveAndWrecksDrift()
+    {
+        using var rig = new PartShipRig(configure: PartShipRig.OpenSpace);
+        rig.Fly(new PlayerControls { Forward = 1, Roll = 1 }, 120);
+
+        // A first loss makes whatever a first wreck of a design makes once: the measured ones come after it.
+        Hit(rig, rig.Slot, 19);
+        Hit(rig, rig.Slot, 12);
+        rig.Step(30);
+        Hit(rig, rig.Slot, 13);
+        rig.Step(30);
+        Hit(rig, rig.Slot, Tank);
+        rig.Step(60);
+        rig.Clients[0].Input.Submit(new PlayerControls { Forward = 1, Strafe = 1, Roll = -1 });
+        var probe = new AllocationProbe();
+        var losses = new Queue<int>([LastBay, MiddleBay]);
+        for (var n = 0; n < 480; n++)
+        {
+            if (n % 160 == 40 && losses.Count > 0) Hit(rig, rig.Slot, losses.Dequeue());
+            while (probe.Measuring()) rig.Step();
+        }
+
+        Assert.Equal(new[] { 0, 1, 2, 3, 15, 16, 17, 18 }, Parts(rig.Hulls, rig.Slot));
+        Assert.True(Wrecks(rig.Hulls).Length >= 6);
+        Assert.Equal(0, probe.Bytes);
+    }
+}
