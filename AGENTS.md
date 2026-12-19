@@ -1093,7 +1093,8 @@ scenario run with `Run`, `Start` and `Stop`. `TEST_ENV` in the Makefile keeps co
   must be converted from sRGB first, or it comes out pale.
   Shield exhaust reads those same drawn plumes (`ThrustEffects.Capsules`), never recalculates thrust or nozzle geometry.
   `ShieldExhaust` ray-tests the actual cached shell triangles, rejecting own hull ids and bounding spheres first.
-  Cached groups of 64 triangles reject most work; at most 262,144 triangle tests a frame. An incomplete search
+  Cached groups of 64 triangles, and a bound round every eight groups (`ExhaustParentGroups`), reject most work, so a
+  ray past a part ship's fine shell costs what one past a block ship's does; at most 262,144 triangle tests a frame. An incomplete search
   installs neither a clip nor a splash. Queries read CPU caches, never write-combined GPU upload memory.
   First foreign entry supplies one tangent clipping plane to `plume.vert/.frag` (gas, ion beam and sparks) and a
   splash at that exact point. Its radius follows the drawn plume profile there, multiplied by `shieldSpread`;
@@ -1473,6 +1474,14 @@ The client opens a real window on the developer's desktop, and they are usually 
   the intact shell off the tick and keeps it with the design; a design whose intact shell does not fit is refused.
   Damaged shells are built one at a time on a client worker and fall back to the hull's earlier or intact shell;
   nothing builds a shell in a frame or a tick. Some four hundred or more separate parts do not fit.
+- A shell is copied to the renderer once, not once a frame. The renderer keeps one vertex and one index buffer of
+  `ShieldVisuals.Pages` pages (128: a shell a page, for every shell a frame may draw and each frame in flight) and
+  `ShieldPages` keeps the book (`SceneRenderer.BeginShields`, handed to `ShieldVisuals.Begin`): a shell is named by a
+  number no other shell ever had (`Shell.Version`, set by `Store` alone), hulls with the same shell draw from the same
+  page, and a page is written again only when no frame slot reads it. Never copy a shell into a frame's own memory
+  again (0.06 ms a frame for the Skiff's), never write shell vertices anywhere but `Store`, and never hand out a page
+  a frame in flight reads. A shell no page is free for is left out of that frame whole. `ShieldPagesTests` and the
+  page tests in `SmoothShieldTests` hold it.
 - A shield's ripple shows the newest hit a snapshot reports; hits between two snapshots of a remote hull (three
   ticks) show as the last of them, and impacts in one tick are one event. A client keeps four ripples per hull.
   `ShieldImpact` maps max(contact energy, absorbed shield charge) through a square root; full strength is

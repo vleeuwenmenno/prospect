@@ -453,8 +453,11 @@ internal sealed unsafe class SceneRenderer : IDisposable
     private readonly RockPatchDraw[] _rockPatches = new RockPatchDraw[RockPatchDraws];
     private int _rockPatchCount;
 
-    private readonly GpuBuffer[] _shieldVertexBuffers = new GpuBuffer[FrameRenderer.FramesInFlight];
-    private readonly GpuBuffer[] _shieldIndexBuffers = new GpuBuffer[FrameRenderer.FramesInFlight];
+    // Shield shells live in pages of one vertex and one index buffer, written when a shell first comes to be drawn
+    // and read by every frame until then: never copied a frame.
+    private GpuBuffer _shieldVertexBuffer;
+    private GpuBuffer _shieldIndexBuffer;
+    private readonly ShieldPages _shieldPages = new(ShieldVisuals.Pages);
     private readonly GpuBuffer[] _shieldInstanceBuffers = new GpuBuffer[FrameRenderer.FramesInFlight];
     private readonly ShieldDraw[] _shieldDraws = new ShieldDraw[ShieldVisuals.MaxShields];
     private int _shieldCount;
@@ -563,10 +566,10 @@ internal sealed unsafe class SceneRenderer : IDisposable
                 _tractorBuffers[i] = GpuBuffer.CreateMapped(gpu, VkBufferUsageFlags.VertexBufferBit, sizeof(TractorInstance) * FreeContainers.Capacity);
                 _laserBuffers[i] = GpuBuffer.CreateMapped(gpu, VkBufferUsageFlags.VertexBufferBit, sizeof(LaserInstance) * LaserBeamsMessage.MaxBeams);
                 if (i == 0) _rockPatchVertices = GpuBuffer.CreateMapped(gpu, VkBufferUsageFlags.VertexBufferBit, sizeof(MeshVertex) * RockPatchCapacity);
+                if (i == 0) _shieldVertexBuffer = GpuBuffer.CreateMapped(gpu, VkBufferUsageFlags.VertexBufferBit, sizeof(MeshVertex) * ShieldVisuals.PagedVertices);
+                if (i == 0) _shieldIndexBuffer = GpuBuffer.CreateMapped(gpu, VkBufferUsageFlags.IndexBufferBit, sizeof(ushort) * ShieldVisuals.PagedIndices);
                 _damageVertices[i] = GpuBuffer.CreateMapped(gpu, VkBufferUsageFlags.VertexBufferBit, sizeof(MeshVertex) * DamageVertices);
                 _damageInstances[i] = GpuBuffer.CreateMapped(gpu, VkBufferUsageFlags.VertexBufferBit, sizeof(MeshInstance) * DynamicDraws);
-                _shieldVertexBuffers[i] = GpuBuffer.CreateMapped(gpu, VkBufferUsageFlags.VertexBufferBit, sizeof(MeshVertex) * ShieldVisuals.MaxVertices);
-                _shieldIndexBuffers[i] = GpuBuffer.CreateMapped(gpu, VkBufferUsageFlags.IndexBufferBit, sizeof(ushort) * ShieldVisuals.MaxIndices);
                 _shieldInstanceBuffers[i] = GpuBuffer.CreateMapped(gpu, VkBufferUsageFlags.VertexBufferBit, sizeof(ShieldInstance) * ShieldVisuals.MaxShields);
                 _pulseWaveBuffers[i] = GpuBuffer.CreateMapped(gpu, VkBufferUsageFlags.UniformBufferBit, sizeof(ScanWaveObject) * ScanWaves.Capacity);
             }
@@ -1078,11 +1081,21 @@ internal sealed unsafe class SceneRenderer : IDisposable
         CreateTargets(extent);
     }
 
-    /// <summary>This frame's shield vertex and instance memory, and where each shell's vertices start.</summary>
-    public Span<MeshVertex> ShieldVertices(int frameIndex) => new((void*)_shieldVertexBuffers[frameIndex].Mapped, ShieldVisuals.MaxVertices);
+    /// <summary>
+    /// The book of the shield geometry's pages, started for the frame recorded into slot
+    /// <paramref name="frameIndex"/>: what that slot drew before is done and reads no page any more.
+    /// </summary>
+    public ShieldPages BeginShields(int frameIndex)
+    {
+        _shieldPages.Begin(frameIndex);
+        return _shieldPages;
+    }
 
-    /// <summary>This frame's shield indices, 16 bits each, counted from each shell's first vertex.</summary>
-    public Span<ushort> ShieldIndices(int frameIndex) => new((void*)_shieldIndexBuffers[frameIndex].Mapped, ShieldVisuals.MaxIndices);
+    /// <summary>The shield vertices of every page, for all frames: write only the page <see cref="ShieldPages.Take"/> gave.</summary>
+    public Span<MeshVertex> ShieldVertices => new((void*)_shieldVertexBuffer.Mapped, ShieldVisuals.PagedVertices);
+
+    /// <summary>The shield indices of every page, 16 bits each, counted from each shell's first vertex.</summary>
+    public Span<ushort> ShieldIndices => new((void*)_shieldIndexBuffer.Mapped, ShieldVisuals.PagedIndices);
 
     public Span<ShieldInstance> ShieldInstances(int frameIndex) => new((void*)_shieldInstanceBuffers[frameIndex].Mapped, ShieldVisuals.MaxShields);
 
@@ -1819,14 +1832,14 @@ internal sealed unsafe class SceneRenderer : IDisposable
     private void BindShields(CommandBuffer commands, int frameIndex)
     {
         var zero = new ByteSize64(0);
-        Span<VkBuffer> buffers = [_shieldVertexBuffers[frameIndex].Buffer, _shieldInstanceBuffers[frameIndex].Buffer];
+        Span<VkBuffer> buffers = [_shieldVertexBuffer.Buffer, _shieldInstanceBuffers[frameIndex].Buffer];
         Span<ByteSize64> offsets = [zero, zero];
         Span<VkDescriptorSet> sets = [_frameSets[frameIndex], _shieldSet];
         var look = _shieldLook;
         commands.BindDescriptorSets(VkPipelineBindPoint.Graphics, _shieldPipelineLayout, 0, sets, []);
         commands.PushConstants(_shieldPipelineLayout, VkShaderStageFlags.FragmentBit, 0, new ReadOnlySpan<byte>(&look, sizeof(ShieldLookConstants)));
         commands.BindVertexBuffers(0, buffers, offsets);
-        commands.BindIndexBuffer(_shieldIndexBuffers[frameIndex].Buffer, zero, VkIndexType.UInt16);
+        commands.BindIndexBuffer(_shieldIndexBuffer.Buffer, zero, VkIndexType.UInt16);
     }
 
     private void DrawShieldPass(CommandBuffer commands, VkPipeline pipeline, ReadOnlySpan<int> order)
@@ -2065,10 +2078,10 @@ internal sealed unsafe class SceneRenderer : IDisposable
             _rockEffectBuffers[i].Destroy(_gpu);
             _rockMarkBuffers[i].Destroy(_gpu);
             if (i == 0) _rockPatchVertices.Destroy(_gpu);
+            if (i == 0) _shieldVertexBuffer.Destroy(_gpu);
+            if (i == 0) _shieldIndexBuffer.Destroy(_gpu);
             _damageVertices[i].Destroy(_gpu);
             _damageInstances[i].Destroy(_gpu);
-            _shieldVertexBuffers[i].Destroy(_gpu);
-            _shieldIndexBuffers[i].Destroy(_gpu);
             _shieldInstanceBuffers[i].Destroy(_gpu);
             _pulseWaveBuffers[i].Destroy(_gpu);
         }

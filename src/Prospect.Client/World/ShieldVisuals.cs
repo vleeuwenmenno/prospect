@@ -63,6 +63,13 @@ internal struct ShieldDraw
     public int ShellIndex;
     public int BoundsOffset;
     public int BoundsCount;
+
+    /// <summary>
+    /// Where the bounds of the shell's groups taken <see cref="ShieldVisuals.ExhaustParentGroups"/> at a time start,
+    /// and how many there are: none for a shell described without them.
+    /// </summary>
+    public int ParentOffset;
+    public int ParentCount;
     public int FirstVertex;
     public int VertexCount;
     public int FirstIndex;
@@ -103,9 +110,32 @@ internal sealed class ShieldVisuals
     /// <summary>The indices of all the shells in one frame.</summary>
     public const int MaxIndices = MaxShields * ShellIndices;
 
+    /// <summary>
+    /// The pages of shield geometry the renderer keeps (<see cref="ShieldPages"/>): room for every shell a frame can
+    /// draw, for each frame in flight, so a frame always finds a page no other frame reads.
+    /// </summary>
+    public const int Pages = MaxShields * FrameRenderer.FramesInFlight;
+
+    /// <summary>The vertices of all the pages.</summary>
+    public const int PagedVertices = Pages * ShellVertices;
+
+    /// <summary>The indices of all the pages.</summary>
+    public const int PagedIndices = Pages * ShellIndices;
+
     public const int ExhaustGroupIndices = 192;
     private const int ExhaustGroups = (ShellIndices + ExhaustGroupIndices - 1) / ExhaustGroupIndices;
-    private readonly ExhaustBounds[] _exhaustBounds = new ExhaustBounds[MaxShields * ExhaustGroups];
+
+    /// <summary>
+    /// How many groups of triangles share one more bound. A ray that misses it is not asked about any of them, so
+    /// what a ray past a fine shell costs follows the shell's size on screen and not its triangle count: a part
+    /// ship's shell has eight times the groups a block ship's has.
+    /// </summary>
+    public const int ExhaustParentGroups = 8;
+    private const int ExhaustParents = (ExhaustGroups + ExhaustParentGroups - 1) / ExhaustParentGroups;
+
+    // A shell's bounds: those of its groups, then those of its groups taken together.
+    private const int ExhaustStride = ExhaustGroups + ExhaustParents;
+    private readonly ExhaustBounds[] _exhaustBounds = new ExhaustBounds[MaxShields * ExhaustStride];
     private readonly ShieldInstance[] _exhaustInstances = new ShieldInstance[MaxShields];
     public ReadOnlySpan<ShieldInstance> ExhaustInstances => _exhaustInstances;
     public ReadOnlySpan<ExhaustBounds> Bounds => _exhaustBounds;
@@ -146,7 +176,15 @@ internal sealed class ShieldVisuals
         public int IndexCount;
         public float OuterRadius;
         public long Frame;
+
+        /// <summary>
+        /// This shell's number among all shells ever stored, by any session: what the renderer's pages know it by,
+        /// so a slot filled again is never taken for the shell it held before.
+        /// </summary>
+        public long Version;
     }
+
+    private static long _versions;
 
     private struct Ripple
     {
@@ -267,8 +305,8 @@ internal sealed class ShieldVisuals
 
     private ShieldDraw[] _draws = [];
     private int _drawCount;
-    private int _vertexCount;
-    private int _indexCount;
+    private ShieldPages? _pages;
+    private ShieldPages? _ownPages;
 
     /// <summary>The shells added since <see cref="Begin"/>.</summary>
     public ReadOnlySpan<ShieldDraw> Draws => _draws.AsSpan(0, _drawCount);
@@ -396,22 +434,33 @@ internal sealed class ShieldVisuals
 
     }
 
-    /// <summary>Starts this frame's shells; <see cref="Add"/> describes each one in <paramref name="draws"/>.</summary>
-    public void Begin(ShieldDraw[] draws)
+    /// <summary>
+    /// Starts this frame's shells; <see cref="Add"/> describes each one in <paramref name="draws"/> and draws it from
+    /// a page <paramref name="pages"/> gives, the renderer's book of its shield geometry, already started for this
+    /// frame's slot. Without one the shields keep a book of their own with a page a shell and one frame slot: for
+    /// tests and tools, which hand in one frame's memory.
+    /// </summary>
+    public void Begin(ShieldDraw[] draws, ShieldPages? pages = null)
     {
         _draws = draws;
         _drawCount = 0;
-        _vertexCount = 0;
-        _indexCount = 0;
+        _pages = pages;
+        if (pages is null)
+        {
+            _pages = _ownPages ??= new ShieldPages(MaxShields);
+            _ownPages.Begin(0);
+        }
     }
 
     /// <summary>
     /// Adds the shield of a hull that is drawn this frame, where and how its hull is drawn: camera-relative
     /// <paramref name="position"/>, <paramref name="orientation"/>, drawn out along its nose by
     /// <paramref name="stretch"/>, and with its hull's <paramref name="material"/>. A hull with no shield, or one
-    /// that is offline and done collapsing, adds nothing. The shell goes into <paramref name="instances"/>,
-    /// <paramref name="vertices"/> and <paramref name="indices"/>, this frame's memory for them; a shell that would
-    /// not fit what is left of either is left out whole, never cut short.
+    /// that is offline and done collapsing, adds nothing. Its instance goes into <paramref name="instances"/>, this
+    /// frame's memory. Its shell is drawn from a page of <paramref name="vertices"/> and <paramref name="indices"/>,
+    /// the memory of every frame, which the pages given to <see cref="Begin"/> keep the book of: the shell is copied
+    /// there only when no page holds it yet, never once a frame, and hulls with the same shell draw from the same
+    /// page. A shell no page is free for is left out whole, never cut short.
     /// </summary>
     public void Add(uint id, Vector3 position, Quaternion orientation, float stretch, float material, Span<ShieldInstance> instances, Span<MeshVertex> vertices, Span<ushort> indices)
     {
@@ -426,18 +475,25 @@ internal sealed class ShieldVisuals
             return;
 
         ref var shell = ref _shells[shield.Shell];
-        if (shell.VertexCount == 0 || shell.IndexCount == 0 || _vertexCount + shell.VertexCount > vertices.Length || _indexCount + shell.IndexCount > indices.Length)
+        if (shell.VertexCount == 0 || shell.IndexCount == 0)
             return;
+        var page = _pages!.Take(shell.Version, Math.Min(vertices.Length / ShellVertices, indices.Length / ShellIndices), out var upload);
+        if (page < 0)
+            return;
+        var firstVertex = page * ShellVertices;
+        var firstIndex = page * ShellIndices;
+        if (upload)
+        {
+            _shellVertices.AsSpan(shield.Shell * ShellVertices, shell.VertexCount).CopyTo(vertices[firstVertex..]);
+            _shellIndices.AsSpan(shield.Shell * ShellIndices, shell.IndexCount).CopyTo(indices[firstIndex..]);
+        }
 
-        _shellVertices.AsSpan(shield.Shell * ShellVertices, shell.VertexCount).CopyTo(vertices[_vertexCount..]);
-        _shellIndices.AsSpan(shield.Shell * ShellIndices, shell.IndexCount).CopyTo(indices[_indexCount..]);
         // The material is the kind (1 a hull, 2 the pilot's own) plus four times one more than the clip slot.
         var own = material - 4f * MathF.Floor((material + 0.5f) * 0.25f) > 1.5f;
         var radius = _designs![shell.Design].Flight.Radius * Math.Max(1f, stretch) + 0.6f;
         radius = Math.Max(radius, shell.OuterRadius * Math.Max(1f, stretch));
-        _draws[_drawCount] = new ShieldDraw { ShellVertex = shield.Shell * ShellVertices, ShellIndex = shield.Shell * ShellIndices, BoundsOffset = shield.Shell * ExhaustGroups, BoundsCount = (shell.IndexCount + ExhaustGroupIndices - 1) / ExhaustGroupIndices, Hull = id, Center = position, Radius = radius, FirstVertex = _vertexCount, VertexCount = shell.VertexCount, FirstIndex = _indexCount, IndexCount = shell.IndexCount, Own = own };
-        _vertexCount += shell.VertexCount;
-        _indexCount += shell.IndexCount;
+        var groups = (shell.IndexCount + ExhaustGroupIndices - 1) / ExhaustGroupIndices;
+        _draws[_drawCount] = new ShieldDraw { ShellVertex = shield.Shell * ShellVertices, ShellIndex = shield.Shell * ShellIndices, BoundsOffset = shield.Shell * ExhaustStride, BoundsCount = groups, ParentOffset = shield.Shell * ExhaustStride + ExhaustGroups, ParentCount = (groups + ExhaustParentGroups - 1) / ExhaustParentGroups, Hull = id, Center = position, Radius = radius, FirstVertex = firstVertex, VertexCount = shell.VertexCount, FirstIndex = firstIndex, IndexCount = shell.IndexCount, Own = own };
 
         var m = Matrix4x4.CreateFromQuaternion(orientation);
         var design = _designs![shell.Design];
@@ -573,7 +629,10 @@ internal sealed class ShieldVisuals
             }
             if (_designs![design].Parts is not null)
                 outerSquared = Math.Max(outerSquared, Vector3.Max(Vector3.Abs(lo), Vector3.Abs(hi)).LengthSquared());
-            _exhaustBounds[slot * ExhaustGroups + first / ExhaustGroupIndices] = new ExhaustBounds(lo, hi);
+            var group = first / ExhaustGroupIndices;
+            _exhaustBounds[slot * ExhaustStride + group] = new ExhaustBounds(lo, hi);
+            ref var parent = ref _exhaustBounds[slot * ExhaustStride + ExhaustGroups + group / ExhaustParentGroups];
+            parent = group % ExhaustParentGroups == 0 ? new ExhaustBounds(lo, hi) : new ExhaustBounds(Vector3.Min(parent.Min, lo), Vector3.Max(parent.Max, hi));
         }
         _shells[slot] = new Shell
         {
@@ -584,6 +643,7 @@ internal sealed class ShieldVisuals
             VertexCount = vertices.Length,
             IndexCount = indices.Length,
             OuterRadius = MathF.Sqrt(outerSquared),
+            Version = Interlocked.Increment(ref _versions),
         };
     }
 

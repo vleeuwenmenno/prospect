@@ -944,6 +944,20 @@ A live emitter shields the ship. Try `--open part-fly --break-shield 1`.
 - Impacts use the solids. A ripple against another part ship tests each live box in its own axes.
   Foreign exhaust, scans and gas use the ordinary shield pass.
 
+**Cost in a frame**
+
+Release, 2530x1538, GPU timestamps, one ship flying under boost.
+
+- A shield on screen costs the same for the Skiff and the Prospector: 0.18 ms to copy the scene behind it,
+  0.04 ms for its colour pass, 0.005 to 0.01 ms for its mask pass.
+- The Skiff's shell has 16,842 vertices and 101,040 indices, eight times the Prospector's. The GPU does not notice.
+- The CPU did: every frame copied every drawn shell into that frame's memory, 0.057 ms for the Skiff and 0.010 ms
+  for the Prospector. A shell is now copied to a page of the renderer once (`ShieldPages`): 0.0002 ms a frame for both.
+- Another ship's plume searching the Skiff's shell: 34 µs for 16 plumes passing beside the hull, 252 µs for 16
+  that strike it. They took 78 µs and 297 µs. The Prospector's shell takes 14 µs and 239 µs.
+- `part-fly` in the benchmark's sector: 3.1 to 3.4 ms a frame, 0 bytes. 1.1 to 1.5 ms of it is gas, not the shell:
+  see "Gas behind a shield" under "Open shield choices".
+
 **Checks**
 
 - Protocol 84 and codec 24 already carry every shield field. Both content identities include the part catalogue.
@@ -1073,6 +1087,17 @@ Working choices for the owner to confirm
 - Admission. Refuse a design whose shell cannot fit at any spacing, even without an emitter, so every design
   has a shell. "Fits" is the builder's own bound over every set of lost parts, not the intact shell's size.
 - Damage. Keep the intact step as the finest allowed so losing parts does not change the grid.
+- Detail. Keep "the finest spacing that fits", with no rule by size on screen. Recommended: no change.
+  The fine shell costs no GPU time and no longer any CPU time a frame (see "Cost in a frame").
+  A coarser first step would change how the Skiff's bubble looks and save nothing measured.
+- Gas behind a shield. Not built; a proposal. With a primary cloud in the sector, any drawn shield moves the
+  cloud's march into tone mapping at full resolution, for block ships too, since before P5.
+  Measured: tone mapping 0.24 ms with the Skiff's shield broken, 1.8 ms with it up, in the benchmark's sector;
+  4.9 ms for the Prospector at `0,14,0`. It varies by a factor of two between runs on this laptop.
+  Proposal: march at full resolution only inside the screen rectangle of the shields that the cloud's
+  interval reaches, and read the half-resolution target elsewhere. It would show as a seam at that rectangle
+  unless the two marches match there, so it needs in-process comparison captures. `docs/gas-clouds.md` records
+  gas performance as put off by the owner.
 
 Other P5 choices to confirm
 

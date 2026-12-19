@@ -92,7 +92,8 @@ Product direction from the brainstorm on 2026-11-16. Built step by step; this sa
 - Candidate plumes share existing visibility, minimum-pixel and global budgets. An off-screen hull can emit a visible plume.
   Axis contact drives clipping; a grazing cone whose axis misses the shell is not stopped.
 - At most 262,144 triangle tests a frame; an unfinished plume query produces no clip or splash, never a partial answer.
-  Each cached shell stores bounds of consecutive 64-triangle groups. No per-frame memory is taken.
+  Each cached shell stores bounds of consecutive 64-triangle groups, and one more bound round every eight groups.
+  A ray that misses that bound is asked about none of its groups; the answer is the same. No per-frame memory is taken.
 - The clipping surface is the contact's tangent plane, not a curved volume reconstructed across the plume width.
   Splashes follow the shell, but gas spilling around its sides is not simulated. No push, heat or damage.
 - `--open exhaust-shield` and `exhaust-shield-cold` hold real hulls close together; normal flight computes thrust and fuel use.

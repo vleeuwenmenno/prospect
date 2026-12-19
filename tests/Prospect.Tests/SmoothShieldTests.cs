@@ -699,7 +699,7 @@ public sealed class SmoothShieldTests
         shields.Draws.Length == 0 ? default : _indices.AsSpan(shields.Draws[0].FirstIndex, shields.Draws[0].IndexCount);
 
     [Fact]
-    public void EachShellIsDrawnFromItsOwnRangesAndOneThatDoesNotFitIsLeftOutWhole()
+    public void EachShellIsDrawnFromAPageOfItsOwnAndOneWithNoPageIsLeftOutWhole()
     {
         var shields = new ShieldVisuals(ShieldLook.Load());
         var full = Pod.FullMask();
@@ -714,7 +714,7 @@ public sealed class SmoothShieldTests
         var first = shields.Draws[0];
         var second = shields.Draws[1];
         Assert.Equal((0, 0), (first.FirstVertex, first.FirstIndex));
-        Assert.Equal((first.VertexCount, first.IndexCount), (second.FirstVertex, second.FirstIndex));
+        Assert.Equal((ShieldVisuals.ShellVertices, ShieldVisuals.ShellIndices), (second.FirstVertex, second.FirstIndex));
         // Indices count from their own shell's first vertex, as the draw's vertex offset adds it.
         foreach (var draw in new[] { first, second })
             foreach (var index in _indices.AsSpan(draw.FirstIndex, draw.IndexCount))
@@ -722,12 +722,104 @@ public sealed class SmoothShieldTests
         Assert.Equal(Count(Pod, [damaged], Pod.ShellShape, out var damagedIndices), second.VertexCount);
         Assert.Equal(damagedIndices, second.IndexCount);
 
-        // Room for the first shell's indices and one fewer than the second's: the second is left out, not cut.
+        // Memory one index short of two pages: the second shell is left out whole, not cut short and not written
+        // over the page the first is drawn from.
         shields.Begin(_draws);
-        var room = _indices.AsSpan(0, first.IndexCount + second.IndexCount - 1);
+        var room = _indices.AsSpan(0, 2 * ShieldVisuals.ShellIndices - 1);
         shields.Add(1, Vector3.Zero, Quaternion.Identity, 1f, 1f, _instances, _vertices, room);
         shields.Add(2, Vector3.Zero, Quaternion.Identity, 1f, 1f, _instances, _vertices, room);
         Assert.Equal(1, shields.Draws.Length);
+        SameVertices(Pod.IntactShell.Span, MemoryMarshal.Cast<MeshVertex, ShellVertex>(_vertices.AsSpan(0, first.VertexCount)));
+    }
+
+    /// <summary>A frame recorded into <paramref name="slot"/> that draws a new publication of <paramref name="hulls"/> from the renderer's pages.</summary>
+    private void PagedFrame(ShieldVisuals shields, ShieldPages pages, int slot, HullView[] hulls)
+    {
+        _publication++;
+        shields.Update(hulls, Content.Designs, _publication, 1f / 60f);
+        pages.Begin(slot);
+        shields.Begin(_draws, pages);
+        for (var i = 0; i < hulls.Length; i++)
+            shields.Add(hulls[i].Id, Vector3.Zero, Quaternion.Identity, 1f, 1f, _instances, _vertices, _indices);
+    }
+
+    [Fact]
+    public void AShellIsCopiedOnceAndThenDrawnFromItsPageByEveryFrameAndEveryHullThatHasIt()
+    {
+        var shields = new ShieldVisuals(ShieldLook.Load());
+        var pages = new ShieldPages(ShieldVisuals.MaxShields);
+        var full = Pod.FullMask();
+        HullView[] hulls = [Hull(1, full), Hull(2, full), Hull(3, full)];
+        for (var frame = 0; frame < 6; frame++)
+        {
+            PagedFrame(shields, pages, frame % 2, hulls);
+            Assert.Equal(3, shields.Draws.Length);
+            foreach (var draw in shields.Draws)
+                Assert.Equal((0, 0, Pod.IntactShell.Length), (draw.FirstVertex, draw.FirstIndex, draw.VertexCount));
+        }
+
+        Assert.Equal(1, pages.Uploads);
+        SameVertices(Pod.IntactShell.Span, MemoryMarshal.Cast<MeshVertex, ShellVertex>(_vertices.AsSpan(0, Pod.IntactShell.Length)));
+
+        // Nothing is written to the page again: wiped behind the shields' back, it stays wiped while they draw.
+        Array.Clear(_vertices, 0, ShieldVisuals.ShellVertices);
+        Array.Clear(_indices, 0, ShieldVisuals.ShellIndices);
+        PagedFrame(shields, pages, 0, hulls);
+        PagedFrame(shields, pages, 1, hulls);
+        Assert.Equal(3, shields.Draws.Length);
+        Assert.All(_vertices.AsSpan(0, ShieldVisuals.ShellVertices).ToArray(), v => Assert.Equal(default, v.Position));
+        Assert.All(_indices.AsSpan(0, ShieldVisuals.ShellIndices).ToArray(), i => Assert.Equal(0, i));
+
+        var slot = 0;
+        var allocation = new AllocationProbe();
+        while (allocation.Measuring()) PagedFrame(shields, pages, slot++ % 2, hulls);
+        Assert.Equal(0, allocation.Bytes);
+        Assert.Equal(1, pages.Uploads);
+    }
+
+    [Fact]
+    public void AChangedShellGoesToAnotherPageAndTheOldOneIsLeftAloneWhileAFrameInFlightReadsIt()
+    {
+        var shields = new ShieldVisuals(ShieldLook.Load());
+        var pages = new ShieldPages(2);
+        var full = Pod.FullMask();
+        var damaged = full & ~(1UL << (Emitter == 1 ? 2 : 1));
+        var worse = damaged & ~(1UL << (Emitter == 3 ? 4 : 3));
+        var intact = Pod.IntactShell.Span;
+
+        // Slot 0 draws the intact shell: that frame is submitted and reads its page until slot 0 comes round again.
+        PagedFrame(shields, pages, 0, [Hull(1, full)]);
+        var first = shields.Draws[0];
+        SameVertices(intact, MemoryMarshal.Cast<MeshVertex, ShellVertex>(_vertices.AsSpan(first.FirstVertex, first.VertexCount)));
+
+        // Slot 1 draws the hull with a block lost: its new shell goes to the other page.
+        PagedFrame(shields, pages, 1, [Hull(1, damaged, 1)]);
+        var second = shields.Draws[0];
+        Assert.NotEqual(first.FirstVertex, second.FirstVertex);
+        Assert.NotEqual(first.FirstIndex, second.FirstIndex);
+        Assert.Equal(Count(Pod, [damaged], Pod.ShellShape, out _), second.VertexCount);
+        SameVertices(intact, MemoryMarshal.Cast<MeshVertex, ShellVertex>(_vertices.AsSpan(first.FirstVertex, first.VertexCount)));
+        Assert.True(Pod.IntactIndices.Span.SequenceEqual(_indices.AsSpan(first.FirstIndex, first.IndexCount)));
+
+        // A third shell in the frame after: slot 0's old frame is done, so its page, and only its, may be written.
+        var kept = _vertices.AsSpan(second.FirstVertex, second.VertexCount).ToArray();
+        PagedFrame(shields, pages, 0, [Hull(1, worse, 2)]);
+        var third = shields.Draws[0];
+        Assert.Equal(first.FirstVertex, third.FirstVertex);
+        Assert.Equal(Count(Pod, [worse], Pod.ShellShape, out _), third.VertexCount);
+        Assert.True(kept.AsSpan().SequenceEqual(_vertices.AsSpan(second.FirstVertex, second.VertexCount)));
+        Assert.Equal(3, pages.Uploads);
+
+        // Slot 1 comes round: its old frame is done, so the page it read is free and the intact shell goes there.
+        // A third shell in that frame has nowhere to go, both pages being drawn from: it is left out whole, and
+        // neither page is written for it.
+        PagedFrame(shields, pages, 1, [Hull(1, worse, 2), Hull(2, full), Hull(3, damaged, 1)]);
+        Assert.Equal(2, shields.Draws.Length);
+        Assert.Equal((1u, 2u), (shields.Draws[0].Hull, shields.Draws[1].Hull));
+        Assert.Equal((third.FirstVertex, second.FirstVertex), (shields.Draws[0].FirstVertex, shields.Draws[1].FirstVertex));
+        Assert.Equal(Count(Pod, [worse], Pod.ShellShape, out _), shields.Draws[0].VertexCount);
+        SameVertices(intact, MemoryMarshal.Cast<MeshVertex, ShellVertex>(_vertices.AsSpan(second.FirstVertex, intact.Length)));
+        Assert.Equal(4, pages.Uploads);
     }
 
     [Fact]

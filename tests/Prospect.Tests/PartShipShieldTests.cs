@@ -229,4 +229,78 @@ public sealed class PartShipShieldTests(ITestOutputHelper output)
             }
         Assert.Equal(0, probe.Bytes);
     }
+
+    [Fact]
+    public void ARayIsAskedOnlyAboutTheGroupsOfTrianglesItCanMeetAndItsAnswerIsTheSame()
+    {
+        var content = Content.WithPartShip();
+        foreach (var ship in new[] { content.Designs[^1], content.Pod })
+        {
+            Assert.True(GeometryAdmission.Shell(ship) || ship.Parts is null);
+            var shields = new ShieldVisuals(ShieldLook.Load());
+            var draws = new ShieldDraw[1];
+            var instances = new ShieldInstance[1];
+            var vertices = new MeshVertex[ShieldVisuals.ShellVertices];
+            var indices = new ushort[ShieldVisuals.ShellIndices];
+            HullView[] views = [new() { Id = 1, Orientation = Quaternion.Identity, Blocks = ship.FullSet.ToArray(), Stats = ship.Stats, Shield = 1500 }];
+            shields.Update(views, [ship], 1, HullSim.Dt);
+            shields.Begin(draws);
+            shields.Add(1, Vector3.Zero, Quaternion.Identity, 1, 1, instances, vertices, indices);
+            var draw = shields.Draws[0];
+            Assert.Equal((draw.BoundsCount + ShieldVisuals.ExhaustParentGroups - 1) / ShieldVisuals.ExhaustParentGroups, draw.ParentCount);
+
+            // Every group lies inside the bound it shares, so a ray that misses that bound misses the group.
+            for (var g = 0; g < draw.BoundsCount; g++)
+            {
+                var group = shields.Bounds[draw.BoundsOffset + g];
+                var parent = shields.Bounds[draw.ParentOffset + g / ShieldVisuals.ExhaustParentGroups];
+                Assert.Equal(parent.Min, Vector3.Min(parent.Min, group.Min));
+                Assert.Equal(parent.Max, Vector3.Max(parent.Max, group.Max));
+            }
+
+            // Rays of another hull's plumes from all round, through the hull and past it: with the shared bounds and
+            // without them, the same plumes are cut at the same planes and the same splashes are kept, to the bit.
+            const int rays = 256;
+            var random = new Random(84);
+            var sources = new ExhaustCapsule[rays];
+            for (var i = 0; i < rays; i++)
+            {
+                var from = Vector3.Normalize(new Vector3(random.NextSingle() - 0.5f, random.NextSingle() - 0.5f, random.NextSingle() - 0.5f));
+                var aside = Vector3.Normalize(Vector3.Cross(from, new Vector3(0.3f, 1f, 0.2f))) * (random.NextSingle() * draw.Radius);
+                sources[i] = new ExhaustCapsule(2, from * (draw.Radius + 2f) + aside, i % 7 == 0 ? Vector3.UnitX : -from, draw.Radius * 2f + 4f, 0.2f, 1, Vector3.One);
+            }
+
+            PlumeInstance[] Cut(ReadOnlySpan<ShieldDraw> shells, float4[] splash)
+            {
+                var plumes = new PlumeInstance[rays];
+                for (var i = 0; i < rays; i++)
+                    plumes[i] = new PlumeInstance
+                    {
+                        ExitRadius = new float4(0, 0, 0, 0.2f),
+                        AxisLength = new float4(0, 0, 1, sources[i].Length),
+                        EdgeKind = new float4(1, 1, 1, 2),
+                        Shape = new float4(1, 0, 0, 0),
+                        Flow = new float4(-1, 10, 1, 1),
+                    };
+                // A ray at a time, so the frame's budget of triangles ends no search.
+                for (var i = 0; i < rays; i++)
+                    ShieldExhaust.Apply(sources.AsSpan(i, 1), plumes.AsSpan(i, 1), shells, shields.ExhaustInstances, shields.ExhaustVertices, shields.ExhaustIndices, splash, 1, shields.Bounds);
+                return plumes;
+            }
+
+            var with = new float4[ShieldExhaust.VectorsPerShield];
+            var without = new float4[ShieldExhaust.VectorsPerShield];
+            var quick = Cut(shields.Draws, with);
+            var plain = Cut([draw with { ParentCount = 0 }], without);
+            var cut = 0;
+            for (var i = 0; i < rays; i++)
+            {
+                Assert.Equal(plain[i].ShieldClip, quick[i].ShieldClip);
+                cut += quick[i].ShieldClip != default ? 1 : 0;
+            }
+
+            Assert.Equal(without, with);
+            Assert.InRange(cut, rays / 8, rays - rays / 8);
+        }
+    }
 }

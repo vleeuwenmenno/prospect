@@ -1443,9 +1443,9 @@ internal sealed partial class WorldView
         var openings = new FtlOpenings();
         var clips = new FtlClips();
         var shieldInstances = _scene.ShieldInstances(frameIndex);
-        var shieldVertices = _scene.ShieldVertices(frameIndex);
-        var shieldIndices = _scene.ShieldIndices(frameIndex);
-        _shields.Begin(_scene.ShieldDraws);
+        var shieldVertices = _scene.ShieldVertices;
+        var shieldIndices = _scene.ShieldIndices;
+        _shields.Begin(_scene.ShieldDraws, _scene.BeginShields(frameIndex));
         // Surface ripples of the scan pulse: rocks and hulls drawn this frame offer themselves as they are added.
         var waving = _scanPulse.Active && !(_jumpStage > 0f && _ownInside);
         _scanWaves.Begin(waving, _scanPulse.Age, waving ? _scanPulse.Origin.RelativeTo(camera) : Vector3.Zero);
