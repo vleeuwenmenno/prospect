@@ -1241,15 +1241,29 @@ scenario run with `Run`, `Start` and `Stop`. `TEST_ENV` in the Makefile keeps co
   - The server's choice is `ServerConfig.FirstShip` (`FirstShipChoice`: `Starter`, the default; `Example`; `Pod`).
     Every server gives `Starter`; tests and scripted runs may ask for the others. `--part-ships` is gone.
   - It is appended as any part design (`GameContent.WithPartShip(content.Starter)`); a saved world finds it by its
-    bytes or appends it once (`WithWorldPartShip`). It is no role: the pod, drones and starting fleet stay blocks.
+    bytes or appends it once (`WithWorldPartShip`). It is no role: the pod and starting fleet stay blocks, the
+    drones are parts ("The drones").
   - Content with no `starter` (the `FleetContent` fixtures) gives the pod. A test of block behaviour asks for `Pod`.
   - `StarterShipTests` prints its figures (`STARTER` lines) and holds them, and flies it through a real server.
   - Which ship a scripted run flies is `AppOptions.ScriptedShip`: role views (cargo, mining, drones, scans) fly the
-    example with the role, block views (`edit-*`, `new-ship*`, `exhaust-shield*`, `rock-scrape`) and any run with
-    `--fly-blocks` the Prospector, `--fly-parts` and `part-fly*` an example, every other view the Starter. A
-    capture below that says "the shipped build" or "the Prospector" for a role view now needs `--fly-blocks`.
+    example with the role; `exhaust-shield*`, `--fly-parts` and `part-fly*` an example (the Skiff where no role is
+    needed); the block editor's views (`edit-*`, `new-ship*`), the populated scene's `repair` and any run with
+    `--fly-blocks` the Prospector; every other view the Starter (`rock-scrape` and `--visual-scene` among them).
+    No benchmark flies the Prospector. A capture below that says "the shipped build" or "the Prospector" for a role
+    view now flies the example with the role; for a block-only feature (`--cut-hull`, `--fuel-callout`) it needs
+    `--fly-blocks`.
+- **The drones** are ships of one part each, a craft (`"craft"` in `industrial.json`: `escapeDrone`, `workDrone`;
+  ship files `content/parts/escape_drone.json`, `work_drone.json`; `drone` and `workDrone` in `fleet.json` are
+  objects naming them). Rules and figures: docs/roadmap/ships-rework.md, "P11a as built".
+  - A craft carries its own torque, power, battery and shield (`PartDrives`, the craft case), no tank, and is the
+    whole tree (`PartRefusal.CraftPart`). Only the escape drone may have a drive. The workshop hides both.
+  - No flight computer switch: `HullDesign.ComputerSwitch` is false for a craft, and `PartHull.Step` ignores the bit.
+  - Roles are held to their kind by one rule, `GameContent.RoleKinds` (content, save load, catalogue download):
+    pod and starting fleet of blocks, the drones of the content's kind and small crafts, the work drone with no drive.
+  - The fixture fleet (`FleetContent`) keeps block drones for block tests. Never give the shipped content one.
+  - Tests: `EscapeDroneTests`, `PartDroneTests`, `PartDroneModelTests`, `StarterShipTests`, `PartShipLossTests`.
 - **The Prospector** (`content/ships/prospector.json`, the `pod` of `fleet.json`) is the ship of blocks: the block
-  editor's template and the block captures' ship until P11. It carries every part a ship of blocks can take (FTL drives of one kind
+  editor's template and the ship of its views and of block-only captures until P11b. It carries every part a ship of blocks can take (FTL drives of one kind
   only: hyperspace), two mining lasers in group 1 among them, and an ore hopper on the stern deck (intake up, in
   view of both tractor beams) with four 1 x 1 x 2 ore bins under the keel. `DefaultShipTests` holds that, its tractor
   reach, the hopper's intake, bay hatch and lasers (straight ahead within the gimbal and clear of the hull; both firing net -6.8 MW at rest, so the 240 MJ battery lasts about 35 s of cutting and a laser overheats after 20 s; emptied, the lasers wait for 48 MJ, about 9 s at rest, for about 7 s more), and
@@ -1681,18 +1695,20 @@ How to apply it:
 
 ## Work drone model
 
-A work drone is drawn as one model of its own, never from its blocks. Only drawing changes: collision, picking, the
-shield and the server know the design's blocks.
+A work drone is drawn as one model of its own. It is a ship of one part ("The drones"): collision, picking, the
+shield and the server know the part's solids. The fixture fleet's block work drone takes the same model.
 
-- Model: `PropulsionModels.BuildWorkDrone` (`PropulsionModels.Drone.cs`), a pure function of the design's block bounds
-  and the `workDrone` entry of `visuals/propulsion.json` (`WorkDroneLook`, validated). Lengths are shares of the
-  bounds, so the model stays about the box that is picked and collided.
-- It is the design's mesh: `MeshBuilder.WorkDrone`, built by `CatalogueMeshes` for `GameContent.WorkDroneDesign`
-  (`Prepare(designs, workDrone)`), so intact, dented and far drones all take the instanced path. `WorldView.Draw`
-  skips the damage mesh and the block-by-block path for it (`IsModelledDrone`); a hull of that design with under half
-  its blocks is debris and drawn block by block.
-- Plumes: the model lists the design's thrusters as `MeshData.Nozzles` on its pods, one a mount, same block and
-  facing. Never add a nozzle the design has no mount for.
+- Model: `PropulsionModels.BuildWorkDrone` (`PropulsionModels.Drone.cs`), a pure function of the drone's bounds
+  (`DroneBounds`: the part's first box, or a block design's blocks) and the `workDrone` entry of
+  `visuals/propulsion.json` (`WorkDroneLook`, validated). Lengths are shares of the bounds, so the model stays about
+  the box that is picked and collided. A craft part's model is `BuildCraft` (the escape drone takes the same frame
+  with its own look, `escapeDrone`: no tray, "ESC").
+- A part drone is drawn as any part hull, through `ShipPartRenderer` with the craft's model; `WorldView.Draw` adds
+  its glow (`IsModelledDrone` takes both kinds). A block work drone (the fixture fleet's) is the design's mesh,
+  `MeshBuilder.WorkDrone`, built by `CatalogueMeshes` (`Prepare(designs, workDrone)`); with under half its blocks it
+  is debris and drawn block by block.
+- Plumes: one nozzle a jet. A part drone's are the part's own jets (`MeshBuilder.PartHull`, radius `CraftNozzle`,
+  the `ion` plume for an electric jet); a block drone's are its mounts on the pods. Never add a nozzle with no jet.
 - Lights that change are parts of their own (`BuildWorkDroneGlow`, `PartModels.TryGetDroneGlow`, worker-built), drawn
   by `WorldView.DrawWorkDroneGlow` with `MaterialLight`: the tractor array under the nose (brighter and pulsing while
   carrying) and the strips on the pods (brighter with `HullView.Thrust`). The eye, the lamps and the antenna tip are
@@ -1704,8 +1720,8 @@ shield and the server know the design's blocks.
   a carry, from the middle of the drone's belly tray (`PropulsionModels.WorkDroneArrayPoint`) to the body at the pose it
   is drawn at (`FreeContainerVisuals.Pose`, `OreChunkVisuals.Pose`, both at the own hull's instant), into the scene's
   tractor buffer in `WorldView.DrawTractorBeams`. `--drone-camera` captures show it.
-- The escape drone is a ship like any other and keeps its blocks.
-- Tests: `WorkDroneModelTests`, `DroneCarryTests`. Check with `--open drones --drone-camera <metres>,<yaw>,<pitch>` (scripted runs only:
+- The escape drone is a craft too; it has no lit glow parts.
+- Tests: `WorkDroneModelTests`, `PartDroneModelTests`, `DroneCarryTests`. Check with `--open drones --drone-camera <metres>,<yaw>,<pitch>` (scripted runs only:
   the command camera held on the first work drone out, nearer than a player may come, pitch up to 80 for the
   underside; capture after 10 s), and carrying with `tools/prepare_drone_fetch_capture.py` then
   `--open cargo --jettison 5 --drone-fetch 12 --drone-camera 10,120,-8 --capture-after 16 --capture-count 7
@@ -1839,8 +1855,8 @@ A ship built of parts is a real hull in a session and in a saved world. The plan
   `Decode` takes them only with `parts: true`: from a server's catalogue (`DesignDownload`, `DesignAppend`), a
   saved world's (`ServerSave.RestoreContent`), or an editor upload for a hull that is of parts.
 - **Saved worlds (codec 24).** A part hull is saved as any hull: no field of its own. What changed is around it.
-  - The pod, the drone, the work drone and the starting fleet must be block designs: a save that names a part
-    design for one is refused. A role asked of a design is asked of blocks.
+  - Roles are held to their kind (`GameContent.RoleKinds`): pod and starting fleet of blocks, the drones of the
+    content's kind (parts). A save that gives a role the wrong kind is refused.
   - `SaveCompatibility.DesignEncoding` is `DesignBytes.SaveEncoding` (block encoding, part encoding and
     `PartBytes.Version` in one number). A change to the tree's records must bump `PartBytes.Version`.
   - `SavedHull.Cold` keeps `HullInfo.Cold` (bit 1 of the hull's flags byte): the server looks at the gas once in a

@@ -12,16 +12,16 @@ Set `XDG_CONFIG_HOME` and `XDG_DATA_HOME` to scratch directories before running.
 Set `PROSPECT_VISUAL_REPORT` to the absolute CSV destination (default `/tmp/prospect-populated.csv`).
 `python tools/populated-benchmark.py` runs the bounded comparison matrix sequentially with temporary user directories.
 
-- Population: 30 or 50 total hulls, including the pilot's pod.
+- Population: 30 or 50 total hulls, including the pilot's ship.
 - Activity: `clean`, server-seeded retained `dents`, or `impacts` (seeded dents plus re-staged real hull contacts).
 - View: `near`, `far` (1,200 m ahead), or `behind` (200 m behind).
 - Optional `,large`: shared connected 910-box plate, admitted by `DesignBytes.Decode` before any session threads start.
-- Default designs alternate the starting fleet's designs; the shipped content has none, so every hull is the pod, the Prospector: a populated scene flies the ship of blocks, never the Starter. All scenarios use the normal authoritative server, snapshot replication and renderer.
+- Default designs alternate the starting fleet's designs; the shipped content has none, so every other hull is the pod, the Prospector, a ship of blocks (dents are a block look). The pilot flies the Starter, except in `repair`, which dents and repairs the pilot's own hull and so flies the Prospector. All scenarios use the normal authoritative server, snapshot replication and renderer.
 
 ## What is controlled
 
 The server creates the population on its own tick after admission, in a fixed grid relative to the spawn sector.
-Normal fleet creation is suppressed only for the scenario; the pilot stays in the ordinary pod.
+Normal fleet creation is suppressed only for the scenario; the pilot stays in the ship it is given.
 Retained dents are explicit diagnostic metadata, not a claim of prior physical collision damage.
 The impact mode repositions two bodies once per simulated second; the normal solver determines damage and sparks.
 The two contact bodies are replaced once per second before re-staging, so contacts continue after destruction.
