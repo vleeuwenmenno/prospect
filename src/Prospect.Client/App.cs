@@ -2089,12 +2089,12 @@ internal sealed class App : IDisposable
             }
 
             World.LookDegrees = look;
-            World.LookHeight = _options.LookHeight ?? PartMiningCamera(2f);
+            World.LookHeight = _options.LookHeight ?? PartMiningCamera(8f);
         }
 
         World.ContainerSheetSize = Devices.Muted ? _options.ContainerSheet : null;
         World.OreSheet = Devices.Muted && _options.OreSheet;
-        if ((_options.Zoom ?? PartMiningCamera(0.6f)) is { } zoom && Session is not null)
+        if ((_options.Zoom ?? PartMiningCamera(1f)) is { } zoom && Session is not null)
             World.ChaseZoom = zoom;
         World.ScriptedAlignLock = Devices.Muted && Session is not null && _options.AlignLock;
         World.ScriptedComputerOff = Devices.Muted && Session is not null && _options.ComputerOffAt is { } computerOffAt && _sinceSplash >= computerOffAt;
