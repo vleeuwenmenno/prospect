@@ -122,6 +122,9 @@ public sealed class PartShipSessionTests(ITestOutputHelper output)
         rig.State.Velocity = -up * 8f;
         var hull = rig.State.Hull;
         var parts = BlockSet.Count(rig.Hulls.Blocks(rig.Slot));
+        // Let the client hear the scripted relocation before measuring the predicted approach.
+        rig.Step(8);
+        rig.Reset();
         var deepest = double.MaxValue;
         var struck = -1L;
         for (var n = 0; n < 360; n++)
@@ -129,10 +132,14 @@ public sealed class PartShipSessionTests(ITestOutputHelper output)
             rig.Fly(new PlayerControls { Vertical = n < 120 ? -1 : 1 }, 1);
             Assert.True(rig.Hulls.IsAliveAt(rig.Slot), "the ship outlives an eight metre a second touch");
             deepest = Math.Min(deepest, (rig.State.Position - centre).Length - surface);
-            if (struck < 0 && rig.State.Hull < hull) struck = n;
+            if (struck < 0 && rig.State.Shield < rig.Design.Flight.ShieldCapacity) struck = n;
         }
 
-        Assert.True(struck >= 0, "the rock stopped the hull and it cost hit points");
+        Assert.True(struck >= 0, "the rock stopped the hull and cost shield charge");
+        Assert.Equal(hull, rig.State.Hull);
+        Assert.True(rig.State.ShieldHit.Strength > 0);
+        Assert.Equal(rig.State.Shield, rig.View().Shield);
+        rig.AssertNeverCorrected("through the shield hit");
         Assert.True(deepest > 0, $"no part's pivot went under the rock: {deepest:0.00} m");
         Assert.True(Vector3.Dot(rig.State.Velocity, up) > 0f, "the hull left the rock again");
         output.WriteLine($"rock: struck after {struck} ticks, {hull - rig.State.Hull:0.0} of {hull:0} hit points lost, {parts - BlockSet.Count(rig.Hulls.Blocks(rig.Slot))} of {parts} parts lost, nearest {deepest:0.00} m; {rig.Figures}");
@@ -243,8 +250,9 @@ public sealed class PartShipSessionTests(ITestOutputHelper output)
         var lost = points - rig.State.Hull - rig.Hulls.State(other).Hull;
         output.WriteLine($"part ship on part ship: {rig.Contacts} contact ticks, pushed to {pushed:0.00} m/s, {lost:0.0} hit points lost between them; {rig.Figures}");
 
-        // Apart again and at rest, each client has both ships where the server has them, and flies on uncorrected.
-        rig.Fly(new PlayerControls { Strafe = -1 }, 240);
+        // Leave room for the turn below. With the lighter emitter the rolling Skiff otherwise clips
+        // the other ship again, so the supposed free flight still includes four contacts.
+        rig.Fly(new PlayerControls { Strafe = -1 }, 360);
         rig.Fly(default, 600);
         for (var client = 0; client < 2; client++)
         {
@@ -261,6 +269,7 @@ public sealed class PartShipSessionTests(ITestOutputHelper output)
         rig.Reset();
         rig.Fly(new PlayerControls { Forward = 1, Roll = 1 }, 240);
         rig.Fly(default, 240);
+        Assert.Equal(0, rig.Contacts);
         rig.AssertNeverCorrected("after two part ships struck");
     }
 

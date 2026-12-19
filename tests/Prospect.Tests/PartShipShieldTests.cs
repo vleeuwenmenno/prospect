@@ -1,0 +1,186 @@
+using System.Numerics;
+using System.Security.Cryptography;
+using Prospect.Client.Render;
+using Prospect.Client.World;
+using Prospect.Game.Client;
+using Prospect.Game.World;
+using Xunit;
+using static Prospect.Tests.PartShipSaveTests;
+
+namespace Prospect.Tests;
+
+/// <summary>Live emitters, their shared power bill and the shells a client draws for them.</summary>
+public sealed class PartShipShieldTests(ITestOutputHelper output)
+{
+    private static readonly GameContent Content = PartShipRig.Shipped;
+
+    [Fact]
+    public void TwoEmittersShareOneRestartAndSpendOnlyWhatPropulsionLeft()
+    {
+        var parts = Content.PartShip!.Tree.Parts.ToArray();
+        var battery = Array.FindIndex(parts, p => p.Type == "battery");
+        parts[battery] = parts[battery] with { Type = "shield" };
+        var bytes = HostileParts.Design(Content.Parts, parts);
+        var design = DesignBytes.Decode(bytes, SHA256.HashData(bytes), Content, parts: true);
+        var flight = design.Flight;
+        Assert.Equal(3000f, flight.ShieldCapacity);
+        Assert.Equal(75f, flight.ShieldRecharge);
+        Assert.Equal(6f, flight.ShieldPower);
+        Assert.Equal(27f, flight.ShieldRestartPower);
+        Assert.Equal(0f, flight.EnergyStorage);
+        Assert.Equal(4f, flight.IdlePower);
+        using var hulls = new HullStore(1);
+        var field = new HullField(hulls, [design]);
+        hulls.Create(1, 0, design, default);
+        ref var state = ref hulls.State(0);
+        state.ShieldOffline = true;
+        state.Shield = 0;
+        field.BeginRound();
+        field.Step(0, new FlightInput { ComputerOff = true });
+        Assert.Equal(flight.ShieldRecharge * HullSim.Dt, state.Shield);
+        Assert.Equal(27f, hulls.Info(0).Power.Shield, 4);
+        Assert.Equal(0f, state.Energy);
+
+        var alive = design.FullSet.ToArray();
+        BlockSet.Remove(alive, battery);
+        design.PartFigures(alive, default, out var one, out var sheet);
+        Assert.Equal(1500f, sheet.ShieldCapacity);
+        Assert.Equal(37.5f, one.ShieldRecharge);
+        Assert.Equal(3f, one.ShieldPower);
+        Assert.Equal(13.5f, one.ShieldRestartPower);
+        var available = one.ShieldRestartPower * HullSim.Dt / 2;
+        var power = default(PowerFlow);
+        var before = state.Shield;
+        FlightModel.Recharge(ref state, one, HullSim.Dt, ref available, ref power);
+        Assert.Equal(before + one.ShieldRecharge * HullSim.Dt / 2, state.Shield, 5);
+        Assert.Equal(0, available, 6);
+        Assert.Equal(one.ShieldRestartPower / 2, power.Shield, 4);
+    }
+
+    [Fact]
+    public void BothClientsSeeTheBreakAndThePilotsPredictionAgreesThroughTheRestart()
+    {
+        using var rig = new PartShipRig(clients: 2, configure: PartShipRig.OpenSpace);
+        var flight = rig.Design.Flight;
+        var hull = rig.State.Hull;
+        var body = rig.Field.Body(rig.Slot);
+        Assert.False(HullSim.Damage(ref rig.State, flight, ref body, [1], 1, 1f));
+        Assert.Equal(flight.ShieldCapacity - flight.CollisionShieldCost, rig.State.Shield);
+        Assert.Equal(hull, rig.State.Hull);
+        Assert.False(HullSim.Damage(ref rig.State, flight, ref body, [1], 1, rig.State.Shield / flight.CollisionShieldCost));
+        Assert.Equal(hull, rig.State.Hull);
+        Assert.True(rig.State.ShieldOffline);
+        Assert.Equal(flight.ShieldDelay, rig.State.ShieldCooldown);
+        rig.Step(20);
+        Assert.True(rig.Seen(rig.Own, 1)!.Value.ShieldOffline);
+        Assert.True(rig.View().ShieldOffline);
+        Assert.Equal(0, rig.View().Power.Shield);
+        rig.Reset();
+        var predicted = new Dictionary<long, HullState>();
+        int compared = 0, restarting = 0, online = 0;
+        for (var tick = 0; tick < 1500; tick++)
+        {
+            rig.Step();
+            if (predicted.TryGetValue(rig.Tick - 1, out var earlier))
+            {
+                Assert.Equal(earlier.Shield, rig.State.Shield);
+                Assert.Equal(earlier.ShieldCooldown, rig.State.ShieldCooldown);
+                Assert.Equal(earlier.ShieldOffline, rig.State.ShieldOffline);
+                Assert.Equal(earlier.Energy, rig.State.Energy);
+                compared++;
+            }
+            predicted[rig.PredictedTick] = rig.Near.State(0);
+            if (rig.State.ShieldCooldown > 0)
+            {
+                Assert.Equal(0f, rig.State.Shield);
+                Assert.Equal(0f, rig.Info.Power.Shield);
+            }
+            else if (rig.State.ShieldOffline)
+            {
+                Assert.Equal(flight.ShieldRestartPower, rig.Info.Power.Shield, 4);
+                Assert.True(rig.State.Shield < flight.ShieldCapacity * flight.ShieldRestartFraction);
+                restarting++;
+            }
+            else if (++online > 1)
+                Assert.Equal(flight.ShieldPower, rig.Info.Power.Shield, 4);
+        }
+        Assert.True(compared > 1450 && restarting > 550 && online > 300);
+        Assert.False(rig.Seen(rig.Own, 1)!.Value.ShieldOffline);
+        Assert.Equal(flight.ShieldPower, rig.View().Power.Shield, 3);
+        rig.AssertNeverCorrected("restart");
+        output.WriteLine($"{compared} predictions, {restarting} restarting, {online} online. {rig.Figures}");
+    }
+
+    [Theory]
+    [InlineData("shield")]
+    [InlineData("serviceBay")]
+    public void LosingTheEmitterOrItsBayDropsTheShieldEvenOnASeparatedBranch(string role)
+    {
+        using var rig = new PartShipRig(clients: 2, configure: PartShipRig.OpenSpace);
+        var emitter = PartOf(rig.Design, "shield");
+        var part = role == "shield" ? emitter : rig.Design.Parts!.Parts[emitter].Parent;
+        Assert.True(rig.Hulls.BlockStates.Hit(rig.Info.BlockState, part, 1e9f));
+        rig.Info.DamageTick = rig.Tick;
+        rig.Step();
+        Assert.Equal(0, rig.State.Shield);
+        Assert.Equal(0, rig.Hulls.Flight(rig.Slot).ShieldCapacity);
+        rig.Step(30);
+        Assert.Equal(0, rig.View().Stats.ShieldCapacity);
+        Assert.Equal(0, rig.Seen(rig.Own, 1)!.Value.Stats.ShieldCapacity);
+        if (part != emitter)
+        {
+            var wreck = Enumerable.Range(0, rig.Hulls.Slots).Single(i => rig.Hulls.IsAliveAt(i)
+                && rig.Hulls.Info(i).Wreck && BlockSet.Has(rig.Hulls.Blocks(i), emitter));
+            Assert.Equal(0, rig.Hulls.Flight(wreck).ShieldCapacity);
+            Assert.Equal(0, rig.Hulls.State(wreck).Shield);
+            Assert.Equal(0, rig.Hulls.Info(wreck).Power.Shield);
+            var seen = rig.Snap(1).Hulls.Take(rig.Snap(1).HullCount).Single(h => (h.Id & 65535) == wreck);
+            Assert.Equal(0, seen.Stats.ShieldCapacity);
+        }
+        rig.Reset();
+        rig.Fly(new PlayerControls { Forward = 1 }, 90);
+        rig.AssertNeverCorrected("after emitter loss");
+    }
+
+    [Fact]
+    public void EvenAnUnshieldedDesignMustFitItsIntactShell()
+    {
+        var tree = PartShieldCostProbe.LimitTree("spineS");
+        var limits = Content.Blocks.Limits with { SurfaceIndices = 3 };
+        var error = Assert.Throws<InvalidDataException>(() => HullDesign.OfParts("Spine", HullClass.Ship, Vector3.One, tree, Content.Rules, limits));
+        Assert.Contains("shield", error.Message);
+    }
+
+    [Fact]
+    public void DamageUsesTheIntactGridAndTheWarmDrawTakesNoMemory()
+    {
+        var ship = Content.WithPartShip().Designs[^1];
+        Assert.Equal(Content.Blocks.Limits.Shield, ship.ShellShape);
+        Assert.Equal(1f / 3, ship.ShellStep);
+        var shields = new ShieldVisuals(ShieldLook.Load());
+        var draws = new ShieldDraw[1];
+        var instances = new ShieldInstance[1];
+        var vertices = new MeshVertex[ShieldVisuals.ShellVertices];
+        var indices = new ushort[ShieldVisuals.ShellIndices];
+        HullDesign[] designs = [ship];
+        var blocks = ship.FullSet.ToArray();
+        HullView[] views = [new() { Id = 1, Orientation = Quaternion.Identity, Blocks = blocks, Stats = ship.Stats, Shield = 1500 }];
+        long frame = 0;
+        void Draw()
+        {
+            shields.Update(views, designs, ++frame, HullSim.Dt);
+            shields.Begin(draws);
+            shields.Add(1, Vector3.Zero, Quaternion.Identity, 1, 1, instances, vertices, indices);
+        }
+        Draw();
+        Assert.Equal(ship.IntactIndices.Length, shields.Draws[0].IndexCount);
+        BlockSet.Remove(blocks, PartOf(ship, "engine"));
+        views[0].Revision++;
+        Draw();
+        Assert.InRange(shields.Draws[0].IndexCount, 1, ship.IntactIndices.Length - 1);
+        var probe = new AllocationProbe();
+        for (int i = 0; i < 50; i++)
+            while (probe.Measuring()) Draw();
+        Assert.Equal(0, probe.Bytes);
+    }
+}

@@ -379,8 +379,7 @@ public sealed class PartShipTests(ITestOutputHelper output)
         // 254 of the example ship 5 km apart, so nothing runs into anything: first at rest, then all burning. A ship
         // at rest has the figures it had, and is never worked out again; a burning one empties its tanks a little each
         // tick, and is worked out once a tick, though its figures are read before and after its step. Each phase
-        // prints its time a tick and a hash of every state, figure and tank: the hashes are those of the field that
-        // worked every read out (86E84FF9FB44CB0D at rest, 19CE6C4A0DDD8E07 burning).
+        // prints its time a tick and a hash of every state, figure and tank for the shielded Skiff.
         const int Ships = 254, Ticks = 300;
         using var hulls = new HullStore(Ships);
         var field = new HullField(hulls, Fitted.Designs);
@@ -399,8 +398,8 @@ public sealed class PartShipTests(ITestOutputHelper output)
         var burnWorked = field.FiguresWorked - worked;
         output.WriteLine($"FIGURES {Ships} ships: at rest {restMicros:F1} us a tick ({restHash}, {restWorked} worked out), " +
             $"burning {burnMicros:F1} us a tick ({burnHash}, {burnWorked} worked out)");
-        Assert.Equal("86E84FF9FB44CB0D", restHash);
-        Assert.Equal("19CE6C4A0DDD8E07", burnHash);
+        Assert.Equal("CE2B3346CE200B14", restHash);
+        Assert.Equal("E4B8575425DD373F", burnHash);
         Assert.Equal(0, restWorked);
         Assert.Equal(Ships * Ticks, burnWorked);
 
@@ -666,6 +665,8 @@ public sealed class PartShipTests(ITestOutputHelper output)
     {
         using var flown = new Flown();
         using var plain = new Flown();
+        flown.State.Shield = plain.State.Shield = 0;
+        flown.State.ShieldOffline = plain.State.ShieldOffline = true;
         for (var tick = 0; tick < 400; tick++)
         {
             flown.Step(Input(tick));

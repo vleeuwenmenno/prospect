@@ -87,6 +87,7 @@ public class PartShipSaveTests(ITestOutputHelper output)
                 BitConverter.SingleToInt32Bits(state.Velocity.X), BitConverter.SingleToInt32Bits(state.Velocity.Y), BitConverter.SingleToInt32Bits(state.Velocity.Z),
                 BitConverter.SingleToInt32Bits(state.AngularVelocity.X), BitConverter.SingleToInt32Bits(state.AngularVelocity.Y), BitConverter.SingleToInt32Bits(state.AngularVelocity.Z),
                 BitConverter.SingleToInt32Bits(state.Orientation.X), BitConverter.SingleToInt32Bits(state.Orientation.Y), BitConverter.SingleToInt32Bits(state.Orientation.Z), BitConverter.SingleToInt32Bits(state.Orientation.W),
+                BitConverter.SingleToInt32Bits(state.Shield), BitConverter.SingleToInt32Bits(state.ShieldCooldown),
                 BitConverter.SingleToInt32Bits(state.Energy), BitConverter.SingleToInt32Bits(state.Heat), BitConverter.SingleToInt32Bits(state.Hull),
             ];
             return new Print(state, hulls.Flight(slot), string.Join(",", motion.Select(bits => bits.ToString("x"))),
@@ -97,8 +98,11 @@ public class PartShipSaveTests(ITestOutputHelper output)
         }
     }
 
-    [Fact]
-    public void ALoadedPartShipFliesOnBitForBitAsTheOneThatWasNeverSaved()
+    [Theory]
+    [InlineData(1500f, 0f)]
+    [InlineData(0f, 4f)]
+    [InlineData(311.25f, 0f)]
+    public void ALoadedPartShipFliesOnBitForBitAsTheOneThatWasNeverSaved(float charge, float delay)
     {
         // The first server is never closed: it saves as it goes and flies on. The second is the world of one of
         // those saves. From that tick on the two hold the same hull, tick for tick, to the last bit: under the
@@ -127,6 +131,10 @@ public class PartShipSaveTests(ITestOutputHelper output)
         var cadence = (int)MathF.Round(first.Server.Content.Rules.ColdCloudCheckSeconds * Prospect.Engine.Time.TickLoop.SimulationHz);
         Assert.True(cadence >= 8, $"a look every {cadence} ticks");
         while ((first.WorldTick + slot) % cadence != 2) first.Tick();
+        ref var ship = ref first.Hulls.State(slot);
+        ship.Shield = charge;
+        ship.ShieldOffline = charge < first.Hulls.Flight(slot).ShieldCapacity;
+        ship.ShieldCooldown = delay;
         first.Hulls.State(slot).Heat = 0.7f;
         first.Hulls.Info(slot).Cold = true;
 
@@ -176,6 +184,7 @@ public class PartShipSaveTests(ITestOutputHelper output)
             compared++;
         }
 
+        Assert.False(second.Hulls.State(0).ShieldOffline);
         Assert.True(ordered && compared >= 1000, $"{compared} ticks were compared");
         Assert.True(cold is >= 3 and < 20, $"{cold} ticks flown by a cold cloud's rates before the next look");
         var burned = TankHarness.Levels(first.Hulls, slot).Sum();

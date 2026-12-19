@@ -2336,6 +2336,7 @@ internal sealed class App : IDisposable
                     && workshop.Draft.HeldSymmetry == PartSymmetry.Mirror(),
                 // The flown hull is a part ship, every part of it was drawn from a built model, and it flew.
                 "part-fly" or "part-fly-info" or "part-fly-command" => World.DrawnPartHulls >= 1 && World.PartHullsBuilt && World.DrawnParts >= 2
+                    && (World.Own.Stats.ShieldCapacity <= 0 || World.Own.ShieldOffline || World.Shields.Draws.Length > 0)
                     && (_options.Thrust is null || World.Own.Velocity.Length() > 1f),
                 // Launch, hold and recall all happen inside the measurement: drones were seen out and every one is home.
                 "drones" => _benchmarkSawDrones && _dronesOut == 0 && _dronesHome,

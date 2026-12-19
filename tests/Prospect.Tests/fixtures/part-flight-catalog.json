@@ -472,7 +472,7 @@
       "module": {"external": true},
       "nodes": [{"id": "base", "kind": "stack", "size": "S", "at": {}, "angles": {"y": 180}, "onSurface": true}],
       "boxes": [{"min": {"x": -600, "y": -680, "z": 0}, "max": {"x": 600, "y": 680, "z": 1190}, "massShare": 10000}],
-      "figures": {"mass": {"fixed": 0.7}},
+      "figures": {"mass": {"fixed": 0.7}, "shield": {"fixed": 1500}, "shieldRecharge": {"fixed": 37.5}, "power": {"fixed": 3.0}},
       "materials": {"iron": 4000, "nickel": 2000, "titanium": 1000, "copper": 3000}
     },
     {
@@ -527,7 +527,7 @@
       "module": {"external": true},
       "nodes": [{"id": "base", "kind": "stack", "size": "M", "at": {}, "angles": {"y": 180}, "onSurface": true}],
       "boxes": [{"min": {"x": -1200, "y": -1360, "z": 0}, "max": {"x": 1200, "y": 1360, "z": 2380}, "massShare": 10000}],
-      "figures": {"mass": {"fixed": 2.8}},
+      "figures": {"mass": {"fixed": 2.8}, "shield": {"fixed": 6000}, "shieldRecharge": {"fixed": 150.0}, "power": {"fixed": 12.0}},
       "materials": {"iron": 4000, "nickel": 2000, "titanium": 1000, "copper": 3000}
     },
     {

@@ -90,26 +90,13 @@ public static class GeometryAdmission
         if (design.BlockCount > MaxBlocks)
             return new SurfaceUsage(0, maxVertices, -1, -1, 0) { IndexLimit = maxIndices, Overflow = "blocks" };
         var form = shape ?? ShellShape.Default;
+        if (design.Parts is { } tree)
+            return PartShell.Measure(design, tree.Catalog.ShieldGrid, maxVertices, maxIndices, form);
         return ShieldSurface.WithShared((design, maxVertices, maxIndices, form), static (builder, state) =>
         {
             var (hull, limit, indexLimit, form) = state;
-            int built, indices;
-            ShellWork work;
-            var step = 0f;
-            if (hull.Parts is { } tree)
-            {
-                var parts = _parts ??= new PartShieldSurface();
-                built = parts.Build(hull.Colliders.Span, hull.FullSet, form,
-                    Scratch.AsSpan(0, Math.Clamp(limit, 0, MaxVertices)), ScratchIndices.AsSpan(0, Math.Clamp(indexLimit, 0, MaxIndices)),
-                    out indices, grid: tree.Catalog.ShieldGrid);
-                work = parts.Work;
-                step = parts.Step;
-            }
-            else
-            {
-                built = builder.Build(hull, hull.FullSet, form, Scratch, ScratchIndices, out indices);
-                work = builder.Work;
-            }
+            var built = builder.Build(hull, hull.FullSet, form, Scratch, ScratchIndices, out var indices);
+            var work = builder.Work;
             if (built < 0)
             {
                 var overflow = work.Overflow ?? "indices";
@@ -123,13 +110,68 @@ public static class GeometryAdmission
 
             var usage = new SurfaceUsage(built, limit, -1, -1, 0) { Indices = indices, IndexLimit = indexLimit };
             if (usage.Fits)
-                hull.Admit(Scratch.AsSpan(0, built).ToArray(), ScratchIndices.AsSpan(0, indices).ToArray(), form, step);
+                hull.Admit(Scratch.AsSpan(0, built).ToArray(), ScratchIndices.AsSpan(0, indices).ToArray(), form);
             return usage;
         });
     }
 
+    // One local game admits the same solids from a file, the server's bytes and the download.
+    // Keep a bounded ring of immutable results so a short catalogue can be read back without
+    // rebuilding it. Neither a cache hit nor a block ship's damage worker waits on a large upload.
+    private static class PartShell
+    {
+        private sealed record Shell(PartShieldGrid Grid, int VertexLimit, int IndexLimit, ShellShape Shape,
+            HullCollider[] Boxes, ShellVertex[] Vertices, ushort[] Indices, float Step);
+
+        private static readonly PartShieldSurface Builder = new();
+        private static readonly ShellVertex[] Vertices = new ShellVertex[MaxVertices];
+        private static readonly ushort[] Indices = new ushort[MaxIndices];
+        private static readonly Shell?[] Recent = new Shell[8];
+        private static int _next;
+
+        private static Shell? Find(ReadOnlySpan<HullCollider> boxes, PartShieldGrid grid, int vertices, int indices, ShellShape shape)
+        {
+            foreach (ref var slot in Recent.AsSpan())
+            {
+                var shell = Volatile.Read(ref slot);
+                if (shell is not null && shell.Shape == shape && shell.VertexLimit == vertices && shell.IndexLimit == indices
+                    && shell.Grid.Tiles == grid.Tiles && shell.Grid.References == grid.References
+                    && shell.Grid.Steps.AsSpan().SequenceEqual(grid.Steps.AsSpan()) && boxes.SequenceEqual(shell.Boxes))
+                    return shell;
+            }
+            return null;
+        }
+
+        internal static SurfaceUsage Measure(HullDesign design, PartShieldGrid grid, int vertices, int indices, ShellShape shape)
+        {
+            var boxes = design.Colliders.Span;
+            var shell = Find(boxes, grid, vertices, indices, shape);
+            if (shell is null)
+            {
+                lock (Builder)
+                {
+                    // A worker ahead of us may have built the same shell while we waited.
+                    shell = Find(boxes, grid, vertices, indices, shape);
+                    if (shell is null)
+                    {
+                        var count = Builder.Build(boxes, design.FullSet, shape, Vertices.AsSpan(0, Math.Clamp(vertices, 0, MaxVertices)),
+                            Indices.AsSpan(0, Math.Clamp(indices, 0, MaxIndices)), out var used, grid: grid);
+                        if (count <= 0)
+                            return new SurfaceUsage(0, vertices, -1, -1, 0) { IndexLimit = indices, Overflow = Builder.Work.Overflow ?? "grid spacing" };
+                        shell = new Shell(grid, vertices, indices, shape, boxes.ToArray(),
+                            Vertices.AsSpan(0, count).ToArray(), Indices.AsSpan(0, used).ToArray(), Builder.Step);
+                        Volatile.Write(ref Recent[_next], shell);
+                        _next = (_next + 1) % Recent.Length;
+                    }
+                }
+            }
+
+            design.Admit(shell.Vertices, shell.Indices, shape, shell.Step);
+            return new SurfaceUsage(shell.Vertices.Length, vertices, -1, -1, 0) { Indices = shell.Indices.Length, IndexLimit = indices };
+        }
+    }
+
     // Written only under the shared builder's lock.
-    private static PartShieldSurface? _parts;
     private static readonly ShellVertex[] Scratch = new ShellVertex[MaxVertices];
     private static readonly ushort[] ScratchIndices = new ushort[MaxIndices];
 }
