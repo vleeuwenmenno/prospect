@@ -606,7 +606,7 @@ What every stage stands on:
 
 Each role is a part or a module. Its rule is the one its block has today, fed from the hidden boxes.
 
-1. **P5. Shield.** The emitter module and a shell round the hidden boxes. See: the bubble, `--break-shield`.
+1. **P5. Shield. Built.** The emitter module and a shell round the hidden boxes. See: the bubble, `--break-shield`.
 2. **P6. Sensors and FTL.** The drive module, sensing, sector scans. See: `--open jump` in a part ship.
 3. **P7. Cargo.** Racks, tractor beams, containers. See: `--open cargo` in a part ship.
 4. **P8. Mining.** Lasers, action groups, hopper, bins. See: `--open ore` in a part ship.
@@ -614,8 +614,8 @@ Each role is a part or a module. Its rule is the one its block has today, fed fr
 
 What they change, and their risks:
 
-- Each bumps the protocol. Each adds to the save codec only where a part holds new state, and asks `HasRoom` first.
-- P5: `ShieldSurface` works on cells. Rotated boxes need a shell builder of their own, held to the same limits.
+- P5 uses the existing hull record. Later roles may need a protocol change. Each adds to the save codec only where a part holds new state, and asks `HasRoom` first.
+- P5 uses `PartShieldSurface` for turned boxes, held to the same limits as blocks.
 - All: one rule a role, not two. While block ships live, a role's rule takes its boxes from either kind of design.
 - P6: the command part's 5 km sensor is decided above.
 
@@ -640,7 +640,7 @@ A ship built of parts is a real hull in a real session. How to work on it is in 
 
 What is there:
 
-- The Skiff, [content/parts/skiff.json](../../content/parts/skiff.json): 20 parts, 23 hidden boxes, 65.7 t full.
+- The Skiff, [content/parts/skiff.json](../../content/parts/skiff.json): 20 parts, 23 hidden boxes, 65.2 t full.
 - `ServerConfig.PartShips` gives every player one in place of the Prospector. Escorts stay block ships.
 - The step is `PartHull.Step`: `HullState` in, `PartFlight` in doubles, rounded back once. Authority and prediction share it.
 - A session test flies 4,110 snapshots of hard manoeuvre. None corrects the client.
@@ -726,7 +726,7 @@ Not in the plan's P2. It was the limit P1 left, fixed with the same protocol bum
 
 Each is named in `README.md`.
 
-1. No shield, FTL, sensor (the proximity radius only), cargo, tractor, laser, bay or scanner.
+1. No FTL, sensor (the proximity radius only), cargo, tractor, laser, bay or scanner.
 2. No pitch or yaw key with the computer off (Open 5).
 3. Plumes show net thrust along the hull's axes only. Jets that only turn the ship show none.
 4. Tanks are told in the room a snapshot has left. A world whose snapshots are full to the last hundred bytes
@@ -831,7 +831,7 @@ How to work on it is in `AGENTS.md`, "Loss follows the tree (P4)". Wire: `docs/h
 - One forward pass over the tree, in fixed storage: no memory in the tick.
 
 On the Skiff (20 parts): the tank lost leaves the engine as a wreck. The middle bay lost leaves four wrecks:
-the last bay with tank, engine, two thrusters and both batteries; two lone thrusters; the gyro.
+the last bay with tank, engine, two thrusters, the battery and the emitter; two lone thrusters; the gyro.
 
 ### What a wreck is
 
@@ -915,25 +915,38 @@ Editor reason `PartDamaged` (30) is gone. That and the shared shedding rule are 
 4. No salvage: a wreck cannot be joined to a ship again.
 5. No picture of another player's view of a break-up: two clients in a session test hold it.
 
-## P5 groundwork: the shell builder
+## P5 as built
 
-`PartShieldSurface` builds a shell from the turned boxes of surviving parts. No ship uses it yet.
+A live emitter shields the ship. Try `--open part-fly --break-shield 1`.
 
-- Like `ShieldSurface`, it closes the boxes with 53 probes and cuts the grid into tetrahedra.
-  A distance bound keeps even a thin tip inside when the grid gets coarser.
-- It returns indexed `ShellVertex` data and bounds, or a refusal. The limits are 32,768 vertices and 196,608 indices.
-  The grid step goes from the finest up to 16 m, so every tree the catalogue admits fits; a 121-part tree with four
-  drives on each of 24 fuselages needs a coarse step, and how loose that shell looks is not yet judged.
-- A worker can reuse samples outside the tiles of a lost part. It builds the triangles and normals again.
-- Contacts use solids (`HullSim.TouchSolids`). Only the client reads triangles for drawing and exhaust.
-  No mesh goes on the wire or in a save.
+- The Skiff has an S emitter in its last bay. It starts with 1,500 points.
+- Live emitters add capacity, recharge and draw. The world recharge multiplier scales rate and draw together.
+- The shared flight step pays propulsion first, then the shield, then stores the surplus.
+  The computer switch changes nothing about shield operation.
+- Impacts spend shield points first. After a break the shield takes no hits until it restarts.
+  At default settings it waits 8 s and draws 4.5 times normal power to reach 25%.
+- The last emitter going away takes the shield with it. An unowned branch never has a working shield.
 
-Where to connect it in P5
+**Shell and contacts**
 
-- Admit the intact shell in `DesignCatalogue` and on the `CatalogueMeshes` worker. Keep its shape and grid step.
-- In `ShieldVisuals`, use the damage worker and intact fallback. Size the alive cache for part owners too.
-  `Store` already groups triangles and bounds them for `ShieldExhaust`.
-- Keep the hit point from collision. For ripples against another part ship, find the patch in the local frame of each surviving solid.
+- `HullDesign.OfParts` has the oriented solids and surface limits together. It admits the shell once per design.
+  Workshop tree checks can run without building triangles. The server validates the upload on a worker.
+- `PartShieldSurface` closes the boxes with 53 probes and cuts the grid into tetrahedra.
+  The limits are 32,768 vertices and 196,608 indices. Coarser levels through 16 m keep thin tips inside.
+- The damage worker reuses unchanged samples and rebuilds triangles and normals.
+  The last enclosing shell or the intact one stays visible while it works.
+- Impacts use the solids. A ripple against another part ship tests each live box in its own axes.
+  Foreign exhaust, scans and gas use the ordinary shield pass.
+
+**Checks**
+
+- Protocol 84 and codec 24 already carry every shield field. Both content identities include the part catalogue.
+- Two clients saw the break. All 1,496 compared predictions matched through the delay and restart.
+  The rock hit cost shield charge and no hull points, with no correction in 360 snapshots.
+- Two servers flew on alike for over 1,000 ticks from each of three saves, charged, broken and restarting.
+- In Release the 128-part tree with 130 solids took 450 ms to decode and admit cold.
+  Its shielded variant took 647 ms with the test suite running. Cached decodes took 4–16 ms.
+  Eight recent shells can be reused when solids, grid, shape and budgets all match.
 
 ## Decided: the gap
 
@@ -1035,13 +1048,24 @@ Working assumptions for stage 3 only
 
 ### Open shield choices
 
-Working assumptions to confirm for P5
+Working choices for the owner to confirm
 
-- Use a metre as the reference block, with the block shield margin, roundness and blend?
-- Try steps of ⅓, ½ and ⅔ m, allowing the protective offset to grow to 0.588 m at the last step?
-- Make the grid steps and work limits content, starting at 4,096 four-cell tiles and 24,576 box references per attempt?
-- Refuse intact overflow even for a tree without an emitter?
-- Keep the intact step as the finest one after damage?
+- Reference size. Keep one metre and the block margin, roundness and blend. The Skiff shell follows the hull closely.
+- Grid. Keep ⅓, ½ and ⅔ m first, then the coarser levels. The protective offset reaches 0.588 m at ⅔ m.
+  At ½ m the 128-part spine showed a narrow continuous rim. Its small side modules blend together at flight distance.
+  At 1.25 m the 121-part ship with 95 drives and an emitter kept a continuous outline.
+  It rounds over the gaps between drives. Coarser grids remain unverified.
+- Work. Keep the steps, 4,096 four-cell tiles and 24,576 box references per attempt in `industrial.json`.
+- Admission. Refuse intact overflow even without an emitter so every design has a fallback.
+- Damage. Keep the intact step as the finest allowed so losing parts does not change the grid.
+
+Other P5 choices to confirm
+
+- Ratings. Keep S at 1,500 points, 37.5 points/s and 3 MW, like one block emitter. M gives four times each.
+- Loadout. Keep the S emitter in place of the second battery. The Skiff keeps 100 MJ and all 20 part indices.
+  Its reactor covers the 13.5 MW restart draw at rest.
+- Edits and repairs. Keep the block rule. Charge is capped at the new capacity and a pending restart survives.
+  Installing a new shield on a bare hull gives no free charge.
 
 ### Open editor choices
 

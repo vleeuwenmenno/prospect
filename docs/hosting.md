@@ -1312,6 +1312,16 @@ Other part ships' tanks (`SnapshotTanks`), after the last hull record of a snaps
 - **Disclosure.** Whoever may see a part hull (`MaySeeHull`) is told what its tanks hold and whether its pilot has
   the computer off. Both can be seen from how the ship flies; neither is told of a block ship.
 
+### Part shields (P5, protocol 84)
+
+- The shared part catalogue supplies emitter ratings and grid limits. A different catalogue fails the content check.
+- `HullRecord` already sends charge and cooldown as floats, the offline bit, the last hit and the change clock.
+  Live emitters follow from the replicated parts. The server and pilot run the same recharge step.
+- Upload, saved catalogue and download all pass `HullDesign.OfParts`. It admits the intact shell off the tick,
+  even without an emitter. An overflow refuses the design. No shell geometry crosses the network.
+- Edits and repairs keep charge up to the new capacity, the delay and a pending restart while an emitter remains.
+  Wrecks have no working emitters.
+
 ### Part ships built by players (protocol 83)
 
 A player builds a ship of parts through the ship editor's own messages. No message gained or lost a byte:

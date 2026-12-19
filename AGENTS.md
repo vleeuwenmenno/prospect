@@ -1717,10 +1717,10 @@ Scripted captures with `--start local --sector 290,0,100` and `--capture-after 6
   `--part-refused` turns ghosts red. Target defaults to the first compatible node. Size defaults to S.
   Nodes alone assume a held S thruster. For empty bay slots use `prospector.json` and `--part-nodes --part-ghost gyro:S`.
 
-## Part ships in play (P1 to P4)
+## Part ships in play (P1 to P5)
 
 A ship built of parts is a real hull in a session and in a saved world. The plan, what is built and what is not:
-`docs/roadmap/ships-rework.md`, "Into play: stages" and "P1 as built" to "P4 as built". Wire: `docs/hosting.md`,
+`docs/roadmap/ships-rework.md`, "Into play: stages" and "P1 as built" to "P5 as built". Wire: `docs/hosting.md`,
 "Part ships (protocol 82)". Saves: `docs/save-foundation.md`, "Part ships (codec 24)".
 
 - **The design.** `HullDesign.OfParts` makes a `HullDesign` with `Parts` (the `PartTree`) and its drives. It has one
@@ -1773,8 +1773,7 @@ A ship built of parts is a real hull in a session and in a saved world. The plan
 - **Server.** `ServerConfig.PartShips` (`ServerPartShips.cs`): `GameContent.WithPartShip` appends the content's example
   (`partShip` in `fleet.json`, `content/parts/skiff.json`) through `DesignBytes.Decode(parts: true)`, and `SpawnFleet`
   gives each new owner one (`FirstShip`) through `CreateHull` and `SetHull`. `SplitWreckage` takes a part ship
-  apart by its tree ("Loss follows the tree (P4)" below). `DesignCatalogue` and
-  `CatalogueMeshes` skip shield admission for a part design: it has no shield, and `ShieldSurface` reads cells.
+  apart by its tree ("Loss follows the tree (P4)" below). Both catalogues require an admitted intact shell.
   - With a saved world (`WithWorldPartShip`) the ship is found in the world's catalogue by its bytes, or appended
     once. The flag is asked at every start and nothing in a save says it: it only decides what a new owner is given.
   - Kinds never cross: no edit turns a ship of blocks into one of parts or back. "Built by the player (P3)"
@@ -1802,7 +1801,17 @@ A ship built of parts is a real hull in a session and in a saved world. The plan
   `ShipPartDraw`s (`ListPartHulls`) and readies the part renderer under the trees' own catalogue (`PartTree.Catalog`),
   never a copy read again: the renderer finds a model by its definition object and builds it from that catalogue's
   sizes. `WorldView.DrawPartHull` draws the parts a hull still has through `ShipPartRenderer.Draw`.
-  `ShieldVisuals` skips part designs.
+- **Shields (P5).** The S emitter replaces the second Skiff battery (part 11 in bay 5).
+  - `PartDrives` reads `shield`, `shieldRecharge` and `power` from industrial.json. `PartHull.Figures` sums
+    live emitters. `PartHull.Step` spends `PartFlight.Available` through `FlightModel.Recharge` before storage.
+    The power bill is `PowerFlow.Shield`. Never bill an emitter as idle power.
+  - `HullDesign.OfParts` admits the intact shell after the tree checks. `GeometryAdmission` keeps eight recent
+    part shells by solids, shape, budgets and grid. Admission can take hundreds of milliseconds. Keep it off ticks
+    and frames. `PartAdmission.MaxParts` already uses the block limit that sizes `ShieldVisuals.ShellWords`.
+  - `PartShieldSurface` takes the oriented solids and owner bits. Damage uses the same grid at `HullDesign.ShellStep`
+    or coarser on the one damage worker. Contacts still use `HullSim.TouchSolids`, never the mesh.
+  - Check `PartShipShieldTests`, `PartShipSessionTests`, `PartShipSaveTests`. Capture `--open part-fly --zoom 0.5
+    --look 70 --look-height 2` with `--break-shield 1`, `--ram 8` or `--cut-part 6,4` separately.
 - **Other part ships' tanks (protocol 82).** After a snapshot's last record comes `SnapshotTanks`: a count, then
   for each other part ship its record's place, its tank count and the kilograms as doubles.
   - The server writes it in `ServerHost.WriteTanks`, only into the room the records left: a tank never costs a hull

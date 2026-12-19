@@ -37,8 +37,8 @@ The server places a lone cockpit ahead of the drone and the part workshop opens 
 
 **Ships built of parts fly and are saved, in one place only.** A dedicated server started with `--part-ships` gives
 every new player the example part ship, the Skiff (`content/parts/skiff.json`: a cockpit, a fuselage, three service
-bays with a reactor, a gyro and two batteries, eight thruster blocks of five nozzles each, a tank and a main engine;
-20 parts, 65.7 t full), in place of the Prospector. It is a hull the server owns like any other.
+bays with a reactor, a gyro, a battery and a shield emitter, eight thruster blocks of five nozzles each, a tank and a main engine;
+20 parts, 65.2 t full), in place of the Prospector. It is a hull the server owns like any other.
 
 - It flies on the ordinary flight keys: thrust pushes where each jet sits, fuel has mass, and the client predicts it
   with the server's own code. It is drawn from its parts, with a plume at each firing jet.
@@ -48,14 +48,23 @@ bays with a reactor, a gyro and two batteries, eight thruster blocks of five noz
   only the held align button does, and nothing stops that turn. An order and the drone are flown with the computer.
 - It is saved with its world: place, motion, spin, lost parts, damage and what each tank holds. A world loaded
   again flies on exactly as one that was never saved. Worlds saved by older builds are refused, as after every
-  change of the save layout.
+  change of the save layout. The new emitter catalogue also changes the save identity.
+
+**Shield and damage**
+
+- The Skiff starts with 1,500 shield points. The shield absorbs impacts before the hull takes damage.
+  After a break it waits eight seconds, then draws extra power until it reaches 25% and comes online.
+  The flight computer switch leaves it running. Losing the last emitter removes it.
 - It strikes rocks and block ships and takes damage part by part. A part at zero is gone, and what hung on it
   breaks off: each branch drifts away as one unowned wreck with its hit points and fuel. The ship flies on with
   what is left. A wreck that loses a part splits again.
 - Losing the cockpit the ship was built from ends the ship: all of it is wreckage and you are in the escape drone.
 - Other players are sent its design and see it. You can step out into the escape drone, order it to a point and step
   back in.
-- Not built: a shield, a jump drive, a
+
+**Limits of part ships**
+
+- Not built: a jump drive, a
   sensor (it sees only as far as a hull with no sensor does), cargo, tractor beams, lasers, drone bays and scanners.
   A part is lost only when its hit points are gone: joints do not tear, and a wreck cannot be joined on again.
 - Not built: keys for pitch and yaw with the computer off. Plumes show only where the ship is pushed along its own
