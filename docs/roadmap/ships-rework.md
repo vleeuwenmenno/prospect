@@ -59,6 +59,8 @@ Reference: Star Citizen's components.
 - A bigger module needs a bigger bay.
 - Some bays hold one module, some hold several.
 - Some modules also run outside a bay, mounted in the open: that looks industrial. Some require a bay.
+- A bay can be closed (decided 2026-12-19): doors or covers over its modules, for a cleaner hull. How is under
+  "Open bay cover choices". Not built.
 
 ## Decided: styles
 
@@ -1233,6 +1235,19 @@ Working choices of P6 for the owner to confirm. Each is data or one line to chan
 - **The 100 km sensor cap.** Built: `PartCatalog.MaxSensorKilometres`, a memory cap. At 100 km and 20 km sectors the
   gas cache keeps a shell of six sectors round a sensor (13 a side). It refuses only past eight sectors, 160 km at 20 km.
   Recommended: keep 100 km until a sensor part needs more; raising it is one number and the cube's memory.
+
+### Open bay cover choices
+
+The owner wants a way to close bays and module doors so a ship looks cleaner. Decided that it exists; not how.
+
+1. **Who closes it.** Recommended: a choice a bay in the workshop (open or closed), kept in the design.
+   The alternative is doors that open by themselves while a module works.
+2. **What it changes.** Recommended: the look only. Hidden boxes, mass, shield shell and collision stay as they are.
+3. **Which parts.** Recommended: module bays first. Drone bays, racks and hoppers get working doors with their own stage.
+4. **Empty slots.** Recommended: a closed bay covers empty slots too; an open one shows them as today.
+
+Cost if built as recommended: one flag a bay in the tree's records (`PartBytes.Version` moves, older worlds are
+refused) and a cover model a bay class.
 
 ### Open editor choices
 
