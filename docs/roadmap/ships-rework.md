@@ -609,7 +609,7 @@ Each role is a part or a module. Its rule is the one its block has today, fed fr
 
 1. **P5. Shield. Built.** The emitter module and a shell round the hidden boxes. See: the bubble, `--break-shield`.
 2. **P6. Sensors and FTL. Built.** The drive module, sensing, sector scans. See: `--open jump --fly-parts`.
-3. **P7. Cargo.** Racks, tractor beams, containers. See: `--open cargo` in a part ship.
+3. **P7. Cargo. Built.** Racks, tractor beams and containers. See `--fly-parts --open cargo --jettison 6`.
 4. **P8. Mining.** Lasers, action groups, hopper, bins. See: `--open ore` in a part ship.
 5. **P9. Drones and scanners.** Bays, work drones, module scanners. See: `--open drones`, then a scan.
 
@@ -1068,11 +1068,52 @@ Refusals, by the reasons a block ship gets:
 
 - No sensor part with a longer reach, no sector scanner part, no passive sensor. The cockpit does all three jobs.
 - No wormhole or rift drive part. The data allows them; none is shipped or drawn.
-- No module scanners, cargo, lasers or drones on a part ship: P7 to P9.
+- No module scanners, lasers or drones on a part ship until P8 and P9.
 - The drive has no model of its own beyond the `ftl` module's, and no light that follows the charge.
 - That the renderer is handed the hull's jump material is held by captures only, not by a test.
 - A blind jump's damage roll uses the hull's number, which a load may change. Both kinds of ship.
   Not looked into: a jump charged across a save may roll differently from one that was never saved.
+
+## P7 as built
+
+A ship built of parts can carry, release and recover containers. Open Cargo with `U`.
+
+### The parts
+
+- Fit a rack between stack nodes. Its local +Y face opens outwards. Keep that face clear.
+- S weighs 0.5 t plus 2.25 t per step. M weighs 2 t plus 9 t per step.
+- A step is 1 m, from two to six steps. The end flanges take 0.5 m each.
+- S packs 3 by 3 units across, M packs 5 by 6. Each metre between flanges takes two layers of 0.5 m units.
+  Capacity is 18 to 90 u for S and 60 to 300 u for M. The ship still carries at most 255 containers.
+- The surface beam weighs 0.15 t in S and 0.6 t in M. Both parts use the catalogue's 100 hull points per tonne.
+
+### In flight
+
+- The Common beam reaches 40 m, pulls at 4 m/s² and takes up to 100,000 kg.
+  It costs 2 MW plus 0.5 MW per tonne including the loose shell. Shields take power first.
+- The beam must see the loose body and a rack opening. Its origin is the outer end of its own solid.
+  The pull follows the same staging, carry, braking and stow rules as a block ship.
+- Slots turn with the rack. Cargo adds its payload mass and moments across the rack's hidden box.
+  The owner receives the hold. Other pilots see the loose body and beam within sensor coverage.
+- Destroy a rack and its containers fly loose. Break off its branch and they stay in the wreck.
+  Repair and Apply keep loaded racks by attachment path. An edit that cannot keep everything is refused.
+- Protocol 84, codec 24 and part bytes 1 carry the same records. Evaluator 30 counts cargo in flight.
+  Earlier identities are incompatible. Loading restarts pulls from saved loose poses and velocities.
+
+### Example and checks
+
+- `content/parts/freighter.json` adds a four-step S rack and a roof beam to the Skiff layout.
+  Its 54 u hold sits behind the beam. The Skiff keeps its original 21 parts.
+- `--fly-parts --open cargo --jettison 6` flies the Freighter. `--open cargo-window --fly-parts --cargo-sample` opens the hold.
+  `--open part-edit-cargo` shows the workshop cards. These views need a capture or benchmark.
+- `PartCargoTests` covers the hold, beam, prediction, wrecks, edits and a save during a pull.
+  `make bench` requires a loose container and all three containers back aboard.
+
+### What is not there
+
+- The model's head stays fixed. The beam follows the target.
+- No reach preview on a workshop draft. The block editor still has its preview.
+- No part lasers, hoppers, bins, drone bays or module scanners.
 
 ## Decided: the gap
 
@@ -1233,6 +1274,12 @@ Working choices of P6 for the owner to confirm. Each is data or one line to chan
 - **The 100 km sensor cap.** Built: `PartCatalog.MaxSensorKilometres`, a memory cap. At 100 km and 20 km sectors the
   gas cache keeps a shell of six sectors round a sensor (13 a side). It refuses only past eight sectors, 160 km at 20 km.
   Recommended: keep 100 km until a sensor part needs more; raising it is one number and the cube's memory.
+
+### Open cargo choices
+
+- Should larger beams pull harder? Keep Common figures in both sizes until there is a reason to scale them.
+- Should the Skiff carry cargo by default? Keep the Freighter separate to preserve the Skiff's mass and handling.
+- Should a longer rack gain more room at the ends? Keep the fixed flange clearance so every added metre is usable.
 
 ### Open editor choices
 

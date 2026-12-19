@@ -581,8 +581,10 @@ Load rule, the whole save refused otherwise:
 - A part design's bytes are canonical and decode under the content's part catalogue.
 - A hull's alive bits, hit points and tank count fit its design, as for a block hull (`TryRestoreTanks`): a level
   that is no number, below nothing or over the tank's capacity, or fuel in a lost tank, refuses the save.
-- A part hull has no rack, bin or bay, so a record that gives it cargo, ore or drones is refused by that role's
-  own rule. Hit points over a part's, hull points over the design's and charge over the battery refuse it too.
+- P7 uses the existing hold records. A rack index is a live part, with slots checked against its clear grid.
+  Cargo limits and retuning follow block ships. Loose bodies keep their motion and restart any pulls on load.
+  Evaluator 30 and the industrial catalogue change the save identity. Codec 24 needs no new field.
+- Ore and drone records still refuse a part hull. Excess hit points, hull points and battery charge refuse it too.
 - A part hull is never an escape drone: one saved as one is refused.
 - A part hull's live parts are one piece by its tree (`PartBranches.Whole`): the command part and what hangs on
   it, or for a hull with no owner one branch. Parts in several pieces refuse the save, and so does an owned ship

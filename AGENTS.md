@@ -1731,10 +1731,10 @@ Scripted captures with `--start local --sector 290,0,100` and `--capture-after 6
   `--part-refused` turns ghosts red. Target defaults to the first compatible node. Size defaults to S.
   Nodes alone assume a held S thruster. For empty bay slots use `prospector.json` and `--part-nodes --part-ghost gyro:S`.
 
-## Part ships in play (P1 to P6)
+## Part ships in play (P1 to P7)
 
 A ship built of parts is a real hull in a session and in a saved world. The plan, what is built and what is not:
-`docs/roadmap/ships-rework.md`, "Into play: stages" and "P1 as built" to "P6 as built". Wire: `docs/hosting.md`,
+`docs/roadmap/ships-rework.md`, "Into play: stages" and "P1 as built" to "P7 as built". Wire: `docs/hosting.md`,
 "Part ships (protocol 82)". Saves: `docs/save-foundation.md`, "Part ships (codec 24)".
 
 - **The design.** `HullDesign.OfParts` makes a `HullDesign` with `Parts` (the `PartTree`) and its drives. It has one
@@ -1863,7 +1863,7 @@ A ship built of parts is a real hull in a session and in a saved world. The plan
     before the AUTO-ALIGN tag), named from `WorldView.ComputerKeyName`. The console's dampeners word reads off
     while the computer is off: nothing dampens then.
 - **Not built** is listed in the rework page and README. A new role must not reach a part design by accident: the
-  design lists no mount, laser, tractor, bay, rack, bin or module scanner, and `PartShipSessionTests` asks for each.
+  design lists no laser, drone bay, hopper, bin or module scanner, and `PartShipSessionTests` asks for each.
   Its sensing parts and its drive do answer: "Sensors and FTL (P6)" below.
 - **Tests:** `PartShipSaveTests` (round trip to the bit, two servers side by side, twenty-three refusals, a ship
   of blocks in transit without a drive, a real client), `PartShipComputerTests` (the bit, agreement off, on and
@@ -2064,6 +2064,17 @@ figure: the rework page, "P6 as built". No wire or save layout changed: protocol
     to 34 s, then arrival).
   - `--open jump-fleet --fly-parts --look -110 --zoom 3 --capture-after 20 --capture-count 16 --capture-every 0.8`.
   - `--open command-fog`, `--open info`, `--open scan`, `--open scan-pilot`, each with `--fly-parts`.
+
+### Cargo on a ship of parts (P7)
+
+- `industrial.json` owns the racks and beams. `PartRack` gives the clear grid and the slot pose.
+  Never use the stand-in grid for sight or packing. Use `HullDesign.RackSize`, `RackCell`, `RackFace` and the turned solids.
+- `CargoPacking`, `CargoEjection`, `TractorReach`, `TractorPath` and `TractorSimulation` serve both designs.
+  `FlightModel.PayTractors` spends after shield recharge. The fixed emitter is `MountOffsets` on a part hull.
+- `PartMassSums.Payload` feeds both figures and the step. Never reuse empty figures for a loaded rack.
+  `CargoTransfer` uses `PartFuel.Match`. `SetBranch` keeps only the reserved branch's cargo. Only damage ejects.
+- `PartCargoTests`, `make bench`, `--fly-parts --open cargo --jettison 6`, `--fly-parts --open cargo-window --cargo-sample`,
+  `--open part-edit-cargo`. Cargo captures use the Freighter. Keep the Skiff unchanged.
 
 ## Free containers: cargo step 2
 
