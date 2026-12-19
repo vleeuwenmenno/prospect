@@ -72,31 +72,65 @@ public sealed class DroneSteeringTests
     {
         var centre = Origin;
         const float radius = 8f;
+        var ball = KeepOut.Sphere(centre, radius);
         var below = centre + new Vector3(0.5f, -60, 0);
         var above = centre + new Vector3(0, 60, 0);
 
         // Clear on one side: straight.
-        Assert.False(DroneSteering.Around(centre + new Vector3(30, -40, 0), centre + new Vector3(30, 40, 0), centre, radius, out _));
+        Assert.False(DroneSteering.Around(centre + new Vector3(30, -40, 0), centre + new Vector3(30, 40, 0), ball, out _));
 
-        // Straight through: a way point on the sphere's side, past its surface.
-        Assert.True(DroneSteering.Around(below, above, centre, radius, out var round));
+        // Straight through: a way point beside the sphere, past its surface, about as far round as the tangent from there.
+        Assert.True(DroneSteering.Around(below, above, ball, out var round));
         var off = round.RelativeTo(centre);
         Assert.True(off.Length() > radius);
-        Assert.True(MathF.Abs(off.Y) < 1f);
+        Assert.True(off.X > radius && MathF.Abs(off.Y) < 2f);
 
         // From inside, out first, straight away from the centre.
-        Assert.True(DroneSteering.Around(centre + new Vector3(0, 2, 0), below, centre, radius, out var leave));
+        Assert.True(DroneSteering.Around(centre + new Vector3(0, 2, 0), below, ball, out var leave));
         Assert.True(Vector3.Normalize(leave.RelativeTo(centre)).Y > 0.99f);
 
         // A target inside the sphere is come at from its own side: from far below to a point just above the centre, first
-        // to the surface over it; within the cone over it, straight in.
+        // round to the surface over it; within the cone over it, straight in.
         var hatch = centre + new Vector3(0, 6, 0);
-        Assert.True(DroneSteering.Around(below, hatch, centre, radius, out var entry));
+        Assert.True(DroneSteering.Around(below, hatch, ball, out var entry));
         Assert.True(entry.RelativeTo(centre).Length() > radius);
-        Assert.True(entry.RelativeTo(centre).Y > -1f);
-        Assert.False(DroneSteering.Around(above, hatch, centre, radius, out _));
-        // Both inside: straight.
-        Assert.False(DroneSteering.Around(centre + new Vector3(0, -3, 0), hatch, centre, radius, out _));
+        Assert.True(entry.RelativeTo(centre).Y > -2f);
+        Assert.False(DroneSteering.Around(above, hatch, ball, out _));
+
+        // Both inside on the same side: straight. On opposite sides: out first, never through the middle.
+        Assert.False(DroneSteering.Around(centre + new Vector3(1, 5, 0), hatch, ball, out _));
+        Assert.True(DroneSteering.Around(centre + new Vector3(0, -6, 0), hatch, ball, out var under));
+        Assert.True(Vector3.Normalize(under.RelativeTo(centre)).Y < -0.99f);
+    }
+
+    [Fact]
+    public void ALongHullIsGoneRoundFromItsSideAndAWayNearItNeverDipsBackIn()
+    {
+        // A capsule 60 m long and 8 m round: out from inside is out from its side, never along it.
+        var keep = new KeepOut(Origin, Vector3.UnitZ, 26, 8);
+        Assert.True(DroneSteering.Around(Origin + new Vector3(0, 5, -20), Origin + new Vector3(0, -40, 10), keep, out var leave));
+        var off = leave.RelativeTo(Origin);
+        Assert.Equal(-20f, off.Z, 3);
+        Assert.True(off.Y > 8f && MathF.Abs(off.X) < 1e-3f);
+
+        // Round from just outside the surface: each leg turns a step and stays out, until the way is clear.
+        var at = Origin + new Vector3(0, 8.4f, 15);
+        var target = Origin + new Vector3(0, -30, -10);
+        var legs = 0;
+        while (DroneSteering.Around(at, target, keep, out var next) && legs < 40)
+        {
+            for (var k = 0; k <= 16; k++)
+            {
+                var point = at.RelativeTo(Origin) + next.RelativeTo(at) * (k / 16f);
+                var along = Math.Clamp(point.Z, -26, 26);
+                Assert.True((point - new Vector3(0, 0, along)).Length() >= 8f - 1e-3f, $"leg {legs} dips into the capsule");
+            }
+
+            at = next;
+            legs++;
+        }
+
+        Assert.InRange(legs, 2, 20);
     }
 
     [Fact]
@@ -111,9 +145,9 @@ public sealed class DroneSteeringTests
         var centre = Origin;
         var handover = centre + new Vector3(0, 12, 0);
         var half = new Vector3(1, 1, 1);
-        var goal = DroneFetch.CarryGoal(centre + new Vector3(0, -80, 0), half, handover, centre, 6f, 1.5f);
+        var goal = DroneFetch.CarryGoal(centre + new Vector3(0, -80, 0), half, handover, KeepOut.Sphere(centre, 7.5f));
         Assert.NotEqual(handover, goal);
         Assert.True(goal.RelativeTo(centre).Length() > 6f + half.Length());
-        Assert.Equal(handover, DroneFetch.CarryGoal(centre + new Vector3(0, 80, 0), half, handover, centre, 6f, 1.5f));
+        Assert.Equal(handover, DroneFetch.CarryGoal(centre + new Vector3(0, 80, 0), half, handover, KeepOut.Sphere(centre, 7.5f)));
     }
 }

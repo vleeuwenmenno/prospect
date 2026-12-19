@@ -1308,8 +1308,8 @@ The capture-only round-two file is gone: every part is in the one catalogue.
   (`PartBays.Hatch`, through `DroneBayRules`). A bay rolled onto its side launches and docks through that side.
 - A hatch is clear when no other live part's solid stands in the box 3 m out from it (`PartBays.HatchClear`).
   A part that only touches that box does not block it; a part that reaches over the hatch does, until it is lost.
-- Drones go round the ship by its own size (`HullDesign.RadiusAbout`): the farthest corner of the box round its
-  parts, from the mass centre. The flight radius is measured from the nose: 35.5 m on the Surveyor, against 21.7 m.
+- Drones go round the ship by its own shape (`HullDesign.KeepOut`): a capsule along the box round its parts,
+  4.4 m round a core 16.6 m either way on the Surveyor. The flight radius is measured from the nose: 35.5 m.
 - A fetch ends at the point straight out of a beam part's outer face (`DroneFetch.Handover`). The beam stows.
 - Auto pickup, the cap of 12 drones a player, the DRONES chip, its popup, the drone scan and its hologram are the
   block ship's code, unchanged.

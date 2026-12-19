@@ -203,21 +203,22 @@ public sealed class PartDroneReviewTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public void ADroneSentUnderAPartShipGoesRoundItByItsOwnSizeAndNotBySphereAboutItsNose()
+    public void ADroneSentUnderAPartShipGoesRoundItByItsOwnShapeAndNeverTouchesIt()
     {
         // A ship of parts is measured from its command part, its nose: the flight radius is nearly the ship's whole
-        // length. Drones go round the sphere about the mass centre that holds the ship instead.
+        // length. A sphere about the mass centre that held the ship sent a drone leaving the roof hatch straight out
+        // from that centre, which on a long ship runs along the hull: it grazed the sensor mast twice. Drones go round
+        // the capsule along the ship instead, out from its side.
         using var rig = PartDroneTests.Rig();
-        var design = rig.Design;
+        var keep = rig.Design.KeepOut;
         var centre = rig.Hulls.Flight(rig.Slot).CenterOfMass;
-        var keepOut = design.RadiusAbout(centre);
         var nose = rig.Hulls.Flight(rig.Slot).Radius;
-        output.WriteLine($"SIZE {keepOut:0.0} m about the mass centre, {nose:0.0} m from the nose");
-        Assert.True(nose > keepOut + 10, "the example should be measured much further from its nose than about its middle");
+        output.WriteLine($"CAPSULE {keep.Radius:0.0} m round {keep.Half:0.0} m either way; {nose:0.0} m from the nose");
 
-        // A place under the keel, outside the ship's own sphere and inside the one about its nose: the drone leaves
-        // the hatch on the roof and must go round the ship to get there, never through it and never far out.
-        var point = centre - new Vector3(0, keepOut + 8, 0);
+        // A place under the keel, beyond the capsule and inside the sphere about the nose: the drone leaves the hatch
+        // on the roof and must go round the ship to get there, never through it, never touching it and never far out.
+        var point = centre - new Vector3(0, 30, 0);
+        rig.Reset();
         rig.Clients[0].Input.LaunchDrones(rig.Own, 1, point);
         Until(rig, () => Drones(rig).Count == 1, 5, "the drone left");
         float Out()
@@ -226,20 +227,45 @@ public sealed class PartDroneReviewTests(ITestOutputHelper output)
             return rig.Hulls.State(Drones(rig)[0]).Position.RelativeTo(middle).Length();
         }
 
-        var start = Out();
-        float nearest = start, farthest = start;
+        var farthest = Out();
         for (var i = 0; i < 60 * 15; i++)
         {
             rig.Step();
-            nearest = MathF.Min(nearest, Out());
             farthest = MathF.Max(farthest, Out());
         }
 
         var at = Vector3.Transform(rig.Hulls.State(Drones(rig)[0]).Position.RelativeTo(rig.State.Position), Quaternion.Conjugate(rig.State.Orientation));
-        output.WriteLine($"FROM the mass centre: {start:0.0} m at the hatch, {nearest:0.0} m at the nearest, {farthest:0.0} m at the farthest; it holds {(at - point).Length():0.0} m from the place");
+        output.WriteLine($"FROM the mass centre: {farthest:0.0} m at the farthest; it holds {(at - point).Length():0.0} m from the place; {rig.Contacts} contacts");
         Assert.True((at - point).Length() < Content.Drones.HoldSlackMetres + Autopilot.ArrivalDistance, "the drone got to the place under the keel");
-        Assert.True(nearest > start - 0.5f, $"the drone went through the ship, {nearest:0.0} m from its mass centre");
+        Assert.Equal(0, rig.Contacts);
         Assert.True(farthest < nose, $"a drone went {farthest:0.0} m out, round the sphere about the nose");
+    }
+
+    [Fact]
+    public void AContainerUnderTheKeelIsBroughtRoundTheShipToTheBeamOnItsRoof()
+    {
+        // The beam's hand-over point is over the roof, near the hull. A container under the keel, inside the sphere that
+        // holds the whole ship, was carried across that sphere's edge; inside it nothing was gone round, so it was pulled
+        // straight up against the keel and held there until the fetch ran out.
+        using var rig = PartDroneTests.Rig();
+        var centre = rig.Hulls.Flight(rig.Slot).CenterOfMass;
+        var id = PartDroneTests.Place(rig, Content, centre - new Vector3(0, 27, 0), size: 1);
+        rig.Step();
+        rig.Reset();
+        rig.Clients[0].Input.FetchContainer(rig.Own, id);
+        Until(rig, () => Bays(rig).Reply == DroneReply.Fetching, 2, "the fetch was taken");
+        var stowed = -1;
+        for (var t = 0; t < 60 * 120 && stowed < 0; t++)
+        {
+            rig.Step();
+            if (PartDroneTests.Loose(rig).Items.Length == 0) stowed = t;
+        }
+
+        output.WriteLine($"STOWED after {stowed / 60f:0.0} s; {rig.Contacts} hull contacts");
+        Assert.True(stowed >= 0, "the container was stowed");
+        Assert.Equal(1, PartDroneTests.Held(rig));
+        Assert.Equal(0, rig.Contacts);
+        rig.AssertNeverCorrected("a container brought round the ship");
     }
 
     // ---------------------------------------------------------------- a drone scan

@@ -609,8 +609,12 @@ scenario run with `Run`, `Start` and `Stop`. `TEST_ENV` in the Makefile keeps co
   autopilot a target that makes it ask for the place's frame velocity plus closing on it (`DroneSteering.Wanted`,
   `Target`; a slow drone is never given a target under the arrival distance), so drones keep up with a moving hull or
   body with no wire change. On its way a drone keeps `separationMetres` from its hull's other drones
-  (`DroneSteering.Apart`), goes round its own hull's sphere plus `clearanceMetres` (`DroneSteering.Around`) and round
-  its load to a place on the far side. A fetch that is over parks its drones: `EndFetch` puts every drone that was on
+  (`DroneSteering.Apart`), goes round its own hull's capsule plus `clearanceMetres` (`DroneSteering.Around`, the one
+  rule for both kinds of ship; `HullDesign.KeepOut`, `KeepOutShape.Holding`: the capsule along the longest axis of the
+  box round every block or part and mount, a sphere for a compact hull) and round its load to a place on the far side.
+  Out from inside is out from the capsule's core, so from a long hull's side; a target inside it is come at only from
+  its own side (straight within the cone over it, inside or out), else round; a leg round turns at most to the tangent
+  and never under 20 degrees, so it never dips back in. Never measure "out" from the mass centre again. A fetch that is over parks its drones: `EndFetch` puts every drone that was on
   it back on `OrderTask.Hold` at the place a launch gives it (`ToHold`), whether the load was delivered, dropped,
   refused or timed out, so they stay out and wait for the next container or chunk. They dock only when they are called
   home: a recall (`,`, the popup's button), a jump or the loss of the base hull (`ToRecall`). Any drone called home
@@ -2175,8 +2179,9 @@ Rules the second reading added. Each has a test in `PartCargoReviewTests`.
   `HatchPoint`, `HatchClear`, `HoldSlot(design, block, ...)`, launch, staging, dock) asks `PartBays.Hatch` and
   `PartBays.HatchClear` of the bay's turned solid (`HullDesign.CargoSolids`, `BayFace`). A new caller takes the forms
   that take the design, never `Normal(Hatch(design, block))`: a bay may be rolled onto its side.
-- Drones and what they carry keep out of `ServerHost.KeepOut(hull)` (`HullDesign.RadiusAbout` about the mass
-  centre), never a part hull's `Flight.Radius`: that is measured from the nose, nearly the ship's whole length.
+- Drones and what they carry keep out of `ServerHost.KeepOut(hull, pad)` (`HullDesign.KeepOut`, the capsule along
+  the ship), never a part hull's `Flight.Radius`: that is measured from the nose, nearly the ship's whole length. On
+  the Surveyor it is 4.4 m round a core 16.6 m either way of the box's middle.
 - A fetch's hand-over is `DroneFetch.Handover` / `HandoverGrid` (the beam part's `MountOffsets` along
   `PartMining.Outward`); `TractorSimulation.Receiver` hands the design to `ChooseRack` for the part racks.
 - Equipment: `PartDrives.Scanners` (part order), chosen each tick in `PartHull.Figures`: quality, then mark, then the

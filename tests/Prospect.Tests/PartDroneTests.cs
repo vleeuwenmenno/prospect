@@ -119,16 +119,25 @@ public sealed class PartDroneTests(ITestOutputHelper output)
                 (part.Quality, part.Mark, part.Range, part.Accuracy, part.ScanSeconds, part.PowerDraw, part.CooldownSeconds, part.Filter));
         }
 
-        // What drones go round is the ship itself: a sphere about its mass centre that just holds every part, not
-        // the flight radius, which for a ship of parts is measured from its first part and is nearly its length.
-        var keepOut = design.RadiusAbout(design.Flight.CenterOfMass);
-        output.WriteLine($"KEEP OUT {keepOut:0.00} m about {design.Flight.CenterOfMass}; flight radius {design.Flight.Radius:0.00} m");
-        Assert.InRange(keepOut, 18f, 23f);
-        Assert.True(design.Flight.Radius > 1.5f * keepOut);
+        // What drones go round is the ship itself: a capsule along its length that just holds every part, not the
+        // flight radius, which for a ship of parts is measured from its first part and is nearly its length.
+        var keep = design.KeepOut;
+        output.WriteLine($"KEEP OUT {keep.Radius:0.00} m round {keep.Half:0.00} m either way of {keep.Centre} along {keep.Axis}; flight radius {design.Flight.Radius:0.00} m");
+        Assert.Equal(Vector3.UnitZ, keep.Axis);
+        Assert.True(keep.Half > 2f * keep.Radius, "a long ship is a long capsule");
+        Assert.True(design.Flight.Radius > 3f * keep.Radius);
         for (var i = 0; i < design.BlockCount; i++)
-            Assert.True((Vector3.Abs(design.BlockOffsets[i] - design.Flight.CenterOfMass) + design.BlockHalfExtents[i]).Length() <= keepOut + 1e-3f);
+            for (var corner = 0; corner < 8; corner++)
+            {
+                var sign = new Vector3((corner & 1) == 0 ? -1 : 1, (corner & 2) == 0 ? -1 : 1, (corner & 4) == 0 ? -1 : 1);
+                var point = design.BlockOffsets[i] + sign * design.BlockHalfExtents[i] - keep.Centre;
+                var along = Math.Clamp(Vector3.Dot(point, keep.Axis), -keep.Half, keep.Half);
+                Assert.True((point - keep.Axis * along).Length() <= keep.Radius + 1e-3f, $"part {i} sticks out of the capsule");
+            }
+
+        // A ship of blocks no longer than it is wide is the sphere through its box's corners.
         var pod = Content.Pod;
-        Assert.Equal(pod.Flight.Radius, pod.RadiusAbout(new Vector3(3, -2, 9)));
+        Assert.True(pod.KeepOut.Radius <= pod.Flight.Radius + 1e-3f);
 
         // The mast senses farther than the cockpit, and only the cockpit charts.
         Assert.Equal(8000.0, design.PartSensorReach(design.FullSet));

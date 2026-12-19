@@ -710,10 +710,9 @@ public sealed partial class ServerHost
         var radius = _hulls.Flight(drone.Index).Radius;
         Double3 waypoint;
         if (hull && _hulls.IsAlive(order.Base)
-            && DroneSteering.Around(position, place, WorldPoint(order.Base, _hulls.Flight(order.Base.Index).CenterOfMass),
-                KeepOut(order.Base) + radius + rules.ClearanceMetres, out waypoint))
+            && DroneSteering.Around(position, place, KeepOut(order.Base, radius + rules.ClearanceMetres), out waypoint))
             goal = DroneSteering.Beyond(position, waypoint);
-        else if (bodyRadius > 0 && DroneSteering.Around(position, place, body, bodyRadius + radius, out waypoint))
+        else if (bodyRadius > 0 && DroneSteering.Around(position, place, World.KeepOut.Sphere(body, bodyRadius + radius), out waypoint))
             goal = waypoint;
         if (group)
         {
@@ -735,14 +734,13 @@ public sealed partial class ServerHost
     }
 
     /// <summary>
-    /// The radius of the sphere about a hull's mass centre that drones and what they carry go round
-    /// (<see cref="HullDesign.RadiusAbout"/>): a ship of blocks' flight radius, a ship of parts' own size.
+    /// The capsule round a hull, in the world, that drones and what they carry go round (<see cref="HullDesign.KeepOut"/>),
+    /// padded by <paramref name="pad"/> metres: the same rule for a ship of blocks and one of parts.
     /// </summary>
-    private float KeepOut(HullHandle hull)
+    private KeepOut KeepOut(HullHandle hull, float pad)
     {
-        ref readonly var flight = ref _hulls.Flight(hull.Index);
-        var design = _content.Designs[_hulls.Info(hull.Index).Design];
-        return design.Parts is null ? flight.Radius : design.RadiusAbout(flight.CenterOfMass);
+        ref readonly var state = ref _hulls.State(hull.Index);
+        return _content.Designs[_hulls.Info(hull.Index).Design].KeepOut.At(state.Position, state.Orientation, pad);
     }
 
     /// <summary>Below this speed, in metres a second, a drone's place counts as at rest and it is flown to the place itself.</summary>

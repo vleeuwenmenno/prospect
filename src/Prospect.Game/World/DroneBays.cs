@@ -130,7 +130,7 @@ public sealed record DroneRules
     public required float SeparationSeconds { get; init; }
 
     /// <summary>
-    /// Room kept between a drone, or a body it carries, and the sphere that holds its own hull: a way that would cross
+    /// Room kept between a drone, or a body it carries, and the capsule that holds its own hull: a way that would cross
     /// it goes round instead (<see cref="DroneSteering.Around"/>).
     /// </summary>
     public required float ClearanceMetres { get; init; }

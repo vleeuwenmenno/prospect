@@ -223,6 +223,33 @@ public sealed class DroneFlightTests
     }
 
     [Fact]
+    public void ALoadJustUnderTheHullIsBroughtRoundItToo()
+    {
+        // The same load from just under the keel, inside the space the hull keeps clear round itself: from there the way
+        // to the beam's hand-over point runs through the hull, and a part ship's long hull lost a load there for good.
+        var content = DroneFetchTests.Content();
+        using var rig = Rig(content);
+        var pod = Pod(rig);
+        ref readonly var state = ref rig.Hulls.State(pod.Index);
+        var flight = rig.Hulls.Flight(pod.Index);
+        var under = HullRotation.Rotate(flight.CenterOfMass - new Vector3(0, flight.Radius + 1f, 0), state.Orientation);
+        var id = Place(rig, content, under, size: 1);
+        var contacts = CountContacts(rig);
+        Fetch(rig, id);
+        var stowed = -1;
+        for (var t = 0; t < 60 * 120 && (Containers(rig).Find(id) >= 0 || !Parked(rig)); t++)
+        {
+            rig.Tick();
+            if (stowed < 0 && Containers(rig).Find(id) < 0) stowed = t;
+        }
+        Assert.True(stowed >= 0, "the container stowed");
+        Assert.InRange(stowed / 60f, 0, 60);
+        Assert.Equal(1, rig.Hulls.BlockStates.Cargo(rig.Hulls.Info(pod.Index).BlockState).Length);
+        Assert.Equal(0, contacts.Hull());
+        Assert.True(Parked(rig));
+    }
+
+    [Fact]
     public void DronesComingHomeTogetherWaitApartAndDockOneByOne()
     {
         // Every drone coming home flew to the same hold point and then the same point in front of the hatch.
