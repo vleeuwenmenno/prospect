@@ -615,11 +615,7 @@ public static class FlightModel
 
         Recharge(ref state, p, dt, ref available, ref flow);
         PayTractors(p, dt, ref available, ref flow);
-        if (p.LaserPower > 0 && available >= p.LaserPower * dt)
-        {
-            flow.Laser = p.LaserPower;
-            available -= p.LaserPower * dt;
-        }
+        PayLasers(p, dt, ref available, ref flow);
         state.Energy = Math.Min(available, p.EnergyStorage);
 
         // Translation, in the hull's frame so each direction uses the parts that push that way. Forward is -Z.
@@ -753,6 +749,19 @@ public static class FlightModel
         {
             flow.Tractor = p.TractorPower;
             available -= p.TractorPower * dt;
+        }
+    }
+
+    /// <summary>
+    /// The mining lasers' bill, all or nothing and after the tractors: what the step pays is what
+    /// <see cref="LaserHeat.Step"/> heats by and the server cuts by. One place, for a ship of blocks and of parts.
+    /// </summary>
+    internal static void PayLasers(in FlightParams p, float dt, ref float available, ref PowerFlow flow)
+    {
+        if (p.LaserPower > 0 && available >= p.LaserPower * dt)
+        {
+            flow.Laser = p.LaserPower;
+            available -= p.LaserPower * dt;
         }
     }
 

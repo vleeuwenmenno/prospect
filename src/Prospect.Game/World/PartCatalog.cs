@@ -72,6 +72,12 @@ public sealed record PartDefinition(string Id, string Role, string Variant, stri
     /// <summary>The <c>ftlRange</c> figure: how far a drive jumps, in sectors.</summary>
     public const string FtlRangeFigure = "ftlRange";
 
+    /// <summary>A <c>miningLaser</c> part's figures; no other role has them.</summary>
+    public PartLaser? Laser { get; init; }
+
+    /// <summary>An <c>oreHopper</c> part's intake face; no other role has one.</summary>
+    public PartHopper? Hopper { get; init; }
+
     /// <summary>The kind of jump this part makes; none for a part that is no drive.</summary>
     internal FtlKind Jump => Drive switch
     {
@@ -299,6 +305,13 @@ public sealed class PartCatalog
             var part = p.Resolve(steps);
             // Individual masses must fit flight's range. This also leaves room for the full
             // tree's moments and the torque solve in double precision at any admitted extent.
+            // A laser, a hopper and a bin are their roles and nothing else is: whoever asks a design for its mining
+            // parts asks these, and a role without its data would be a part that looks the part and does nothing.
+            if ((p.Role == "miningLaser") != (p.Laser != null) || p.Laser is { } laser && (p.Boxes.Length != 1 || !laser.Valid)
+                || (p.Role == "oreHopper") != (p.Hopper != null) || p.Hopper is { } hopper && !hopper.Valid(p)
+                || (p.Role == "oreBin") != p.Figures.ContainsKey(PartMining.OreFigure)
+                || p.Role == "oreBin" && (p.Boxes.Length != 1 || part.Figure(PartMining.OreFigure) is not (>= 0.001 and <= PartMining.MaxOreTonnes)))
+                throw new InvalidDataException($"Invalid mining data for {p.Id}.");
             if ((p.Role == "cargoRack") != (p.Rack != null) || (p.Role == "tractorBeam") != (p.Tractor != null)
                 || p.Rack is { } rack && !rack.Valid(part)
                 || p.Tractor is { } beam && (p.Boxes.Length != 1 || !(beam.Range is > 0 and <= 1000 && beam.Acceleration is > 0 and <= 100

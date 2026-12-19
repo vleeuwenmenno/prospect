@@ -70,7 +70,8 @@ internal sealed partial class WorldView
 
     private void DrawLaserTurrets(int frameIndex, SessionSnapshot snapshot, in HullView hull, HullDesign design, Vector3 hullRel, Quaternion orientation, float material, float stretch)
     {
-        if (design.Lasers.Length == 0 || PropulsionLook.Shared.Laser is not { } look)
+        // A laser part is drawn whole by its part model, head fixed along its axis: no yoke or head is posed for it.
+        if (design.Parts != null || design.Lasers.Length == 0 || PropulsionLook.Shared.Laser is not { } look)
             return;
         var frame = look.Turret;
         var alive = hull.Blocks.Span;

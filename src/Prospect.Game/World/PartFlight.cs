@@ -81,12 +81,13 @@ internal sealed class PartFlight
 
     /// <summary>Puts the hull where a tick boundary left it. Every later tick then gives the same bits as on the
     /// hull the state was read from.</summary>
-    internal void Restore(in PartMotion motion, ReadOnlySpan<ulong> alive, ReadOnlySpan<double> kilograms, ReadOnlySpan<HoldContainer> cargo = default)
+    internal void Restore(in PartMotion motion, ReadOnlySpan<ulong> alive, ReadOnlySpan<double> kilograms, ReadOnlySpan<HoldContainer> cargo = default,
+        ReadOnlySpan<OreBin> ore = default)
     {
         if (alive.Length != _alive.Length || kilograms.Length != _kilograms.Length)
             throw new ArgumentException("The owner set or tank levels do not match this part tree.");
         alive.CopyTo(_alive);
-        _payload = _sums.Payload(alive, cargo);
+        _payload = _sums.Payload(alive, cargo, ore);
         kilograms.CopyTo(_kilograms);
         (Position, Velocity, Spin, Orientation) = (motion.Position, motion.Velocity, motion.Spin, motion.Orientation);
         (Energy, Heat, Boosting, Locked) = (motion.Energy, motion.Heat, motion.Boosting, motion.Locked);

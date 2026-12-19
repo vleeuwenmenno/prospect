@@ -860,17 +860,30 @@ public sealed class HullDesign
             {
                 var owner = solid.Owner;
                 _cargoSolids[owner] = solid;
-                if (Types[owner].Tractor != null) beams.Add(new(owner, BlockFacing.Back, 0, 0, Types[owner]));
+                // A beam and a laser are each one solid (the catalogue holds them to it), so each is one mount here,
+                // in the order of the parts. A laser starts in the group a placed one starts in: group 1.
+                if (Types[owner].Tractor != null || Types[owner].Laser != null)
+                    beams.Add(new(owner, BlockFacing.Back, 0, 0, Types[owner], ActionGroups.Default(Types[owner])));
             }
             _partMounts = beams.ToArray();
-            Tractors = Enumerable.Range(0, beams.Count).ToArray();
+            tractors.Clear();
+            lasers.Clear();
+            for (var m = 0; m < beams.Count; m++) (beams[m].Type.Tractor != null ? tractors : lasers).Add(m);
+            Tractors = tractors.ToArray();
+            Lasers = lasers.ToArray();
             MountOffsets = new Vector3[beams.Count];
             MountHalfExtents = new Vector3[beams.Count];
-            foreach (var m in Tractors)
+            for (var m = 0; m < beams.Count; m++)
             {
+                // The middle of the part's outer face: where a beam leaves it, a tractor's and a laser's alike.
                 var emitter = CargoSolids[beams[m].Parent];
                 MountOffsets[m] = emitter.Center + Vector3.Transform(Vector3.UnitZ * emitter.Half.Z, emitter.Orientation);
             }
+
+            // A bin part holds what its own figure says, in double precision from the catalogue on every machine:
+            // the stand-in's single-precision capacity only marks the part as a bin.
+            for (var b = 0; b < _bins.Length; b++)
+                _bins[b] = new DesignBin(_bins[b].Block, 1000 * parts.Resolved[_bins[b].Block].Figure(PartMining.OreFigure));
             var low = new Vector3(float.PositiveInfinity);
             var high = new Vector3(float.NegativeInfinity);
             for (var i = 0; i < BlockOffsets.Length; i++)
@@ -913,6 +926,12 @@ public sealed class HullDesign
 
     /// <summary>The blocks that are ore hoppers, in block order. At most <see cref="OreBins.MaxHoppers"/>.</summary>
     public int[] Hoppers { get; }
+
+    /// <summary>
+    /// A hopper's intake face in its own frame: the block's facing, or the face a hopper part names. On a ship of
+    /// parts that frame is the part's turned solid (<see cref="CargoSolids"/>), never the stand-in grid.
+    /// </summary>
+    public BlockFacing HopperFace(int hopper) => Parts is null ? Boxes[hopper].Facing : Parts.Resolved[hopper].Definition.Hopper!.Face;
 
     /// <summary>The blocks that are drone bays, in block order. At most <see cref="DroneBayRules.MaxBays"/>.</summary>
     public int[] Bays { get; }
@@ -1188,8 +1207,9 @@ public sealed class HullDesign
         return Math.Max(PartSensorReach(alive), rules.ProximityRadius);
     }
 
-    internal void PartFigures(ReadOnlySpan<ulong> alive, ReadOnlySpan<double> kilograms, out FlightParams flight, out HullStats stats, ReadOnlySpan<HoldContainer> cargo = default) =>
-        PartHull.Figures(this, _rules, alive, kilograms, out flight, out stats, cargo);
+    internal void PartFigures(ReadOnlySpan<ulong> alive, ReadOnlySpan<double> kilograms, out FlightParams flight, out HullStats stats,
+        ReadOnlySpan<HoldContainer> cargo = default, ReadOnlySpan<OreBin> ore = default) =>
+        PartHull.Figures(this, _rules, alive, kilograms, out flight, out stats, cargo, ore);
 
     private void Apply(FlightRules rules)
     {

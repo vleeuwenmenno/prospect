@@ -25,6 +25,15 @@ public enum PartRefusal : byte
 
     /// <summary>The loose cargo record cannot name every tractor.</summary>
     TooManyTractors,
+
+    /// <summary>More tractor beams and mining lasers together than a design has mounts for.</summary>
+    TooManyLasers,
+
+    /// <summary>More ore bins than the pilot is told of.</summary>
+    TooManyBins,
+
+    /// <summary>More ore hoppers than a design may have.</summary>
+    TooManyHoppers,
 }
 
 /// <summary>
@@ -75,13 +84,16 @@ public static class PartAdmission
             return PartRefusal.TooManyParts;
         }
 
-        int tanks = 0, nozzles = 0, tractors = 0;
+        int tanks = 0, nozzles = 0, tractors = 0, lasers = 0, bins = 0, hoppers = 0;
         var jump = FtlKind.None;
         var mixed = false;
         for (var i = 0; i < tree.Parts.Length; i++)
         {
             var definition = tree.Resolved[i].Definition;
             if (definition.Tractor != null) tractors++;
+            if (definition.Laser != null) lasers++;
+            if (definition.Hopper != null) hoppers++;
+            if (definition.Role == "oreBin") bins++;
             if (definition.Role == "tank") tanks++;
             else if (definition.Role is "engine" or "thruster") nozzles += definition.Nozzles.Length;
             var kind = definition.Jump;
@@ -107,6 +119,30 @@ public static class PartAdmission
         {
             problem = $"a part ship has at most {blockLimits.MaxMounts} tractor beams";
             return PartRefusal.TooManyTractors;
+        }
+
+        // A laser is a mount beside the beams, and a mount is what the wire names a beam by: together they stay
+        // within the design's mounts. How many lasers fire and keep heat is the mining rules' own limit, as for blocks.
+        if (blockLimits != null && tractors + lasers > blockLimits.MaxMounts)
+        {
+            problem = $"a part ship has at most {blockLimits.MaxMounts} tractor beams and mining lasers";
+            return PartRefusal.TooManyLasers;
+        }
+
+        // The pilot is told of every bin in one message and scratch for them lives on the stack; the hoppers are
+        // searched for every held chunk. The block limits may be tighter, and the stand-in design is held to them.
+        var mostBins = Math.Min(OreBins.MaxBins, blockLimits?.MaxBins ?? OreBins.MaxBins);
+        if (bins > mostBins)
+        {
+            problem = $"a part ship has at most {mostBins} ore bins";
+            return PartRefusal.TooManyBins;
+        }
+
+        var mostHoppers = Math.Min(OreBins.MaxHoppers, blockLimits?.MaxHoppers ?? OreBins.MaxHoppers);
+        if (hoppers > mostHoppers)
+        {
+            problem = $"a part ship has at most {mostHoppers} ore hoppers";
+            return PartRefusal.TooManyHoppers;
         }
 
         if (mixed)

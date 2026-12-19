@@ -9,8 +9,12 @@ namespace Prospect.Game.World;
 /// </summary>
 public static class LaserAim
 {
-    /// <summary>The design's pivot in grid metres: a hull's position is this point of its grid.</summary>
-    public static Vector3 Pivot(HullDesign design) => (design.CenterOfMass + new Vector3(.5f)) * design.BlockSize;
+    /// <summary>
+    /// The design's pivot in grid metres: a hull's position is this point of its grid. A ship of parts has no grid;
+    /// its points are in the hull's frame about the command pivot already, so its pivot is nothing.
+    /// </summary>
+    public static Vector3 Pivot(HullDesign design) =>
+        design.Parts is null ? (design.CenterOfMass + new Vector3(.5f)) * design.BlockSize : Vector3.Zero;
 
     /// <summary>
     /// The emitting point of mount <paramref name="mount"/> in grid metres (as <see cref="TractorReach"/> works), and
@@ -19,9 +23,34 @@ public static class LaserAim
     public static void Local(HullDesign design, int mount, out Vector3 grid, out Vector3 outward)
     {
         ref readonly var part = ref design.Mounts[mount];
+        if (design.Parts is not null)
+        {
+            // A laser part fires from the middle of its outer face, along its own outward axis: the stand-in block's
+            // place on its grid says nothing of where the part is.
+            grid = design.MountOffsets[mount];
+            outward = PartMining.Outward(design, mount);
+            return;
+        }
+
         grid = TractorReach.Emitter(design.Boxes, part, design.BlockSize);
         outward = Facings.Vector(part.Face);
     }
+
+    /// <summary>
+    /// Whether the hull's own live blocks or parts leave the beam's first <paramref name="clear"/> metres along
+    /// <paramref name="direction"/> free, from the emitting point <paramref name="grid"/> of mount
+    /// <paramref name="mount"/>. On a ship of parts the laser itself is left out, since the beam starts on its face,
+    /// and every other part is asked as the turned solid it is. One rule for the server's plan and for the tests of
+    /// a ship's lasers.
+    /// </summary>
+    public static bool Clear(HullDesign design, ReadOnlySpan<ulong> alive, int mount, Vector3 grid, Vector3 direction, float clear) =>
+        TractorReach.Clear(design, alive, grid, grid + direction * clear, emitter: design.Parts is null ? -1 : design.Mounts[mount].Parent);
+
+    /// <summary>
+    /// How far along its beam a laser is asked about its own hull: the hull across, and a little over. A ship of
+    /// blocks adds a cell; a ship of parts, having no cell, a metre.
+    /// </summary>
+    public static float OwnSpan(HullDesign design, float radius) => radius * 2 + (design.Parts is null ? design.BlockSize : 1f);
 
     /// <summary>The emitting point and outward normal in the world, for a hull at <paramref name="position"/> turned by <paramref name="orientation"/>.</summary>
     public static void World(HullDesign design, int mount, Double3 position, Quaternion orientation, out Double3 point, out Vector3 outward)

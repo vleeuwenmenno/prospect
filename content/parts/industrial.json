@@ -602,6 +602,72 @@
       "drive": "hyperspace",
       "figures": {"mass": {"fixed": 6.4}, "ftlPower": {"fixed": 32}, "ftlRange": {"fixed": 10}},
       "materials": {"iron": 4000, "nickel": 2000, "titanium": 1000, "copper": 3000}
+    },
+    {
+      "id": "miningLaser",
+      "role": "miningLaser",
+      "variant": "industrial",
+      "size": "S",
+      "laser": {"quality": "Common", "range": 60, "cutRadius": 1.0, "cutRate": 0.25, "power": 6, "gimbalDegrees": 40, "heatSeconds": 20, "coolSeconds": 15, "unlockHeat": 0.3},
+      "nodes": [{"id": "base", "kind": "stack", "size": "S", "at": {}, "angles": {"y": 180}, "onSurface": true}],
+      "boxes": [{"min": {"x": -380, "y": -380, "z": 0}, "max": {"x": 380, "y": 380, "z": 775}, "massShare": 10000}],
+      "figures": {"mass": {"fixed": 0.2}},
+      "materials": {"iron": 4000, "copper": 3000, "nickel": 1500, "titanium": 1000, "silver": 500}
+    },
+    {
+      "id": "miningLaser",
+      "role": "miningLaser",
+      "variant": "industrial",
+      "size": "M",
+      "laser": {"quality": "Common", "range": 60, "cutRadius": 1.0, "cutRate": 0.25, "power": 6, "gimbalDegrees": 40, "heatSeconds": 20, "coolSeconds": 15, "unlockHeat": 0.3},
+      "nodes": [{"id": "base", "kind": "stack", "size": "M", "at": {}, "angles": {"y": 180}, "onSurface": true}],
+      "boxes": [{"min": {"x": -760, "y": -760, "z": 0}, "max": {"x": 760, "y": 760, "z": 1550}, "massShare": 10000}],
+      "figures": {"mass": {"fixed": 0.8}},
+      "materials": {"iron": 4000, "copper": 3000, "nickel": 1500, "titanium": 1000, "silver": 500}
+    },
+    {
+      "id": "oreHopper",
+      "role": "oreHopper",
+      "variant": "industrial",
+      "size": "S",
+      "hopper": {"face": "up"},
+      "nodes": [{"id": "nose", "kind": "stack", "size": "S", "at": {}, "angles": {"y": 180}}, {"id": "tail", "kind": "stack", "size": "S", "at": {"z": 2000}}],
+      "boxes": [{"min": {"x": -1000, "y": -1000, "z": 0}, "max": {"x": 1000, "y": 1000, "z": 2000}, "massShare": 10000}],
+      "figures": {"mass": {"fixed": 6}},
+      "materials": {"iron": 7000, "nickel": 2000, "titanium": 1000}
+    },
+    {
+      "id": "oreHopper",
+      "role": "oreHopper",
+      "variant": "industrial",
+      "size": "M",
+      "hopper": {"face": "up"},
+      "nodes": [{"id": "nose", "kind": "stack", "size": "M", "at": {}, "angles": {"y": 180}}, {"id": "tail", "kind": "stack", "size": "M", "at": {"z": 4000}}],
+      "boxes": [{"min": {"x": -2000, "y": -2000, "z": 0}, "max": {"x": 2000, "y": 2000, "z": 4000}, "massShare": 10000}],
+      "figures": {"mass": {"fixed": 24}},
+      "materials": {"iron": 7000, "nickel": 2000, "titanium": 1000}
+    },
+    {
+      "id": "oreBin",
+      "role": "oreBin",
+      "variant": "industrial",
+      "size": "S",
+      "nodes": [{"id": "nose", "kind": "stack", "size": "S", "at": {}, "angles": {"y": 180}}, {"id": "tail", "kind": "stack", "size": "S", "at": {"end": true}}],
+      "boxes": [{"min": {"x": -1000, "y": -1000, "z": 0}, "max": {"x": 1000, "y": 1000, "end": true}, "massShare": 10000}],
+      "figures": {"mass": {"fixed": 0.5, "perStep": 4}, "ore": {"perStep": 9.6}},
+      "materials": {"iron": 7000, "nickel": 2000, "titanium": 1000},
+      "length": {"stepMm": 1000, "minSteps": 2, "maxSteps": 6}
+    },
+    {
+      "id": "oreBin",
+      "role": "oreBin",
+      "variant": "industrial",
+      "size": "M",
+      "nodes": [{"id": "nose", "kind": "stack", "size": "M", "at": {}, "angles": {"y": 180}}, {"id": "tail", "kind": "stack", "size": "M", "at": {"end": true}}],
+      "boxes": [{"min": {"x": -2000, "y": -2000, "z": 0}, "max": {"x": 2000, "y": 2000, "end": true}, "massShare": 10000}],
+      "figures": {"mass": {"fixed": 2.0, "perStep": 16}, "ore": {"perStep": 38.4}},
+      "materials": {"iron": 7000, "nickel": 2000, "titanium": 1000},
+      "length": {"stepMm": 1000, "minSteps": 2, "maxSteps": 6}
     }
   ]
 }

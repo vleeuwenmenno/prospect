@@ -493,7 +493,8 @@ public sealed class HullField
     // Where the design, the wreck flag, the alive bits and the tank kilograms are to the bit those the slot's entry
     // was worked out from, the entry's figures are copied: the same function of the same values. Otherwise they are
     // worked out and kept. A ship at rest is never worked out again, a burning one once a tick (its tanks change in
-    // the step), though Step and AgeParts read the figures before and after it.
+    // the step), though Step and AgeParts read the figures before and after it. Only a hull with an empty hold and
+    // empty bins keeps an entry: what it carries is part of what it weighs, and nothing the entry is found by says so.
     private void ReadFigures(int index, ref HullInfo info)
     {
         var design = _designs[info.Design];
@@ -501,7 +502,7 @@ public sealed class HullField
         var alive = _hulls.BlockStates.Alive(info.BlockState);
         var tanks = _hulls.BlockStates.TankLevels(info.BlockState);
         var entry = index & (FigureEntries - 1);
-        var kept = _hulls.BlockStates.Cargo(info.BlockState).IsEmpty && _figureDesigns is not null && alive.Length <= _figureWords && tanks.Length <= _figureTankRoom;
+        var kept = _hulls.BlockStates.Cargo(info.BlockState).IsEmpty && !_hulls.BlockStates.HoldsOre(info.BlockState) && _figureDesigns is not null && alive.Length <= _figureWords && tanks.Length <= _figureTankRoom;
         var keptAlive = kept ? _figureAlive.AsSpan(entry * _figureWords, alive.Length) : default;
         var keptTanks = kept ? _figureTanks.AsSpan(entry * _figureTankRoom, tanks.Length) : default;
         if (kept && ReferenceEquals(_figureDesigns![entry], design) && _figureWrecks[entry] == info.Wreck && alive.SequenceEqual(keptAlive)
@@ -531,6 +532,7 @@ public sealed class HullField
         {
             Parts = parts,
             Cargo = parts is null ? default : _hulls.BlockStates.Cargo(info.BlockState),
+            Ore = parts is null ? default : _hulls.BlockStates.Bins(info.BlockState),
             Figures = parts is null ? default : System.Runtime.InteropServices.MemoryMarshal.CreateSpan(ref _hulls.Flight(index), 1),
             Design = _designs[info.Design],
             Visual = _authoritative ? System.Runtime.InteropServices.MemoryMarshal.CreateSpan(ref info.Visual, 1) : default,

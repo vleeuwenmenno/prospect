@@ -194,8 +194,8 @@ public sealed partial class ServerHost
                 var direction = local / span;
                 if (!spec.WithinGimbal(outward, direction)) continue;
                 // Only the hull's own blocks are asked here; a rock in the way is what the beam cuts.
-                var clear = Math.Min(span, _hulls.Flight(handle.Index).Radius * 2 + design.BlockSize);
-                if (!TractorReach.Clear(design.Boxes, blocks, design.BlockSize, grid, grid + direction * clear)) continue;
+                var clear = Math.Min(span, LaserAim.OwnSpan(design, _hulls.Flight(handle.Index).Radius));
+                if (!LaserAim.Clear(design, blocks, m, grid, direction, clear)) continue;
 
                 ref var beam = ref _beams[_beamCount++];
                 beam = Carried(handle, (byte)k);
