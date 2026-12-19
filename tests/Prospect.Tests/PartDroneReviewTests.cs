@@ -708,15 +708,16 @@ public sealed class PartDroneReviewTests(ITestOutputHelper output)
         PartBays.Match(two, two, same);
         Assert.Equal((0, 1), (same[0], same[1]));
 
-        // The first bay another kind: only the second is a bay that was there. The pairing goes by the part's place
-        // (PartFuel.Match), so the second bay, which hangs on the first, is still found.
+        // The first bay another kind: it is a new part, and so is everything that hangs on it. The pairing asks the
+        // kind at every step from the command part (PartFuel.Match), so the second bay, which hangs on the first,
+        // is a new bay too.
         var swapped = parts.ToArray();
         swapped[two.Bays[0]] = swapped[two.Bays[0]] with { Type = "droneCradle" };
         var other = PartDroneTests.Build(content, swapped);
         PartBays.Match(two, other, same);
-        Assert.Equal((-1, 1), (same[0], same[1]));
+        Assert.Equal((-1, -1), (same[0], same[1]));
         PartBays.Match(other, two, same);
-        Assert.Equal((-1, 1), (same[0], same[1]));
+        Assert.Equal((-1, -1), (same[0], same[1]));
 
         // The first bay taken out: the second now sits where the first sat, and is the same kind of part, so by the
         // rule it is the first bay. A ship with one bay fewer keeps the bay nearest the bow.
