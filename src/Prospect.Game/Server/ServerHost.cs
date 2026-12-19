@@ -1654,6 +1654,21 @@ public sealed partial class ServerHost : ITickHandler, ITransportHandler, IDispo
         var lost = connection.Hull;
         var wasDrone = _hulls.Info(lost.Index).EscapeDrone;
         var state = _hulls.State(lost.Index);
+        var design = _content.Designs[_hulls.Info(lost.Index).Design];
+        if (design.Parts is not null)
+        {
+            // Leave at the cockpit and drift with it, clear of any surviving wreck. A collision can end the
+            // ship before the wreckage pass, so both ways out must use the same point and velocity here.
+            var place = design.BlockOffsets[0];
+            var center = _hulls.Flight(lost.Index).CenterOfMass;
+            var away = place - center;
+            if (away.LengthSquared() > 1e-6f)
+                place += Vector3.Normalize(away) * _content.Designs[_content.DroneDesign].Flight.Radius;
+            state.Position += HullRotation.Rotate(place, state.Orientation);
+            state.Velocity += HullRotation.Rotate(Vector3.Cross(state.AngularVelocity, place - center), state.Orientation);
+        }
+        else
+            state.Velocity *= 0.5f;
         _hulls.Destroy(lost);
 
         // A new hull with a new durable name. A saved world always has room for it: see HasRoom.
@@ -1670,7 +1685,7 @@ public sealed partial class ServerHost : ITickHandler, ITransportHandler, IDispo
         {
             ref var escaped = ref _hulls.State(connection.Hull.Index);
             escaped.Orientation = state.Orientation;
-            escaped.Velocity = state.Velocity * 0.5f;
+            escaped.Velocity = state.Velocity;
         }
 
         ResetControl(connection);

@@ -114,25 +114,7 @@ public sealed partial class ServerHost
                 if (piece != kept) MakeWreck(index, designIndex, design, parent, parentCenter, branches.Pieces, piece);
             if (kept < 0)
             {
-                // The pilot gets out where the command part was, which is at the head of what is now a wreck. A
-                // drone leaves a lost hull at the hull's pivot and at half its speed; here that hull is still there
-                // and still coming, so the drone would start inside its own wreck and be run down by it. It is set
-                // its own reach beyond the middle of the lost command part, away from the rest of the ship, going
-                // as that point of the ship went: clear of the wreck and drifting with it.
-                var pilot = PilotOf(_hulls.HandleAt(index));
                 EndHull(index);
-                if (pilot is not null && _hulls.IsAlive(pilot.Hull) && _hulls.Info(pilot.Hull.Index).EscapeDrone)
-                {
-                    var place = design.BlockOffsets[0];
-                    var away = place - parentCenter;
-                    if (away.LengthSquared() > 1e-6f)
-                        place += Vector3.Normalize(away) * _content.Designs[_content.DroneDesign].Flight.Radius;
-                    ref var drone = ref _hulls.State(pilot.Hull.Index);
-                    drone.Position = parent.Position + HullRotation.Rotate(place, parent.Orientation);
-                    drone.Velocity = parent.Velocity + HullRotation.Rotate(
-                        Vector3.Cross(parent.AngularVelocity, place - parentCenter), parent.Orientation);
-                }
-
                 return;
             }
 

@@ -1929,9 +1929,9 @@ player sees and every figure: the rework page, "P4 as built". Wire: `docs/hostin
   wrecks, copied hit points and tanks, the velocity of the piece's mass centre. Never copy it for a third kind.
   - Order: `Refit`, `MakeWreck` for every piece but the kept one, then `HullField.ShedBranches` takes those
     pieces from the hull. `MakeWreck` can move the hull storage: hold no `ref` across it.
-  - The root lost: every piece is a wreck, then `EndHull` (the pilot's `LoseHull`). The drone is then set at
+  - The root lost: every piece is a wreck, then `EndHull` (the pilot's `LoseHull`). The pilot’s LoseHull sets the drone at
     the lost cockpit (`design.BlockOffsets[0]`), its own radius further from the old mass centre, going as that
-    point went. `LoseHull`'s own place is the pivot, which is inside the wreck.
+    point went. Total destruction and collision use the same rule. Block ships keep the pivot and half speed.
   - A wreck made under boost has `Boosting` cleared: nothing of a wreck works.
 - **Shedding is shared.** `HullField.ShedBranches(index)`: `Refit`, lose every part of a piece above 0, `Refit`,
   hull points summed again. It does nothing for a block ship, a hull whose revision it has seen

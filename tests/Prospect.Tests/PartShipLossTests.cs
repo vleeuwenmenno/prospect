@@ -108,6 +108,17 @@ public class PartShipLossTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void TotalDestructionKeepsTheCommandPartsSpeed()
+    {
+        using var rig = new PartShipRig(configure: PartShipRig.OpenSpace);
+        rig.State.Velocity = new Vector3(12, 10, 6);
+        foreach (var part in Parts(rig.Hulls, rig.Slot)) Hit(rig, rig.Slot, part);
+        WreckageTests.Tick(rig.Server)();
+        Assert.True(rig.Info.EscapeDrone);
+        Assert.Equal(new Vector3(12, 10, 6), rig.State.Velocity);
+    }
+
+    [Fact]
     public void ABranchKnockedOffInMidManoeuvreLeavesAsWrecksAndBothSidesFlyOnWithWhatIsLeft()
     {
         using var files = new ContentCopy();
