@@ -20,6 +20,13 @@ Agreed 2026-11-18.
 - Work on mining resumes after ships, the editor and parts.
 - Everything mining needs on a ship is a part: laser, collector, bins.
 
+### How hard mining is (2026-12-19)
+
+- Hard at the start, easier later, never easy.
+- Getting resources always takes real work and grinding.
+- The flow of mining is not designed yet. Brainstorm it before building more.
+- Mining on part ships stays at what P8 built until then: no tuning, no new mining parts.
+
 ### Order of work
 
 1. Freeze features.
