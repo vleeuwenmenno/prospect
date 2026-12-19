@@ -1490,7 +1490,8 @@ The client opens a real window on the developer's desktop, and they are usually 
   ticks) show as the last of them, and impacts in one tick are one event. A client keeps four ripples per hull.
   `ShieldImpact` maps max(contact energy, absorbed shield charge) through a square root; full strength is
   `shieldImpactEnergyFraction` times capacity (blocks.json). No wire or save field changed.
-  New hits query loaded rocks and nearby hull blocks once (`WorldView.ContactPatch`, `ShieldPatch`); a tangent
+  New hits query loaded rocks and nearby hull blocks once (`WorldView.ContactPatch`, `ShieldPatch`; a struck ship
+  of parts is asked by its oriented solids, lost parts left out: `ShieldPatch.Hull`, the one rule for both kinds); a tangent
   disk lights the touching side and starts the ring. Both flash and ring stay in the plane band; the ring
   spreads tangentially from the disk edge, never through the hull to its back. Missing geometry falls back to the point. This is a local
   tangent approximation, not the full curved contact manifold. Four packed normals/extents extend only the GPU

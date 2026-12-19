@@ -3436,36 +3436,7 @@ internal sealed partial class WorldView
                 var design = _designs[other.Design];
                 var local = Vector3.Transform(world.RelativeTo(other.Position), Quaternion.Conjugate(other.Orientation));
                 if (local.LengthSquared() > (design.Flight.Radius + best) * (design.Flight.Radius + best)) continue;
-                if (design.Parts is not null)
-                {
-                    // The collision mark is in hull space. Each box has its own axes, even on the same part.
-                    foreach (ref readonly var solid in design.Colliders.Span)
-                    {
-                        if (!BlockSet.Has(other.Blocks.Span, solid.Owner)) continue;
-                        var delta = Vector3.Transform(local - solid.Center, Quaternion.Conjugate(solid.Orientation));
-                        var distance = Vector3.Distance(delta, BlockShapes.Closest(solid.Shape, solid.Half, delta));
-                        if (distance >= best) continue;
-                        best = distance;
-                        var normal = Vector3.Transform(ShieldPatch.BlockNormal(delta, solid.Half, solid.Shape), solid.Orientation);
-                        normal = Vector3.Transform(normal, other.Orientation);
-                        patch = new ShieldPatch(Vector3.Transform(normal, Quaternion.Conjugate(hull.Orientation)), Math.Min(2f * radius, solid.Half.Length()), band);
-                    }
-                    continue;
-                }
-                var tested = 0;
-                foreach (var b in BlockSet.Each(other.Blocks.Span))
-                {
-                    if (b >= design.BlockCount || tested++ >= snapshot.Content.Rules.CollisionBoxTests) break;
-                    var delta = local - design.BlockOffsets[b];
-                    var half = design.BlockHalfExtents[b];
-                    var closest = BlockShapes.Closest(design.Boxes[b].Shape, half, delta);
-                    var offset = delta - closest;
-                    var distance = offset.Length();
-                    if (distance >= best) continue;
-                    best = distance;
-                    var normal = Vector3.Transform(ShieldPatch.BlockNormal(delta, half, design.Boxes[b].Shape), other.Orientation);
-                    patch = new ShieldPatch(Vector3.Transform(normal, Quaternion.Conjugate(hull.Orientation)), Math.Min(2f * radius, half.Length()), band);
-                }
+                ShieldPatch.Hull(design, other.Blocks.Span, local, other.Orientation, hull.Orientation, radius, band, snapshot.Content.Rules.CollisionBoxTests, ref best, ref patch);
             }
         return patch;
     }

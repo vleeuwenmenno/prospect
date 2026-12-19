@@ -377,6 +377,35 @@ public sealed class PartWorkshopTests
     }
 
     [Fact]
+    public void TheShieldRowIsTheSumOfTheDraftsEmittersAndWhatTheShipWillHave()
+    {
+        var w = new PartWorkshop();
+        w.Measure();
+        Assert.Equal(0, w.Shield);
+
+        var content = PartShipRig.Shipped;
+        var parts = content.PartShip!.Tree.Parts.ToArray();
+        Check(1500);
+        var battery = Array.FindIndex(parts, p => p.Type == "battery");
+        parts[battery] = parts[battery] with { Type = "shield" };
+        Check(3000);
+        var reactor = Array.FindIndex(parts, p => p.Type == "reactor");
+        parts[reactor] = parts[reactor] with { Type = "shield" };
+        Check(9000);
+
+        void Check(double shield)
+        {
+            Assert.True(PartRules.TryCreate(w.Catalog, parts, out var tree, out var error), error);
+            Assert.Equal(PartEdit.Done, w.Draft.Load(tree!));
+            w.Measure();
+            Assert.Equal(shield, w.Shield);
+            // The figure the server flies the launched ship by: the row promises nothing else.
+            Assert.True(PartRules.TryCreate(content.Parts, parts, out var same, out error), error);
+            Assert.Equal(shield, HullDesign.OfParts("Shielded", HullClass.Ship, System.Numerics.Vector3.One, same!, content.Rules, content.Blocks.Limits).Flight.ShieldCapacity);
+        }
+    }
+
+    [Fact]
     public void RawOreIsListedLargestFirst()
     {
         var w = new PartWorkshop();

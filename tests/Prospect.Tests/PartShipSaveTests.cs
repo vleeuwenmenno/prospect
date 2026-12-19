@@ -135,6 +135,12 @@ public class PartShipSaveTests(ITestOutputHelper output)
         ship.Shield = charge;
         ship.ShieldOffline = charge < first.Hulls.Flight(slot).ShieldCapacity;
         ship.ShieldCooldown = delay;
+
+        // A hit and a change of the shield a few ticks old: what a viewer times a ripple and a collapse by. Both
+        // count on for seconds after the load, so a save that lost either would part the two hulls at once.
+        var struck = new ShieldHit { Serial = 7, Strength = 200, X = 10, Y = -20, Z = 30, AgeTicks = 3 };
+        ship.ShieldHit = struck;
+        ship.ShieldChangeTicks = 5;
         first.Hulls.State(slot).Heat = 0.7f;
         first.Hulls.Info(slot).Cold = true;
 
@@ -157,6 +163,15 @@ public class PartShipSaveTests(ITestOutputHelper output)
         var at = second.WorldTick;
         Assert.True(flown.ContainsKey(at), $"the save is of tick {at}");
         Assert.True(flown[at] == Print.Of(second, 0), $"as loaded:\n{flown[at]}\n{Print.Of(second, 0)}");
+
+        // The record's own comparison holds these two already, as part of the state; they are asked by name as
+        // well, against what was set, so that a comparison that stopped looking at them would not pass unseen.
+        var loaded = second.Hulls.State(0);
+        Assert.Equal(flown[at].State.ShieldHit, loaded.ShieldHit);
+        Assert.Equal(flown[at].State.ShieldChangeTicks, loaded.ShieldChangeTicks);
+        Assert.Equal(struck with { AgeTicks = loaded.ShieldHit.AgeTicks }, loaded.ShieldHit);
+        Assert.InRange(loaded.ShieldHit.AgeTicks, struck.AgeTicks, struck.AgeTicks + 1);
+        Assert.InRange(loaded.ShieldChangeTicks, 5, 6);
         var speed = second.Hulls.State(0).Velocity.Length();
         var spin = second.Hulls.State(0).AngularVelocity.Length();
         Assert.True(speed > 20f && spin > 0.2f, $"the saved hull was moving and turning: {speed:0.0} m/s, {spin:0.00} rad/s");

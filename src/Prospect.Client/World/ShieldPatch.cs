@@ -33,6 +33,47 @@ internal readonly record struct ShieldPatch(Vector3 Normal, float Extent, float 
         return normal;
     }
 
+    /// <summary>
+    /// The patch for a hit that lies against another hull: the face of that hull's nearest solid, if one is nearer
+    /// than <paramref name="best"/>, which it then lowers. <paramref name="local"/> is the hit in the other hull's
+    /// frame. A ship of parts is asked by its oriented solids, each with axes of its own, and only those of parts
+    /// it still has: its blocks are stand-ins on a grid and say nothing of where it is.
+    /// </summary>
+    public static void Hull(HullDesign design, ReadOnlySpan<ulong> blocks, Vector3 local, Quaternion otherRotation, Quaternion hullRotation,
+        float hullRadius, float band, int tests, ref float best, ref ShieldPatch patch)
+    {
+        if (design.Parts is not null)
+        {
+            foreach (ref readonly var solid in design.Colliders.Span)
+            {
+                if (!BlockSet.Has(blocks, solid.Owner)) continue;
+                var delta = Vector3.Transform(local - solid.Center, Quaternion.Conjugate(solid.Orientation));
+                var distance = Vector3.Distance(delta, BlockShapes.Closest(solid.Shape, solid.Half, delta));
+                if (distance >= best) continue;
+                best = distance;
+                var normal = Vector3.Transform(BlockNormal(delta, solid.Half, solid.Shape), solid.Orientation);
+                normal = Vector3.Transform(normal, otherRotation);
+                patch = new ShieldPatch(Vector3.Transform(normal, Quaternion.Conjugate(hullRotation)), Math.Min(2f * hullRadius, solid.Half.Length()), band);
+            }
+            return;
+        }
+
+        var tested = 0;
+        foreach (var b in BlockSet.Each(blocks))
+        {
+            if (b >= design.BlockCount || tested++ >= tests) break;
+            var delta = local - design.BlockOffsets[b];
+            var half = design.BlockHalfExtents[b];
+            var closest = BlockShapes.Closest(design.Boxes[b].Shape, half, delta);
+            var offset = delta - closest;
+            var distance = offset.Length();
+            if (distance >= best) continue;
+            best = distance;
+            var normal = Vector3.Transform(BlockNormal(delta, half, design.Boxes[b].Shape), otherRotation);
+            patch = new ShieldPatch(Vector3.Transform(normal, Quaternion.Conjugate(hullRotation)), Math.Min(2f * hullRadius, half.Length()), band);
+        }
+    }
+
     /// <summary>Signed radial distance, using the same shape as collision and drawing.</summary>
     public static float Distance(in Asteroid rock, Vector3 local)
     {
