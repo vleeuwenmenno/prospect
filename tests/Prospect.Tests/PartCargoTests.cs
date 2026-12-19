@@ -46,13 +46,16 @@ public sealed class PartCargoTests(ITestOutputHelper output)
         Assert.Equal(0, rig.View().Cargo.Length);
         Assert.Equal(dry.Mass, rig.Hulls.Flight(rig.Slot).Mass);
         rig.Reset();
+        // The published meter blends samples. Compare the power billed by the actual predicted step.
+        var predicted = rig.Near;
         var probe = new AllocationProbe();
         var powered = false;
         for (var n = 0; n < 1250; n++)
         {
             while (probe.Measuring()) rig.Step();
             var snapshot = rig.Snap(1);
-            if (snapshot.FreeContainerCount > 0 && snapshot.FreeContainers[0].TractorPowered && rig.Info.Power.Tractor > 0)
+            if (snapshot.FreeContainerCount > 0 && snapshot.FreeContainers[0].TractorPowered
+                && rig.Info.Power.Tractor > 0 && predicted.Info(0).Power.Tractor == rig.Info.Power.Tractor)
                 powered = true;
         }
         output.WriteLine(rig.Figures);
