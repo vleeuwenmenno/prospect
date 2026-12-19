@@ -556,7 +556,7 @@ Sensing and building:
 ## Into play: stages
 
 How a part ship becomes a hull the server owns. Twelve stages, in the order agreed above.
-Each is seen working before the next starts. P1 to P6 are built; the rest is the plan.
+Each is seen working before the next starts. P1 to P8 are built; the rest is the plan.
 
 What every stage stands on:
 
@@ -617,7 +617,7 @@ Each role is a part or a module. Its rule is the one its block has today, fed fr
 1. **P5. Shield. Built.** The emitter module and a shell round the hidden boxes. See: the bubble, `--break-shield`.
 2. **P6. Sensors and FTL. Built.** The drive module, sensing, sector scans. See: `--open jump --fly-parts`.
 3. **P7. Cargo. Built.** Racks, tractor beams and containers. See `--fly-parts --open cargo --jettison 6`.
-4. **P8. Mining.** Lasers, action groups, hopper, bins. See: `--open ore` in a part ship.
+4. **P8. Mining. Built.** Lasers, action groups, hopper, bins. See: `--fly-parts --open ore`.
 5. **P9. Drones and scanners.** Bays, work drones, module scanners. See: `--open drones`, then a scan.
 
 What they change, and their risks:
@@ -1142,6 +1142,66 @@ A ship built of parts can carry, release and recover containers. Open Cargo with
 - No part lasers, hoppers, bins, drone bays or module scanners.
 - Other pilots' clients do not know a ship's load. See "Prediction".
 
+## P8 as built
+
+A ship built of parts mines by the block ship's rules. Press `1` for group 1, then hold the left mouse button to fire.
+
+### The parts
+
+- **Mining laser** (S 0.2 t, M 0.8 t), a surface part. Both sizes carry the block laser's figures: 60 m, a 2 m cut,
+  0.25 m/s, 6 MW, 40° gimbal, overheats after 20 s of firing, cools in 15 s, fires again at 30 %.
+- **Ore hopper** (S 6 t, 2 m cube; M 24 t, 4 m cube), a stack part. Its local +Y face is the intake (`"hopper": {"face": "up"}`).
+- **Ore bin** (S 0.5 t + 4 t a step, M 2 t + 16 t a step), a stack part, two to six 1 m steps. It holds 9.6 t of ore
+  a step in S and 38.4 t in M: the block bin's 2,400 kg a cubic metre over the part's box. The `ore` figure says it.
+- Figures live in `parts/industrial.json`. The three parts moved there from the capture-only round-two file.
+
+### In flight
+
+- A laser fires from the middle of its outer face, along its own +Z. Gimbal, own-hull clearance and the cut are the
+  block rules, asked of the turned solids (`LaserAim`, `PartMining`). Its own part is left out of the clearance.
+- Every laser starts in group 1. The popup and the Ship window move it to another group in flight (the server's override table).
+- Power: shields, then tractor beams, then lasers, all or nothing (`FlightModel.PayLasers`, one place for both kinds).
+- Heat, overheat, the wait for power and cold clouds are `LaserHeat.Step`, unchanged. A wreck fires nothing.
+- A beam leads a chunk to a hopper's intake by the rack-opening rule (`TractorReach.PartIntake`): staging outside the
+  face along its turned normal, then the glide in. A hopper rolled onto its side is entered through that side.
+- What the bins hold is weighed in the figures and in the step (`PartMassSums.Payload`), spread through the bin's box.
+  The pilot predicts with the bins the server sent (`OreBinsMessage`).
+
+### Loss, edit, save
+
+- A lost bin loses its ore. A branch that breaks off keeps the ore of the bins in it, as its wreck.
+- Repair and Apply carry ore by the bin's path of attachments (`PartOre.Transfer`): the same bin first, up to its room,
+  then into other bins (`OreBins.Add`), then dumped and logged. A repair keeps each laser's heat; an edit starts every
+  laser at the old hull's hottest, as for blocks.
+- Saved as a block ship's bins: codec 24 unchanged. Laser heat is not saved, as for blocks.
+
+### Versions
+
+- Protocol 84, codec 24 and part bytes 1 unchanged: lasers, hoppers and bins travel and save as the stand-ins' records.
+- Evaluator 31: a part hull's figures carry its ore and it pays its lasers. The catalogue changed, so the network and
+  save identities change: worlds saved before P8 are refused.
+
+### Example and checks
+
+- `content/parts/miner.json`, the Miner: 32 parts, 106 t with full tanks. Two S lasers on the fuselage's fore pads,
+  20° off the nose; an S beam on the cockpit roof; an S hopper behind the fuselage, intake up; three two-step S bins,
+  57.6 t in all. Its reactor carries both lasers: 21.7 MW spare while they fire.
+- `--fly-parts --open ore` (and `laser`, `laser-command`, `action-groups`, `action-groups-popup`) fly the Miner.
+  The mining views fly it from a lower camera (`--look-height 8 --zoom 1`): from the default chase camera the
+  view's centre, which is the aim, lies outside the lasers' gimbal.
+- Measured at a 199 m rock: 12 scrapes and 1.1 t in the bins at 20 s, 2.7 t at 32 s; both lasers overheat at about 24 s.
+- `make bench` runs the ore view on the Miner and fails unless a beam was seen, a chunk was held and a bin holds ore.
+- `PartMiningTests` and `PartMiningReviewTests`: a whole cut, overheat and power cycle with no correction, a rolled
+  hopper, a group moved in flight, loss and wrecks, edits and repair, a save flown on to the bit, six bad saves refused.
+
+### What is not there
+
+- The laser's head stays fixed along its axis. The beam turns within the gimbal.
+- The workshop has no action group setting: every laser starts in group 1. A part options panel is on another branch.
+- No gimbal or reach preview in the workshop, and no preview of ore an edit would dump.
+- Other players are not sent a part ship's ore. Their copy of a loaded Miner flies by its dry mass, as for cargo.
+- Drone ore hauling stays switched off. Drone bays and module scanners are P9.
+
 ## Decided: the gap
 
 - Block ships stay playable beside part ships until cargo, scanners, drone bays and mining exist as parts.
@@ -1345,3 +1405,14 @@ Placement and figures:
 - Should a longer rack gain more room at the ends? Keep the fixed flange clearance so every added metre is usable.
 - What is "the same rack" across an edit? Built: the same path of attachments from the command part, as for fuel (Open 8).
 - Should other pilots be sent a part ship's load? Built: no. It would be a section beside the tanks' and a new protocol.
+
+### Open mining choices
+
+- Should an M laser cut more than an S one? Built: the same figures, as the beams. Recommended: keep until a reason.
+- The chase camera of a long ship puts the aim outside forward lasers' gimbal. Built: nothing; the pilot looks lower.
+  Recommended: aim from the laser group's middle, or a mining camera, when mining is reworked.
+- The collector of the mining rework would replace the hopper and the beam's share in ore. Built: hopper and beam.
+- An edit matches tanks, racks and bins by their chain of attachment points only (`PartFuel.Match`), not by type.
+  A segment put into a chain (a fuselage between the fuselage and the hopper) moves each bin's ore, and each tank's
+  fuel, one place down the chain. Built: that rule. Recommended: also match the part's type, so a changed chain
+  spills instead.

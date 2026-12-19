@@ -586,7 +586,10 @@ Load rule, the whole save refused otherwise:
   Evaluator 30 and the industrial catalogue change the save identity. Codec 24 needs no new field.
   A wreck that kept its rack is saved with its load. `PartCargoReviewTests` refuses seven bad holds and flies a
   loaded wreck beside one that was never saved, to the bit.
-- Ore and drone records still refuse a part hull. Excess hit points, hull points and battery charge refuse it too.
+- P8 saves a part hull's bins as a block hull's: one record a bin, an ore this galaxy has, at most the bin's
+  capacity (the part's `ore` figure), nothing in a lost bin. Evaluator 31 and the catalogue change the save identity.
+  Laser heat is not saved, as for blocks. `PartMiningReviewTests` flies a loaded Miner on to the bit and refuses six bad saves.
+- Drone records still refuse a part hull. Excess hit points, hull points and battery charge refuse it too.
 - A part hull is never an escape drone: one saved as one is refused.
 - A part hull's live parts are one piece by its tree (`PartBranches.Whole`): the command part and what hangs on
   it, or for a hull with no owner one branch. Parts in several pieces refuse the save, and so does an owned ship

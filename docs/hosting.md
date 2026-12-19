@@ -1358,6 +1358,20 @@ What other players' clients do not know:
 - Measured on a tumbling Freighter with six 3.9 t containers: up to 0.55 m and 0.27° off before a snapshot corrects it.
 - Sending the load is open: [ships rework](roadmap/ships-rework.md), "Open cargo choices".
 
+### Mining on part ships (P8, protocol 84 unchanged)
+
+Rules and figures: [ships rework](roadmap/ships-rework.md), "P8 as built".
+
+- **No message changed.** A laser is named by its place among the design's lasers, in tree order, as a block
+  laser is. A bin is named by its place among the design's bins. Beams, heat, groups, chunks and bins use the
+  block ship's messages.
+- **Evaluator 31.** A part ship weighs its ore and pays its lasers after its beams. `parts/industrial.json` gained
+  lasers, hoppers and bins, so a client with the older catalogue fails the content check.
+- **Admission.** Beams and lasers together stay within `limits.maxMounts`; bins within `limits.maxBins` and 64;
+  hoppers within `limits.maxHoppers` and 16. A laser's cut radius must be one `rock_edits.json` allows.
+- **Disclosure.** Only the pilot is sent the bins and the laser heat. Beams go to whoever may see the hull.
+- Other players' clients fly a loaded part ship by its dry mass between snapshots, as for cargo.
+
 ### Part ships built by players (protocol 83)
 
 A player builds a ship of parts through the ship editor's own messages. No message gained or lost a byte:
