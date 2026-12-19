@@ -768,6 +768,9 @@ public sealed partial class ServerHost
         Span<HoldContainer> planned = stackalloc HoldContainer[cargo.Length];
         if (!CargoTransfer.TryPlan(_content, from, to, cargo, planned, CargoScratch))
         {
+            // The hold changed while the design was being published (a beam stowed a container): the edit is the
+            // player's again, as a ship of blocks' is, and is not asked of the hull every tick.
+            connection.EditPhase = EditorPhase.Open;
             ReplyEdit(connection, EditorReason.CargoFull);
             return;
         }
@@ -778,6 +781,7 @@ public sealed partial class ServerHost
         if (!_hulls.BlockStates.TrySetCargo(_hulls.Info(next.Index).BlockState, _content, planned))
         {
             _hulls.Destroy(next);
+            connection.EditPhase = EditorPhase.Open;
             ReplyEdit(connection, EditorReason.CargoFull);
             return;
         }
