@@ -1,6 +1,7 @@
 using System.Numerics;
 using System.Text.Json.Nodes;
 using Prospect.Game.Client;
+using Prospect.Game.Persistence;
 using Prospect.Game.Protocol;
 using Prospect.Game.Server;
 using Prospect.Game.World;
@@ -299,5 +300,241 @@ public sealed class PartDroneReviewTests(ITestOutputHelper output)
         rig.Clients[0].Input.LaunchDrones(rig.View().Id, 1);
         rig.Step(60);
         Assert.Empty(Drones(rig));
+    }
+
+    // ---------------------------------------------------------------- saved worlds
+
+    private static SaveRig Open(MemoryWorld folder, GameContent? content = null, Func<WorldSnapshot, WorldSnapshot>? edit = null, bool parts = true) =>
+        new(folder, content ?? Content, edit, config: new ServerConfig { PartShips = parts });
+
+    private static uint Own(SaveRig rig) => rig.Link.LastSnapshot.OwnHull;
+
+    private static List<int> Drones(SaveRig rig)
+    {
+        var found = new List<int>();
+        for (var i = 0; i < rig.Hulls.Slots; i++)
+            if (rig.Hulls.IsAliveAt(i) && rig.Hulls.Info(i).WorkDrone) found.Add(i);
+        return found;
+    }
+
+    private static void Launch(SaveRig rig, int count) => rig.Link.Drones(new DroneCommandMessage(Own(rig), DroneCommand.Launch, (byte)count, false, default));
+
+    private static void TickUntil(SaveRig rig, Func<bool> done, float seconds, string what)
+    {
+        for (var i = 0; i < seconds * 60 && !done(); i++)
+            rig.Tick();
+        Assert.True(done(), what);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AWorldSavedWhileALostBaysDronesAreStillOutLoadsAgainWithThatBayEmpty(bool parts)
+    {
+        // A ship of parts and a ship of blocks alike: the bay is shot away with two drones out, and the world is saved.
+        var content = parts ? Content : GameContent.Load();
+        var folder = SaveRig.NewWorld(content);
+        using (var rig = Open(folder, content, parts: parts))
+        {
+            rig.Join();
+            rig.Tick(20);
+            var slot = PartShipSaveTests.Flown(rig);
+            var design = rig.Field.Designs[rig.Hulls.Info(slot).Design];
+            Assert.Equal(parts, design.Parts is not null);
+            Launch(rig, 2);
+            TickUntil(rig, () => Drones(rig).Count == 2, 5, "two drones launched");
+            rig.Tick(120);
+            rig.Hulls.BlockStates.Hit(rig.Hulls.Info(slot).BlockState, design.Bays[0], float.MaxValue);
+            rig.Tick(30);
+            Assert.True(rig.Hulls.IsAliveAt(slot));
+            Assert.False(BlockSet.Has(rig.Hulls.Blocks(slot), design.Bays[0]));
+            Assert.Equal((false, 0, 2), (rig.Link.Bays.Bays[0].Live, rig.Link.Bays.Bays[0].Stocked, rig.Link.Bays.Bays[0].Out));
+            Assert.True(rig.Close().Clean);
+        }
+
+        var saved = folder.Decode();
+        Assert.Equal(1, saved.BayCount);
+        Assert.Equal((0, 0), (saved.BayStocked[0], saved.BayRebuild[0]));
+        using var again = Open(folder, content, parts: parts);
+        again.Join();
+        again.Tick();
+        Assert.Empty(Drones(again));
+        Assert.Equal((false, 0, 0), (again.Link.Bays.Bays[0].Live, again.Link.Bays.Bays[0].Stocked, again.Link.Bays.Bays[0].Out));
+    }
+
+    /// <summary>The Surveyor's design file with a second S bay behind its first.</summary>
+    private static void SecondBay(ContentCopy files)
+    {
+        var root = JsonNode.Parse(files.Read("parts/surveyor.json"))!;
+        var list = root["parts"]!.AsArray();
+        var bay = Enumerable.Range(0, list.Count).First(i => list[i]!["type"]!.GetValue<string>() == "droneBay");
+        var behind = Enumerable.Range(0, list.Count).First(i => list[i]!["parent"]?.GetValue<int>() == bay);
+        Assert.Equal(bay + 1, behind);
+
+        // A file names a parent by its line, and a part comes after its parent: every line from here on moves one down.
+        foreach (var part in list)
+            if (part!["parent"]?.GetValue<int>() is { } parent && parent > bay) part["parent"] = parent + 1;
+        list[behind]!["parent"] = bay + 1;
+        list.Insert(bay + 1, JsonNode.Parse($$"""{ "type": "droneBay", "size": "S", "parent": {{bay}}, "join": { "on": "tail", "using": "nose" } }"""));
+        files.Write("parts/surveyor.json", root.ToJsonString());
+    }
+
+    /// <summary>The drones out of one bay of a hull, by the server's own orders.</summary>
+    private static List<HullHandle> Of(ServerHost server, int bay)
+    {
+        var orders = MiningFixtures.Field<TaskOrder[]>(server, "_orders");
+        var found = new List<HullHandle>();
+        for (var i = 0; i < MiningFixtures.Field<int>(server, "_orderCount"); i++)
+            if (orders[i].Bay == bay) found.Add(orders[i].Actor);
+        return found;
+    }
+
+    [Fact]
+    public void ASaveDocksTheDronesOfALostBayInTheShipsOtherBayAsFarAsItHasRoom()
+    {
+        var content = PartDroneTests.Variant(other: SecondBay);
+        var folder = SaveRig.NewWorld(content);
+        using (var rig = Open(folder, content))
+        {
+            rig.Join();
+            rig.Tick(20);
+            var slot = PartShipSaveTests.Flown(rig);
+            var design = rig.Field.Designs[rig.Hulls.Info(slot).Design];
+            Assert.Equal(2, design.Bays.Length);
+            Launch(rig, 8);
+            TickUntil(rig, () => Drones(rig).Count == 8, 10, "every drone of both bays is out");
+            rig.Tick(120);
+
+            // Two of the first bay's drones and one of the second's are shot down, then the second bay is shot away.
+            foreach (var drone in Of(rig.Server, 0)[..2]) rig.Hulls.Destroy(drone);
+            rig.Hulls.Destroy(Of(rig.Server, 1)[0]);
+            rig.Tick(5);
+            Assert.Equal((2, 3), (rig.Link.Bays.Bays[0].Out, rig.Link.Bays.Bays[1].Out));
+            rig.Hulls.BlockStates.Hit(rig.Hulls.Info(slot).BlockState, design.Bays[1], float.MaxValue);
+            rig.Tick(30);
+            Assert.Equal((true, false), (rig.Link.Bays.Bays[0].Live, rig.Link.Bays.Bays[1].Live));
+            Assert.True(rig.Link.Bays.Bays[0].RebuildDone != 0);
+            Assert.True(rig.Close().Clean);
+        }
+
+        // The first bay had two out and room for two more: two of the lost bay's three dock there and it is full, so
+        // nothing is being rebuilt. The third had no bay to come home to.
+        var saved = folder.Decode();
+        Assert.Equal(2, saved.BayCount);
+        Assert.Equal((4, 0, 0, 0), (saved.BayStocked[0], saved.BayRebuild[0], saved.BayStocked[1], saved.BayRebuild[1]));
+        using var again = Open(folder, content);
+        again.Join();
+        again.Tick();
+        Assert.Empty(Drones(again));
+        Assert.Equal((4, 0, 0L), (again.Link.Bays.Bays[0].Stocked, again.Link.Bays.Bays[0].Out, again.Link.Bays.Bays[0].RebuildDone));
+        Assert.Equal((false, 0), (again.Link.Bays.Bays[1].Live, again.Link.Bays.Bays[1].Stocked));
+    }
+
+    [Fact]
+    public void ALoadedSurveyorKeepsItsBayItsRebuildAndItsPickupAndFliesOnBitForBitAsTheOneNeverSaved()
+    {
+        var folder = SaveRig.NewWorld(Content);
+        using var first = Open(folder);
+        first.Join();
+        var slot = PartShipSaveTests.Flown(first);
+        first.Tick(20);
+        Launch(first, 3);
+        TickUntil(first, () => Drones(first).Count == 3, 10, "three drones launched");
+        first.Hulls.Destroy(first.Hulls.HandleAt(Drones(first)[0]));
+        first.Link.DroneSettings(new DroneSettingsMessage(Own(first), true));
+        first.Tick(5);
+        Assert.Equal((1, 2), (first.Link.Bays.Bays[0].Stocked, first.Link.Bays.Bays[0].Out));
+        Assert.True(first.Link.Bays.AutoPickup);
+        var rebuilt = first.Link.Bays.Bays[0].RebuildDone;
+        Assert.True(rebuilt > first.WorldTick);
+
+        // A scanner shot away, so the load must work the equipment and the idle draw out from the parts it has left.
+        var design = first.Field.Designs[first.Hulls.Info(slot).Design];
+        Assert.True(first.Hulls.BlockStates.Hit(first.Hulls.Info(slot).BlockState, PartDroneTests.Part(design, "gasScanner"), float.MaxValue));
+        PartShipSaveTests.Knock(first, slot);
+        first.Tick(40);
+
+        var flown = new Dictionary<long, PartShipSaveTests.Print>();
+        first.Autosave(wait: false);
+        flown[first.WorldTick] = PartShipSaveTests.Print.Of(first, slot);
+        first.WaitIdle();
+        var bytes = folder.Bytes!.ToArray();
+        for (var n = 0; n < 600; n++)
+        {
+            first.Tick();
+            flown[first.WorldTick] = PartShipSaveTests.Print.Of(first, slot);
+        }
+
+        // The save holds the ship and no drone: the two that were out are counted back into the bay.
+        var world = folder.Decode();
+        Assert.Equal(1, world.BayCount);
+        Assert.Equal(3, world.BayStocked[0]);
+        Assert.InRange(world.BayRebuild[0], 1, design.Types[design.Bays[0]].Bay!.RebuildTicks);
+        Assert.Equal(1, world.HullCount);
+        Assert.True(world.Hulls[0].AutoPickup);
+
+        using var second = Open(new MemoryWorld { Bytes = bytes, Generation = 1 });
+        var at = second.WorldTick;
+        Assert.True(flown.ContainsKey(at), $"the save is of tick {at}");
+        Assert.True(flown[at] == PartShipSaveTests.Print.Of(second, 0), $"as loaded:\n{flown[at]}\n{PartShipSaveTests.Print.Of(second, 0)}");
+        second.Join();
+        var compared = 0;
+        while (flown.ContainsKey(second.WorldTick + 1))
+        {
+            second.Tick();
+            Assert.True(flown[second.WorldTick] == PartShipSaveTests.Print.Of(second, 0), $"tick {second.WorldTick}:\n{flown[second.WorldTick]}\n{PartShipSaveTests.Print.Of(second, 0)}");
+            compared++;
+        }
+
+        Assert.True(compared >= 500, $"{compared} ticks were compared");
+        Assert.Empty(Drones(second));
+        var bay = second.Link.Bays.Bays[0];
+        Assert.Equal((3, 0), (bay.Stocked, bay.Out));
+        Assert.True(second.Link.Bays.AutoPickup);
+
+        // The drone being rebuilt is done on the tick it would have been, and the loaded ship's equipment is what its
+        // parts say: no gas scanner, the other two as they were.
+        Assert.InRange(bay.RebuildDone - rebuilt, -1, 1);
+        second.Hulls.BlockStates.Figures(second.Field.Designs[second.Hulls.Info(0).Design], second.Hulls.Info(0).BlockState, out _, out var stats, loads: false);
+        Assert.Equal(default, stats.GasScanner);
+        Assert.Equal(PartDroneTests.Part(design, "asteroidScanner") + 1, stats.AsteroidScanner.Mount);
+        output.WriteLine($"{compared} ticks agree to the bit; the bay holds {bay.Stocked} and rebuilds until tick {bay.RebuildDone}");
+    }
+
+    [Theory]
+    [InlineData("more than the bay keeps")]
+    [InlineData("a rebuild in a full bay")]
+    [InlineData("a rebuild longer than the bay's")]
+    [InlineData("no bay record")]
+    [InlineData("pickup on a ship with no bay")]
+    public void ASavedSurveyorWhoseBayHoldsWhatItCannotIsRefusedWhole(string what)
+    {
+        var folder = SaveRig.NewWorld(Content);
+        using (var rig = Open(folder))
+        {
+            rig.Join();
+            rig.Tick(20);
+            Assert.True(rig.Close().Clean);
+        }
+
+        using (Open(folder)) { }
+
+        WorldSnapshot Spoil(WorldSnapshot world)
+        {
+            Assert.Equal(1, world.BayCount);
+            ref var hull = ref world.Hulls[0];
+            switch (what)
+            {
+                case "more than the bay keeps": world.BayStocked[0] = 5; break;
+                case "a rebuild in a full bay": world.BayRebuild[0] = 10; break;
+                case "a rebuild longer than the bay's": world.BayStocked[0] = 3; world.BayRebuild[0] = 90 * 60 + 1; break;
+                case "no bay record": hull.Bays = 0; world.BayCount = 0; break;
+                case "pickup on a ship with no bay": hull.Bays = 0; world.BayCount = 0; hull.AutoPickup = true; break;
+            }
+
+            return world;
+        }
+
+        Assert.Throws<InvalidDataException>(() => Open(folder, edit: Spoil).Dispose());
     }
 }
