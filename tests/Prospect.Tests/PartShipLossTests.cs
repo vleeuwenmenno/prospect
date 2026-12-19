@@ -53,6 +53,53 @@ public class PartShipLossTests(ITestOutputHelper output)
         return files.Load();
     }
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(253)]
+    public void LosingEveryFuselageAtThePartLimitKeepsTheNewestPieces(int ships)
+    {
+        var content = GameContent.Load();
+        var parts = PartAdmissionTests.Dense(content.Parts, 30);
+        Assert.Equal(128, parts.Length);
+        var leaves = Enumerable.Range(1, parts.Length - 1).Where(i => parts[i].Type != "fuselage" && parts[i].Parent != 0).ToArray();
+        var bytes = HostileParts.Design(content.Parts, parts);
+        var design = DesignBytes.Decode(bytes, System.Security.Cryptography.SHA256.HashData(bytes), content, parts: true);
+        var index = (byte)content.Designs.Length;
+        content = content.WithCatalogue([.. content.Designs, design], content.PodDesign, content.DroneDesign, [], content.WorkDroneDesign);
+        using var server = new ServerHost(new ServerConfig { MaxPlayers = 1 }, content, []);
+        var hulls = MiningFixtures.Field<HullStore>(server, "_hulls");
+        var tick = WreckageTests.Tick(server);
+
+        void Damage(int n)
+        {
+            var ship = hulls.Create(1, index, design, new Double3(n * 1000, 0, 0));
+            for (var i = 1; i < parts.Length; i++)
+                if (parts[i].Type == "fuselage") hulls.BlockStates.Lose(hulls.Info(ship.Index).BlockState, i);
+        }
+
+        // Warm up the split and the sector lookup before measuring the pass alone.
+        Damage(0);
+        tick();
+        hulls.Clear();
+        for (var n = 0; n < ships; n++) Damage(n);
+
+        var start = System.Diagnostics.Stopwatch.GetTimestamp();
+        tick();
+        var elapsed = System.Diagnostics.Stopwatch.GetElapsedTime(start);
+        output.WriteLine($"{ships} ships: {elapsed.TotalMilliseconds:F3} ms");
+        var wrecks = Wrecks(hulls);
+        Assert.Equal([leaves[^1]], Parts(hulls, wrecks[^1]));
+        Assert.Equal([leaves[^2]], Parts(hulls, wrecks[^2]));
+        // Even pieces evicted during the pass consume their entity number, just as before deferred construction.
+        Assert.Equal((ulong)((ships + 1) * leaves.Length), hulls.Info(wrecks[^1]).Entity);
+        if (ships == 253)
+        {
+            Assert.Equal(2, wrecks.Length);
+            // Leave room for debug builds and competing tests. Building all 24,000 pieces takes seconds.
+            Assert.True(elapsed.TotalMilliseconds < 750, $"The split took {elapsed.TotalMilliseconds:F3} ms");
+        }
+    }
+
     [Fact]
     public void ThePilotSeesTheDroneAtOnceEvenWhenEveryHullIsInView()
     {

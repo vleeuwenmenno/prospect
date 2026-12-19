@@ -11,6 +11,14 @@ public sealed partial class ServerHost
     private long _wreckSettingsVersion = 1;
     private readonly HullConnectivity _wreckPieces = new(GeometryAdmission.MaxBlocks);
 
+    // A parent may have been shed, destroyed or replaced by the time we know which pieces survive. Keep its
+    // part data once, shared by all its reservations. Once a reservation succeeds there are at most 255 hulls
+    // left to visit, and the first free slot of a world with room is always below 255.
+    private readonly record struct Reservation(int Start, int Piece, int Losses, double Total, Vector3 Center);
+    private readonly SplitPart[] _splitParts;
+    private readonly Reservation[] _reservations = new Reservation[byte.MaxValue];
+    private int _splitUsed;
+
     private void TickWreckage()
     {
         foreach (var connection in _connections)
@@ -20,10 +28,12 @@ public sealed partial class ServerHost
             _wreckSettings.Write(ref writer);
             if (connection.Transport.Send(connection.Peer, NetChannel.Reliable, writer.Written)) connection.WreckSettingsVersion = _wreckSettingsVersion;
         }
+        _splitUsed = 0;
         var slots = _hulls.Slots;
         for (var i = 0; i < slots; i++)
         {
             if (!_hulls.IsAliveAt(i)) continue;
+            if (_hulls.Info(i).ReservedBlocks != 0) continue;
             var revision = _hulls.Revision(i);
             if (_hulls.Info(i).ConnectivityRevision == revision) continue;
             SplitWreckage(i);
@@ -51,6 +61,11 @@ public sealed partial class ServerHost
                     && (_hulls.Info(j).WreckBorn > info.WreckBorn || (_hulls.Info(j).WreckBorn == info.WreckBorn && _hulls.Info(j).Entity > info.Entity))) newer++;
             if (newer >= _wreckSettings.PerSector) _hulls.Destroy(_hulls.HandleAt(i));
         }
+
+        // Cleanup also uses only the slot, birth, position and entity. Only now do survivors need block states.
+        if (_splitUsed != 0)
+            for (var i = 0; i < _hulls.Slots; i++)
+                if (_hulls.IsAliveAt(i) && _hulls.Info(i).ReservedBlocks != 0) BuildBranch(i);
     }
 
     private void SplitWreckage(int index)
@@ -89,7 +104,7 @@ public sealed partial class ServerHost
     /// <summary>
     /// A ship of parts that has lost a part comes apart by its tree (<see cref="PartBranches"/>): a lost part takes
     /// its branch with it, and each branch that left with live parts in it becomes one wreck, by the rule a block
-    /// ship's pieces become wrecks (<see cref="MakeWreck"/>). The hull keeps what still hangs on its command part.
+    /// ship's pieces become wrecks (<see cref="MakeRoomForWreck"/>, <see cref="StartWreck"/>). The hull keeps what still hangs on its command part.
     /// A ship that has lost the command part itself has ended: every piece of it is a wreck, the hull is gone and
     /// its pilot is in the escape drone, as after any loss. A wreck has no command part and never ends that way: it
     /// keeps the piece with its lowest part, and is gone only with its last part.
@@ -110,8 +125,29 @@ public sealed partial class ServerHost
             var parent = _hulls.State(index);
             var parentCenter = _hulls.Flight(index).CenterOfMass;
             var kept = branches.Kept;
+            var start = _splitUsed;
+            var states = _hulls.BlockStates;
+            var losses = states.Losses(source);
+            var health = states.HitPoints(source);
+            var tanks = states.Tanks(source);
             for (var piece = 0; piece < branches.Count; piece++)
-                if (piece != kept) MakeWreck(index, designIndex, design, parent, parentCenter, branches.Pieces, piece);
+            {
+                if (piece == kept || !MakeRoomForWreck(index, design.BlockCount)) continue;
+                if (start == _splitUsed)
+                {
+                    for (var part = 0; part < design.BlockCount; part++)
+                        _splitParts[_splitUsed++] = new SplitPart(branches.Pieces[part], part < losses.Length ? losses[part] : 0,
+                            health[part], design.TankOf(part) is >= 0 and var tank ? tanks[tank] : 0);
+                }
+
+                var slot = _hulls.ReserveWreck(designIndex, design.BlockCount, parent).Index;
+                ref var info = ref _hulls.Info(slot);
+                info.Entity = _nextEntityId++;
+                info.Wreck = true;
+                info.WreckBorn = _tick;
+                ClearActionGroups(slot);
+                _reservations[slot] = new Reservation(start, piece, losses.Length, states.HitTotal(source), parentCenter);
+            }
             if (kept < 0)
             {
                 EndHull(index);
@@ -145,18 +181,7 @@ public sealed partial class ServerHost
     /// </summary>
     private void MakeWreck(int index, byte designIndex, HullDesign design, in HullState parent, Vector3 parentCenter, ReadOnlySpan<int> pieces, int piece)
     {
-        // Keep the existing one-byte snapshot record budget and pre-sized hull storage bounded.
-        while (_hulls.Count >= 255 || !HasRoom(1, design.BlockCount))
-        {
-            var oldest = -1;
-            for (var candidate = 0; candidate < _hulls.Slots; candidate++)
-                if (candidate != index && _hulls.IsAliveAt(candidate) && _hulls.Info(candidate).Wreck
-                    && (oldest < 0 || _hulls.Info(candidate).Entity < _hulls.Info(oldest).Entity)) oldest = candidate;
-            if (oldest < 0) break;
-            _hulls.Destroy(_hulls.HandleAt(oldest));
-        }
-        if (_hulls.Count >= 255 || !HasRoom(1, design.BlockCount)) return;
-
+        if (!MakeRoomForWreck(index, design.BlockCount)) return;
         var source = _hulls.Info(index).BlockState;
         var wreck = CreateHull(0, designIndex, parent.Position, fullTanks: false);
         ref var info = ref _hulls.Info(wreck.Index);
@@ -166,18 +191,51 @@ public sealed partial class ServerHost
         _hulls.BlockStates.CopyFrom(target, _hulls.BlockStates, source);
         for (var b = 0; b < design.BlockCount; b++)
             if (pieces[b] != piece) _hulls.BlockStates.Lose(target, b);
-        _hulls.State(wreck.Index) = parent;
-        _hulls.State(wreck.Index).Energy = 0;
-        _hulls.State(wreck.Index).Shield = 0;
-        _hulls.State(wreck.Index).Jump = JumpPhase.None;
-        _hulls.State(wreck.Index).Thrust = default;
+        StartWreck(wreck.Index, parent, parentCenter);
+    }
+
+    private bool MakeRoomForWreck(int index, int blocks)
+    {
+        // Keep the existing one-byte snapshot record budget and pre-sized hull storage bounded.
+        while (_hulls.Count >= 255 || !HasRoom(1, blocks))
+        {
+            var oldest = -1;
+            for (var candidate = 0; candidate < _hulls.Slots; candidate++)
+                if (candidate != index && _hulls.IsAliveAt(candidate) && _hulls.Info(candidate).Wreck
+                    && (oldest < 0 || _hulls.Info(candidate).Entity < _hulls.Info(oldest).Entity)) oldest = candidate;
+            if (oldest < 0) break;
+            _hulls.Destroy(_hulls.HandleAt(oldest));
+        }
+        return _hulls.Count < 255 && HasRoom(1, blocks);
+    }
+
+    private void BuildBranch(int slot)
+    {
+        var reservation = _reservations[slot];
+        ref var info = ref _hulls.Info(slot);
+        var design = _content.Designs[info.Design];
+        _hulls.BuildWreck(slot, design);
+        _hulls.BlockStates.SetBranch(info.BlockState, _splitParts.AsSpan(reservation.Start, design.BlockCount),
+            reservation.Piece, reservation.Losses, reservation.Total);
+        StartWreck(slot, _hulls.State(slot), reservation.Center);
+    }
+
+    private void StartWreck(int slot, HullState parent, Vector3 parentCenter)
+    {
+        ref var info = ref _hulls.Info(slot);
+        var target = info.BlockState;
+        _hulls.State(slot) = parent;
+        _hulls.State(slot).Energy = 0;
+        _hulls.State(slot).Shield = 0;
+        _hulls.State(slot).Jump = JumpPhase.None;
+        _hulls.State(slot).Thrust = default;
 
         // Nothing of a wreck works: a branch that left a ship of parts under boost is not boosting.
-        if (design.Parts is not null) _hulls.State(wreck.Index).Boosting = false;
-        _field.RestoreFigures(wreck.Index);
-        _hulls.State(wreck.Index).Hull = (float)_hulls.BlockStates.HitTotal(target);
-        _hulls.State(wreck.Index).Velocity = parent.Velocity + HullRotation.Rotate(
-            Vector3.Cross(parent.AngularVelocity, _hulls.Flight(wreck.Index).CenterOfMass - parentCenter), parent.Orientation);
-        info.ConnectivityRevision = _hulls.Revision(wreck.Index);
+        if (_content.Designs[info.Design].Parts is not null) _hulls.State(slot).Boosting = false;
+        _field.RestoreFigures(slot);
+        _hulls.State(slot).Hull = (float)_hulls.BlockStates.HitTotal(target);
+        _hulls.State(slot).Velocity = parent.Velocity + HullRotation.Rotate(
+            Vector3.Cross(parent.AngularVelocity, _hulls.Flight(slot).CenterOfMass - parentCenter), parent.Orientation);
+        info.ConnectivityRevision = _hulls.Revision(slot);
     }
 }

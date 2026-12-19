@@ -835,11 +835,14 @@ the last bay with tank, engine, two thrusters and both batteries; two lone thrus
 
 ### What a wreck is
 
-- A hull of the same design, owner zero, only its piece alive. Made by `MakeWreck`, the block rule's own call.
+- A hull of the same design, owner zero, only its piece alive. Slots are reserved in piece order.
 - It keeps each part's hit points and each tank's kilograms, to the bit.
 - It starts where the ship is, turning as it turns. Its mass centre goes as that point of the ship went.
 - Nothing of it works (`FlightParams.Wreck`, `PartFlight.Drift`). No plume. It drifts and is cleaned up as any wreck.
 - Ceilings are the block rule's: 255 hulls, `HasRoom`, the oldest wrecks give way, and with none to give a piece is lost.
+
+Only pieces that survive eviction and sector cleanup get a block state.
+Even evicted pieces use their slot generation and entity number, so the survivors keep the same identities.
 
 ### Conserved by the split
 
@@ -858,7 +861,7 @@ Measured by `PartShipLossTests`, the split alone, a ship moving and turning:
 
 ### Prediction
 
-- **The client sheds a branch by the same rule.** `HullField.ShedBranches`, called by the server after it made the
+- **The client sheds a branch by the same rule.** `HullField.ShedBranches`, called by the server after it reserved the
   wrecks, and by `ClientWorld.StepNear` after its own round, on the copy it predicts with. Never on published blocks.
 - **A wreck, and a ship that ended, it is told.** It makes no hull and ends none on its own.
 - **A loss only the server saw** (a hit the client did not predict) arrives in the snapshot of its tick, part and

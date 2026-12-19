@@ -460,9 +460,7 @@ public sealed class HullField
         // Fitted to the parts it has before any goes, so the velocity moves by the branches' share of the centre alone.
         Refit(index);
         var states = _hulls.BlockStates;
-        var pieces = branches.Pieces;
-        for (var part = 0; part < pieces.Length; part++)
-            if (pieces[part] > 0) states.Lose(info.BlockState, part);
+        states.ShedParts(info.BlockState, branches.Pieces);
         Refit(index);
         if (!states.HitPoints(info.BlockState).IsEmpty)
             _hulls.State(index).Hull = (float)states.HitTotal(info.BlockState);

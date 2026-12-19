@@ -423,7 +423,7 @@ public sealed class PartAdmissionTests(ITestOutputHelper output)
     }
 
     // A long body with every pad filled: thrusters while the nozzle limit lets them through, then modules.
-    private static PartInstance[] Dense(PartCatalog catalog, int bodies)
+    internal static PartInstance[] Dense(PartCatalog catalog, int bodies)
     {
         var parts = new List<PartInstance> { Part("cockpit", "S") };
         for (var i = 0; i < bodies; i++)

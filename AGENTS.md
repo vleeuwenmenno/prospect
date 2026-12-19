@@ -1925,10 +1925,12 @@ player sees and every figure: the rework page, "P4 as built". Wire: `docs/hostin
   - The command part is the tree's root. A cockpit lower down is an ordinary part (Open 10 in the rework page).
   - Never ask `HullConnectivity` of a part design: its stand-in blocks' places mean nothing.
 - **Server.** `ServerHost.SplitWreckage` hands a part design to `SplitPartWreckage` (`ServerWreckage.cs`), after
-  the hull round like the block rule. Both kinds make a wreck through `MakeWreck`: ceilings, eviction of old
-  wrecks, copied hit points and tanks, the velocity of the piece's mass centre. Never copy it for a third kind.
-  - Order: `Refit`, `MakeWreck` for every piece but the kept one, then `HullField.ShedBranches` takes those
-    pieces from the hull. `MakeWreck` can move the hull storage: hold no `ref` across it.
+  the hull round like the block rule. Both kinds use `MakeRoomForWreck` for ceilings and eviction, and
+  `StartWreck` for the velocity of the piece's mass centre.
+  - Part ships reserve slots, generations, entity numbers and block budgets in piece order before shedding.
+    The server keeps one copy of the parent's labels, hit points, loss log and fuel. Only reservations that
+    survive eviction and sector cleanup get a block state (`BuildBranch`, `BlockStateStore.SetBranch`).
+    Never read a reserved slot's block state. Block wrecks still go through `MakeWreck` immediately.
   - The root lost: every piece is a wreck, then `EndHull` (the pilot's `LoseHull`). The pilot’s LoseHull sets the drone at
     the lost cockpit (`design.BlockOffsets[0]`), its own radius further from the old mass centre, going as that
     point went. Total destruction and collision use the same rule. Block ships keep the pivot and half speed.

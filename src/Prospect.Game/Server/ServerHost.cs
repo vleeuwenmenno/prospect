@@ -579,6 +579,7 @@ public sealed partial class ServerHost : ITickHandler, ITransportHandler, IDispo
     {
         ITransport? listener = null;
         var world = config.World;
+        _splitParts = new SplitPart[byte.MaxValue * Math.Min(PartAdmission.MaxParts, content.Parts.Limits.MaxParts)];
         try
         {
             // A diagnostic scene is an unsaved private game: it never runs in a saved world, so restored fleets and
