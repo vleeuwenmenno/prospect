@@ -107,7 +107,7 @@ public sealed class PartMassSums
             ref readonly var part = ref tree.Resolved[i];
             var unit = PartMass.Unit(part, root.Compose(tree.Poses[i]));
             _dry[i] = unit.Scale(part.Figure("mass"));
-            if (part.Definition.Role == "tank") tanks.Add((i, unit.Scale(part.Figure("capacity"))));
+            if (part.Definition.Tank) tanks.Add((i, unit.Scale(part.Figure("capacity"))));
             // In tree order, which is the order of the design's bins: a hull's bins are told and kept in it.
             if (part.Definition.Role == "oreBin") bins.Add(i);
         }

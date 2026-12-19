@@ -71,40 +71,35 @@ internal sealed class PartDrives
                 // What a scanner draws while it only stands by, as a block ship's scanner mount does.
                 if (part.Figure("power") > 0) modules.Add(new(i, 0, part.Figure("power"), 0, 0));
             }
+            if (definition.Tank)
+                tanks.Add(new(i, definition.Propellant, (float)(1000 * part.Figure("capacity"))));
+            // A reactor, a battery and a gyro carry these figures, and so may a command part that has them built in:
+            // one module a part, read the same whatever its role. A gyro's draw is its power figure.
+            double generation = part.Figure("generation"), storage = part.Figure("storage"), torque = part.Figure("torque");
+            if (generation > 0 || storage > 0 || torque > 0)
+                modules.Add(new(i, torque, torque > 0 ? part.Figure("power") : 0, generation, storage));
             switch (definition.Role)
             {
                 case "ftl":
                     ftl.Add(new(i, definition.Jump, part.Figure(PartDefinition.FtlPowerFigure), part.Figure(PartDefinition.FtlRangeFigure)));
                     break;
-                case "tank":
-                    tanks.Add(new(i, definition.Propellant, (float)(1000 * part.Figure("capacity"))));
-                    break;
                 case "shield":
                     modules.Add(new(i, 0, 0, 0, 0, part.Figure("shield"), part.Figure("shieldRecharge"), part.Figure("power")));
                     break;
-                case "gyro":
-                    modules.Add(new(i, part.Figure("torque"), part.Figure("power"), 0, 0));
-                    break;
-                case "battery":
-                    modules.Add(new(i, 0, 0, 0, part.Figure("storage")));
-                    break;
-                case "reactor":
-                    modules.Add(new(i, 0, 0, part.Figure("generation"), 0));
-                    break;
-                case "engine":
-                case "thruster":
-                    if (jets.Count + definition.Nozzles.Length > Limit)
-                        throw new ArgumentException("Too many independent nozzles for part flight.", nameof(tree));
-                    foreach (var nozzle in definition.Nozzles)
-                    {
-                        var at = nozzle.At.Expand(part.LengthMm).Metres;
-                        var pose = tree.Poses[i].Compose(Frame(at, nozzle.Angles));
-                        var push = pose.Z * -1;
-                        // The moment at unit thrust for now. Its share needs the longest of them all.
-                        jets.Add(new(i, pose.Origin, push, Cross(pose.Origin - dry.Center, push),
-                            part.Figure("thrust"), definition.Propellant, part.Figure("burn"), part.Figure("power")));
-                    }
-                    break;
+            }
+            if (definition.Jet)
+            {
+                if (jets.Count + definition.Nozzles.Length > Limit)
+                    throw new ArgumentException("Too many independent nozzles for part flight.", nameof(tree));
+                foreach (var nozzle in definition.Nozzles)
+                {
+                    var at = nozzle.At.Expand(part.LengthMm).Metres;
+                    var pose = tree.Poses[i].Compose(Frame(at, nozzle.Angles));
+                    var push = pose.Z * -1;
+                    // The moment at unit thrust for now. Its share needs the longest of them all.
+                    jets.Add(new(i, pose.Origin, push, Cross(pose.Origin - dry.Center, push),
+                        part.Figure("thrust"), definition.Propellant, part.Figure("burn"), part.Figure("power")));
+                }
             }
         }
         Jets = jets.ToArray();

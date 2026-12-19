@@ -81,7 +81,7 @@ public sealed class SaveLifecycleTests
         ulong entity;
         long born;
         long age;
-        using (var rig = new SaveRig(folder, content))
+        using (var rig = new SaveRig(folder, content, config: WreckageTests.Blocks))
         {
             rig.Join();
             rig.Hulls.BlockStates.Lose(rig.Hulls.Info(0).BlockState, 2);
@@ -101,7 +101,7 @@ public sealed class SaveLifecycleTests
             age = rig.Hulls.Info(wreck).WreckAge;
             Assert.True(rig.Close().Clean);
         }
-        using var loaded = new SaveRig(folder, content);
+        using var loaded = new SaveRig(folder, content, config: WreckageTests.Blocks);
         Assert.Equal(0, loaded.Server.Content.Rules.WreckLifetimeTicks);
         Assert.Equal(7, loaded.Server.Content.Rules.WreckMaxPerSector);
         var index = WreckageTests.Wreck(loaded.Hulls);

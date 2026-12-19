@@ -1,27 +1,14 @@
 {
-  "version": 1,
+  "version": 3,
   "parts": [
-    { "type": "cockpit", "size": "S" },
-    { "type": "fuselage", "size": "S", "steps": 2, "parent": 0, "join": { "on": "tail", "using": "nose" } },
-    { "type": "thruster", "size": "S", "parent": 1, "join": { "on": "portFore", "using": "base" } },
-    { "type": "thruster", "size": "S", "parent": 1, "join": { "on": "starboardFore", "using": "base" } },
-    { "type": "thruster", "size": "S", "parent": 1, "join": { "on": "portAft", "using": "base" } },
-    { "type": "thruster", "size": "S", "parent": 1, "join": { "on": "starboardAft", "using": "base" } },
-    { "type": "serviceBay", "size": "S", "parent": 1, "join": { "on": "tail", "using": "nose" } },
-    { "type": "reactor", "size": "S", "parent": 6, "join": { "on": "S1" } },
-    { "type": "thruster", "size": "S", "parent": 6, "join": { "on": "port", "using": "base" } },
-    { "type": "thruster", "size": "S", "parent": 6, "join": { "on": "starboard", "using": "base" } },
-    { "type": "serviceBay", "size": "S", "parent": 6, "join": { "on": "tail", "using": "nose" } },
-    { "type": "battery", "size": "S", "parent": 10, "join": { "on": "S1" } },
-    { "type": "serviceBay", "size": "S", "parent": 10, "join": { "on": "tail", "using": "nose" } },
-    { "type": "gyro", "size": "S", "parent": 12, "join": { "on": "S1" } },
-    { "type": "serviceBay", "size": "S", "parent": 12, "join": { "on": "tail", "using": "nose" } },
-    { "type": "ftl", "size": "S", "parent": 14, "join": { "on": "S1" } },
-    { "type": "thruster", "size": "S", "parent": 14, "join": { "on": "port", "using": "base" } },
-    { "type": "thruster", "size": "S", "parent": 14, "join": { "on": "starboard", "using": "base" } },
-    { "type": "serviceBay", "size": "S", "parent": 14, "join": { "on": "tail", "using": "nose" } },
-    { "type": "shield", "size": "S", "parent": 18, "join": { "on": "S1" } },
-    { "type": "tank", "size": "S", "steps": 2, "parent": 18, "join": { "on": "tail", "using": "nose" } },
-    { "type": "engine", "size": "S", "parent": 20, "join": { "on": "tail", "using": "nose" } }
+    { "type": "cockpit", "size": "XS", "options": { "skin": "sleek" } },
+    { "type": "driveUnit", "size": "XS", "parent": 0, "join": { "on": "tail", "using": "nose" }, "options": { "skin": "sleek" } },
+    { "type": "ftl", "size": "XS", "parent": 1, "join": { "on": "top", "using": "base" }, "options": { "skin": "sleek" } },
+    { "type": "thruster", "size": "XS", "parent": 1, "join": { "on": "port", "using": "base" }, "options": { "skin": "sleek" } },
+    { "type": "thruster", "size": "XS", "parent": 1, "join": { "on": "starboard", "using": "base" }, "options": { "skin": "sleek" } },
+    { "type": "thruster", "size": "XS", "parent": 1, "join": { "on": "belly", "using": "base" }, "options": { "skin": "sleek" } },
+    { "type": "thruster", "size": "XS", "parent": 0, "join": { "on": "port", "using": "base" }, "options": { "skin": "sleek" } },
+    { "type": "thruster", "size": "XS", "parent": 0, "join": { "on": "starboard", "using": "base" }, "options": { "skin": "sleek" } },
+    { "type": "thruster", "size": "XS", "parent": 0, "join": { "on": "top", "using": "base" }, "options": { "skin": "sleek" } }
   ]
 }

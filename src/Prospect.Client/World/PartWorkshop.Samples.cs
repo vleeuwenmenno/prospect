@@ -1,5 +1,6 @@
 using System.Numerics;
 using Brutal.Numerics;
+using Prospect.Engine.IO;
 using Prospect.Game.World;
 
 namespace Prospect.Client.World;
@@ -121,6 +122,14 @@ internal sealed partial class PartWorkshop
             case "part-edit-load": Dialog = WorkshopDialog.Load; break;
             case "part-edit-hover": ScriptedHoverPart = "engine"; break;
             case "part-edit-options": Select(_bay); break;
+            case "part-edit-skin":
+                // The Starter, every part sleek: the panel opens on its cockpit, with Skin and Whole ship.
+                if (!PartBytes.TryJson(Catalog, File.ReadAllBytes(AppPaths.Content("parts", "starter.json")), out var starter, out var why))
+                    throw new InvalidDataException(why);
+                Load(starter!);
+                _menuPart = 0;
+                Select(0);
+                break;
             case "part-edit-groups":
                 // A mirrored pair of mining lasers on the fuselage's aft pads, put in group 3 by one choice: the
                 // draft's own edits, as a player placing them with mirror on and choosing in the panel makes them.
@@ -136,7 +145,7 @@ internal sealed partial class PartWorkshop
     private void Sample(float tangent, float2 screen)
     {
         float height = screen.Y;
-        if (_sample is "part-edit-options" or "part-edit-groups")
+        if (_sample is "part-edit-options" or "part-edit-groups" or "part-edit-skin")
         {
             // The right click a capture cannot make: the panel is opened where the part is on screen, once the camera
             // has come to rest on the ship, through the call the click makes.

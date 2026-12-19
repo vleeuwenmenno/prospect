@@ -3989,7 +3989,7 @@ public sealed class WreckWorldTests
     public void AuthoritativeTickSeparatesLostConnectorAndStepsTheWreck()
     {
         var content = WreckageTests.Content();
-        using var rig = new SaveRig(SaveRig.NewWorld(content), content);
+        using var rig = new SaveRig(SaveRig.NewWorld(content), content, config: WreckageTests.Blocks);
         rig.Join();
         rig.Hulls.BlockStates.Lose(rig.Hulls.Info(0).BlockState, 2);
         rig.Tick();

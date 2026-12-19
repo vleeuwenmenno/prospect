@@ -34,7 +34,7 @@ public sealed class StarterShipTests(ITestOutputHelper output)
     }
 
     /// <summary>The parts a ship that only flies needs, and nothing that gives it a role.</summary>
-    private static readonly string[] Flying = ["cockpit", "fuselage", "thruster", "serviceBay", "reactor", "battery", "gyro", "ftl", "shield", "tank", "engine"];
+    private static readonly string[] Flying = ["cockpit", "fuselage", "thruster", "serviceBay", "reactor", "battery", "gyro", "ftl", "shield", "tank", "engine", PartDefinition.DriveUnitRole];
 
     [Fact]
     public void ItIsAShipOfSmallPartsThatOnlyFlies()
@@ -45,11 +45,16 @@ public sealed class StarterShipTests(ITestOutputHelper output)
         Assert.True(ship.ShieldAdmitted, "its shell was admitted, as every part design's must be");
         foreach (var part in ship.Parts!.Resolved)
         {
-            Assert.Equal("S", part.Definition.Size);
+            Assert.Equal("XS", part.Definition.Size);
             Assert.Contains(part.Definition.Role, Flying);
+            // It ships in the sleek skin (docs/roadmap/ships-rework.md, "XS and skins as built").
+            Assert.True(PartCovers.Sleek(part), $"{part.Definition.Id} is not sleek");
         }
 
-        Assert.Equal(1500f, ship.Flight.ShieldCapacity);
+        // No shield: the drive's clip-on pod needs no bay, and the starter has none to hold an emitter.
+        Assert.Equal(0f, ship.Flight.ShieldCapacity);
+        Assert.InRange(ship.Parts!.Parts.Length, 8, 12);
+        Assert.InRange(ship.Stats.Size.Z, 4f, 5f);
         Assert.Empty(ship.Lasers);
         Assert.Empty(ship.Bays);
         Assert.Equal(0, ship.Bins.Length);
@@ -72,6 +77,8 @@ public sealed class StarterShipTests(ITestOutputHelper output)
             Assert.True(flight.Push(way) >= 1f, $"{way} {flight.Push(way)}");
         foreach (var way in new[] { BlockFacing.Left, BlockFacing.Right })
             Assert.True(flight.Push(way) >= 0.5f, $"{way} {flight.Push(way)}");
+        // It brakes at half its forward push at least, so a pilot can stop what the engine started.
+        Assert.True(flight.Push(BlockFacing.Back) >= 0.5f * flight.Push(BlockFacing.Front), $"back {flight.Push(BlockFacing.Back)}");
         var degrees = flight.TurnRate * (180f / MathF.PI);
         Assert.True(degrees.X >= 10f && degrees.Y >= 10f && degrees.Z >= 10f, $"turn {degrees}");
 

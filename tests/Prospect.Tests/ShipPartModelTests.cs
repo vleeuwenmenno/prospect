@@ -43,7 +43,7 @@ public sealed class ShipPartModelTests
 
     private static float Half(in ResolvedPart part) => Catalog.Sizes[part.Definition.Size].WidthMm / 2000f;
 
-    private static string Name(in ResolvedPart part) => $"{part.Definition.Id} {part.Definition.Size}{(PartCovers.Closed(part) ? " closed" : "")}";
+    private static string Name(in ResolvedPart part) => $"{part.Definition.Id} {part.Definition.Size}{(PartCovers.Closed(part) ? " closed" : "")}{(PartCovers.Sleek(part) ? " sleek" : "")}";
 
     [Fact]
     public void EveryPartWithAModelIsSharedAndTheShowcaseShipStaysOutOfTheIdentity()
@@ -174,15 +174,24 @@ public sealed class ShipPartModelTests
         Assert.All(ship.Items, item => Assert.NotEmpty(Triangles(item)));
     }
 
+    // How many models of a definition the sheet shows: one, and one more for a cover closed or a second skin.
+    private static int Shown(PartDefinition p) => p.Option(PartOption.Cover) >= 0 || p.Option(PartOption.Skin) >= 0 ? 2 : 1;
+
     [Fact]
     public void EveryRoleHasAModelInEveryClassTheCatalogueOffers()
     {
         var built = Built();
         foreach (var role in ShipPartLook.Roles)
             Assert.Contains(built, b => b.Part.Definition.Role == role);
-        // A part with a cover is on the sheet twice: open, and closed, which is a model of its own.
-        Assert.Equal(Catalog.Parts.ToArray().Sum(p => !ShipPartLook.Roles.Contains(p.Role) ? 0 : p.Option(PartOption.Cover) >= 0 ? 2 : 1), built.Count);
+        // A part with a cover is on the sheet twice: open, and closed, which is a model of its own; a part with a skin
+        // is too, industrial and sleek.
+        Assert.Equal(Catalog.Parts.ToArray().Sum(p => !ShipPartLook.Roles.Contains(p.Role) ? 0 : Shown(p)), built.Count);
         Assert.Equal(2, built.Count(b => PartCovers.Closed(b.Part)));
+        // Every part that offers a skin is on the sheet sleek once, command parts too, and its sleek model is its own.
+        var skinned = Catalog.Parts.ToArray().Count(p => ShipPartLook.Roles.Contains(p.Role) && p.Option(PartOption.Skin) >= 0);
+        Assert.Equal(skinned, built.Count(b => PartCovers.Sleek(b.Part)));
+        foreach (var sleek in built.Where(b => PartCovers.Sleek(b.Part)))
+            Assert.NotEqual(sleek.Indices.Count, built.Single(b => ReferenceEquals(b.Part.Definition, sleek.Part.Definition) && !PartCovers.Sleek(b.Part)).Indices.Count);
         foreach (var (part, vertices, indices) in built)
         {
             Assert.True(indices.Count >= 300, $"{Name(part)} has only {indices.Count / 3} triangles");
@@ -244,15 +253,16 @@ public sealed class ShipPartModelTests
             foreach (var vertex in vertices)
             {
                 var p = P(vertex) * 1000f;
-                Assert.Contains(Enumerable.Range(0, part.Definition.Boxes.Length), i =>
+                Assert.True(Enumerable.Range(0, part.Definition.Boxes.Length).Any(i =>
                 {
                     var box = part.Box(i);
                     return p.X >= box.Min.X && p.X <= box.Max.X && p.Y >= box.Min.Y && p.Y <= box.Max.Y
                         && p.Z >= box.Min.Z && p.Z <= box.Max.Z;
-                });
+                }), $"{Name(part)}: {p} mm lies outside its boxes");
             }
             var sheet = PartShowcase.Sheet(Catalog, Look, part.Definition.Size, roleFilter: part.Definition.Role);
-            Assert.Same(part.Definition, Assert.Single(sheet.Items).Part.Definition);
+            Assert.Equal(Shown(part.Definition), sheet.Items.Length);
+            Assert.All(sheet.Items, item => Assert.Same(part.Definition, item.Part.Definition));
         }
     }
 
@@ -337,7 +347,7 @@ public sealed class ShipPartModelTests
                     faces[node.Size] = ($"{Name(part)} node {node.Id}", points);
             }
         }
-        Assert.True(faces.ContainsKey("S") && faces.ContainsKey("M"));
+        Assert.True(faces.ContainsKey("XS") && faces.ContainsKey("S") && faces.ContainsKey("M"));
     }
 
     [Fact]
@@ -446,7 +456,7 @@ public sealed class ShipPartModelTests
     public void TheSheetLaysEveryPartOutApart()
     {
         var sheet = PartShowcase.Sheet(Catalog, Look);
-        Assert.Equal(Catalog.Parts.ToArray().Sum(p => !ShipPartLook.Roles.Contains(p.Role) ? 0 : p.Option(PartOption.Cover) >= 0 ? 2 : 1), sheet.Items.Length);
+        Assert.Equal(Catalog.Parts.ToArray().Sum(p => !ShipPartLook.Roles.Contains(p.Role) ? 0 : Shown(p)), sheet.Items.Length);
         Assert.All(PartShowcase.Sheet(Catalog, Look, "S").Items, item => Assert.Equal("S", item.Part.Definition.Size));
         Assert.Throws<InvalidDataException>(() => PartShowcase.Sheet(Catalog, Look, "XL"));
         Assert.True(sheet.Radius > 5f);

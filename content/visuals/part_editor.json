@@ -14,6 +14,7 @@
     "pad": 6, "gap": 4, "choicesPerRow": 2, "closeOnChoice": true
   },
   "options": {
+    "skin": {"title": "Skin", "choices": {"industrial": "Industrial", "sleek": "Sleek"}},
     "cover": {"title": "Cover", "choices": {"open": "Open", "closed": "Closed"}},
     "group": {"title": "Action group", "perRow": 5, "choices": {"1": "1", "2": "2", "3": "3", "4": "4", "5": "5", "6": "6", "7": "7", "8": "8", "9": "9", "10": "0", "none": "None"}}
   },
@@ -45,9 +46,10 @@
     "wedgePlate30": {"title":"Wedge plate 30°","description":"Tilts equipment by 30 degrees","color":"D19D54"},
     "wedgePlate45": {"title":"Wedge plate 45°","description":"Tilts equipment by 45 degrees","color":"D19D54"},
     "hardpoint": {"title":"Hardpoint plate","description":"Starts an S branch on the side of a hull","color":"D19D54"},
-    "adapter": {"title":"Adapter","description":"Joins S and M hull sections","color":"9D9A8E"},
+    "adapter": {"title":"Adapter","description":"Joins a hull section to the next class up","color":"9D9A8E"},
     "fuselage": {"title":"Fuselage","description":"Hull section with side pads","color":"9D9A8E"},
     "truss": {"title":"Truss","description":"Lightweight structural frame","color":"7F8B96"},
+    "driveUnit": {"title":"Drive unit","figure":"thrust","unit":"kN/jet","description":"Small tank and main engine in one section","color":"C9A35E"},
     "tailCap": {"title":"Tail cap","description":"Tapered aft hull cap","color":"9D9A8E"},
     "serviceBay": {"title":"Service bay","description":"Holds internal modules","color":"6B8E9B"},
     "engine": {"title":"Engine","figure":"thrust","unit":"kN/jet","description":"Main engine: pushes aft","color":"C97E58"},
@@ -62,7 +64,7 @@
   "groups": [
     {"title":"All parts","icon":"grid","tip":"Every part in the workshop.","roles":[]},
     {"title":"Structure","icon":"cube","tip":"Fuselages, trusses, plates, adapters, tail caps and bays.","roles":["cockpit","fuselage","truss","adapter","seatPlate","wedgePlate","wedgePlate30","wedgePlate45","hardpoint","tailCap","serviceBay"]},
-    {"title":"Propulsion","icon":"nozzle","tip":"Main engines and surface thruster blocks.","roles":["engine","thruster"]},
+    {"title":"Propulsion","icon":"nozzle","tip":"Main engines, drive units and surface thruster blocks.","roles":["engine","driveUnit","thruster"]},
     {"title":"Fuel","icon":"tank","tip":"Propellant tanks.","roles":["tank"]},
     {"title":"Systems","icon":"bolt","tip":"Reactors, batteries, gyros, shields, FTL drives, cargo, mining and drone bays.","roles":["reactor","battery","gyro","shield","ftl","cargoRack","tractorBeam","miningLaser","oreHopper","oreBin","droneBay"]},
     {"title":"Sensors","icon":"radar","tip":"Scanners, asteroid locators and sensor masts.","roles":["gasScanner","asteroidScanner","asteroidLocator","advancedLocator","sensorMast"]}

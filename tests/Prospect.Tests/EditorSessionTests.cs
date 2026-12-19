@@ -750,7 +750,8 @@ public sealed class EditorSessionTests
                 _links[i] = new LoopbackLink();
                 Wires[i] = new Wire(_links[i].Server) { Hold = i >= joined };
             }
-            Server = new ServerHost(new ServerConfig { Clock = _time, AllowDebugFill = debugFill }, Content, [.. Wires]);
+            // The wreck fixture is a ship of blocks in the pod's place: a server that gives it, as WreckageTests' do.
+            Server = new ServerHost(new ServerConfig { Clock = _time, AllowDebugFill = debugFill, FirstShip = wreckFixture ? FirstShipChoice.Pod : FirstShipChoice.Starter }, Content, [.. Wires]);
             Hulls = Field<HullStore>("_hulls");
             for (var i = 0; i < joined; i++) Join(i);
             Assert.True(Until(() => Enumerable.Range(0, joined).All(i => Snap(i).HullCount > 0), settle: true), "the clients should be in space");

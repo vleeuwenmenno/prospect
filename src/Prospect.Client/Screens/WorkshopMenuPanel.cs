@@ -26,6 +26,9 @@ internal sealed class WorkshopMenuPanel(UiContext ui)
 
         /// <summary>The row that selects every part of this kind.</summary>
         SameType,
+
+        /// <summary>The button under a skin that gives every part of the ship that skin.</summary>
+        WholeShip,
     }
 
     private const ImGuiWindowFlags Flags = (ScreenHost.RootFlags & ~ImGuiWindowFlags.NoBringToFrontOnFocus) | ImGuiWindowFlags.NoNav | ImGuiWindowFlags.NoFocusOnAppearing;
@@ -97,7 +100,7 @@ internal sealed class WorkshopMenuPanel(UiContext ui)
         float pad = R(look.Pad), header = R(look.HeaderHeight), caption = R(look.CaptionHeight), choice = R(look.ChoiceHeight), gap = R(look.Gap), row = R(look.RowHeight);
         var height = header + pad;
         foreach (var option in options)
-            height += Section(option.Choices.Length, w.Look.Options[option.Id].Across(look));
+            height += Section(option.Choices.Length, w.Look.Options[option.Id].Across(look)) + (option.Id == PartOption.Skin ? choice + gap : 0f);
         if (variants > 0)
             height += Section(variants, look.ChoicesPerRow);
         if (options.Length == 0 && variants == 0)
@@ -136,6 +139,7 @@ internal sealed class WorkshopMenuPanel(UiContext ui)
         var left = min.X + pad;
         var top = min.Y + header + pad;
         int chosenOption = -1, chosenChoice = -1, chosenVariant = -1;
+        var wholeShip = false;
         for (var o = 0; o < options.Length; o++)
         {
             var option = options[o];
@@ -158,8 +162,20 @@ internal sealed class WorkshopMenuPanel(UiContext ui)
                 Note(Control.Choice, o, c, at, button);
             }
 
-            ImGui.PopID();
             top += Section(option.Choices.Length, words.Across(look)) - caption;
+            // A skin is a look the whole ship usually shares: one press gives every part that has one this part's.
+            if (option.Id == PartOption.Skin)
+            {
+                var at = new float2(left, top - pad);
+                var button = new float2(inner, choice);
+                ImGui.SetCursorScreenPos(at);
+                if (EditorPalette.HandBack(ScreenHost.EditorButton(ui, "##wholeship"u8, "Whole ship"u8, button, true, false, false)))
+                    wholeShip = true;
+                Note(Control.WholeShip, o, 0, at, button);
+                top += choice + gap;
+            }
+
+            ImGui.PopID();
         }
 
         if (variants > 0)
@@ -222,7 +238,9 @@ internal sealed class WorkshopMenuPanel(UiContext ui)
         Kit.Fade = previousFade;
 
         // The draft is changed once the window is closed: a change makes a new tree, which this frame's rows are not of.
-        if (chosenOption >= 0)
+        if (wholeShip)
+            w.ChooseEverywhere(PartOption.Skin);
+        else if (chosenOption >= 0)
             w.ChooseOption(options[chosenOption].Id, options[chosenOption].Choices[chosenChoice]);
         else if (chosenVariant >= 0)
             w.ChooseVariant(w.Catalog.Parts[chosenVariant].Id);

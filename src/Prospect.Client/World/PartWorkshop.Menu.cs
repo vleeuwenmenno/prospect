@@ -78,6 +78,27 @@ internal sealed partial class PartWorkshop
         return Result;
     }
 
+    /// <summary>
+    /// Gives every part of the draft that offers <paramref name="option"/> the choice the part the panel is open on
+    /// has: one undo step (<see cref="PartDraft.SetOptionEverywhere"/>). What the skin row's Whole ship does.
+    /// </summary>
+    internal PartEdit ChooseEverywhere(string option)
+    {
+        if (!Menu.Stands(Draft.Tree))
+            return PartEdit.UnknownPart;
+        var choice = Draft.Tree.Resolved[Menu.Part].Chosen(option);
+        Result = choice is null ? PartEdit.UnknownOption : Draft.SetOptionEverywhere(option, choice);
+        if (!Fits(Result))
+            Tell(Reason(Result));
+        else if (Result == PartEdit.Done && Look.Options.TryGetValue(option, out var words) && words.Said.TryGetValue(choice!, out var said))
+            Tell(said, Theme.Good);
+        if (MenuStays && Fits(Result) && Selected >= 0)
+            Menu.Follow(Selected, Draft.Tree);
+        else
+            Menu.Close();
+        return Result;
+    }
+
     /// <summary>Swaps the part the panel is open on, and its symmetry peers, for another variant of its role.</summary>
     internal PartEdit ChooseVariant(string type)
     {

@@ -91,6 +91,9 @@ internal sealed partial class PartShowcase
                     if (definition.Role == role && definition.Size == size && (roleFilter is null || role == roleFilter))
                     {
                         parts.Add(Resolve(catalog, definition, steps));
+                        // A part made in two skins stands on the sheet in both.
+                        if (definition.Option(PartOption.Skin) >= 0)
+                            parts.Add(Resolve(catalog, definition, steps, default(PartChoices).With(PartOption.Skin, PartOption.Sleek)));
                         // A bay stands on the sheet twice: with its cover closed it is another model of the same part.
                         if (definition.Option(PartOption.Cover) >= 0)
                             parts.Add(Resolve(catalog, definition, steps, default(PartChoices).With(PartOption.Cover, PartOption.Closed)));
@@ -145,11 +148,21 @@ internal sealed partial class PartShowcase
         // A resolved part is only made through a design; a one-part design of a command part is enough, and anything else
         // is resolved as a child of the smallest cockpit, then taken out of the tree.
         PartInstance[] parts = definition.Role is "cockpit" or "droneCore"
-            ? [new(definition.Id, definition.Size, want)]
-            : [new("cockpit", definition.Size == "S" || definition.Role == "adapter" ? "S" : definition.Size), new(definition.Id, definition.Size, want, 0, Join(definition), options)];
+            ? [new(definition.Id, definition.Size, want, Options: options)]
+            : [new("cockpit", Host(definition)), new(definition.Id, definition.Size, want, 0, Join(definition), options)];
         if (!PartRules.TryCreate(catalog, parts, out var tree, out var error))
             throw new InvalidDataException($"part-sheet: {definition.Id} {definition.Size}: {error}");
         return tree!.Resolved[^1];
+    }
+
+    // The cockpit a part hangs on for the sheet: of its own class, or of its nose's for an adapter.
+    private static string Host(PartDefinition definition)
+    {
+        if (definition.Role == "adapter")
+            foreach (var node in definition.Nodes)
+                if (node.Id == "nose")
+                    return node.Size;
+        return definition.Size;
     }
 
     // How a part is hung on a cockpit's tail for the sheet: by its nose, or its base for a part set on surfaces, or on the
