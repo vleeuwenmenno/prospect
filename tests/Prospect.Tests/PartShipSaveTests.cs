@@ -207,6 +207,111 @@ public class PartShipSaveTests(ITestOutputHelper output)
         output.WriteLine($"{compared} ticks after the load agree to the bit; {burned:0.0} kg of fuel left, {second.Hulls.State(0).Position.RelativeTo(target).Length():0} m from the order's target");
     }
 
+    [Theory]
+    [InlineData(JumpPhase.Align)]
+    [InlineData(JumpPhase.Charge)]
+    [InlineData(JumpPhase.Tunnel)]
+    public void APartShipSavedInMidJumpChargesTransitsAndArrivesBitForBitAsTheOneThatWasNeverSaved(JumpPhase phase)
+    {
+        // As the test above, with the ship on a jump when the save is taken: turning onto its course, part way
+        // through its charge, or in the tunnel. Nothing of a jump is kept beside the hull's own state and order, so
+        // the loaded server must work the drive's figures out again and go on from the very charge and place.
+        var folder = SaveRig.NewWorld(Shipped);
+        using var first = Open(folder);
+        first.Join();
+        var slot = Flown(first);
+        var design = first.Field.Designs[first.Hulls.Info(slot).Design];
+        Assert.NotNull(design.Parts);
+        first.Tick(20);
+
+        // Tanks part empty, each by a share of its own, and the ship drifting and turning as the order arrives.
+        var levels = first.Hulls.BlockStates.TankLevels(first.Hulls.Info(slot).BlockState);
+        for (var i = 0; i < levels.Length; i++)
+            levels[i] *= (i + 2.0) / (levels.Length + 3.7);
+        ref var ship = ref first.Hulls.State(slot);
+        ship.Fuel = TankFuel.Total(levels, design.Tanks);
+        ship.Orientation = PartHull.Settle(Quaternion.Normalize(new Quaternion(0.21f, -0.48f, 0.13f, 0.84f)));
+        ship.Velocity = new Vector3(3f, -2f, -8f);
+        ship.AngularVelocity = new Vector3(0.2f, -0.3f, 0.1f);
+        first.Tick(10);
+
+        // Inside the reach a blind jump is safe in, so no roll of arrival damage hangs on the hull's number.
+        var rules = first.Server.Content.Exploration;
+        var from = first.Hulls.State(slot).Position;
+        var target = from + new Double3(25_000, 8_000, -70_000);
+        Assert.InRange((target - from).Length, rules.JumpMinimum, Math.Min(rules.BlindSafeDistance, first.Hulls.Flight(slot).FtlMaxDistance));
+        first.Hulls.Info(slot).Order = new HullOrder { Kind = OrderKind.Jump, Target = target };
+        for (var n = 0; n < 4000 && first.Hulls.State(slot).Jump != phase; n++) first.Tick();
+        Assert.Equal(phase, first.Hulls.State(slot).Jump);
+
+        // Well into the stage: some of the turn made, a third of the charge taken, a second of the tunnel flown.
+        // What a jump takes follows the ship's mass, so it falls a little with every tick's fuel.
+        for (var n = 0; n < 4000; n++)
+        {
+            var now = first.Hulls.State(slot);
+            Assert.Equal(phase, now.Jump);
+            if (phase == JumpPhase.Align && n >= 12) break;
+            if (phase == JumpPhase.Charge && now.JumpTimer > first.Hulls.Flight(slot).FtlEnergy * 0.35f) break;
+            if (phase == JumpPhase.Tunnel && now.JumpTunnelElapsed > 1) break;
+            first.Tick();
+        }
+
+        var flown = new Dictionary<long, Print>();
+        flown[first.WorldTick] = Print.Of(first, slot);
+        var commits = folder.Commits;
+        first.Autosave(wait: false);
+        flown[first.WorldTick] = Print.Of(first, slot);
+        first.WaitIdle();
+        Assert.Equal(commits + 1, folder.Commits);
+        var saved = folder.Bytes!.ToArray();
+        var kept = folder.Decode().Hulls[0];
+        Assert.Equal((phase, OrderKind.Jump, target), (kept.State.Jump, kept.Order.Kind, kept.Order.Target));
+
+        // The first server flies the jump out and half a minute on.
+        var phases = new List<JumpPhase> { phase };
+        var after = 0;
+        for (var n = 0; n < 6000 && after < 1800; n++)
+        {
+            first.Tick();
+            flown[first.WorldTick] = Print.Of(first, slot);
+            var now = first.Hulls.State(slot).Jump;
+            if (phases[^1] != now) phases.Add(now);
+            if (now == JumpPhase.None) after++;
+        }
+
+        JumpPhase[] whole = [JumpPhase.Align, JumpPhase.Charge, JumpPhase.Tunnel, JumpPhase.Arrive, JumpPhase.None];
+        Assert.Equal(whole[Array.IndexOf(whole, phase)..], phases);
+        Assert.True((first.Hulls.State(slot).Position - target).Length < 2000, $"it arrived {(first.Hulls.State(slot).Position - target).Length:0} m from where it was sent");
+
+        using var second = Open(new MemoryWorld { Bytes = saved, Generation = 1 });
+        Assert.Equal(1, second.Hulls.Count);
+        var at = second.WorldTick;
+        Assert.True(flown.ContainsKey(at), $"the save is of tick {at}");
+        Assert.True(flown[at] == Print.Of(second, 0), $"as loaded:\n{flown[at]}\n{Print.Of(second, 0)}");
+        var loaded = second.Hulls.State(0);
+        Assert.Equal((phase, kept.State.JumpTimer, kept.State.JumpTunnelElapsed, kept.State.JumpTunnelSeconds),
+            (loaded.Jump, loaded.JumpTimer, loaded.JumpTunnelElapsed, loaded.JumpTunnelSeconds));
+        var energy = second.Hulls.Flight(0).FtlEnergy;
+        Assert.Equal((FtlKind.Hyperspace, flown[at].Flight.FtlEnergy, flown[at].Flight.FtlPower), (second.Hulls.Flight(0).Ftl, energy, second.Hulls.Flight(0).FtlPower));
+        if (phase == JumpPhase.Charge) Assert.InRange(loaded.JumpTimer, energy * 0.35f, energy * 0.5f);
+        if (phase == JumpPhase.Tunnel) Assert.InRange(loaded.JumpTunnelElapsed, 1, 1.5);
+
+        second.Join();
+        var compared = 0;
+        var seen = new List<JumpPhase> { phase };
+        while (flown.ContainsKey(second.WorldTick + 1))
+        {
+            second.Tick();
+            Assert.True(flown[second.WorldTick] == Print.Of(second, 0), $"tick {second.WorldTick}, {second.WorldTick - at} after the load, {second.Hulls.State(0).Jump}:\n{flown[second.WorldTick]}\n{Print.Of(second, 0)}");
+            if (seen[^1] != second.Hulls.State(0).Jump) seen.Add(second.Hulls.State(0).Jump);
+            compared++;
+        }
+
+        Assert.Equal(phases, seen);
+        Assert.True(compared >= 1800, $"{compared} ticks were compared");
+        output.WriteLine($"saved in {phase}: {compared} ticks after the load agree to the bit, through {string.Join(", ", seen)}; arrived {(second.Hulls.State(0).Position - target).Length:0} m from the target");
+    }
+
     [Fact]
     public void AWorldKeepsThePartShipInItsCatalogueOnceAndItsHullsWhateverTheServerHandsOut()
     {

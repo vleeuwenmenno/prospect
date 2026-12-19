@@ -109,6 +109,17 @@ internal sealed partial class SensorCoverage
     /// </summary>
     public double RadiusOf(int index) => index < _radii.Length && _radii[index] > 0 ? _radii[index] : Radius;
 
+    /// <summary>
+    /// Gives sensor <paramref name="index"/> a plain reach of its own, in metres; zero gives it back the content's
+    /// radius. <see cref="Collect"/> does this for a ship of parts; this is for a caller that sets
+    /// <see cref="Positions"/> by hand.
+    /// </summary>
+    public void SetReach(int index, double metres)
+    {
+        if (_radii.Length < Positions.Length) Array.Resize(ref _radii, Positions.Length);
+        _radii[index] = metres;
+    }
+
     /// <summary>The longest plain reach among the sensors collected, in metres; <see cref="Radius"/> with none.</summary>
     public double WidestRadius
     {
