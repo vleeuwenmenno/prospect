@@ -518,7 +518,7 @@ internal sealed partial class ScreenHost
             if (view.Tilted)
             {
                 var sphere = view.ToScreen((float)(p.X / size), (float)(p.Y / size), (float)(p.Z / size));
-                draw.AddCircle(sphere, Math.Max((float)(_coverage.Radius / size) * view.Cell, minimum), Kit.Color(Theme.Good, look.LiveRingAlpha * 0.35f), 48, Kit.Px(1f));
+                draw.AddCircle(sphere, Math.Max((float)(_coverage.RadiusOf(i) / size) * view.Cell, minimum), Kit.Color(Theme.Good, look.LiveRingAlpha * 0.35f), 48, Kit.Px(1f));
             }
 
             if (!_coverage.Ring(i, out var x, out var z, out _, out var samples))

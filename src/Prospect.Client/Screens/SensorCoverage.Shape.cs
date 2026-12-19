@@ -35,6 +35,7 @@ internal sealed partial class SensorCoverage
 
     private Galaxy? _galaxy;
     private ExplorationRules? _rules;
+    private PartCatalog? _parts;
     private SensorGasCache? _gas;
 
     private double[] _samples = [];
@@ -42,6 +43,7 @@ internal sealed partial class SensorCoverage
     private Double3[] _entryAt = [];
     private double[] _entryPlane = [];
     private byte[] _entryState = [];
+    private double[] _entryRadius = [];
     private uint[] _entryVersion = [];
     private uint _versions;
 
@@ -66,15 +68,17 @@ internal sealed partial class SensorCoverage
 
     /// <summary>
     /// Points sampling at a galaxy and the content's rules. A change of either forgets every shape. The gas cache is
-    /// built once, and only when the content lets gas matter at all, as the server does.
+    /// built once, and only when the content lets gas matter at all, as the server does; it reaches as far as the
+    /// longest sensor of <paramref name="parts"/> where a ship of parts may sense further than the rules' radius.
     /// </summary>
-    public void Configure(Galaxy? galaxy, ExplorationRules rules)
+    public void Configure(Galaxy? galaxy, ExplorationRules rules, PartCatalog? parts = null)
     {
-        if (ReferenceEquals(galaxy, _galaxy) && ReferenceEquals(rules, _rules))
+        if (ReferenceEquals(galaxy, _galaxy) && ReferenceEquals(rules, _rules) && ReferenceEquals(parts, _parts))
             return;
         _galaxy = galaxy;
         _rules = rules;
-        _gas = galaxy?.GasClouds is not null && rules.GasOpticalPenalty != 0 ? new SensorGasCache(galaxy, rules.SensorRadius) : null;
+        _parts = parts;
+        _gas = galaxy?.GasClouds is not null && rules.GasOpticalPenalty != 0 ? new SensorGasCache(galaxy, SensorGasCache.RangeFor(galaxy, rules, parts)) : null;
         Array.Clear(_entryState);
         _builtCount = -1;
         Radius = rules.SensorRadius;
@@ -155,6 +159,7 @@ internal sealed partial class SensorCoverage
         _entryAt = new Double3[capacity];
         _entryPlane = new double[capacity];
         _entryState = new byte[capacity];
+        _entryRadius = new double[capacity];
         _entryVersion = new uint[capacity];
     }
 
@@ -170,15 +175,15 @@ internal sealed partial class SensorCoverage
             return;
         // Collect has already sized these to the snapshot; this only serves a caller that sets Positions by hand.
         ReserveEntries(Positions.Length);
-        var radius = _rules.SensorRadius;
         var budget = RefreshBudget;
         var shown = activeOnly ? ActiveCount : Count;
         for (var s = 0; s < shown; s++)
         {
             var i = activeOnly ? _active[s] : s;
+            var radius = RadiusOf(i);
             var drift = Positions[i] - _entryAt[i];
             var moved = Math.Max(Math.Max(Math.Abs(drift.X), Math.Abs(drift.Y)), Math.Max(Math.Abs(drift.Z), Math.Abs(planeY - _entryPlane[i])));
-            if (_entryState[i] == 0 || _entryId[i] != Ids[i] || moved > radius)
+            if (_entryState[i] == 0 || _entryId[i] != Ids[i] || _entryRadius[i] != radius || moved > radius)
                 Compute(i, planeY);
             else if (moved > radius * MoveTolerance && budget > 0)
             {
@@ -198,7 +203,7 @@ internal sealed partial class SensorCoverage
         var rules = _rules!;
         var at = Positions[index];
         var dy = planeY - at.Y;
-        var radius = rules.SensorRadius;
+        var radius = RadiusOf(index);
         var samples = _samples.AsSpan(index * ReachSamples, ReachSamples);
         var clouds = _gas is { } gas && _galaxy is not null ? gas.At(at) : default;
         var widest = 0.0;
@@ -212,7 +217,7 @@ internal sealed partial class SensorCoverage
                 for (var step = 0; step < 4; step++)
                 {
                     var direction = dy == 0 ? unit : new Double3(unit.X * d, dy, unit.Z * d);
-                    var reach = GasSensors.Reach(_galaxy!, clouds, rules, at, direction);
+                    var reach = GasSensors.Reach(_galaxy!, clouds, rules, radius, at, direction);
                     var next = Math.Sqrt(Math.Max(reach * reach - dy * dy, 0));
                     var change = Math.Abs(next - d);
                     d = next;
@@ -228,6 +233,7 @@ internal sealed partial class SensorCoverage
         _entryId[index] = Ids[index];
         _entryAt[index] = at;
         _entryPlane[index] = planeY;
+        _entryRadius[index] = radius;
         _entryState[index] = widest > 0 ? (byte)2 : (byte)1;
         _entryVersion[index] = ++_versions;
     }
@@ -255,7 +261,7 @@ internal sealed partial class SensorCoverage
         var dy = _entryAt[index].Y - _entryPlane[index];
         x = _entryAt[index].X;
         z = _entryAt[index].Z;
-        nominal = Math.Sqrt(Math.Max(Radius * Radius - dy * dy, 0));
+        nominal = Math.Sqrt(Math.Max(_entryRadius[index] * _entryRadius[index] - dy * dy, 0));
         samples = _samples.AsSpan(index * ReachSamples, ReachSamples);
         return true;
     }

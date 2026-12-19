@@ -766,6 +766,7 @@ The client draws coverage from owned hulls in `SessionSnapshot.Hulls` only: owne
 Every owned hull contributes coverage in double-precision world coordinates, across XYZ walls.
 Gas reduces equipped sensor reach by direction; the proximity sphere is unaffected.
 Working sensors cover 5,000 m; even a sensorless hull covers the content-owned 250 m proximity radius.
+A ship of parts covers the longest `sensor` figure among its live parts (5 km on a cockpit), never under 250 m.
 Actual hull contacts remain visible for three ticks, keyed by full hull identity.
 Ownership always discloses the owner's own ships, including remote ones without sensors.
 Detection uses object centers. Visibility grants no remote-control permission and never charts a sector.
@@ -1325,6 +1326,20 @@ Other part ships' tanks (`SnapshotTanks`), after the last hull record of a snaps
   the last 64 answers are kept. Each costs tens of milliseconds on a worker; uploads are rate limited as before.
 - Edits and repairs keep charge up to the new capacity, the delay and a pending restart while an emitter remains.
   Wrecks have no working emitters.
+
+### Part ships that sense and jump (P6, protocol 84 unchanged)
+
+Rules and figures: [ships rework](roadmap/ships-rework.md), "P6 as built".
+
+- **No message changed.** A hull record already carries the jump's stage, progress and order, and a scan its state.
+- **Content identity changes.** `parts/industrial.json` gained `sensor`, `charts`, `drive`, `ftlPower` and
+  `ftlRange`. A client with the older catalogue fails the content check.
+- **Evaluator 29.** Part figures now give a hull a drive and a sensor radius. Block designs evaluate as before.
+- **Visibility.** A hull's sensor radius is its own: the content's for a ship of blocks, the parts' for one of parts.
+  Everything a connection is sent is filtered by it, gas included.
+- **Disclosure.** Nothing new. A part ship's reach can be read from the catalogue every player has.
+- **Admission.** A design with two kinds of jump drive is refused, uploaded, saved or downloaded.
+- **Scripted runs.** `--fly-parts` gives the Skiff in a private local game, as `--open part-fly` does.
 
 ### Part ships built by players (protocol 83)
 

@@ -1136,6 +1136,27 @@ public sealed class HullDesign
     /// full tanks. A part ship's figures are never read off its stand-in blocks' sums: ask
     /// <see cref="BlockStateStore.Figures"/>, which knows which kind of ship a hull is.
     /// </summary>
+    /// <summary>
+    /// How far a ship of parts senses with the parts it still has, in metres: the longest <c>sensor</c> figure among
+    /// them, from the part catalogue. Zero for a ship of blocks, whose sensor blocks sense the content's one radius,
+    /// and for a ship of parts with no sensing part left. An empty <paramref name="alive"/> is the whole ship.
+    /// The server decides what is seen by this; a client draws its coverage by it. Takes no memory.
+    /// </summary>
+    public double PartSensorReach(ReadOnlySpan<ulong> alive) => Parts is null ? 0 : PartHull.SensorReach(this, alive);
+
+    /// <summary>
+    /// How far a hull of this design senses with the blocks or parts it still has, in metres: the one rule the server
+    /// (what an owner is sent, what is covered) and the client (rings, fog, the map, the Ship window) both read, so
+    /// they never differ. A ship of blocks senses the content's one radius while it has a sensor block
+    /// (<paramref name="hasSensorBlock"/>), a ship of parts as far as its longest live sensing part says; and no
+    /// hull senses less than the proximity radius, whatever a catalogue's figure is. Takes no memory.
+    /// </summary>
+    public double SensorRadius(ReadOnlySpan<ulong> alive, bool hasSensorBlock, ExplorationRules rules)
+    {
+        if (Parts is null) return hasSensorBlock ? rules.SensorRadius : rules.ProximityRadius;
+        return Math.Max(PartSensorReach(alive), rules.ProximityRadius);
+    }
+
     internal void PartFigures(ReadOnlySpan<ulong> alive, ReadOnlySpan<double> kilograms, out FlightParams flight, out HullStats stats) =>
         PartHull.Figures(this, _rules, alive, kilograms, out flight, out stats);
 

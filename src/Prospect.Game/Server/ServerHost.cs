@@ -66,6 +66,13 @@ public sealed class ServerConfig
     public int ScriptedEscorts { get; init; }
 
     /// <summary>
+    /// Scripted captures only: the escorts of <see cref="ScriptedEscorts"/> are copies of the ship a new owner is
+    /// given instead of the pod, so a run that hands out ships of parts (<see cref="PartShips"/>) can show other owned
+    /// ones jump on a fleet order. It says nothing without escorts.
+    /// </summary>
+    public bool ScriptedEscortsAsFirstShip { get; init; }
+
+    /// <summary>
     /// Scripted captures only (<c>--hurt-fleet</c>): seconds into the run at which the player's other hulls are hurt, one
     /// with a half shield and hull, one with a broken shield and a low hull, so the target panel can be checked.
     /// The same rules as <see cref="ScriptedShieldBreakSeconds"/> apply, and no wire command can enable it.
@@ -598,6 +605,7 @@ public sealed partial class ServerHost : ITickHandler, ITransportHandler, IDispo
                 if (config.ScriptedEscorts is < 0 or > 4 || config.Visibility != ServerVisibility.Private || world is not null || transports.Any(t => !t.IsInProcess))
                     throw new InvalidDataException("Scripted escorts need an unsaved private in-process server and a count of 0 to 4.");
                 _scriptedEscorts = config.ScriptedEscorts;
+                _escortsAsFirstShip = config.ScriptedEscortsAsFirstShip;
             }
             if (config.ScriptedRockScrapeRadius is { } scrapeRadius)
             {
@@ -755,7 +763,8 @@ public sealed partial class ServerHost : ITickHandler, ITransportHandler, IDispo
             Galaxy = _content.Galaxy.WithSeed(_galaxySeed);
             _sensorGas = Galaxy.GasClouds is null
                 ? null : new SensorGasCache(Galaxy, _content.Exploration.GasOpticalPenalty == 0
-                    ? Math.Min(_content.Exploration.SensorRadius, Galaxy.SectorSize) : _content.Exploration.SensorRadius);
+                    ? Math.Min(_content.Exploration.SensorRadius, Galaxy.SectorSize)
+                    : SensorGasCache.RangeFor(Galaxy, _content.Exploration, _content.Parts));
 
             // A saved world's asteroids are bounded before they are pushed, never when they are saved.
             _rocks = new RockField(Galaxy, _saveLimits.MaxRocks, _saveLimits.MaxMovedSectors);
@@ -2098,7 +2107,8 @@ public sealed partial class ServerHost : ITickHandler, ITransportHandler, IDispo
     /// pod in front and the rest of the starting fleet fanned out behind it, so nothing starts inside anything
     /// else that started there. A lane is not checked for hulls that have flown into it since. The shipped content
     /// has no starting fleet; a scripted capture's escorts (<see cref="ServerConfig.ScriptedEscorts"/>), copies of
-    /// the pod, take the places after it.
+    /// the pod (or of the ship a new owner is given, <see cref="ServerConfig.ScriptedEscortsAsFirstShip"/>), take
+    /// the places after it.
     /// </summary>
     private void SpawnFleet(Connection connection, int lane)
     {
@@ -2111,7 +2121,7 @@ public sealed partial class ServerHost : ITickHandler, ITransportHandler, IDispo
         {
             var side = (i / 2 + 1) * 45.0 * (i % 2 == 0 ? 1 : -1);
             var position = origin + new Double3(side, 0, 40.0 + 20.0 * (i / 2));
-            var design = i < _content.StartingFleet.Length ? _content.StartingFleet[i] : _content.PodDesign;
+            var design = i < _content.StartingFleet.Length ? _content.StartingFleet[i] : _escortsAsFirstShip ? FirstShip : _content.PodDesign;
             CreateHull(connection.PlayerId, (byte)design, position, fullTanks: true);
         }
     }

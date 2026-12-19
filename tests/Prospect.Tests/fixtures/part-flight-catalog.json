@@ -36,7 +36,8 @@
         {"min": {"x": -1000, "y": -1000, "z": -1700}, "max": {"x": 1000, "y": 1000, "z": 0}, "massShare": 6500},
         {"min": {"x": -800, "y": -1000, "z": -3200}, "max": {"x": 800, "y": 450, "z": -1700}, "massShare": 3500}
       ],
-      "figures": {"mass": {"fixed": 3.2}},
+      "figures": {"mass": {"fixed": 3.2}, "sensor": {"fixed": 5}},
+      "charts": true,
       "materials": {"iron": 7000, "nickel": 2000, "titanium": 1000}
     },
     {
@@ -234,7 +235,8 @@
         {"min": {"x": -2000, "y": -2000, "z": -3400}, "max": {"x": 2000, "y": 2000, "z": 0}, "massShare": 6500},
         {"min": {"x": -1600, "y": -2000, "z": -6400}, "max": {"x": 1600, "y": 900, "z": -3400}, "massShare": 3500}
       ],
-      "figures": {"mass": {"fixed": 12.8}},
+      "figures": {"mass": {"fixed": 12.8}, "sensor": {"fixed": 5}},
+      "charts": true,
       "materials": {"iron": 7000, "nickel": 2000, "titanium": 1000}
     },
     {
@@ -483,7 +485,8 @@
       "module": {"external": true},
       "nodes": [{"id": "base", "kind": "stack", "size": "S", "at": {}, "angles": {"y": 180}, "onSurface": true}],
       "boxes": [{"min": {"x": -600, "y": -680, "z": 0}, "max": {"x": 600, "y": 680, "z": 1210}, "massShare": 10000}],
-      "figures": {"mass": {"fixed": 1.6}},
+      "drive": "hyperspace",
+      "figures": {"mass": {"fixed": 1.6}, "ftlPower": {"fixed": 8}, "ftlRange": {"fixed": 10}},
       "materials": {"iron": 4000, "nickel": 2000, "titanium": 1000, "copper": 3000}
     },
     {
@@ -538,7 +541,8 @@
       "module": {"external": true},
       "nodes": [{"id": "base", "kind": "stack", "size": "M", "at": {}, "angles": {"y": 180}, "onSurface": true}],
       "boxes": [{"min": {"x": -1200, "y": -1360, "z": 0}, "max": {"x": 1200, "y": 1360, "z": 2420}, "massShare": 10000}],
-      "figures": {"mass": {"fixed": 6.4}},
+      "drive": "hyperspace",
+      "figures": {"mass": {"fixed": 6.4}, "ftlPower": {"fixed": 32}, "ftlRange": {"fixed": 10}},
       "materials": {"iron": 4000, "nickel": 2000, "titanium": 1000, "copper": 3000}
     }
   ]

@@ -116,6 +116,52 @@ public sealed class PartShipDrawTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void APartIsDrawnWithItsShipsJumpMaterialAndDrawnOutAlongTheShipsLengthNotItsOwn()
+    {
+        // A part off the ship's axis, turned a quarter over, on a ship that is itself turned: the cases a stretch
+        // about the part's own axis would get wrong.
+        var at = new Vector3(40f, -12f, 300f);
+        var turn = Quaternion.Normalize(new Quaternion(0.21f, -0.48f, 0.13f, 0.84f));
+        var place = new Vector3(1.5f, -0.75f, 6f);
+        var rotation = Quaternion.CreateFromAxisAngle(Vector3.UnitX, MathF.PI / 2);
+        var tint = new Vector3(0.5f);
+        static Vector3 Drawn(MeshInstance instance, Vector3 point) => new(
+            Vector3.Dot(new Vector3(instance.Row0.X, instance.Row0.Y, instance.Row0.Z), point) + instance.Row0.W,
+            Vector3.Dot(new Vector3(instance.Row1.X, instance.Row1.Y, instance.Row1.Z), point) + instance.Row1.W,
+            Vector3.Dot(new Vector3(instance.Row2.X, instance.Row2.Y, instance.Row2.Z), point) + instance.Row2.W);
+
+        // Unstretched it is the pose every part ship was drawn by before a jump stretched one, to the bit, and the
+        // material is whatever the hull says: its own jump's inside, or the opening that cuts it.
+        var own = WorldView.Material(true, -1);
+        var plain = ShipPartRenderer.Instance(at, turn, place, rotation, tint, own, 1f);
+        var before = WorldView.MeshTransform(at + Vector3.Transform(place, turn), turn * rotation, Vector3.One, tint, own, 1);
+        Assert.Equal((before.Row0, before.Row1, before.Row2, before.Tint), (plain.Row0, plain.Row1, plain.Row2, plain.Tint));
+        Assert.Equal(own, plain.Tint.W);
+        Assert.Equal(WorldView.Material(false, 3), ShipPartRenderer.Instance(at, turn, place, rotation, tint, WorldView.Material(false, 3), 2f).Tint.W);
+
+        // Stretched, a point of the part's model goes where the same point of one mesh of the whole ship would:
+        // its place in the ship first, that drawn out along the ship's length, then the ship's turn.
+        foreach (var stretch in new[] { 0.25f, 3f, 40f })
+        {
+            var instance = ShipPartRenderer.Instance(at, turn, place, rotation, tint, own, stretch);
+            var whole = WorldView.MeshTransform(at, turn, Vector3.One, tint, own, stretch);
+            foreach (var point in new[] { Vector3.Zero, new Vector3(0.4f, 0.1f, -0.9f), new Vector3(-1.2f, 2f, 0.3f) })
+            {
+                var inShip = place + Vector3.Transform(point, rotation);
+                var expected = Drawn(whole, inShip);
+                var drawn = Drawn(instance, point);
+                Assert.True((expected - drawn).Length() < 1e-3f * stretch, $"stretch {stretch}: {drawn} for {expected}");
+            }
+
+            // Along the ship's length, which for this part is not its own: the part's own long axis is not stretched.
+            var along = Drawn(instance, Vector3.UnitY) - Drawn(instance, Vector3.Zero);
+            var across = Drawn(instance, Vector3.UnitX) - Drawn(instance, Vector3.Zero);
+            Assert.Equal(stretch, along.Length(), 3 * stretch * 1e-4f + 1e-4f);
+            Assert.Equal(1f, across.Length(), 1e-4f);
+        }
+    }
+
+    [Fact]
     public void ADesignThatIsNoPartShipIsRefused() =>
         Assert.Throws<ArgumentException>(() => MeshBuilder.PartHull(Content.Designs[Content.PodDesign], Look, Parts));
 }

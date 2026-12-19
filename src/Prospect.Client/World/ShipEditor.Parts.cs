@@ -54,17 +54,26 @@ internal sealed partial class ShipEditor
     {
         if (Content is not { } content)
             return "No edit is open";
-        return PartAdmission.Check(tree, out _) switch
-        {
-            PartRefusal.TooManyParts => "Too many parts for one ship",
-            PartRefusal.TooManyTanks => "Too many tanks for one ship",
-            PartRefusal.TooManyNozzles => "Too many engines and thrusters for one ship",
-            PartRefusal.Overlap => "Parts overlap",
-            _ => Source is { } source && PartDesigns.Length(source.Name, tree.Parts.Length) > content.Editor.PartDesignBytes
+        return RefusalText(PartAdmission.Check(tree, out _))
+            ?? (Source is { } source && PartDesigns.Length(source.Name, tree.Parts.Length) > content.Editor.PartDesignBytes
                 ? "The design is too large to send"
-                : null,
-        };
+                : null);
     }
+
+    /// <summary>
+    /// The player's words for an admission refusal, or null for <see cref="PartRefusal.None"/>. Every refusal has
+    /// a sentence: a missing one would let the workshop upload a tree the server then ends with a bare "invalid".
+    /// </summary>
+    public static string? RefusalText(PartRefusal refusal) => refusal switch
+    {
+        PartRefusal.None => null,
+        PartRefusal.TooManyParts => "Too many parts for one ship",
+        PartRefusal.TooManyTanks => "Too many tanks for one ship",
+        PartRefusal.TooManyNozzles => "Too many engines and thrusters for one ship",
+        PartRefusal.Overlap => "Parts overlap",
+        PartRefusal.MixedDrives => "A ship takes one kind of FTL drive; this one has two",
+        _ => "The ship cannot be built",
+    };
 
     /// <summary>
     /// Commits a tree for the open edit of a ship of parts, under the name, class and colour the ship has. The

@@ -199,7 +199,6 @@ internal sealed partial class ScreenHost
     {
         var look = MapLook;
         var plane = world.CommandFocus.Y;
-        var radius = _coverage.Radius;
         _coverage.LinkDistance = look.RadarLinkMeters;
         _coverage.SelectActive(world.Selection);
         _coverage.LinkActive();
@@ -215,6 +214,7 @@ internal sealed partial class ScreenHost
 
             if (!_coverage.Ring(i, out var x, out var z, out var nominal, out var samples))
                 continue;
+            var radius = _coverage.RadiusOf(i);
 
             // A ship on its own keeps the sphere's silhouette as its volume; linked ships show the outline only. Where
             // gas cut the reach the amber plain-range line already shows how far it would reach, so a second, differently

@@ -23,10 +23,40 @@ public sealed partial class ServerHost
         for (var i = 0; i < _hulls.Slots; i++)
         {
             if (!_hulls.IsAliveAt(i) || !_sensorConnections.TryGetValue(_hulls.Info(i).Owner, out var connection)) continue;
-            _sensorRadius[i] = Equipped(i, false) ? _content.Exploration.SensorRadius : _content.Exploration.ProximityRadius;
+            _sensorRadius[i] = SensorRadius(i);
             _sensorNext[i] = connection.SensorHead;
             connection.SensorHead = i;
         }
+    }
+
+    /// <summary>
+    /// How far the hull in a slot senses, in metres. A ship of blocks with a sensor block left senses the content's
+    /// one radius; a ship of parts as far as the longest <c>sensor</c> figure among the parts it still has. A hull
+    /// with neither senses only what is within the proximity radius.
+    /// </summary>
+    private double SensorRadius(int slot)
+    {
+        var design = _content.Designs[_hulls.Info(slot).Design];
+        return design.SensorRadius(_hulls.Blocks(slot), design.Parts is null && Equipped(slot, false), _content.Exploration);
+    }
+
+    /// <summary>
+    /// Where each connected pilot's hull is and how far it senses, for the cleanups that a player nearby pauses
+    /// (loose containers, ore chunks, wrecks). A ship of parts pauses them as far as its own sensor reaches; a ship of
+    /// blocks by the content's one radius, as before. One pass over the connections: nothing is asked of the bodies.
+    /// Returns how many entries were written.
+    /// </summary>
+    private int GatherPilots(Span<Double3> positions, Span<double> radii)
+    {
+        var count = 0;
+        foreach (var connection in _connections)
+        {
+            if (connection.State != ConnectionState.Active || !_hulls.IsAlive(connection.Hull) || count >= positions.Length) continue;
+            var slot = connection.Hull.Index;
+            positions[count] = _hulls.State(slot).Position;
+            radii[count++] = _content.Designs[_hulls.Info(slot).Design].Parts is null ? _content.Exploration.SensorRadius : SensorRadius(slot);
+        }
+        return count;
     }
 
     /// <summary>
@@ -59,7 +89,7 @@ public sealed partial class ServerHost
             var distanceSquared = d.X * d.X + d.Y * d.Y + d.Z * d.Z;
             if (!(distanceSquared <= _sensorRadius[i] * _sensorRadius[i])) continue;
             if (_sensorGas is null || distanceSquared <= _content.Exploration.ProximityRadius * _content.Exploration.ProximityRadius) return true;
-            if (GasSensors.Covers(Galaxy, _sensorGas.At(_hulls.State(i).Position), _content.Exploration,
+            if (GasSensors.Covers(Galaxy, _sensorGas.At(_hulls.State(i).Position), _content.Exploration, _sensorRadius[i],
                 _hulls.State(i).Position, position, _sensorRadius[i] > _content.Exploration.ProximityRadius, _tick)) return true;
         }
         return false;

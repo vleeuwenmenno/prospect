@@ -69,8 +69,10 @@ internal sealed partial class WorldView
     }
 
     // One part ship: the parts its alive bits name, at the hull's drawn pose. A part's model that is not built yet
-    // is left out until it is, as in the workshop.
-    private void DrawPartHull(in HullView hull, Double3 origin, Quaternion orientation, Double3 camera)
+    // is left out until it is, as in the workshop. The material and the stretch are the hull's own, as a ship of
+    // blocks' mesh takes them: without them a ship of parts was a dark shell in its own jump's tunnel, and neither
+    // cut by a jump's opening nor drawn out into one.
+    private void DrawPartHull(in HullView hull, Double3 origin, Quaternion orientation, Double3 camera, float material, float stretch)
     {
         if (_scene.ShipParts is not { } renderer || hull.Design >= _partHulls.Length || _partHulls[hull.Design] is not { } parts)
             return;
@@ -82,7 +84,7 @@ internal sealed partial class WorldView
                 _partsLeft[left++] = parts[i];
         }
 
-        PartHullsBuilt &= renderer.Draw(_partsLeft.AsSpan(0, left), origin, orientation, camera);
+        PartHullsBuilt &= renderer.Draw(_partsLeft.AsSpan(0, left), origin, orientation, camera, material: material, stretch: stretch);
         DrawnPartHulls++;
         DrawnParts += left;
     }

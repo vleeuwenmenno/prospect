@@ -1506,7 +1506,7 @@ internal sealed partial class WorldView
             // A part ship is drawn from the parts it still has, each as its own model.
             if (design.Parts is not null)
             {
-                DrawPartHull(hull, DrawnPosition(visual), orientation, camera);
+                DrawPartHull(hull, DrawnPosition(visual), orientation, camera, material, stretch);
                 continue;
             }
 

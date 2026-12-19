@@ -63,6 +63,10 @@ internal static class PartHull
                 Hull = (float)(mass * catalog.HullPerTonne),
                 Tank = fuel,
                 FuelCapacity = capacity,
+                // What a block ship's sensor and charting blocks say of it, a part ship's sensing parts say: whoever
+                // asks whether a hull has a live sensor or can chart asks its blocks, and so these.
+                Sensor = part.Figure(PartDefinition.SensorFigure) > 0,
+                Charting = part.Definition.Charts,
             };
             blocks[i] = new DesignBox(new GridPoint(i % Row, i / Row % Row, i / (Row * Row)), new GridSize(1, 1, 1), type);
         }
@@ -139,6 +143,17 @@ internal static class PartHull
             shield += module.Shield;
             recharge += module.Recharge;
             draw += module.ShieldPower;
+        }
+
+        // The drive, by the rule a ship of blocks has: the first drive the hull still has says the kind and the
+        // reach, and every live drive adds to how fast the charge is taken in. Admission holds a tree to one kind.
+        var jump = FtlKind.None;
+        double jumpPower = 0, jumpSectors = 0;
+        foreach (ref readonly var drive in drives.Ftl.AsSpan())
+        {
+            if (!BlockSet.Has(alive, drive.Owner)) continue;
+            if (jump == FtlKind.None) (jump, jumpSectors) = (drive.Kind, drive.Sectors);
+            jumpPower += drive.Power;
         }
 
         // The same sums the allocator starts a tick from, with every fuel counted as held: a rating does not fall
@@ -241,6 +256,11 @@ internal static class PartHull
             CollisionDamagePerTonneSpeedSquared = rules.CollisionDamagePerTonneSpeedSquared,
             CollisionBounce = rules.CollisionBounce,
             CollisionShieldCost = rules.CollisionShieldCost,
+            Ftl = jump,
+            // A drive that takes power faster charges sooner; what a jump costs in all is the same.
+            FtlPower = (float)jumpPower * rules.FtlChargeMultiplier,
+            FtlEnergy = rules.FtlEnergyPerTonne * tonnes,
+            FtlMaxDistance = (float)jumpSectors * rules.SectorSize,
             FtlAlignCosine = MathF.Cos(rules.FtlAlignDegrees * MathF.PI / 180f),
             FtlCalculateSeconds = rules.FtlCalculateSeconds,
             FtlTunnelSeconds = rules.FtlTunnelSeconds,
@@ -266,7 +286,26 @@ internal static class PartHull
             PowerRequired = flight.PowerRequired,
             PowerGenerated = (float)generated,
             EnergyStorage = (float)storage,
+            Ftl = jump,
+            FtlEnergy = flight.FtlEnergy,
+            FtlPower = flight.FtlPower,
+            FtlMaxDistance = flight.FtlMaxDistance,
         };
+    }
+
+    /// <summary>
+    /// How far a part hull senses, in metres: the longest reach among the sensing parts it still has, and nothing
+    /// when it has none. The figure is the catalogue's (<see cref="PartDefinition.SensorFigure"/>). Whoever asks
+    /// gives a hull without one the content's proximity radius, as a ship of blocks with no sensor block has.
+    /// Takes no memory.
+    /// </summary>
+    internal static double SensorReach(HullDesign design, ReadOnlySpan<ulong> alive)
+    {
+        var reach = 0.0;
+        foreach (ref readonly var sensor in design.Drives!.Sensors.AsSpan())
+            if (alive.IsEmpty || BlockSet.Has(alive, sensor.Owner))
+                reach = Math.Max(reach, sensor.Reach);
+        return reach;
     }
 
     // What one nozzle adds along one axis: its thrust and burn in the direction its push has a share in.

@@ -728,14 +728,11 @@ public sealed class PartShipSessionTests(ITestOutputHelper output)
         var points = rig.State.Hull;
         rig.Clients[0].Input.Submit(new PlayerControls { Forward = 1 });
 
-        // Each is a key or a button a player in a part ship still has. The ship has no drive, sensor block, scanner,
-        // rack, laser, bay or edit to answer with, so the server must refuse each and fly on as if nothing was asked.
+        // Each is a key or a button a player in a part ship still has. The ship has no scanner, rack, laser, bay or
+        // edit to answer with, so the server must refuse each and fly on as if nothing was asked. Its drive and its
+        // cockpit's sensor do answer (a jump, a sector scan): PartShipJumpTests and PartShipSensorTests hold those.
         Action[] asks =
         [
-            () => input.IssueOrder(new HullOrder { Kind = OrderKind.Jump, Target = rig.State.Position + new Double3(0, 0, -60_000) }),
-            () => input.PlotJump(hull, rig.State.Position + new Double3(0, 0, -60_000)),
-            () => input.RequestScan(),
-            () => input.CancelScan(),
             () => input.StartGasScan(sector),
             () => input.StartAsteroidScan(rock),
             () => input.PulseAsteroidLocator(),

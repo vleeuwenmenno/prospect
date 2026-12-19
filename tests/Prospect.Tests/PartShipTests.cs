@@ -56,7 +56,16 @@ public sealed class PartShipTests(ITestOutputHelper output)
         Assert.True(flight.TurnRate.X > 0.1f && flight.TurnRate.Y > 0.1f && flight.TurnRate.Z > 0.1f, $"turn {flight.TurnRate}");
         Assert.True(flight.PowerGenerated > flight.IdlePower && flight.EnergyStorage > 0f);
         Assert.True(flight.FuelCapacity.Bipropellant > 0f);
-        Assert.Equal(FtlKind.None, flight.Ftl);
+        // The drive on the cockpit's back: the catalogue's S hyperspace drive, by the rule a ship of blocks has.
+        Assert.Equal(FtlKind.Hyperspace, flight.Ftl);
+        Assert.Equal(8f * Fitted.Rules.FtlChargeMultiplier, flight.FtlPower);
+        Assert.Equal(10f * Fitted.Rules.SectorSize, flight.FtlMaxDistance);
+        Assert.Equal(Fitted.Rules.FtlEnergyPerTonne * flight.Mass, flight.FtlEnergy);
+        // Its reactor carries the drive beside everything that idles and a shield coming back, so the battery stays
+        // full through the charge: the drive takes its fill in about as long as the course takes to work out.
+        Assert.True(flight.PowerGenerated - flight.IdlePower - flight.ShieldRestartPower >= flight.FtlPower,
+            $"{flight.PowerGenerated} MW made, {flight.IdlePower} idle, {flight.ShieldRestartPower} shield, {flight.FtlPower} drive");
+        Assert.InRange(flight.FtlEnergy / flight.FtlPower, flight.FtlCalculateSeconds, flight.FtlCalculateSeconds + 2f);
         Assert.Equal(1500f, flight.ShieldCapacity);
         Assert.True(ship.Tanks.Length > 0);
         Assert.Equal(flight.HullPoints, ship.IntactHitPoints.ToArray().Sum(), 1f);
@@ -71,6 +80,7 @@ public sealed class PartShipTests(ITestOutputHelper output)
         output.WriteLine($"PARTSHIP push forward {flight.Push(BlockFacing.Front):0.00}, back {flight.Push(BlockFacing.Back):0.00}, right {flight.Push(BlockFacing.Right):0.00}, left {flight.Push(BlockFacing.Left):0.00}, up {flight.Push(BlockFacing.Up):0.00}, down {flight.Push(BlockFacing.Down):0.00} m/s²");
         output.WriteLine($"PARTSHIP speed {flight.MaxSpeed:0} m/s (boost {flight.BoostMaxSpeed:0}), turn {flight.TurnRate * (180f / MathF.PI)} deg/s, turn acceleration {flight.TurnAcceleration}");
         output.WriteLine($"PARTSHIP power {flight.PowerGenerated:0.0} MW made, {flight.IdlePower:0.0} idle, {flight.ThrustPower:0.0} all jets, battery {flight.EnergyStorage:0} MJ, hull {flight.HullPoints:0}");
+        output.WriteLine($"PARTSHIP drive {flight.Ftl}: {flight.FtlPower:0.0} MW charging, {flight.FtlEnergy:0.0} MJ a jump, {flight.FtlMaxDistance / 1000:0} km; sensor {PartHull.SensorReach(ship, default) / 1000:0.0} km");
     }
 
     [Fact]
@@ -398,8 +408,8 @@ public sealed class PartShipTests(ITestOutputHelper output)
         var burnWorked = field.FiguresWorked - worked;
         output.WriteLine($"FIGURES {Ships} ships: at rest {restMicros:F1} us a tick ({restHash}, {restWorked} worked out), " +
             $"burning {burnMicros:F1} us a tick ({burnHash}, {burnWorked} worked out)");
-        Assert.Equal("CE2B3346CE200B14", restHash);
-        Assert.Equal("E4B8575425DD373F", burnHash);
+        Assert.Equal("8B68139100257445", restHash);
+        Assert.Equal("B72DBB88A2B02F7D", burnHash);
         Assert.Equal(0, restWorked);
         Assert.Equal(Ships * Ticks, burnWorked);
 

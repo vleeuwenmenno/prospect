@@ -618,6 +618,14 @@ A loaded world flies on as the one that was never saved, to the bit:
 A world saved before part ships came apart (same codec, an older build) may hold a part ship with a part lost
 above live parts. The rule above refuses it; nothing is converted.
 
+A part ship's drive and sensor (P6) added no field:
+
+- The jump's stage, progress, order and charge are the fields every hull saves.
+- The drive's figures and the sensor's reach are worked out from the live parts at load, as each tick does.
+- Saved while turning, charging or in the tunnel, a loaded world agrees with one never saved, to the bit:
+  1,941 to 3,072 ticks, through arrival (`PartShipSaveTests`).
+- The catalogue gained the drive and sensor data, so the save identity changed: a world saved before P6 is refused.
+
 Not saved: the flight computer's switch (it is the pilot's, for a session), and what a connection holds.
 
 ## Tractor acquisition (codec 15)

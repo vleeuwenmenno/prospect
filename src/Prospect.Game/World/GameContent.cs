@@ -511,8 +511,15 @@ public static class HullSim
         }
 
         var energyBefore = state.Energy;
+        var attitude = state.Orientation;
         if (Jump(ref state, ref order, ref input, flight))
         {
+            // The drive turns the nose onto the destination as it fires. A ship of parts keeps only attitudes the
+            // wire carries unchanged (PartHull.Settle), and no part step runs in the tunnel to settle this one: left
+            // as the drive wrote it, the pilot's client would arrive on an attitude a rounding from the server's.
+            if (body.Parts is not null && state.Orientation != attitude)
+                state.Orientation = PartHull.Settle(state.Orientation);
+
             // In the tunnel nothing flies, nothing burns and nothing generates; the drive may still have taken its last charge.
             body.Power = new PowerFlow { Ftl = (energyBefore - state.Energy) / Dt };
             body.Fuel = new FuelFlow { Amount = state.Fuel, Capacity = flight.FuelCapacity };

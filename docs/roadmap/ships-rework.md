@@ -528,7 +528,8 @@ Agreed 2026-12-18. The owner tried the workshop: it feels good, and its basics s
 ## Decided: loss, sensing and building
 
 Agreed 2026-12-19. The owner said yes to all six recommendations.
-Built: the two loss rules (P4) and the two building rules (P3). The rest belongs to its stage.
+Built: the two loss rules (P4), the two building rules (P3) and the command part's sensor (P6).
+The rest belongs to its stage.
 
 Loss:
 
@@ -548,7 +549,7 @@ Sensing and building:
 ## Into play: stages
 
 How a part ship becomes a hull the server owns. Twelve stages, in the order agreed above.
-Each is seen working before the next starts. P1, P2, P3 and P4 are built; the rest is the plan.
+Each is seen working before the next starts. P1 to P6 are built; the rest is the plan.
 
 What every stage stands on:
 
@@ -607,7 +608,7 @@ What every stage stands on:
 Each role is a part or a module. Its rule is the one its block has today, fed from the hidden boxes.
 
 1. **P5. Shield. Built.** The emitter module and a shell round the hidden boxes. See: the bubble, `--break-shield`.
-2. **P6. Sensors and FTL.** The drive module, sensing, sector scans. See: `--open jump` in a part ship.
+2. **P6. Sensors and FTL. Built.** The drive module, sensing, sector scans. See: `--open jump --fly-parts`.
 3. **P7. Cargo.** Racks, tractor beams, containers. See: `--open cargo` in a part ship.
 4. **P8. Mining.** Lasers, action groups, hopper, bins. See: `--open ore` in a part ship.
 5. **P9. Drones and scanners.** Bays, work drones, module scanners. See: `--open drones`, then a scan.
@@ -975,6 +976,104 @@ Release, 2530x1538, GPU timestamps, one ship flying under boost.
 - Four such designs sent at once take 57 ms together. They took 296 ms: each waited for the one before.
 - A server keeps no triangle for a design. It was 702 KiB for the 128-part tree and 379 KiB for the 121-part ship.
 
+## P6 as built
+
+A part ship senses, charts its sector and jumps. Try `--open jump --fly-parts`.
+
+### Sensing
+
+- A part senses when it has a `sensor` figure, in kilometres. Both cockpits have 5 (`industrial.json`).
+- A ship senses as far as the longest reach among its live sensing parts (`PartHull.SensorReach`).
+- With no live sensing part it senses the proximity radius, 250 m. That is the block rule for a hull with no sensor.
+- A shipped part ship always has one: the cockpit is the command part, and losing it ends the ship.
+- That reach is the hull's radius everywhere the server asks: `MaySeeHull`, `Covered`, contacts, loose cargo, rocks.
+- No hull senses under the proximity radius (250 m), whatever a figure says. One rule, `HullDesign.SensorRadius`,
+  read by the server and the client alike.
+- Loose containers, ore chunks and wrecks stop ageing within the connected pilot's own reach.
+  A ship of blocks pauses them by the content's one radius, as before.
+- Gas cuts it as it cuts a block ship's: the cost is a share of the sensor's own reach.
+- A figure may be 0.001 to 100 km (`PartCatalog.MaxSensorKilometres`). 100 km is a memory cap, not a hard limit:
+  at 20 km sectors the gas cache keeps a shell of six sectors round a sensor at that reach and refuses only past eight.
+- The client draws each sensor by its own reach: ring, fog, the map's live sensors (`SensorCoverage.RadiusOf`).
+
+### Sector scans
+
+- A part charts when its entry says `"charts": true`. Both cockpits do. A part that charts must sense.
+- Time, cooldown, cancel and the pulse are the block rules, from `exploration.json`. Nothing is new on the wire.
+- A ship with no live charting part answers `NoEquipment`, as a block ship without the sector scanner does.
+- Module scans (gas, asteroid, locator) stay refused until P9.
+
+### The drive
+
+- The `ftl` module names its kind: `"drive": "hyperspace"`, `"wormhole"` or `"rift"`. Shipped: hyperspace only.
+- Figures, both in `industrial.json`: `ftlPower` in MW and `ftlRange` in sectors.
+  S is 8 MW and 10 sectors. M is 32 MW and 10 sectors.
+  A range may not pass `PartCatalog.MaxFtlSectors`, so its metres stay finite at the widest sector.
+- One kind a ship. Admission refuses two (`PartRefusal.MixedDrives`), for uploads, saves and downloads alike.
+- Several drives of one kind are allowed. The first live one says kind and range. Every live one adds its power.
+  That is the block rule (`BoxHullSums`).
+- A jump costs `ftlEnergyPerTonne` times the ship's mass now, fuel included. The world's charge and sector
+  settings scale power and range as they do for blocks.
+- The charge is taken from the battery by the shared `HullSim.Jump`, before the part step. `PowerFlow.Ftl` shows it.
+- Transit, arrival, range, risk and blind damage are the shared rules. `JumpRules.Evaluate` reads the part hull's figures.
+- The flown ship is plotted, other owned ships take a fleet order: the block paths, unchanged.
+
+Refusals, by the reasons a block ship gets:
+
+- No live drive: `NoDrive`. Too close, too far and busy as for blocks.
+- A drive lost in mid-charge: the order is dropped and what was charged is lost. Measured: 32.1 MJ.
+- A ship with no battery never charges: the drive takes from the battery only. The same holds for blocks.
+- A wreck has no drive.
+
+### What had to change
+
+- **Wire: nothing.** Protocol 84 stays. The hull record already carries the jump and the order.
+- **Save: nothing.** Codec 24 stays. A load works the drive's figures out again from the parts.
+- **Evaluator 29.** The part catalogue's figures now give a hull a drive and a sensor.
+- **Content identity.** `industrial.json` changed, so worlds saved with the older catalogue are refused.
+- **One fixed point.** The drive writes the attitude at tunnel entry and no part step runs in the tunnel.
+  `HullSim.Step` settles it (`PartHull.Settle`). Of 2,000 drive attitudes, 339 are ones a record's reader would change.
+
+### The Skiff
+
+- It has an S drive on the cockpit's `top` node: part 20, the 21st. No other part changed its number.
+- 21 parts, 66.8 t full. Jump: 100.2 MJ at 8 MW, 12.5 s to charge, 800 km at 80 km sectors.
+- Power: 40 MW made, 4 MW idle. Charging leaves +28 MW at rest. The 100 MJ battery is one jump's worth less 0.2 MJ;
+  the reactor covers the rest while it charges.
+- Losing the cockpit now leaves two wrecks: the hull behind it and the drive.
+
+### Drawing
+
+- A part ship in a jump takes its hull's material and stretch (`ShipPartRenderer.Instance`).
+  Before, it was a dark shell in its own tunnel and was not drawn out into a jump's opening.
+- The Ship window names the jump range, the sensor range and whether the hull charts, for both kinds of ship.
+- `--fly-parts` (scripted runs) gives the Skiff for any `--open` view. A view's escorts are then Skiffs too.
+
+### Tested
+
+- `PartShipJumpTests`: a whole jump with the pilot predicting, 0 of 1,164 snapshots corrected; an observer saw
+  it leave and saw nothing of the far end, 62 km off; a second player's ship seen arriving. Each refusal.
+  A drive lost in mid-charge. A fleet order. No battery; a wreck. The tunnel attitude. Blind damage. No memory.
+- `PartShipSensorTests`: reach from the catalogue, 2 and 8 km sessions, a ship with no sensing part, the scan
+  with cancel and cooldown, drive data refused at load, mixed drives, gas, the client's rings.
+  Also: the longest live reach in either order, a lost sensing part, a ship that senses but does not chart,
+  the proximity floor on server and client, the pilot's own reach pausing ageing, two drives of different range,
+  every refusal worded in the workshop.
+- `PartShipSaveTests`: saved while turning, charging and in the tunnel. Two servers agree to the bit for
+  1,941 to 3,072 ticks after the load, through arrival.
+- `PartShipDrawTests`: a part stretched about its ship, not itself.
+- `make bench` flies the Skiff through a jump and fails unless it arrived drawn from its parts.
+
+### What is not there
+
+- No sensor part with a longer reach, no sector scanner part, no passive sensor. The cockpit does all three jobs.
+- No wormhole or rift drive part. The data allows them; none is shipped or drawn.
+- No module scanners, cargo, lasers or drones on a part ship: P7 to P9.
+- The drive has no model of its own beyond the `ftl` module's, and no light that follows the charge.
+- That the renderer is handed the hull's jump material is held by captures only, not by a test.
+- A blind jump's damage roll uses the hull's number, which a load may change. Both kinds of ship.
+  Not looked into: a jump charged across a save may roll differently from one that was never saved.
+
 ## Decided: the gap
 
 - Block ships stay playable beside part ships until cargo, scanners, drone bays and mining exist as parts.
@@ -1111,6 +1210,29 @@ Other P5 choices to confirm
   Its reactor covers the 13.5 MW restart draw at rest.
 - Edits and repairs. Keep the block rule. Charge is capped at the new capacity and a pending restart survives.
   Installing a new shield on a bare hull gives no free charge.
+
+### Open sensing and FTL choices
+
+Working choices of P6 for the owner to confirm. Each is data or one line to change.
+
+- **Where the Skiff's drive sits.** Built: on the cockpit's `top` node, so no part number moved.
+  Then losing the cockpit leaves the drive as a wreck of its own. Other way: in the middle bay beside an S gyro.
+  Recommended: keep it until bays are reworked. A drive needing a bay in play is the older open question on modules.
+- **Who charts.** Built: the cockpit (`"charts": true`). A block ship needs a sector scanner block.
+  Recommended: keep until P9 brings scanner parts, then decide whether the cockpit keeps it.
+- **Drive figures.** Built: S 8 MW, M 32 MW, both 10 sectors, as the block drives reach. Recommended: keep.
+  Should a larger drive reach further, or only charge faster?
+- **Jump cost follows mass with fuel.** Built: the block rule. A ship with empty tanks jumps cheaper.
+  Recommended: keep.
+- **Sensor reach.** Built: 5 km on both cockpits, as decided. Should the M cockpit reach further?
+  Recommended: no; a longer reach is the sensor part's job.
+- **Wormhole and rift drives as parts.** Not shipped. Recommended: add them with their models, not before.
+- **Gas and a long sensor.** Built: a stretch of gas costs a share of the sensor's own reach, so a longer sensor
+  pays more metres for the same cloud. Should it? Recommended: keep. It is the block rule, one setting tunes it, and
+  a flat cost in metres would blind a short sensor in a cloud a long one crosses.
+- **The 100 km sensor cap.** Built: `PartCatalog.MaxSensorKilometres`, a memory cap. At 100 km and 20 km sectors the
+  gas cache keeps a shell of six sectors round a sensor (13 a side). It refuses only past eight sectors, 160 km at 20 km.
+  Recommended: keep 100 km until a sensor part needs more; raising it is one number and the cube's memory.
 
 ### Open editor choices
 

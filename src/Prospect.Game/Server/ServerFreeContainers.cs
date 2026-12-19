@@ -15,11 +15,9 @@ public sealed partial class ServerHost
     {
         if (_containers.Items.IsEmpty) return;
         Span<Double3> players = stackalloc Double3[byte.MaxValue];
-        var count = 0;
-        foreach (var connection in _connections)
-            if (connection.State == ConnectionState.Active && _hulls.IsAlive(connection.Hull))
-                players[count++] = _hulls.State(connection.Hull.Index).Position;
-        _containers.Cleanup(_content.Rules.ContainerLifetimeTicks, players[..count], _content.Exploration.SensorRadius);
+        Span<double> radii = stackalloc double[byte.MaxValue];
+        var count = GatherPilots(players, radii);
+        _containers.Cleanup(_content.Rules.ContainerLifetimeTicks, players[..count], radii[..count]);
     }
 
     private void SendFreeContainers()

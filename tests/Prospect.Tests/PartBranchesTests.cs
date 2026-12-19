@@ -15,7 +15,8 @@ public class PartBranchesTests(ITestOutputHelper output)
     /// <summary>
     /// The example ship, in the tree's own order: 0 cockpit, 1 fuselage, 2 adapter, bays 3, 4 and 5 one behind the
     /// other, 6 tank and 7 engine behind the last; thrusters 8 and 9 and batteries 10 and 11 on bay 5, thrusters 12
-    /// and 13 and gyro 14 on bay 4, thrusters 15 and 16 and reactor 17 on bay 3, thrusters 18 and 19 on the fuselage.
+    /// and 13 and gyro 14 on bay 4, thrusters 15 and 16 and reactor 17 on bay 3, thrusters 18 and 19 on the fuselage,
+    /// and the jump drive 20 on the cockpit's top.
     /// </summary>
     private static PartTree Skiff => Shipped.PartShip!.Tree;
 
@@ -62,7 +63,7 @@ public class PartBranchesTests(ITestOutputHelper output)
         var tree = Skiff;
         for (var i = 0; i < tree.Parts.Length; i++)
             output.WriteLine($"{i}: {tree.Resolved[i].Definition.Role} on {tree.Parts[i].Parent} at {tree.Parts[i].Join.On}, {tree.Branch(i).Length} in its branch");
-        Assert.Equal(20, tree.Parts.Length);
+        Assert.Equal(21, tree.Parts.Length);
         Assert.Equal("cockpit", tree.Resolved[0].Definition.Role);
         Assert.Equal("fuselage", tree.Resolved[1].Definition.Role);
         Assert.Equal("adapter", tree.Resolved[2].Definition.Role);
@@ -70,7 +71,7 @@ public class PartBranchesTests(ITestOutputHelper output)
         Assert.Equal(7, PartOf(tree, "engine"));
         Assert.Equal(6, tree.Parts[7].Parent);
         Assert.Equal(5, tree.Parts[6].Parent);
-        Assert.Equal([3, 4, 5], Enumerable.Range(0, 20).Where(i => tree.Resolved[i].Definition.Role == "serviceBay"));
+        Assert.Equal([3, 4, 5], Enumerable.Range(0, 21).Where(i => tree.Resolved[i].Definition.Role == "serviceBay"));
         Assert.Equal([2, 3, 4], new[] { tree.Parts[3].Parent, tree.Parts[4].Parent, tree.Parts[5].Parent });
         Assert.Equal((17, 3), (PartOf(tree, "reactor"), tree.Parts[17].Parent));
         Assert.Equal((14, 4), (PartOf(tree, "gyro"), tree.Parts[14].Parent));
@@ -78,6 +79,7 @@ public class PartBranchesTests(ITestOutputHelper output)
         Assert.Equal(11, PartOf(tree, "shield"));
         Assert.Equal([5, 5], new[] { tree.Parts[10].Parent, tree.Parts[11].Parent });
         Assert.Equal([1, 1], new[] { tree.Parts[18].Parent, tree.Parts[19].Parent });
+        Assert.Equal((20, 0), (PartOf(tree, "ftl"), tree.Parts[20].Parent));
     }
 
     [Fact]
@@ -111,24 +113,25 @@ public class PartBranchesTests(ITestOutputHelper output)
         branches.Find(tree, Alive(tree, 6), wreck: false);
         Assert.Equal((2, 0), (branches.Count, branches.Kept));
         Assert.Equal([7], Pieces(branches)[1]);
-        Assert.Equal(18, Pieces(branches)[0].Length);
+        Assert.Equal(19, Pieces(branches)[0].Length);
         Assert.False(branches.Whole(tree, Alive(tree, 6), wreck: false));
 
         // The adapter goes: everything aft of it is one branch and leaves as one piece, bays and modules and all.
         branches.Find(tree, Alive(tree, 2), wreck: false);
         Assert.Equal((2, 0), (branches.Count, branches.Kept));
-        Assert.Equal([0, 1, 18, 19], Pieces(branches)[0]);
+        Assert.Equal([0, 1, 18, 19, 20], Pieces(branches)[0]);
         Assert.Equal(Enumerable.Range(3, 15), Pieces(branches)[1]);
 
-        // The fuselage goes: the cockpit is the ship, and each thing that hung on the fuselage is a piece of its own.
+        // The fuselage goes: the cockpit with the drive on its top is the ship, and each thing that hung on the
+        // fuselage is a piece of its own.
         branches.Find(tree, Alive(tree, 1), wreck: false);
         Assert.Equal((4, 0), (branches.Count, branches.Kept));
-        Assert.Equal([[0], Enumerable.Range(2, 16).ToArray(), [18], [19]], Pieces(branches));
+        Assert.Equal([[0, 20], Enumerable.Range(2, 16).ToArray(), [18], [19]], Pieces(branches));
 
         // Parts lost inside a branch that has left go their own way: the adapter and the last bay.
         branches.Find(tree, Alive(tree, 2, 5), wreck: false);
         Assert.Equal(7, branches.Count);
-        Assert.Equal([[0, 1, 18, 19], [3, 4, 12, 13, 14, 15, 16, 17], [6, 7], [8], [9], [10], [11]], Pieces(branches));
+        Assert.Equal([[0, 1, 18, 19, 20], [3, 4, 12, 13, 14, 15, 16, 17], [6, 7], [8], [9], [10], [11]], Pieces(branches));
     }
 
     [Fact]
@@ -145,7 +148,7 @@ public class PartBranchesTests(ITestOutputHelper output)
         // The middle bay goes: the bay behind it, its two thrusters and its gyro, each a piece; the last bay's piece
         // keeps its own modules, thrusters, tank and engine.
         branches.Find(tree, Alive(tree, 4), wreck: false);
-        Assert.Equal([[0, 1, 2, 3, 15, 16, 17, 18, 19], [5, 6, 7, 8, 9, 10, 11], [12], [13], [14]], Pieces(branches));
+        Assert.Equal([[0, 1, 2, 3, 15, 16, 17, 18, 19, 20], [5, 6, 7, 8, 9, 10, 11], [12], [13], [14]], Pieces(branches));
     }
 
     [Fact]
@@ -154,18 +157,25 @@ public class PartBranchesTests(ITestOutputHelper output)
         var branches = new PartBranches();
         var tree = Skiff;
 
-        // The cockpit goes: what is left hangs together, and none of it is the ship.
+        // The cockpit goes: what hung on its tail hangs together, the drive on its top is a piece alone, and none
+        // of it is the ship.
         branches.Find(tree, Alive(tree, 0), wreck: false);
-        Assert.Equal((1, -1), (branches.Count, branches.Kept));
+        Assert.Equal((2, -1), (branches.Count, branches.Kept));
+        Assert.Equal([Enumerable.Range(1, 19).ToArray(), [20]], Pieces(branches));
         Assert.False(branches.Whole(tree, Alive(tree, 0), wreck: false));
 
+        // With the drive gone too, what is left is one piece and still no ship.
+        branches.Find(tree, Alive(tree, 0, 20), wreck: false);
+        Assert.Equal((1, -1), (branches.Count, branches.Kept));
+        Assert.False(branches.Whole(tree, Alive(tree, 0, 20), wreck: false));
+
         // The same parts as a wreck: a wreck has no command part to lose, and it is whole.
-        branches.Find(tree, Alive(tree, 0), wreck: true);
+        branches.Find(tree, Alive(tree, 0, 20), wreck: true);
         Assert.Equal((1, 0), (branches.Count, branches.Kept));
-        Assert.True(branches.Whole(tree, Alive(tree, 0), wreck: true));
+        Assert.True(branches.Whole(tree, Alive(tree, 0, 20), wreck: true));
 
         // A wreck that loses a part splits by the same rule, and keeps the piece with its lowest part.
-        branches.Find(tree, Alive(tree, 0, 1, 2, 18, 19, 4), wreck: true);
+        branches.Find(tree, Alive(tree, 0, 1, 2, 18, 19, 20, 4), wreck: true);
         Assert.Equal(0, branches.Kept);
         Assert.Equal([[3, 15, 16, 17], [5, 6, 7, 8, 9, 10, 11], [12], [13], [14]], Pieces(branches));
 
