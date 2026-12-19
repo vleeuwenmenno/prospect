@@ -2099,7 +2099,7 @@ public sealed partial class ServerHost : ITickHandler, ITransportHandler, IDispo
     /// pod in front and the rest of the starting fleet fanned out behind it, so nothing starts inside anything
     /// else that started there. A lane is not checked for hulls that have flown into it since. The shipped content
     /// has no starting fleet; a scripted capture's escorts (<see cref="ServerConfig.ScriptedEscorts"/>), copies of
-    /// the pod, take the places after it.
+    /// the ship a new owner is given, take the places after it.
     /// </summary>
     private void SpawnFleet(Connection connection, int lane)
     {
@@ -2112,7 +2112,7 @@ public sealed partial class ServerHost : ITickHandler, ITransportHandler, IDispo
         {
             var side = (i / 2 + 1) * 45.0 * (i % 2 == 0 ? 1 : -1);
             var position = origin + new Double3(side, 0, 40.0 + 20.0 * (i / 2));
-            var design = i < _content.StartingFleet.Length ? _content.StartingFleet[i] : _content.PodDesign;
+            var design = i < _content.StartingFleet.Length ? _content.StartingFleet[i] : FirstShip;
             CreateHull(connection.PlayerId, (byte)design, position, fullTanks: true);
         }
     }

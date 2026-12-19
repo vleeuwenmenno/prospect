@@ -56,7 +56,14 @@ public class PartShipSensorTests(ITestOutputHelper output)
         Assert.Equal(5000, ship.PartSensorReach(Alive(ship, 1, 20)));
 
         // A ship of blocks is not asked this way: its sensor blocks sense the content's one radius.
-        Assert.Equal(0, Shipped.Designs[Shipped.PodDesign].PartSensorReach(default));
+        var pod = Shipped.Designs[Shipped.PodDesign];
+        Assert.Equal(0, pod.PartSensorReach(default));
+
+        // What the Ship window words: the reach and whether the hull charts, for both kinds of ship.
+        var rules = Shipped.Exploration;
+        Assert.Equal((5000, true), (SensorCoverage.RangeOf(ship, Alive(ship), rules, out var charts), charts));
+        Assert.Equal((rules.ProximityRadius, false), (SensorCoverage.RangeOf(ship, Alive(ship, 0), rules, out charts), charts));
+        Assert.Equal((rules.SensorRadius, true), (SensorCoverage.RangeOf(pod, default, rules, out charts), charts));
 
         // The figure is the catalogue's: another figure there, another reach, and the longest of the catalogue is
         // what a gas cache is sized by.
@@ -67,6 +74,7 @@ public class PartShipSensorTests(ITestOutputHelper output)
         });
         var changed = files.Load();
         Assert.Equal(2500, changed.WithPartShip().Designs[^1].PartSensorReach(default));
+        Assert.Equal(2500, SensorCoverage.RangeOf(changed.WithPartShip().Designs[^1], default, changed.Exploration, out _));
         Assert.Equal(12000, changed.Parts.SensorReach);
         Assert.Equal(12000, SensorGasCache.RangeFor(changed.Galaxy, changed.Exploration, changed.Parts));
         Assert.Equal(changed.Exploration.SensorRadius, SensorGasCache.RangeFor(Shipped.Galaxy, Shipped.Exploration, Shipped.Parts));

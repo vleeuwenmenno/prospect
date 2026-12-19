@@ -103,8 +103,15 @@ internal sealed class AppOptions
     public string? OpenView { get; set; }
 
     /// <summary>Whether the run starts in the example ship built of parts: the pilot view, or it with the Ship
-    /// window or in the command view.</summary>
-    public bool PartFly => OpenView is "part-fly" or "part-fly-info" or "part-fly-command";
+    /// window or in the command view, or any other view asked with <c>--fly-parts</c>.</summary>
+    public bool PartFly => FlyParts || OpenView is "part-fly" or "part-fly-info" or "part-fly-command";
+
+    /// <summary>
+    /// A scripted run's ship is the example ship built of parts whatever view it opens (<c>--fly-parts</c>): its
+    /// jump, its sector scan, its sensor's ring and fog and its Ship window are then captured through the views a
+    /// ship of blocks has. Its escorts, where a view brings any, are copies of it.
+    /// </summary>
+    public bool FlyParts { get; set; }
 
     /// <summary>
     /// Whether a scripted run asked to build a ship of parts from the drone (<c>--open new-part-ship</c> and the
@@ -2334,6 +2341,10 @@ internal sealed class App : IDisposable
                 "edit-mirror" => World.Editor.HasGhost && World.Editor.Mirror == (MirrorAxes.X | MirrorAxes.Z),
                 "part-edit-full" => World.Workshop is { Shown: true, Draft.Count: 128, Draft.GhostCount: 2, Snap.Result: PartEdit.Limit } workshop
                     && workshop.Draft.HeldSymmetry == PartSymmetry.Mirror(),
+                // A ship of parts jumped: it was seen in the tunnel, it is out of it at rest in the jump's sense, far
+                // from where it started, and it is drawn from its parts on the far side.
+                "jump" when _options.FlyParts => _skySawTransit && World.Own.Jump == JumpPhase.None && World.DrawnPartHulls >= 1 && World.PartHullsBuilt
+                    && snapshot is { OwnHull: >= 0 } && snapshot.Content.Designs[World.Own.Design].Parts is not null,
                 // The flown hull is a part ship, every part of it was drawn from a built model, and it flew.
                 "part-fly" or "part-fly-info" or "part-fly-command" => World.DrawnPartHulls >= 1 && World.PartHullsBuilt && World.DrawnParts >= 2
                     && (World.Own.Stats.ShieldCapacity <= 0 || World.Own.ShieldOffline || World.Shields.Draws.Length > 0)

@@ -1,6 +1,7 @@
 using System.Numerics;
 using System.Runtime.InteropServices;
 using Brutal;
+using Brutal.Numerics;
 using Brutal.VulkanApi;
 using Brutal.VulkanApi.Abstractions;
 using Prospect.Client.World;
@@ -69,10 +70,18 @@ internal sealed unsafe class ShipPartRenderer : IDisposable
         _cache.Begin(frame);
     }
 
+    /// <summary>
+    /// Draws the parts of one ship at its pose. <paramref name="material"/> is the hull's own as <c>mesh.vert</c>
+    /// reads it (<see cref="WorldView.Material"/>: the pilot's own hull inside its jump, or the opening that cuts a
+    /// hull seen jumping), zero for an ordinary hull; <paramref name="stretch"/> draws the whole ship out along its
+    /// own length, as a jump does a hull of blocks, so every part is stretched about the ship's origin, not its own.
+    /// </summary>
     internal bool Draw(ReadOnlySpan<ShipPartDraw> parts, Double3 origin, Quaternion turn, Double3 camera,
-        int selected = -1, int hovered = -1, bool ghost = false, bool refused = false, ReadOnlySpan<bool> selection = default, float[]? loose = null)
+        int selected = -1, int hovered = -1, bool ghost = false, bool refused = false, ReadOnlySpan<bool> selection = default, float[]? loose = null,
+        float material = 0f, float stretch = 1f)
     {
         var at = origin.RelativeTo(camera);
+        if (material == 0f) material = WorldView.Material(false, -1);
         bool complete = true;
         for (int i = 0; i < parts.Length; i++)
         {
@@ -86,18 +95,40 @@ internal sealed unsafe class ShipPartRenderer : IDisposable
             }
             var color = loose != null ? loose : ghost ? (refused ? _look.Refused : _look.Ghost) : selected == i || (!selection.IsEmpty && selection[i]) ? _look.Selected : hovered == i ? _look.Hovered : null;
             var tint = color is null ? new Vector3(.5f) : new Vector3(color) * _look.TintGain;
-            complete &= Add(slot, at + Vector3.Transform(part.Position, turn), turn * part.Rotation, tint, loose != null);
+            if (_count >= Limit)
+            {
+                complete = false;
+                continue;
+            }
+
+            _ends[slot]++;
+            _pending[_count] = Instance(at, turn, part.Position, part.Rotation, tint, loose != null ? 1.25f : material, stretch);
+            _slots[_count++] = slot;
         }
         return complete;
     }
 
-    private bool Add(int slot, Vector3 position, Quaternion turn, Vector3 tint, bool loose)
+    /// <summary>
+    /// One part's instance: the part's own place and turn in its ship, then the ship's stretch along its own length
+    /// and its turn, at <paramref name="at"/> from the camera. With no stretch it is the part's pose and nothing
+    /// else, to the bit what an unstretched ship has always been drawn by.
+    /// </summary>
+    internal static MeshInstance Instance(Vector3 at, Quaternion turn, Vector3 place, Quaternion rotation, Vector3 tint, float material, float stretch)
     {
-        if (_count >= Limit) return false;
-        _ends[slot]++;
-        _pending[_count] = WorldView.MeshTransform(position, turn, Vector3.One, tint, loose ? 1.25f : WorldView.Material(false, -1), 1);
-        _slots[_count++] = slot;
-        return true;
+        if (stretch == 1f)
+            return WorldView.MeshTransform(at + Vector3.Transform(place, turn), turn * rotation, Vector3.One, tint, material, 1);
+
+        // The rows mesh.vert reads are the columns of the product, as in WorldView.MeshTransform.
+        var hull = Matrix4x4.CreateScale(1f, 1f, stretch) * Matrix4x4.CreateFromQuaternion(turn);
+        var m = Matrix4x4.CreateFromQuaternion(rotation) * hull;
+        var position = at + Vector3.Transform(place, hull);
+        return new MeshInstance
+        {
+            Row0 = new float4(m.M11, m.M21, m.M31, position.X),
+            Row1 = new float4(m.M12, m.M22, m.M32, position.Y),
+            Row2 = new float4(m.M13, m.M23, m.M33, position.Z),
+            Tint = new float4(tint.X, tint.Y, tint.Z, material),
+        };
     }
 
     internal void Record(CommandBuffer commands, VkPipeline pipeline)

@@ -188,6 +188,19 @@ internal sealed partial class SensorCoverage
         }
     }
 
+    /// <summary>
+    /// How far a hull senses with the blocks or parts it still has, in metres, and whether it can chart a sector:
+    /// a ship of parts as far as its live parts say, a ship of blocks the content's radius, and a hull with nothing
+    /// that senses only what is beside it. The server's rule (<c>ServerHost.SensorRadius</c>), for the interface.
+    /// </summary>
+    public static double RangeOf(HullDesign design, ReadOnlySpan<ulong> alive, ExplorationRules rules, out bool charting)
+    {
+        Equipment(design, alive, out var sensor, out charting);
+        if (!sensor) return rules.ProximityRadius;
+        var reach = design.PartSensorReach(alive);
+        return reach > 0 ? Math.Max(reach, rules.ProximityRadius) : rules.SensorRadius;
+    }
+
     /// <summary>Whether a design has a sensor and a charting block among the blocks it still has.</summary>
     public static void Equipment(HullDesign design, ReadOnlySpan<ulong> alive, out bool sensor, out bool charting)
     {

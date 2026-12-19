@@ -112,6 +112,9 @@ internal static class Program
                                   --zoom, --ram and --target work as for any ship; part-fly-info opens the Ship window
                                   on it, part-fly-command the command view. With --worlds the world keeps the ship:
                                   --start continue finds it where it was
+          --fly-parts             With --capture or --bench, private local game: the same ship in place of the
+                                  Prospector for whatever view --open names (jump, scan, scan-pilot, command-fog,
+                                  info, map, jump-fleet, ...); escorts a view brings are copies of it
           --fire-group <0..9>     With --capture or --bench: turn this action group on (its key's digit) and hold the
                                   fire button from --fire-at <sec> after the splash (default 3); --open laser puts the
                                   hull 25 m over a rock nose first and fires group 1, laser-command watches from the
@@ -499,6 +502,9 @@ internal static class Program
                     options.DroneScanCameraAt = scanCameraAt;
                     i++;
                     break;
+                case "--fly-parts":
+                    options.FlyParts = true;
+                    break;
                 case "--cold-cloud":
                     options.ColdCloud = true;
                     break;
@@ -802,7 +808,7 @@ internal static class Program
             return Fail("--open new-part-ship and --open part-build work only with --capture or --bench, in an unsaved private local game.");
 
         if (options.PartFly && (options.CapturePath is null && options.BenchSeconds <= 0 || options.JoinHost is not null || options.Hosting.Visibility != ServerVisibility.Private))
-            return Fail("--open part-fly works only with --capture or --bench, in a private local game.");
+            return Fail("--open part-fly and --fly-parts work only with --capture or --bench, in a private local game.");
 
         if (options.OpenView is "rock-scrape" or "drone-scan" && (options.CapturePath is null && options.BenchSeconds <= 0 || options.JoinHost is not null || options.Hosting.Visibility != ServerVisibility.Private || options.WorldsRoot is not null))
             return Fail("--open rock-scrape and --open drone-scan work only with --capture or --bench, in an unsaved private local game.");

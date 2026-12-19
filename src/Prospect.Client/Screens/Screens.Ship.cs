@@ -131,7 +131,19 @@ internal sealed partial class ScreenHost
             },
             stats.Ftl == FtlKind.None ? Theme.TextMute : Theme.Info);
         if (stats.Ftl != FtlKind.None)
+        {
             ShipRow(draw, width, "Jump charge"u8, Kit.F($"{stats.FtlEnergy:0} MJ at {stats.FtlPower:0.0} MW"));
+            ShipRow(draw, width, "Jump range"u8, Kit.F($"{stats.FtlMaxDistance / 1000f:0} km"));
+        }
+
+        // What the hull senses by with the blocks or parts it has left. Nothing of a wreck works, so it has no rows.
+        if (hull.Owner != 0)
+        {
+            ShipSection(draw, width, "SENSORS"u8);
+            var reach = SensorCoverage.RangeOf(design, hull.Blocks.Span, snapshot.Content.Exploration, out var charts);
+            ShipRow(draw, width, "Sensor range"u8, reach >= 1000 ? Kit.F($"{reach / 1000:0.##} km") : Kit.F($"{reach:0} m"));
+            ShipRow(draw, width, "Sector scan"u8, charts ? "Yes"u8 : "No"u8, charts ? Theme.Text : Theme.TextMute);
+        }
 
         if (ShipSheet.Shows(ShipSheet.Section.Fuel, stats, design, hull.IsOwn))
         {
