@@ -246,7 +246,7 @@ internal sealed class ScriptedServer : IDisposable
     private readonly byte[] _pingBuffer = new byte[16];
     private long _tick;
 
-    public ScriptedServer(GameContent content, int maxPlayers = 8, string? password = null, ConnectionLimits? limits = null)
+    public ScriptedServer(GameContent content, int maxPlayers = 8, string? password = null, ConnectionLimits? limits = null, FirstShipChoice firstShip = FirstShipChoice.Starter)
     {
         Server = new ServerHost(
             new ServerConfig
@@ -256,6 +256,7 @@ internal sealed class ScriptedServer : IDisposable
                 Password = password,
                 Limits = limits ?? ConnectionLimits.Default,
                 Clock = Clock,
+                FirstShip = firstShip,
             },
             content,
             Net

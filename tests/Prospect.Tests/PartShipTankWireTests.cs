@@ -540,7 +540,7 @@ public sealed class PartShipTankWireTests(ITestOutputHelper output)
             Content = content;
             _ships = ships;
             _others = ships + damaged + blocks;
-            Rig = new ScriptedServer(content, maxPlayers: 1);
+            Rig = new ScriptedServer(content, maxPlayers: 1, firstShip: FirstShipChoice.Pod);
             var peer = Rig.Join(1);
             _hulls = (HullStore)typeof(ServerHost).GetField("_hulls", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(Rig.Server)!;
             for (var i = 1; i < _hulls.Slots; i++)

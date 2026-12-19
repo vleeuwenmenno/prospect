@@ -1,5 +1,6 @@
 using System.Numerics;
 using Prospect.Game.Client;
+using Prospect.Game.Server;
 using Prospect.Game.World;
 using Xunit;
 
@@ -482,7 +483,7 @@ public class PartShipJumpTests(ITestOutputHelper output)
         // A slower world: half the charge power. The drive's 8 MW is 4, so the Skiff's 100 MJ takes about 25 s.
         var content = Shipped.WithSettings(Shipped.SettingCatalog.Build(null, ["jumpChargeSpeed=0.5"]));
         using var rig = new PartShipRig(configure: (clock, clients) =>
-            new() { MaxPlayers = clients, Clock = clock, PartShips = true, SpawnSector = new SectorCoord(-5, 0, 0), Settings = content.Settings }, content: content);
+            new() { MaxPlayers = clients, Clock = clock, FirstShip = FirstShipChoice.Example, SpawnSector = new SectorCoord(-5, 0, 0), Settings = content.Settings }, content: content);
         Assert.Equal(0.5f, rig.Server.Content.Rules.FtlChargeMultiplier);
         var flight = rig.Hulls.Flight(rig.Slot);
         Assert.Equal(4f, flight.FtlPower);

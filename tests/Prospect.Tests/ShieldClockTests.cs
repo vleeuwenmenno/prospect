@@ -29,7 +29,7 @@ public sealed class ShieldClockTests
     private static void CheckClock(int interval, bool tunnel, bool batch)
     {
         var content = GameContent.Load();
-        using var rig = new ScriptedServer(content);
+        using var rig = new ScriptedServer(content, firstShip: FirstShipChoice.Pod);
         var peer = rig.Join(0x1_C000_0201);
         var observerPeer = rig.Join(0x1_C000_0202);
         // Accumulate input credit without advancing physical flight.

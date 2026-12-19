@@ -712,7 +712,7 @@ internal sealed class PartYard : IDisposable
         {
             MaxPlayers = players,
             Clock = clock,
-            PartShips = true,
+            FirstShip = FirstShipChoice.Example,
             AllowDebugFill = kept is null,
             ScriptedEscorts = escorts,
             World = kept,

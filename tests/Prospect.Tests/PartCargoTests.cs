@@ -197,7 +197,7 @@ public sealed class PartCargoTests(ITestOutputHelper output)
     public void SaveKeepsPayloadAndLooseMotionAndRestartsThePull()
     {
         var folder = SaveRig.NewWorld(Content);
-        using var first = new SaveRig(folder, Content, config: new ServerConfig { PartShips = true });
+        using var first = new SaveRig(folder, Content, config: new ServerConfig { FirstShip = FirstShipChoice.Example });
         first.Join();
         first.Tick(20);
         var slot = PartShipSaveTests.Flown(first);
@@ -211,7 +211,7 @@ public sealed class PartCargoTests(ITestOutputHelper output)
         Assert.True(Loose(first.Server).Items[0].TractorPowered);
         first.Autosave(wait: false);
         first.WaitIdle();
-        using var next = new SaveRig(new MemoryWorld { Bytes = folder.Bytes!.ToArray(), Generation = 1 }, Content, config: new ServerConfig { PartShips = true });
+        using var next = new SaveRig(new MemoryWorld { Bytes = folder.Bytes!.ToArray(), Generation = 1 }, Content, config: new ServerConfig { FirstShip = FirstShipChoice.Example });
         Assert.Equal(0u, Loose(next.Server).Items[0].TractorHull);
         Assert.Equal(Load(design), Assert.Single(next.Hulls.BlockStates.Cargo(next.Hulls.Info(0).BlockState).ToArray()));
         next.Join();

@@ -117,13 +117,15 @@ internal static class Program
                                   through the draft's own edit before Launch. --open part-edit-groups opens the
                                   options panel on a mining laser of a mirrored pair
           --open part-fly         With --capture or --bench, private local game: start in the example ship built
-                                  of parts (content/parts/skiff.json) in place of the Prospector; --thrust, --look,
+                                  of parts (content/parts/skiff.json) in place of the starter; --thrust, --look,
                                   --zoom, --ram and --target work as for any ship; part-fly-info opens the Ship window
                                   on it, part-fly-command the command view. With --worlds the world keeps the ship:
                                   --start continue finds it where it was
-          --fly-parts             With --capture or --bench, private local game: the same ship in place of the
-                                  Prospector for whatever view --open names (jump, scan, scan-pilot, command-fog,
-                                  info, map, jump-fleet, ...); escorts a view brings are copies of it
+          --fly-parts             With --capture or --bench, private local game: the example ship of parts for
+                                  whatever view --open names (the Skiff, or the Freighter, Miner or Surveyor where
+                                  the view needs their role) in place of the starting ship; escorts are copies of it
+          --fly-blocks            With --capture or --bench, private local game: the Prospector, the ship of blocks,
+                                  for whatever view --open names; editor and block fixture views fly it unasked
           --fire-group <0..9>     With --capture or --bench: turn this action group on (its key's digit) and hold the
                                   fire button from --fire-at <sec> after the splash (default 3); --open laser puts the
                                   hull 25 m over a rock nose first and fires group 1, laser-command watches from the
@@ -514,6 +516,9 @@ internal static class Program
                 case "--fly-parts":
                     options.FlyParts = true;
                     break;
+                case "--fly-blocks":
+                    options.FlyBlocks = true;
+                    break;
                 case "--part-covers":
                     options.PartCovers = true;
                     break;
@@ -830,8 +835,11 @@ internal static class Program
         if (options.PartBuild && (options.CapturePath is null && options.BenchSeconds <= 0 || options.JoinHost is not null || options.Hosting.Visibility != ServerVisibility.Private || options.WorldsRoot is not null))
             return Fail("--open new-part-ship and --open part-build work only with --capture or --bench, in an unsaved private local game.");
 
-        if (options.PartFly && (options.CapturePath is null && options.BenchSeconds <= 0 || options.JoinHost is not null || options.Hosting.Visibility != ServerVisibility.Private))
-            return Fail("--open part-fly and --fly-parts work only with --capture or --bench, in a private local game.");
+        if (options.FlyParts && options.FlyBlocks)
+            return Fail("--fly-parts and --fly-blocks ask for two ships: give one.");
+
+        if (options.ShipAsked && (options.CapturePath is null && options.BenchSeconds <= 0 || options.JoinHost is not null || options.Hosting.Visibility != ServerVisibility.Private))
+            return Fail("--open part-fly, --fly-parts and --fly-blocks work only with --capture or --bench, in a private local game.");
 
         if (options.OpenView is "rock-scrape" or "drone-scan" && (options.CapturePath is null && options.BenchSeconds <= 0 || options.JoinHost is not null || options.Hosting.Visibility != ServerVisibility.Private || options.WorldsRoot is not null))
             return Fail("--open rock-scrape and --open drone-scan work only with --capture or --bench, in an unsaved private local game.");

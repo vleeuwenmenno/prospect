@@ -50,7 +50,7 @@ public sealed class BlockReplicationTests
     {
         var content = LargeContent();
         using var link = new LoopbackLink();
-        using var server = new ServerHost(new ServerConfig { MaxPlayers = 1 }, content, link.Server);
+        using var server = new ServerHost(new ServerConfig { MaxPlayers = 1, FirstShip = FirstShipChoice.Pod }, content, link.Server);
         using var client = new ClientSession(link.Client, content, "Collision");
         var hulls = (HullStore)typeof(ServerHost).GetField("_hulls", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(server)!;
         var design = content.Designs[content.DroneDesign];
@@ -222,7 +222,7 @@ public sealed class BlockReplicationTests
     {
         var content = LargeContent();
         var port = TestNet.Port(29);
-        using var server = new ServerHost(new ServerConfig { MaxPlayers = 1 }, content, RakNetTransport.Listen(port, 4));
+        using var server = new ServerHost(new ServerConfig { MaxPlayers = 1, FirstShip = FirstShipChoice.Pod }, content, RakNetTransport.Listen(port, 4));
         var hulls = (HullStore)typeof(ServerHost).GetField("_hulls", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(server)!;
         var hull = hulls.Create(0, (byte)content.DroneDesign, content.Designs[content.DroneDesign], new Double3(100000, 0, 0));
         for (var i = 100; i < 200; i++) hulls.BlockStates.Lose(hulls.Info(hull.Index).BlockState, i);
@@ -252,7 +252,7 @@ public sealed class BlockReplicationTests
         using var lateLink = new LoopbackLink();
         var serverWire = new Wire(link.Server);
         var clientWire = new Wire(link.Client);
-        using var server = new ServerHost(new ServerConfig { MaxPlayers = 2 }, content, serverWire, lateLink.Server);
+        using var server = new ServerHost(new ServerConfig { MaxPlayers = 2, FirstShip = FirstShipChoice.Pod }, content, serverWire, lateLink.Server);
         using var client = new ClientSession(clientWire, content, "Blocks");
         var hulls = (HullStore)typeof(ServerHost).GetField("_hulls", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(server)!;
         var hull = hulls.Create(0, (byte)content.DroneDesign, content.Designs[content.DroneDesign], new Double3(100000, 0, 0));

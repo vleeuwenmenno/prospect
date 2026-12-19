@@ -1742,7 +1742,7 @@ public sealed class SaveLifecycleTests
         var open = MemoryWorldStore.Open(folder, SaveCompatibility.Of(content));
         using var link = new LoopbackLink();
         var clock = new ManualTime();
-        using var server = new ServerHost(new ServerConfig { Clock = clock, PartShips = partShip, World = new WorldPersistence(open.Store!, open.Snapshot!, open.Generation) { AutosaveSeconds = 1 } }, content, link.Server);
+        using var server = new ServerHost(new ServerConfig { Clock = clock, FirstShip = partShip ? FirstShipChoice.Example : FirstShipChoice.Pod, World = new WorldPersistence(open.Store!, open.Snapshot!, open.Generation) { AutosaveSeconds = 1 } }, content, link.Server);
         using var client = new ClientSession(link.Client, content, "Host", clock: clock);
         long callback = 0;
         void Step()

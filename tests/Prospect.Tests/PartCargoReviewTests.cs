@@ -370,7 +370,7 @@ public sealed class PartCargoReviewTests(ITestOutputHelper output)
     public void ASavedHoldThatDoesNotFitItsPartRackIsRefused(string what)
     {
         var folder = SaveRig.NewWorld(Content);
-        var config = new ServerConfig { PartShips = true };
+        var config = new ServerConfig { FirstShip = FirstShipChoice.Example };
         int rack;
         GridSize grid;
         using (var rig = new SaveRig(folder, Content, config: config))
@@ -658,7 +658,7 @@ public sealed class PartCargoReviewTests(ITestOutputHelper output)
         // from its load as a ship's are. A save that dropped the load, or a load that weighed it another way, would
         // part the loaded world from the one that was never saved: the wreck tumbles, so its mass centre shows.
         var folder = SaveRig.NewWorld(Content);
-        using var first = new SaveRig(folder, Content, config: new ServerConfig { PartShips = true });
+        using var first = new SaveRig(folder, Content, config: new ServerConfig { FirstShip = FirstShipChoice.Example });
         first.Join();
         first.Tick(20);
         var slot = PartShipSaveTests.Flown(first);
@@ -694,7 +694,7 @@ public sealed class PartCargoReviewTests(ITestOutputHelper output)
         Assert.Empty(Loose(first.Server).Items.ToArray());
         first.Autosave(wait: false);
         first.WaitIdle();
-        using var next = new SaveRig(new MemoryWorld { Bytes = folder.Bytes!.ToArray(), Generation = 1 }, Content, config: new ServerConfig { PartShips = true });
+        using var next = new SaveRig(new MemoryWorld { Bytes = folder.Bytes!.ToArray(), Generation = 1 }, Content, config: new ServerConfig { FirstShip = FirstShipChoice.Example });
         var loaded = Wreck(next);
         Assert.Equal(held, next.Hulls.BlockStates.Cargo(next.Hulls.Info(loaded).BlockState).ToArray());
         Assert.True(next.Hulls.Flight(loaded).Wreck);

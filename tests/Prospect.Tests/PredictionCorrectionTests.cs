@@ -64,8 +64,8 @@ public sealed class PredictionCorrectionTests(ITestOutputHelper output)
         {
             content ??= Shipped;
             var config = overRock
-                ? new ServerConfig { MaxPlayers = 1, Clock = _clock, ScriptedRockScrapeRadius = 100, ScriptedRockScrapeStandoff = 25 }
-                : new ServerConfig { MaxPlayers = 1, Clock = _clock };
+                ? new ServerConfig { MaxPlayers = 1, Clock = _clock, ScriptedRockScrapeRadius = 100, ScriptedRockScrapeStandoff = 25, FirstShip = FirstShipChoice.Pod }
+                : new ServerConfig { MaxPlayers = 1, Clock = _clock, FirstShip = FirstShipChoice.Pod };
             Server = new ServerHost(config, content, [_link.Server]);
             Client = new ClientSession(_link.Client, content, "Pilot", clock: _clock);
             _world = (ClientWorld)typeof(ClientSession).GetField("_world", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(Client)!;

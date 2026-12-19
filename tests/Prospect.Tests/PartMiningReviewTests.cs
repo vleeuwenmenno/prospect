@@ -129,7 +129,7 @@ public sealed class PartMiningReviewTests(ITestOutputHelper output)
     // ---------------------------------------------------------------- saved worlds
 
     private static SaveRig Open(MemoryWorld folder, Func<WorldSnapshot, WorldSnapshot>? edit = null) =>
-        new(folder, Content, edit, config: new ServerConfig { PartShips = true });
+        new(folder, Content, edit, config: new ServerConfig { FirstShip = FirstShipChoice.Example });
 
     /// <summary>What the bins of a hull hold, as bits.</summary>
     private static string Ore(SaveRig rig, int slot) => string.Join(",", rig.Hulls.BlockStates.Bins(rig.Hulls.Info(slot).BlockState).ToArray()

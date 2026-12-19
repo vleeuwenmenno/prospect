@@ -401,7 +401,7 @@ public sealed class PartDroneReviewTests(ITestOutputHelper output)
     // ---------------------------------------------------------------- saved worlds
 
     private static SaveRig Open(MemoryWorld folder, GameContent? content = null, Func<WorldSnapshot, WorldSnapshot>? edit = null, bool parts = true) =>
-        new(folder, content ?? Content, edit, config: new ServerConfig { PartShips = parts });
+        new(folder, content ?? Content, edit, config: new ServerConfig { FirstShip = parts ? FirstShipChoice.Example : FirstShipChoice.Pod });
 
     private static uint Own(SaveRig rig) => rig.Link.LastSnapshot.OwnHull;
 

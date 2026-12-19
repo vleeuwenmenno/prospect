@@ -38,7 +38,7 @@ public sealed class SocialInterfaceTests
                 Clients[i] = new ClientSession(_links[i].Client, Content, $"Player{i}");
             }
 
-            _server = new ServerHost(new ServerConfig { MaxPlayers = count }, Content, transports);
+            _server = new ServerHost(new ServerConfig { MaxPlayers = count, FirstShip = FirstShipChoice.Pod }, Content, transports);
             for (var ticks = 0; ticks < 60 && Clients.Any(c => c.AcquireSnapshot().Social.RosterCount != count); ticks++)
                 Step(1);
             foreach (var client in Clients)
