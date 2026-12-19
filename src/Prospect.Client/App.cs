@@ -2286,7 +2286,9 @@ internal sealed class App : IDisposable
 
         // Editor fixtures fill cargo through 2.2 s and resize at 2 s; their worker rebuilds must settle
         // before steady-state allocation is measured.
-        var warmup = _options.OpenView?.StartsWith("part-edit", StringComparison.Ordinal) == true || _options.OpenView?.StartsWith("edit", StringComparison.Ordinal) == true ? 4f : BenchWarmupSeconds;
+        // part-build-fly builds, launches and leaves an edit through the server first (about 14 s): only flight is measured.
+        var warmup = _options.OpenView == "part-build-fly" ? 16f
+            : _options.OpenView?.StartsWith("part-edit", StringComparison.Ordinal) == true || _options.OpenView?.StartsWith("edit", StringComparison.Ordinal) == true ? 4f : BenchWarmupSeconds;
         if (_sinceSplash < warmup)
             return;
 

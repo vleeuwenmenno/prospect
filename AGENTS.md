@@ -2130,7 +2130,8 @@ first. Rules and figures: the rework page, "Options as built". Wire: `docs/hosti
 - **Capture:** `--open part-edit-options` (the panel on the example's first bay, opened through the click's own
   call 1.5 s in; capture after 3 s), `--open part-edit --part-covers`, and
   `--sector -5,0,0 --open part-build-fly --part-covers --thrust forward,boost --thrust-at 16 --look 60 --zoom 2
-  --capture-after 14` (launched with closed bays, flown).
+  --capture-after 14` (launched with closed bays, flown). `--bench 30 --open part-build-fly --part-covers --sector -5,0,0
+  --thrust forward,boost --thrust-at 17` measures only the flight (16 s warm-up while the ship is built): 0 bytes.
 
 ## Free containers: cargo step 2
 
