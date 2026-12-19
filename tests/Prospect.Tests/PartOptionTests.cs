@@ -1,3 +1,4 @@
+using System.Numerics;
 using System.Buffers.Binary;
 using System.Security.Cryptography;
 using System.Text;
@@ -389,5 +390,52 @@ public sealed class PartOptionTests
         PartFuel.Match(skiff!, d.Tree, same);
         for (var i = 0; i < d.Count; i++) Assert.Equal(i, same[i]);
         Assert.Equal(new PartDraft(skiff!, 8).Dry, d.Dry);
+    }
+
+    /// <summary>
+    /// A skin for the whole ship is one edit and one undo step over every part that offers it; a part without it is
+    /// left as it is; asked again it changes nothing; and the skin, like any shown option, is look only: the ship's
+    /// figures, boxes and the size of its bytes are those of the other skin.
+    /// </summary>
+    [Fact]
+    public void AWholeShipSkinIsOneUndoStepAndLookOnly()
+    {
+        Assert.True(PartBytes.TryJson(Industrial, File.ReadAllBytes(AppPaths.Content("parts", "starter.json")), out var starter, out var error), error);
+        var d = new PartDraft(starter!, 128);
+        var sleek = Bytes(d);
+        var depth = d.UndoDepth;
+        Done(d.SetOptionEverywhere(PartOption.Skin, PartOption.Industrial));
+        Assert.Equal(depth + 1, d.UndoDepth);
+        Assert.All(Enumerable.Range(0, d.Count), i => Assert.Equal(PartOption.Industrial, d.Option(i, PartOption.Skin)));
+        Assert.Equal(PartEdit.Unchanged, d.SetOptionEverywhere(PartOption.Skin, PartOption.Industrial));
+        Assert.Equal(PartEdit.UnknownOption, d.SetOptionEverywhere(PartOption.Cover, PartOption.Closed));
+        Assert.Equal(PartEdit.UnknownOption, d.SetOptionEverywhere(PartOption.Skin, "chrome"));
+
+        var content = GameContent.Load();
+        var a = HullDesign.OfParts("a", HullClass.Ship, Vector3.One, starter!, content.Rules, content.Blocks.Limits);
+        var b = HullDesign.OfParts("b", HullClass.Ship, Vector3.One, d.Tree, content.Rules, content.Blocks.Limits);
+        Assert.Equal(a.Flight.Mass, b.Flight.Mass);
+        Assert.Equal(a.Flight.PowerGenerated, b.Flight.PowerGenerated);
+        Assert.Equal(a.Flight.EnergyStorage, b.Flight.EnergyStorage);
+        Assert.Equal(a.BlockOffsets.ToArray(), b.BlockOffsets.ToArray());
+        Assert.Equal(a.BlockHalfExtents.ToArray(), b.BlockHalfExtents.ToArray());
+
+        d.Undo();
+        Assert.Equal(sleek, Bytes(d));
+    }
+
+    /// <summary>
+    /// The XS cockpit's reactor, battery and gyro are figures of the cockpit itself, read by the one rule every
+    /// module's figures go through: a ship of the cockpit alone makes power, stores it and turns.
+    /// </summary>
+    [Fact]
+    public void ACockpitCarriesItsOwnReactorBatteryAndGyro()
+    {
+        Assert.True(PartRules.TryCreate(Industrial, [new("cockpit", "XS")], out var tree, out var error), error);
+        var content = GameContent.Load();
+        var flight = HullDesign.OfParts("cab", HullClass.Ship, Vector3.One, tree!, content.Rules, content.Blocks.Limits).Flight;
+        Assert.Equal(2f, flight.PowerGenerated);
+        Assert.Equal(12f, flight.EnergyStorage);
+        Assert.True(flight.TurnRate.X > 0 && flight.TurnRate.Y > 0 && flight.TurnRate.Z > 0);
     }
 }

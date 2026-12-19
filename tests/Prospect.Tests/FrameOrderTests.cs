@@ -783,6 +783,49 @@ public sealed class FrameOrderTests : IDisposable
         Assert.Equal(0, w.Draft.UndoDepth);
     }
 
+    /// <summary>
+    /// A skin through the real pointer path, on the Starter (every part sleek): a click on Industrial changes the
+    /// cockpit alone; the panel's Whole ship then gives every part the cockpit's skin in one undo step, and one undo
+    /// brings back the ship as it was before that press.
+    /// </summary>
+    [Fact]
+    public void WorkshopWholeShipGivesEveryPartTheSkinOfThePartClicked()
+    {
+        UseTips();
+        _workshopMenu = new WorkshopMenuPanel(_tipKit!);
+        var w = _world.OpenWorkshop();
+        _drawOver = () => EscapeWorkshop(w);
+        Assert.True(PartBytes.TryJson(w.Catalog, File.ReadAllBytes(AppPaths.Content("parts", "starter.json")), out var starter, out var error), error);
+        w.Bind(starter!, "Starter", false);
+        for (var i = 0; i < 30; i++) Frame();
+        var count = w.Draft.Count;
+        Assert.All(Enumerable.Range(0, count), i => Assert.Equal(PartOption.Sleek, w.Draft.Option(i, PartOption.Skin)));
+
+        WorkshopRightClick(WorkshopPartAt(w, 0));
+        Assert.True(w.Menu.IsOpen);
+        Assert.Equal(0, w.Menu.Part);
+        Assert.True(_workshopMenu.TryCentre(WorkshopMenuPanel.Control.WholeShip, 0, 0, out var whole));
+        Assert.True(w.Menu.Contains(whole));
+        WorkshopLeftClick(WorkshopChoice(0, 0));
+        Assert.Equal(PartOption.Industrial, w.Draft.Option(0, PartOption.Skin));
+        Assert.All(Enumerable.Range(1, count - 1), i => Assert.Equal(PartOption.Sleek, w.Draft.Option(i, PartOption.Skin)));
+
+        var depth = w.Draft.UndoDepth;
+        var before = PartBytes.Encode(w.Draft.Tree, out _);
+        WorkshopRightClick(WorkshopPartAt(w, 0));
+        Assert.True(_workshopMenu.TryCentre(WorkshopMenuPanel.Control.WholeShip, 0, 0, out whole));
+        WorkshopLeftClick(whole);
+        Assert.All(Enumerable.Range(0, count), i => Assert.Equal(PartOption.Industrial, w.Draft.Option(i, PartOption.Skin)));
+        Assert.Equal(depth + 1, w.Draft.UndoDepth);
+        Assert.False(w.Menu.IsOpen);
+
+        w.History(false);
+        Assert.Equal(before, PartBytes.Encode(w.Draft.Tree, out _));
+        w.Unbind();
+        w.Back();
+        _drawOver = null;
+    }
+
     [Fact]
     public void WorkshopSlideClickSelectsSurfacePartAndDragsHandle()
     {
