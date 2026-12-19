@@ -12,9 +12,10 @@ namespace Prospect.Tests;
 
 public sealed class BlockReplicationTests
 {
+    // Block replication of a 300-block hull in the drone's slot: the test fleet, whose drones are ships of blocks.
     private static GameContent ReplicationContent()
     {
-        using var files = new ContentCopy();
+        using var files = new ContentCopy(fleet: true);
         files.Replace("rules/exploration.json", "5000", "2000000");
         // These replication fixtures deliberately see across the whole jump, independent of gas.
         files.Replace("rules/exploration.json", "\"gasOpticalPenalty\": 1.0", "\"gasOpticalPenalty\": 0.0");
@@ -24,11 +25,12 @@ public sealed class BlockReplicationTests
     private static GameContent LargeContent()
     {
         var content = ReplicationContent();
-        // Every small block touches the core slab, so losses exercise recovery without making unrelated wrecks.
+        // Every small block touches the core slab, so losses exercise recovery without making unrelated wrecks. In the
+        // drone's slot it is a small craft, as every drone must be.
         var boxes = new DesignBox[300];
         boxes[0] = new DesignBox(new GridSize(0, 0, 0), new GridSize(20, 1, 15), content.Blocks.Get("core"));
         for (var i = 1; i < boxes.Length; i++) boxes[i] = new DesignBox(new GridSize((i - 1) % 20, 1, (i - 1) / 20), new GridSize(1, 1, 1), content.Blocks.Get("hull"));
-        content.Designs[content.DroneDesign] = HullDesign.Of(new BoxDesign("Network fixture", 1, boxes, content.Blocks.Limits, "network"), content.Rules);
+        content.Designs[content.DroneDesign] = HullDesign.Of(new BoxDesign("Network fixture", 1, boxes, content.Blocks.Limits, "network", HullClass.Fighter), content.Rules);
         return content;
     }
 

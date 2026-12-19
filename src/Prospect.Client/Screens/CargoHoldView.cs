@@ -49,7 +49,8 @@ internal sealed class CargoHoldView
         var hull = snapshot.Hulls[snapshot.OwnHull];
         var design = snapshot.Content.Designs[hull.Design];
         HasHull = true;
-        IsDrone = snapshot.OwnIsDrone || design.BlockSize < 1f;
+        // The escape drone, by the server's flag or by its design (a ship of parts has no small block size to tell by).
+        IsDrone = snapshot.OwnIsDrone || hull.Design == snapshot.Content.DroneDesign || design.Parts is null && design.BlockSize < 1f;
         CapacityUnits = (int)MathF.Round(hull.Stats.CargoHold);
         HasRacks = CapacityUnits > 0;
         InFtlTransit = hull.Jump == JumpPhase.Tunnel;

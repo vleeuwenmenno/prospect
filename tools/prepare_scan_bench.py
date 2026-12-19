@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Copies a client build and fits the copy for the scan benchmark (`make bench-scans`).
 
-The Prospector (`--fly-blocks`) carries every scanner, and so does the Surveyor, the example ship of parts a module
-run flies otherwise. The copy shortens each scanner's scan and cooldown, block and part alike, so a short run
+The Surveyor, the example ship of parts a module run flies, carries every scanner. The copy shortens each
+scanner's scan and cooldown, block and part alike (the Prospector's block scanners are left in step for captures), so a short run
 completes many scans instead of one. The build the copy was made from is never written to.
 
 Usage: prepare_scan_bench.py <client build folder> <folder for the copy>

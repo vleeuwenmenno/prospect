@@ -116,7 +116,11 @@ The scripted view `--fly-parts --open drones` flies the Surveyor (`content/parts
   The workshop shows no hatch clearance, scan range or sensor reach: a blocked hatch is found at launch.
 - A bay moved or swapped in the workshop is a new bay and starts full; its drones that were out are lost.
 - Not built: a sector scanner part and a passive sensor part (the cockpit charts). Only the hyperspace drive
-  exists as a part. The work drone and the escape drone are ships of blocks.
+  exists as a part.
+- The escape drone and the work drone are ships of one part each (`escapeDrone`, `workDrone` in
+  `content/parts/industrial.json`): they fly, jump and carry as they did, with the same push. The escape drone turns
+  faster than before (about 90 to 155 degrees a second), has no lit glow, and is lost whole when its one part is.
+  The workshop opens on it and warns of no engine or reactor it does not need. Older saved worlds are refused.
   A part is lost only when its hit points are gone: joints do not tear, and a wreck cannot be joined on again.
 - Not built: keys for pitch and yaw with the computer off. Plumes show only where the ship is pushed along its own
   axes, so jets that only turn it show none. The Ship window lists its parts as "Blocks" and its volume as 0.

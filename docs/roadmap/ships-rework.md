@@ -1583,16 +1583,17 @@ Figures (`StarterShipTests` prints them as `STARTER` lines):
 - `--part-ships` is gone. A saved world finds the starter by its bytes or appends it once, at every start.
 - Content with no `starter` entry (the test fleet) gives the pod.
 - The pod stays a block design: the block New ship template, the block captures and the escorts of block views.
-- The save rule "pod, drones and starting fleet are block designs" is kept: the starter is no role.
+- The save rule "pod, drones and starting fleet are block designs" was kept here; P11a changed it ("P11a as built").
 
 ### What flies what (scripted runs)
 
 - The Starter: every view not named below, `--open jump`, `info`, `command`, `map`, `scan` and `edit` (the workshop on it) among them.
 - The example with the role: `cargo` (Freighter); `laser`, `ore`, `action-groups` (Miner); `drones`, `drone-scan`,
   `modules`, `gas`, any `--module` run (Surveyor). `part-fly*` and `--fly-parts` fly an example too.
-- The Prospector: `edit-*`, `new-ship*`, `exhaust-shield*`, `rock-scrape`, and any view with `--fly-blocks`.
+- The Prospector: `edit-*`, `new-ship*`, `exhaust-shield*`, `rock-scrape`, and any view with `--fly-blocks`
+  (P11a moved `exhaust-shield*` to the Skiff and `rock-scrape` to the Starter).
 - A player never meets `--fly-blocks` or `--fly-parts`: both need `--capture` or `--bench` in a private local game.
-- `make bench` keeps its block lines on the Prospector with `--fly-blocks`; the empty scene, resizing and sky fly the Starter.
+- `make bench` kept its block lines on the Prospector with `--fly-blocks` until P11a removed them.
 
 ### Versions
 
@@ -1642,7 +1643,8 @@ All in `industrial.json`. Figures are what the file says; nothing of S or M chan
 
 - `generation` (MW), `storage` (MJ) and `torque` (kN·m, drawing the part's `power`) are read from any part
   (`PartDefinition.PowerFigures`, `PartDrives`). A reactor, battery or gyro module has them as before.
-- A jet's `power` is its own draw, so a jet may not carry torque. `PartCatalog` refuses it.
+- A jet's `power` is its own draw, so a jet may not carry torque. `PartCatalog` refuses it. A craft of one part
+  (a drone) is the exception: its figures go in one module of its own and its idle draw is `idlePower`.
 - The same figures come out for every existing part: `ContentIdentity.EvaluatorVersion` did not move.
 
 ### Skins
@@ -1671,6 +1673,90 @@ All in `industrial.json`. Figures are what the file says; nothing of S or M chan
 
 - Sleek for S and M parts. XS fuselage, tank, bay, shield and role parts.
 - The industrial XS thruster and FTL pod are plain: they were built to pass the rules, not judged by the owner.
+
+## P11a as built
+
+The first half of P11: the two drones are ships of parts, and no view, benchmark or tool flies a ship of blocks
+unless it is about the block editor. Block ships still exist. How to work on it: `AGENTS.md`, "The drones".
+
+### The drones
+
+Each drone is a ship of one part, a **craft** (`"craft"` in `industrial.json`):
+
+- `escapeDrone`: the pilot's drone. 0.75 x 0.75 x 1.0 m, 40 electric jets, a rift drive (0.8 MW, 10 sectors).
+- `workDrone`: a bay's drone. A body box and an aft mass box (the mass centre sits on its pods), 24 electric jets.
+- Ship files `content/parts/escape_drone.json` and `content/parts/work_drone.json`, each one part.
+- `fleet.json` names them as objects (`file`, `name`, `class`, `color`); a string still names a block design.
+- New definitions: these two, nothing else. Their cards in `part_editor.json`; the escape drone's look in `propulsion.json`.
+
+Rules of a craft (`PartCatalog`, `PartAdmission`):
+
+- A craft carries its own figures: torque, idle power, generation, storage, shield. No tank, no fuel.
+- It is the whole tree: a craft in a tree of more parts is refused (`PartRefusal.CraftPart`).
+- Only the escape drone may have a drive. The workshop hides both.
+- A drone has no flight computer switch (`HullDesign.ComputerSwitch`): its pilot or its order flies it with the computer on.
+
+Figures (`EscapeDroneTests` prints them as `ESCAPE` and `WORK` lines):
+
+- Escape drone: 5.17 t, 11.6 m/s² forward, 5.8 back, 2.9 each side. The block drone's push, to the third decimal.
+- It turns faster: 90, 155 and 124 degrees a second (pitch, yaw, roll) against 51, 52 and 59, as jets add torque.
+- 517 hull points (100 a tonne) against 500. Three axes empty its battery in 32 s; boost in 2.7 s.
+- Work drone: 2.82 t, 5.3 m/s² every way, the block work drone's push. 282 hull points.
+- A one-part drone is lost whole: a hit that takes its part takes the drone.
+
+What stays the same:
+
+- The pilot is put in the escape drone on loss and on stepping out; it jumps by rift; the New ship dialog opens from
+  it; `Ctrl` with the editor key edits it (the workshop).
+- Work drones launch, hold, recall, dock, fetch and scan by the bay's rules, with the same caps, wire and save.
+- A work drone is drawn by its own model (`BuildWorkDrone`), one nozzle a jet, with its glow and carry beam.
+- Collision, picking and the shield come from the part's solids.
+
+### Roles are held to their kind
+
+The rule "pod, drones and starting fleet are block designs" became "each role is the right kind"
+(`GameContent.RoleKinds`, asked by `GameContent.Load`, `ServerSave.RestoreContent` and `DesignDownload`):
+
+- The pod and the starting fleet are of blocks: the block New ship template and block tests use them.
+- The drone and the work drone are of the kind this content gives them: a save or a server whose drone is of the
+  other kind is refused. Two clients and a server never disagree on how a drone flies.
+- The escape drone is a small craft; the work drone a small craft with no drive.
+- A saved hull that calls itself an escape drone must be of the drone's design.
+
+### The pod
+
+Kept, as a block design. The block New ship template (`ServerNewShip`), `FirstShipChoice.Pod` for block tests and
+the block editor's views still need it. It goes with the block editor in P11b.
+
+### What flies what (scripted runs)
+
+- The Starter: every view not named below, `rock-scrape` and the populated scene (`--visual-scene`) among them.
+- The Skiff: `exhaust-shield*` (it has the shield the starter lacks), `--fly-parts`, `part-fly*`, the gas pilot line.
+- The example with the role: as in P10. `make bench` and `make bench-scans` fly only these and the Starter.
+- The Prospector: the block editor's views (`edit-*`, `new-ship*`, the bench's `edit-cargo`, `edit-menu`,
+  `edit-dump`, `edit-mirror`), the populated scene's `repair` (dents are a block look), and `--fly-blocks`.
+  All of them die with the block editor.
+
+### Versions
+
+None moved by hand. `industrial.json` changed, so the content and save identities did: older worlds and clients
+are refused. No layout or arithmetic changed: protocol 85, save codec 24, `PartBytes.Version` 2, evaluator 32.
+
+### Tested
+
+- `EscapeDroneTests`: figures against the block drone, electric flight, a push either way that never turns, a save
+  and load with the pilot in the drone, 899 ticks after the load to the bit.
+- `StarterShipTests`, `PartShipLossTests`: the pilot's drone is an `escapeDrone` part, flown and never corrected.
+- `PartDroneTests`: launch, hold, recall, fetch and scan with `workDrone` parts through real servers and clients.
+- `PartDroneModelTests`: one nozzle a jet, the model about the part's box.
+- The role rules in `DesignTransferTests`, `PartShipSaveTests` and `SaveLifecycleTests`.
+
+### What is not there
+
+- The escape drone has no lit glow parts; the work drone keeps its own.
+- The workshop on the escape drone warns of no main engine and no reactor: its warnings do not read a craft's own
+  figures (Open 34). Parts added to it are refused (`CraftPart`); a design loaded over it can be applied, as before.
+- The fixture fleet's drones (`tests/Prospect.Tests/fixtures/ships`) stay of blocks, for block tests.
 
 ## Decided: the gap
 
@@ -1764,8 +1850,19 @@ From P10.
 28. Decided 2026-12-20: the starter carries one S shield emitter in a fifth service bay. Built.
     Recommended: one S shield emitter in a fifth service bay (about 1,500 points), as the Skiff carries.
     That needs no retune: an emitter draws 3 MW while it recharges, and the reactor spares 3.8 MW with every jet firing.
-29. Block captures keep the Prospector through `--fly-blocks` and a list of block views. Built: so.
-    Recommended: keep it until P11 deletes block ships, then delete both.
+29. Block captures keep the Prospector through `--fly-blocks` and a list of block views. Built: so, since P11a
+    only for the block editor's views and block-only captures (`--cut-hull`, `--fuel-callout`).
+    Recommended: delete both with block ships in P11b.
+
+From P11a.
+
+30. The escape drone turns faster than the block drone did (90 to 155 degrees a second against about 51 to 59):
+    its jets add torque. Recommended: keep it; a faster drone is easier to fly away from a wreck.
+31. A drone of one part is lost whole when that part is. Recommended: keep it until P12 gives parts damage stages.
+32. The pod stays a block design for the block New ship template. Recommended: delete it with the block editor.
+33. The drones' ship files are in no identity, as other ship files; `industrial.json` is. Recommended: keep it so.
+34. The workshop's warnings on a craft ask for an engine and a reactor. Recommended: let the warnings read a craft's
+    own push and generation, in P11b with the workshop's other work.
 
 Working assumptions for stage 3 only
 

@@ -178,8 +178,9 @@ public sealed class PartShipShieldTests(ITestOutputHelper output)
         Assert.NotEmpty(coarse.IntactShell.ToArray());
         grid["tiles"] = 1;
         files.Write(parts, json.ToJsonString());
-        var tight = files.Load();
-        Assert.Contains("tiles", Assert.Throws<InvalidDataException>(() => tight.WithPartShip()).Message);
+        // The shipped escape drone is a shielded ship of parts the content admits as it loads: a work limit it no
+        // longer fits refuses the content itself, though the coarse load above admitted the same drone.
+        Assert.Contains("tiles", Assert.Throws<InvalidDataException>(() => files.Load()).Message);
         grid["steps"] = new System.Text.Json.Nodes.JsonArray(1, 0.5);
         files.Write(parts, json.ToJsonString());
         Assert.Throws<InvalidDataException>(() => files.Load());

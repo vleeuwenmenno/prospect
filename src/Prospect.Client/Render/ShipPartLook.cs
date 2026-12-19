@@ -24,7 +24,8 @@ internal sealed class ShipPartLook
         "seatPlate", "wedgePlate", "wedgePlate30", "wedgePlate45", "hardpoint",
         "cockpit", "fuselage", "adapter", "truss", "oreBin", "driveUnit",
         "cargoRack", "droneBay", "oreHopper", "tractorBeam", "miningLaser",
-        "gasScanner", "asteroidScanner", "asteroidLocator", "advancedLocator", "sensorMast"
+        "gasScanner", "asteroidScanner", "asteroidLocator", "advancedLocator", "sensorMast",
+        "escapeDrone", "workDrone"
     ];
 
     /// <summary>How far the corners of the joining outline are cut: a chamfered square, the family's cross-section.</summary>

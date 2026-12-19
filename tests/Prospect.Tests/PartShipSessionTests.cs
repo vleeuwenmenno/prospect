@@ -414,7 +414,8 @@ public sealed class PartShipSessionTests(ITestOutputHelper output)
             Assert.NotNull(design.Parts);
             Assert.Equal(DesignBytes.Encode(rig.Design), DesignBytes.Encode(design));
             Assert.Equal(rig.Design.Flight, design.Flight);
-            Assert.Null(PartShipRig.Shipped.Designs.FirstOrDefault(d => d.Parts is not null));
+            // The shipped content has no such ship: its only ships of parts are its two drones.
+            Assert.DoesNotContain(PartShipRig.Shipped.Designs, d => d.Name == rig.Design.Name);
         }
 
         Assert.NotEqual(rig.View(0).Id, rig.View(1).Id);
@@ -445,6 +446,9 @@ public sealed class PartShipSessionTests(ITestOutputHelper output)
         Assert.True(underWay > 10, $"the ship was under way at {underWay:0.0} m/s");
 
         // Out into the drone: the ship is still the player's, flown by nobody, and its dampeners bring it to rest.
+        // The keys are let go first: held, they fly the drone on at full thrust into whatever lies ahead, and a drone
+        // of one part that strikes a rock at 150 m/s is lost whole and its pilot set down in a new one by the ship.
+        rig.Clients[0].Input.Submit(default);
         rig.Clients[0].Input.RequestControl(0);
         for (var n = 0; n < 200 && !rig.Snap().OwnIsDrone; n++) rig.Step();
         Assert.True(rig.Snap().OwnIsDrone, "the client flies the drone");

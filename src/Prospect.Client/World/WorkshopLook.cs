@@ -136,7 +136,7 @@ internal sealed record WorkshopLook(float Yaw, float Pitch, float Orbit, float Z
     }
 
     // A new ship starts from a cockpit under Load, so none is on the palette.
-    internal bool Shows(PartDefinition part, int group, string query) => part.Role != "cockpit" &&
+    internal bool Shows(PartDefinition part, int group, string query) => part.Role != "cockpit" && !part.Craft &&
         (Groups[group].Matches(part, query) || query.Length > 0 && (
             Cards[part.Id].Title.Contains(query, StringComparison.OrdinalIgnoreCase)
             || (Cards[part.Id].Description?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false)));

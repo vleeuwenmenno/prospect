@@ -37,8 +37,10 @@ public sealed class PartShipTests(ITestOutputHelper output)
     [Fact]
     public void TheExamplePartShipIsOneMoreDesignAndItFlies()
     {
-        // The shipped catalogue is without it; with it every earlier design keeps its number and is the same object.
-        Assert.All(Shipped.Designs, design => Assert.Null(design.Parts));
+        // The shipped catalogue is without it (its only ships of parts are the two drones); with it every earlier
+        // design keeps its number and is the same object.
+        for (var i = 0; i < Shipped.Designs.Length; i++)
+            Assert.Equal(i == Shipped.DroneDesign || i == Shipped.WorkDroneDesign, Shipped.Designs[i].Parts is not null);
         Assert.Equal(Shipped.Designs.Length + 1, Fitted.Designs.Length);
         for (var i = 0; i < Shipped.Designs.Length; i++)
             Assert.Same(Shipped.Designs[i], Fitted.Designs[i]);
@@ -816,12 +818,17 @@ public sealed class PartShipTests(ITestOutputHelper output)
         using var negative = new ContentCopy().Replace("parts/industrial.json", "\"hullPerTonne\": 100", "\"hullPerTonne\": -1");
         Assert.Throws<InvalidDataException>(negative.Load);
 
-        // A catalogue without it still lays parts out and draws them; a ship of them is refused as a hull.
-        using var none = new ContentCopy().Replace("parts/industrial.json", "\"hullPerTonne\": 100,", "");
+        // A catalogue without it still lays parts out and draws them; a ship of them is refused as a hull. The test
+        // fleet's drones are of blocks, so it loads and only its part ship is refused; the shipped drones are ships
+        // of parts, so the shipped files without the figure do not load at all.
+        using var none = new ContentCopy(fleet: true).Replace("parts/industrial.json", "\"hullPerTonne\": 100,", "");
+        none.Replace("ships/fleet.json", "\"startingFleet\"", "\"partShip\": { \"file\": \"skiff\", \"name\": \"Skiff\", \"class\": \"ship\", \"color\": [0.5, 0.5, 0.5] },\n  \"startingFleet\"");
         var content = none.Load();
         Assert.Equal(0.0, content.Parts.HullPerTonne);
         Assert.NotNull(content.PartShip);
         Assert.Throws<InvalidDataException>(() => content.WithPartShip());
+        using var shipped = new ContentCopy().Replace("parts/industrial.json", "\"hullPerTonne\": 100,", "");
+        Assert.Throws<InvalidDataException>(shipped.Load);
 
         // Content that names no part ship has none to give.
         Assert.Null(FleetContent.Value.PartShip);

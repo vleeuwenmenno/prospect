@@ -676,6 +676,12 @@ public sealed class HullDesign
     /// <summary>The nozzles, tanks and modules of a part ship, laid out once; null for a block ship.</summary>
     internal PartDrives? Drives { get; }
 
+    /// <summary>
+    /// Whether the pilot's flight computer switch does anything in a hull of this design: a ship of parts that is no
+    /// drone. A ship of blocks has no flight computer, and a drone of parts is flown with its computer on.
+    /// </summary>
+    public bool ComputerSwitch => Drives is { Switch: true };
+
     /// <summary>A part ship's mass by part, compiled once and only ever read; null for a block ship.</summary>
     internal PartMassSums? PartSums { get; }
 

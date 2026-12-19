@@ -59,8 +59,8 @@ public readonly record struct PartNozzle(PartPoint At, PartAngles Angles = defau
 
 /// <summary>
 /// One variant at one supported size. Each size has explicit geometry and figures. <paramref name="Drive"/> names
-/// the kind of jump an <c>ftl</c> part makes (<c>hyperspace</c>, <c>wormhole</c> or <c>rift</c>) and no other role
-/// has one. <paramref name="Charts"/> says the part can scan the sector it is in; only a part with a
+/// the kind of jump an <c>ftl</c> part makes (<c>hyperspace</c>, <c>wormhole</c> or <c>rift</c>); of the other roles only
+/// the escape drone has one. <paramref name="Charts"/> says the part can scan the sector it is in; only a part with a
 /// <c>sensor</c> figure may.
 /// </summary>
 public sealed record PartDefinition(string Id, string Role, string Variant, string Size,
@@ -99,6 +99,23 @@ public sealed record PartDefinition(string Id, string Role, string Variant, stri
         _ => FtlKind.None,
     };
 
+    /// <summary>
+    /// The roles of a craft that is one part on its own: the escape drone a pilot is put in (<c>escapeDrone</c>) and
+    /// the drone a bay launches (<c>workDrone</c>). Such a part carries every figure its craft flies by (jets, power,
+    /// battery, torque, and for the escape drone a shield and a drive), has no node or free face, is never offered in
+    /// the workshop and is admitted only as a tree's lone part (<see cref="PartAdmission"/>).
+    /// </summary>
+    public static bool IsCraft(string role) => role is EscapeDroneRole or WorkDroneRole;
+
+    /// <summary>The role of the escape drone's one part.</summary>
+    public const string EscapeDroneRole = "escapeDrone";
+
+    /// <summary>The role of a work drone's one part.</summary>
+    public const string WorkDroneRole = "workDrone";
+
+    /// <summary>Whether this part is a craft on its own (<see cref="IsCraft"/>).</summary>
+    public bool Craft => IsCraft(Role);
+
     internal FuelKind Propellant => Fuel is null
         ? Role == "tank" ? FuelKind.Bipropellant : FuelKind.None
         : Fuels.Parse(Fuel, Id);
@@ -112,8 +129,8 @@ public sealed record PartDefinition(string Id, string Role, string Variant, stri
     /// <summary>Whether the part holds fuel (<c>capacity</c>, tonnes): a tank or a drive unit. The one test of a fuel tank.</summary>
     public bool Tank => Role is "tank" or DriveUnitRole;
 
-    /// <summary>Whether the part has nozzles that push: an engine, a thruster or a drive unit. The one test of a jet.</summary>
-    public bool Jet => Role is "engine" or "thruster" or DriveUnitRole;
+    /// <summary>Whether the part has nozzles that push: an engine, a thruster, a drive unit or a craft of one part. The one test of a jet.</summary>
+    public bool Jet => Role is "engine" or "thruster" or DriveUnitRole || Craft;
 
     /// <summary>Whether the part is a main engine, drawn with a bell's plume: an engine or a drive unit.</summary>
     public bool MainEngine => Role is "engine" or DriveUnitRole;
@@ -449,13 +466,19 @@ public sealed class PartCatalog
             size.Fits.Any(f => p.Nodes.Count(n => n.Kind == PartJoin.Slot && n.Size == f.Key) != f.Value)))
             throw new InvalidDataException($"Wrong slot count for {p.Id}.");
 
+        // A craft part is the whole craft: no node, no free face, no length, no fuel (its jets run on power alone).
+        if (p.Craft && (p.Nodes.Length != 0 || p.Faces != "none" || p.Plate || p.Length != null || p.Module != null || p.Fuel != null
+            || !p.Options.IsDefaultOrEmpty))
+            throw new InvalidDataException($"Invalid craft part {p.Id}.");
         bool drive = p.Jet;
         if (drive == p.Nozzles.IsDefaultOrEmpty || p.Fuel != null && !drive && !p.Tank ||
             drive && (p.Nozzles.Length > PartDrives.Limit || p.Nozzles.Any(n => !n.Angles.Valid || n.At.End && p.Length == null)))
             throw new InvalidDataException($"Invalid outlets or fuel for {p.Id}.");
         var fuel = p.Propellant;
         // A drive says which kind of jump it makes, and nothing else may: one kind a ship is asked of this.
-        if ((p.Role == "ftl") != (p.Jump != FtlKind.None) || p.Drive is not null && p.Jump == FtlKind.None ||
+        // The escape drone carries its own drive, as the drone of blocks carried a rift cutter; no other craft does.
+        if ((p.Role == "ftl") != (p.Jump != FtlKind.None) && !(p.Role == PartDefinition.EscapeDroneRole && p.Jump != FtlKind.None)
+            || p.Drive is not null && p.Jump == FtlKind.None ||
             p.Charts && !p.Figures.ContainsKey(PartDefinition.SensorFigure))
             throw new InvalidDataException($"Invalid drive or sensor for {p.Id}.");
 
@@ -500,10 +523,15 @@ public sealed class PartCatalog
                     (fuel == FuelKind.None ? part.Figure("burn") != 0 : !Rated("burn"))) ||
                 p.Role == "shield" && (!Rated("shield") || !Rated("shieldRecharge") || !Rated("power")) ||
                 // A gyro's torque draws its power figure, so a jet, whose power figure is its own draw, has none.
-                (p.Role == "gyro" || p.Figures.ContainsKey("torque")) && (!Rated("torque") || !Rated("power") || drive || p.Scanner != null) ||
-                (p.Role == "battery" || p.Figures.ContainsKey("storage")) && !Rated("storage") ||
-                (p.Role == "reactor" || p.Figures.ContainsKey("generation")) && !Rated("generation") ||
-                p.Role == "ftl" && (!Rated(PartDefinition.FtlPowerFigure) || part.Figure(PartDefinition.FtlRangeFigure) is not (>= float.Epsilon and <= MaxFtlSectors)) ||
+                // A craft part is the exception: it is checked whole below, and its idle draw is a figure of its own.
+                !p.Craft && (p.Role == "gyro" || p.Figures.ContainsKey("torque")) && (!Rated("torque") || !Rated("power") || drive || p.Scanner != null) ||
+                !p.Craft && (p.Role == "battery" || p.Figures.ContainsKey("storage")) && !Rated("storage") ||
+                !p.Craft && (p.Role == "reactor" || p.Figures.ContainsKey("generation")) && !Rated("generation") ||
+                p.Craft && (!Rated("torque") || !Rated("generation") || !Rated("storage")
+                    || p.Figures.ContainsKey("shield") != p.Figures.ContainsKey("shieldRecharge") || p.Figures.ContainsKey("shield") != p.Figures.ContainsKey("shieldPower")
+                    || p.Figures.ContainsKey("shield") && (!Rated("shield") || !Rated("shieldRecharge") || !Rated("shieldPower"))
+                    || p.Figures.ContainsKey("idlePower") && part.Figure("idlePower") is < 0 or > float.MaxValue / 65536d) ||
+                (p.Role == "ftl" || p.Jump != FtlKind.None) && (!Rated(PartDefinition.FtlPowerFigure) || part.Figure(PartDefinition.FtlRangeFigure) is not (>= float.Epsilon and <= MaxFtlSectors)) ||
                 p.Figures.ContainsKey(PartDefinition.SensorFigure) && part.Figure(PartDefinition.SensorFigure) is not (>= 0.001 and <= MaxSensorKilometres) ||
                 p.Figures.Any(f => string.IsNullOrWhiteSpace(f.Key) ||
                 !double.IsFinite(part.Figure(f.Key)) || (p.Length is null && f.Value.PerStep != 0)))

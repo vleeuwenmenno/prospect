@@ -44,10 +44,8 @@ public sealed class CargoWindowTests
 
     private static byte DroneDesignIndex()
     {
-        for (byte i = 0; i < Content.Designs.Length; i++)
-            if (Content.Designs[i].BlockSize < 1f)
-                return i;
-        throw new InvalidOperationException("No drone design found.");
+        // The escape drone: a ship of parts with no rack.
+        return (byte)Content.DroneDesign;
     }
 
     [Fact]

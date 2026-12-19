@@ -15,9 +15,11 @@ public sealed class DesignBytesTests
         foreach (var source in Content.Designs)
         {
             var bytes = DesignBytes.Encode(source);
-            var copy = DesignBytes.Decode(bytes, SHA256.HashData(bytes), Content);
+            // The drones are ships of parts, whose bytes are read only where parts are allowed.
+            var copy = DesignBytes.Decode(bytes, SHA256.HashData(bytes), Content, parts: source.Parts is not null);
             Assert.Equal(bytes, DesignBytes.Encode(copy));
-            Assert.Equal(source.Boxes.ToArray(), copy.Boxes.ToArray());
+            // A ship of parts' boxes are stand-ins made for each design read, of types of their own.
+            if (source.Parts is null) Assert.Equal(source.Boxes.ToArray(), copy.Boxes.ToArray());
             Assert.Equal(source.Flight, copy.Flight);
             Assert.Equal(source.Stats, copy.Stats);
         }

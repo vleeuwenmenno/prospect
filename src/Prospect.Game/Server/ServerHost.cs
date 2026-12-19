@@ -1620,7 +1620,7 @@ public sealed partial class ServerHost : ITickHandler, ITransportHandler, IDispo
 
         // What those who see the hull are told of how it is flown: with the flight computer off nothing stops or
         // steadies a ship of parts between two snapshots. An order is flown by the computer whatever the switch says.
-        info.ComputerOff = input.ComputerOff && info.Order.Kind == OrderKind.None && _content.Designs[info.Design].Parts is not null;
+        info.ComputerOff = input.ComputerOff && info.Order.Kind == OrderKind.None && _content.Designs[info.Design].ComputerSwitch;
         var destroyed = _field.Step(index, input, _rocks, _tick, _impulses);
         if (!destroyed && preparing && state.Jump == JumpPhase.Tunnel)
         {

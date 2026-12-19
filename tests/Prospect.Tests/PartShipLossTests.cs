@@ -488,6 +488,8 @@ public class PartShipLossTests(ITestOutputHelper output)
         Assert.Equal(0, rig.Contacts);
         output.WriteLine($"the drone left at {hulls.State(rig.Slot).Velocity.Length():0.0} m/s beside the wreck's {velocity.Length():0.0} m/s and is {(hulls.State(rig.Slot).Position - hulls.State(wreck).Position).Length:0.0} m from the wreck's pivot half a second on, untouched");
         Assert.True(rig.Snap().OwnIsDrone, "the pilot is in the drone");
+        // A ship of one part: the escape drone craft, flown by the part step on both sides.
+        Assert.Equal(PartDefinition.EscapeDroneRole, Assert.Single(rig.Field.Designs[hulls.Info(rig.Slot).Design].Parts!.Resolved.ToArray()).Definition.Role);
         var drone = rig.View().Id;
         Assert.NotEqual(ship, drone);
         Assert.True((rig.View().Position - hulls.State(wreck).Position).Length < 60, "the drone is where the ship was");

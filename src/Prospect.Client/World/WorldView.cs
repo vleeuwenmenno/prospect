@@ -1507,6 +1507,9 @@ internal sealed partial class WorldView
             if (design.Parts is not null)
             {
                 DrawPartHull(hull, DrawnPosition(visual), orientation, camera, material, stretch);
+                // A work drone of parts is lit as one of blocks is: its model is the same, built about its one part.
+                if (IsModelledDrone(snapshot, hull, design))
+                    DrawWorkDroneGlow(frameIndex, snapshot, hull, design, position, orientation, pixels, time);
                 continue;
             }
 

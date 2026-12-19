@@ -2,10 +2,9 @@
 """Copy a client build for drone fetch captures and the fetch benchmark.
 
 Usage: prepare_drone_fetch_capture.py <client build folder> <folder for the copy>
-The Prospector (--fly-blocks) and the Surveyor (the example a fetch view flies otherwise) carry tractor beams, racks
-and a drone bay. The copy only jettisons containers at 6 m/s instead of 2, so one leaves the beam's 40 m range before
+The Surveyor, the example ship of parts a fetch view flies, carries a tractor beam, a rack and a drone bay. The copy only jettisons containers at 6 m/s instead of 2, so one leaves the beam's 40 m range before
 its 10 s pickup delay is over and only drones can bring it back. Run the copy with --open cargo --jettison 5
---drone-fetch 12 --capture ... Shipped files are never changed.
+--drone-fetch 12 --sector -5,0,0 --capture ... Shipped files are never changed.
 For auto pickup use --drone-autopickup 3 instead of --drone-fetch: the drones go for the jettisoned container on their
 own once its pickup delay is over; add --drone-popup to open the settings popup over the DRONES chip.
 """

@@ -85,8 +85,10 @@ public sealed class ShieldShellTests
     public static TheoryData<int> Designs()
     {
         var data = new TheoryData<int>();
+        // Ships of blocks: a ship of parts (the drones) is held by PartShipShieldTests and PartShieldSurfaceTests.
         for (var i = 0; i < Content.Designs.Length; i++)
-            data.Add(i);
+            if (Content.Designs[i].Parts is null)
+                data.Add(i);
         return data;
     }
 

@@ -121,9 +121,11 @@ public sealed class PowerFlowTests
     [Fact]
     public void TheElectricDronesIonDrawIsTheThrustShareAndEachDirectionPaysForItsOwn()
     {
-        // The drone's ion parts spend only power: forward draws the drive's figure, which the generator carries, and
-        // pushing sideways as well adds the side thrusters' figure, which it does not.
-        var flight = Of(Content.DroneDesign);
+        // The block drone's ion parts spend only power: forward draws the drive's figure, which the generator carries,
+        // and pushing sideways as well adds the side thrusters' figure, which it does not. Block arithmetic, so the
+        // test fleet's drone of blocks; the shipped drone of parts is held by EscapeDroneTests.
+        var fleet = FleetContent.Value;
+        var flight = fleet.Designs[fleet.DroneDesign].Flight;
         var state = HullState.Spawn(Double3.Zero, flight);
         FlightModel.Step(ref state, new FlightInput { Forward = 127 }, flight, HullSim.Dt, out var flow);
         Assert.Equal(flight.IonPower[BlockFacing.Front], flow.Thrust, 4);

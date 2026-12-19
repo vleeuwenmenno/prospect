@@ -126,7 +126,8 @@ internal static class Program
                                   whatever view --open names (the Skiff, or the Freighter, Miner or Surveyor where
                                   the view needs their role) in place of the starting ship; escorts are copies of it
           --fly-blocks            With --capture or --bench, private local game: the Prospector, the ship of blocks,
-                                  for whatever view --open names; editor and block fixture views fly it unasked
+                                  for captures of what only ships of blocks have (--cut-hull, --fuel-callout); the
+                                  block editor's views fly it unasked. No benchmark uses it
           --fire-group <0..9>     With --capture or --bench: turn this action group on (its key's digit) and hold the
                                   fire button from --fire-at <sec> after the splash (default 3); --open laser puts the
                                   hull 25 m over a rock nose first and fires group 1, laser-command watches from the

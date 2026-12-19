@@ -420,8 +420,10 @@ public class PartShipSaveTests(ITestOutputHelper output)
     [InlineData("cargo")]
     [InlineData("ore bin")]
     [InlineData("drone bay")]
-    [InlineData("drone is parts", "built of parts")]
-    [InlineData("work drone is parts", "built of parts")]
+    [InlineData("drone is a ship", "not a small craft")]
+    [InlineData("work drone is a ship", "not a small craft")]
+    [InlineData("drone is blocks", "a ship of blocks")]
+    [InlineData("work drone is blocks", "a ship of blocks")]
     [InlineData("an escape drone", "calls itself an escape drone")]
     [InlineData("in transit with no drive", "without a jump drive")]
     [InlineData("design the save lacks", "a design the catalogue does not have")]
@@ -524,11 +526,19 @@ public class PartShipSaveTests(ITestOutputHelper output)
                     world.BayStocked[world.BayCount] = 1;
                     world.BayRebuild[world.BayCount++] = 0;
                     break;
-                case "drone is parts":
+                case "drone is a ship":
+                    // Of the right kind (parts) but no small craft: a pilot would step out into a Skiff.
                     world.DroneDesign = number;
                     break;
-                case "work drone is parts":
+                case "work drone is a ship":
                     world.WorkDroneDesign = number;
+                    break;
+                case "drone is blocks":
+                    // The shipped drones are ships of parts; their code reads no blocks for them.
+                    world.DroneDesign = world.PodDesign;
+                    break;
+                case "work drone is blocks":
+                    world.WorkDroneDesign = world.PodDesign;
                     break;
                 case "an escape drone":
                     // Only the drone design is ever an escape drone. As one, the part ship would be spared the room

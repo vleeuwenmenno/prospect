@@ -43,6 +43,13 @@ internal sealed class PartDrives
     /// <summary>The tree's module scanners, in part order. Admission holds its locators to one kind.</summary>
     internal readonly Scanner[] Scanners;
 
+    /// <summary>
+    /// Whether the pilot's flight computer switch reaches this ship (<see cref="FlightInput.ComputerOff"/>): every
+    /// ship of parts but a drone. A drone is a craft of one part, flown with its computer on, as the drone of blocks
+    /// it replaced was.
+    /// </summary>
+    internal readonly bool Switch = true;
+
     internal PartDrives(PartTree tree)
     {
         Tree = tree;
@@ -76,7 +83,8 @@ internal sealed class PartDrives
             // A reactor, a battery and a gyro carry these figures, and so may a command part that has them built in:
             // one module a part, read the same whatever its role. A gyro's draw is its power figure.
             double generation = part.Figure("generation"), storage = part.Figure("storage"), torque = part.Figure("torque");
-            if (generation > 0 || storage > 0 || torque > 0)
+            // A craft part's figures go in the one module of its own case below.
+            if (!definition.Craft && (generation > 0 || storage > 0 || torque > 0))
                 modules.Add(new(i, torque, torque > 0 ? part.Figure("power") : 0, generation, storage));
             switch (definition.Role)
             {
@@ -85,6 +93,16 @@ internal sealed class PartDrives
                     break;
                 case "shield":
                     modules.Add(new(i, 0, 0, 0, 0, part.Figure("shield"), part.Figure("shieldRecharge"), part.Figure("power")));
+                    break;
+                case PartDefinition.EscapeDroneRole:
+                case PartDefinition.WorkDroneRole:
+                    // A craft of one part: what its gyros, reactor, battery and emitter give, in one module, and its
+                    // drive if it has one. Its jets are read below, as any jet's.
+                    Switch = false;
+                    modules.Add(new(i, part.Figure("torque"), part.Figure("idlePower"), part.Figure("generation"), part.Figure("storage"),
+                        part.Figure("shield"), part.Figure("shieldRecharge"), part.Figure("shieldPower")));
+                    if (definition.Jump != FtlKind.None)
+                        ftl.Add(new(i, definition.Jump, part.Figure(PartDefinition.FtlPowerFigure), part.Figure(PartDefinition.FtlRangeFigure)));
                     break;
             }
             if (definition.Jet)

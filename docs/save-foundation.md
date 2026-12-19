@@ -209,7 +209,7 @@ An asteroid the world cannot move:
 
 A save is refused on load unless it leaves that drone room:
 
-- Leave out the escape drone each owner flies, up to a stock drone's blocks.
+- Leave out the escape drone each owner flies, up to a stock drone's blocks (one stand-in block: the drone is a part).
 - Every other hull and block must fit the limits less one stock drone per owner.
 
 ## The clock
@@ -567,11 +567,15 @@ A world holds ships built of parts as it holds any hull. Rules: [ships rework](r
   P5 uses the existing shield charge, cooldown, offline bit, hit and change clock.
   Load derives capacity from live emitters and admits the intact shell again. Meshes are never saved.
   The new industrial catalogue changes the save identity, so a pre-P5 world with the old catalogue is refused.
-- **Roles stay block designs.** The pod, the escape drone, the work drone and the starting fleet must be designs of
-  blocks: a save that names a part design for one is refused. Revisited for P10 and kept.
+- **Roles are held to their kind (P11a).** One rule, `GameContent.RoleKinds`, asked on load, by the content and by
+  a client's catalogue download:
+  - The pod and the starting fleet are designs of blocks: the block New ship template and block tests use them.
+  - The escape drone and the work drone are of the kind the content gives them (parts, in the shipped content).
+    A save whose drone is of the other kind is refused: the old fleet's block drones refuse every older world.
+  - The escape drone is a small craft; the work drone a small craft with no jump drive.
   - The starter is no role. It is a catalogue design like one a player built, and no field names it.
-  - The pod stays the block template: the New ship dialog's block choice, block captures and old tests.
-  - Nothing moved: codec 24, protocol 85 and evaluator 32 stay. Ship files are in no identity.
+  - Nothing moved: codec 24, protocol 85 and evaluator 32 stay. Ship files are in no identity; `industrial.json`
+    gained the two drone parts, which moves the save identity by itself.
 - **The cold flag.** Bit 1 of a hull's flags byte (bit 0 is the escape drone) keeps whether the server's last look
   found it in a cold cloud (`SavedHull.Cold`). Any other bit refuses the save.
 - **Who gets one.** Every new owner gets the starter (`content/parts/starter.json`, P10). Nothing in the save says so.
@@ -593,8 +597,8 @@ Load rule, the whole save refused otherwise:
 - P8 saves a part hull's bins as a block hull's: one record a bin, an ore this galaxy has, at most the bin's
   capacity (the part's `ore` figure), nothing in a lost bin. Evaluator 31 and the catalogue change the save identity.
   Laser heat is not saved, as for blocks. `PartMiningReviewTests` flies a loaded Miner on to the bit and refuses six bad saves.
-- Drone records still refuse a part hull. Excess hit points, hull points and battery charge refuse it too.
-- A part hull is never an escape drone: one saved as one is refused.
+- Excess hit points, hull points and battery charge refuse a part hull.
+- A hull saved as an escape drone must be of the drone's design: any other, of blocks or parts, is refused.
 - A part hull's live parts are one piece by its tree (`PartBranches.Whole`): the command part and what hangs on
   it, or for a hull with no owner one branch. Parts in several pieces refuse the save, and so does an owned ship
   without its command part. A tick never leaves either standing: a lost part takes its branch in the same tick.
@@ -673,7 +677,7 @@ Not saved: the flight computer's switch (it is the pilot's, for a session), and 
 - Drones out of their bays are not saved. Capture counts each one back into its bay: a loaded world has every
   drone docked, and no order survives a load. Docked drones never exceed the bay's capacity.
 - The work drone design is a catalogue role, saved with the pod and the escape drone; load refuses one that is not
-  a small craft without a jump drive.
+  a small craft without a jump drive, or not of the kind the content's work drone is.
 - Load refuses a bay count other than the design's, drones above capacity, a rebuild longer than the bay's, a
   rebuild in a full bay, and anything in a bay whose block was lost. Layouts before 18 are refused untouched
   (18 added rock edits to the bays of 17).

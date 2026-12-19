@@ -1,8 +1,8 @@
 {
-  "designs": ["prospector", "drone", "work_drone"],
+  "designs": ["prospector"],
   "pod": "prospector",
-  "drone": "drone",
-  "workDrone": "work_drone",
+  "drone": { "file": "escape_drone", "name": "Drone", "class": "fighter", "color": [0.2, 0.42, 0.46] },
+  "workDrone": { "file": "work_drone", "name": "Work Drone", "class": "fighter", "color": [0.78, 0.62, 0.22] },
   "startingFleet": [],
   "starter": { "file": "starter", "name": "Starter", "class": "ship", "color": [0.46, 0.48, 0.52] },
   "miningShip": { "file": "miner", "name": "Miner", "class": "ship", "color": [0.46, 0.48, 0.52] },

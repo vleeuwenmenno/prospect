@@ -176,18 +176,28 @@ public sealed class GameContent
     }
 
     /// <summary>
-    /// The role a catalogue gives a ship built of parts ("pod", "drone", "work drone" or "starting fleet"), or null
-    /// when every role is a ship of blocks. What a role is asked (a new ship's template, the drone every owner has,
-    /// a bay's drone, a first fleet) is asked of blocks, so a saved world and a server's manifest that name a ship
-    /// of parts for one are both refused by this one rule.
+    /// Whether a catalogue gives each role the kind of design the content's own files give it, or what is wrong. The
+    /// pod is a ship of blocks: it is the template of a new ship of blocks, and goes with the block editor. The
+    /// starting fleet is ships of blocks: only the test fleet has one. The drone a pilot is put in and the drone a bay
+    /// launches are of the kind <paramref name="content"/> gives them (ships of parts in the shipped files, ships of
+    /// blocks in the test fleet), and both are small craft, the bay's without a jump drive. A saved world and a server's manifest are each held to
+    /// this one rule, so neither can hand a role a design its code was not written for. Null when every role fits.
     /// </summary>
-    internal static string? PartRole(HullDesign[] designs, int pod, int drone, int workDrone, ReadOnlySpan<int> fleet)
+    internal static string? RoleKinds(HullDesign[] designs, int pod, int drone, int workDrone, ReadOnlySpan<int> fleet, GameContent content)
     {
-        if (designs[pod].Parts is not null) return "pod";
-        if (designs[drone].Parts is not null) return "drone";
-        if (designs[workDrone].Parts is not null) return "work drone";
+        static string Kind(HullDesign design) => design.Parts is null ? "a ship of blocks" : "a ship built of parts";
+        if (designs[pod].Parts is not null) return "pod is a ship built of parts";
         foreach (var design in fleet)
-            if (designs[design].Parts is not null) return "starting fleet";
+            if (designs[design].Parts is not null) return "starting fleet is a ship built of parts";
+        var ownDrone = content.Designs[content.DroneDesign];
+        var ownWork = content.Designs[content.WorkDroneDesign];
+        if ((designs[drone].Parts is null) != (ownDrone.Parts is null))
+            return $"drone is {Kind(designs[drone])}, and this content's is {Kind(ownDrone)}";
+        if ((designs[workDrone].Parts is null) != (ownWork.Parts is null))
+            return $"work drone is {Kind(designs[workDrone])}, and this content's is {Kind(ownWork)}";
+        if (designs[drone].Class != HullClass.Fighter) return "drone is not a small craft";
+        if (designs[workDrone].Class != HullClass.Fighter || designs[workDrone].Flight.Ftl != FtlKind.None)
+            return "work drone is not a small craft without a jump drive";
         return null;
     }
 
@@ -386,15 +396,23 @@ public sealed class GameContent
         foreach (var design in designs)
             if ((long)BlockSet.WordCount(design.BlockCount) * sizeof(ulong) > transfers.MaxBytes)
                 throw new InvalidDataException("A design's block set exceeds the bulk transfer limit.");
-        return new GameContent(
+        // The drone a pilot is put in and the drone a bay launches are each either a ship of blocks the designs list
+        // names, or a ship of parts: a design file under parts/ with its name, class and colour, as the starter is.
+        // A ship of parts is appended to the catalogue as any received design is, once the content exists to admit it.
+        var podIndex = Index(root.GetProperty("pod"u8).GetString()!);
+        var droneEntry = root.GetProperty("drone"u8);
+        var workEntry = root.GetProperty("workDrone"u8);
+        int Role(System.Text.Json.JsonElement entry) =>
+            entry.ValueKind == System.Text.Json.JsonValueKind.String ? Index(entry.GetString()!) : podIndex;
+        var content = new GameContent(
             galaxy,
             blocks,
             settingCatalog,
             settings,
             rules,
             [.. designs],
-            Index(root.GetProperty("pod"u8).GetString()!),
-            Index(root.GetProperty("drone"u8).GetString()!),
+            podIndex,
+            Role(droneEntry),
             [.. fleet],
             social,
             identity.Build(),
@@ -404,22 +422,35 @@ public sealed class GameContent
             cargo,
             saveIdentity.Build(),
             drones,
-            WorkDrone(Index(root.GetProperty("workDrone"u8).GetString()!)),
+            Role(workEntry),
             rockEdits,
             mining,
             parts,
             partShip,
             root.TryGetProperty(StarterKey, out var starter) ? PartShipFile.Read(starter, parts, directory) : null
         );
-
-        // The drone a bay launches is a small craft of drone parts with no drive to leave its base behind with.
-        int WorkDrone(int index)
+        if (droneEntry.ValueKind == System.Text.Json.JsonValueKind.Object)
         {
-            var design = designs[index];
-            if (design.Class != HullClass.Fighter || design.Flight.Ftl != FtlKind.None)
-                throw new InvalidDataException("fleet.json: workDrone must be a small craft without a jump drive");
-            return index;
+            content = content.WithPartShip(PartShipFile.Read(droneEntry, parts, directory));
+            content = content.WithCatalogue(content.Designs, content.PodDesign, content.Designs.Length - 1, content.StartingFleet, content.WorkDroneDesign);
         }
+
+        if (workEntry.ValueKind == System.Text.Json.JsonValueKind.Object)
+        {
+            content = content.WithPartShip(PartShipFile.Read(workEntry, parts, directory));
+            content = content.WithCatalogue(content.Designs, content.PodDesign, content.DroneDesign, content.StartingFleet, content.Designs.Length - 1);
+        }
+
+        // The drone a bay launches is a small craft with no drive to leave its base behind with.
+        var workDrone = content.Designs[content.WorkDroneDesign];
+        if (content.WorkDroneDesign == podIndex && workEntry.ValueKind != System.Text.Json.JsonValueKind.String
+            || workDrone.Class != HullClass.Fighter || workDrone.Flight.Ftl != FtlKind.None)
+            throw new InvalidDataException("fleet.json: workDrone must be a small craft without a jump drive");
+        if (content.PodDesign >= designs.Count || content.Pod.Parts is not null)
+            throw new InvalidDataException("fleet.json: pod must be a ship of blocks the designs list names");
+        if (RoleKinds(content.Designs, content.PodDesign, content.DroneDesign, content.WorkDroneDesign, content.StartingFleet, content) is { } wrong)
+            throw new InvalidDataException($"fleet.json: {wrong}");
+        return content;
     }
 }
 
