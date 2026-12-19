@@ -38,11 +38,11 @@ internal static class LocalWorlds
 {
     /// <summary>
     /// Creates a world with a name, settings and spawn sector, under the default seed, and starts it. The world
-    /// keeps all three for good: loading it never takes them from anywhere else. With <paramref name="partShips"/>,
-    /// here and where a world is opened, a new owner starts in the example ship built of parts
-    /// (<see cref="ServerConfig.PartShips"/>): a scripted capture's wish, not a property of the world.
+    /// keeps all three for good: loading it never takes them from anywhere else. A new owner starts in the starting ship
+    /// of parts; <paramref name="firstShip"/>, here and where a world is opened, is a scripted capture's other wish
+    /// (<see cref="ServerConfig.FirstShip"/>), not a property of the world.
     /// </summary>
-    public static SessionStart Create(WorldLibrary library, GameContent content, string name, in WorldSettings settings, SectorCoord spawn, int autosaveSeconds, string player, CancellationToken cancel = default, StoreFault fault = StoreFault.None, ListingConfig? accountAuthority = null, bool partShips = false)
+    public static SessionStart Create(WorldLibrary library, GameContent content, string name, in WorldSettings settings, SectorCoord spawn, int autosaveSeconds, string player, CancellationToken cancel = default, StoreFault fault = StoreFault.None, ListingConfig? accountAuthority = null, FirstShipChoice firstShip = FirstShipChoice.Starter)
     {
         WorldSnapshot initial;
         try
@@ -63,19 +63,19 @@ internal static class LocalWorlds
             return SessionStart.Failed("The world could not be created. Check that the folder of saved worlds can be written and has room.");
         }
 
-        return Start(library, content, folder, Faulty(created.Store!, fault), initial, created.Generation, autosaveSeconds, player, cancel, accountAuthority, partShips);
+        return Start(library, content, folder, Faulty(created.Store!, fault), initial, created.Generation, autosaveSeconds, player, cancel, accountAuthority, firstShip);
     }
 
     /// <summary>Opens the world played last. One that is no longer there is reported, never made again.</summary>
-    public static SessionStart Continue(WorldLibrary library, GameContent content, int autosaveSeconds, string player, CancellationToken cancel = default, StoreFault fault = StoreFault.None, ListingConfig? accountAuthority = null, bool partShips = false)
+    public static SessionStart Continue(WorldLibrary library, GameContent content, int autosaveSeconds, string player, CancellationToken cancel = default, StoreFault fault = StoreFault.None, ListingConfig? accountAuthority = null, FirstShipChoice firstShip = FirstShipChoice.Starter)
     {
         if (cancel.IsCancellationRequested)
             return SessionStart.Cancelled;
-        return library.LastWorld() is { } folder ? Open(library, content, folder, autosaveSeconds, player, cancel, fault, accountAuthority, partShips) : SessionStart.Failed("No world has been played yet.");
+        return library.LastWorld() is { } folder ? Open(library, content, folder, autosaveSeconds, player, cancel, fault, accountAuthority, firstShip) : SessionStart.Failed("No world has been played yet.");
     }
 
     /// <summary>Opens a world of the library by its folder id and starts it.</summary>
-    public static SessionStart Open(WorldLibrary library, GameContent content, string folder, int autosaveSeconds, string player, CancellationToken cancel = default, StoreFault fault = StoreFault.None, ListingConfig? accountAuthority = null, bool partShips = false)
+    public static SessionStart Open(WorldLibrary library, GameContent content, string folder, int autosaveSeconds, string player, CancellationToken cancel = default, StoreFault fault = StoreFault.None, ListingConfig? accountAuthority = null, FirstShipChoice firstShip = FirstShipChoice.Starter)
     {
         if (!WorldLibrary.IsFolderId(folder))
             return SessionStart.Failed(WorldLibrary.Explain(OpenOutcome.Missing));
@@ -90,7 +90,7 @@ internal static class LocalWorlds
 
         if (!opened.WasCleanClose)
             Logs.App.Warning($"World {folder} was not closed cleanly last time; it goes on from its last save");
-        return Start(library, content, folder, Faulty(opened.Store!, fault), opened.Snapshot!, opened.Generation, autosaveSeconds, player, cancel, accountAuthority, partShips);
+        return Start(library, content, folder, Faulty(opened.Store!, fault), opened.Snapshot!, opened.Generation, autosaveSeconds, player, cancel, accountAuthority, firstShip);
     }
 
     /// <summary>
@@ -103,8 +103,8 @@ internal static class LocalWorlds
     /// <param name="persist">Makes the world's persistence around the store it is given (the tracking one).</param>
     /// <param name="content">The game's content.</param>
     /// <param name="player">The player's name.</param>
-    /// <param name="partShips">Whether a new owner starts in the example ship built of parts (<see cref="ServerConfig.PartShips"/>).</param>
-    internal static SessionStart Start(IWorldStore store, Func<IWorldStore, WorldPersistence> persist, GameContent content, string player, ListingConfig? accountAuthority = null, bool partShips = false)
+    /// <param name="firstShip">The ship a new owner is given (<see cref="ServerConfig.FirstShip"/>).</param>
+    internal static SessionStart Start(IWorldStore store, Func<IWorldStore, WorldPersistence> persist, GameContent content, string player, ListingConfig? accountAuthority = null, FirstShipChoice firstShip = FirstShipChoice.Starter)
     {
         var tracked = new ReleaseTrackingStore(store);
         ServerConfig config;
@@ -119,7 +119,7 @@ internal static class LocalWorlds
                 AllowDebugFill = true,
                 World = persistence,
                 AccountAuthority = accountAuthority,
-                PartShips = partShips,
+                FirstShip = firstShip,
             };
         }
         catch
@@ -134,7 +134,7 @@ internal static class LocalWorlds
         return new SessionStart(session, "") { Released = tracked.Released };
     }
 
-    private static SessionStart Start(WorldLibrary library, GameContent content, string folder, IWorldStore store, WorldSnapshot world, long generation, int autosaveSeconds, string player, CancellationToken cancel, ListingConfig? accountAuthority, bool partShips)
+    private static SessionStart Start(WorldLibrary library, GameContent content, string folder, IWorldStore store, WorldSnapshot world, long generation, int autosaveSeconds, string player, CancellationToken cancel, ListingConfig? accountAuthority, FirstShipChoice firstShip)
     {
         // The last moment to give up cheaply: nothing runs yet, and the lease goes with the store.
         if (cancel.IsCancellationRequested)
@@ -146,7 +146,7 @@ internal static class LocalWorlds
         SessionStart started;
         try
         {
-            started = Start(store, tracked => new WorldPersistence(tracked, world, generation) { AutosaveSeconds = Math.Clamp(autosaveSeconds, 1, 3600) }, content, player, accountAuthority, partShips);
+            started = Start(store, tracked => new WorldPersistence(tracked, world, generation) { AutosaveSeconds = Math.Clamp(autosaveSeconds, 1, 3600) }, content, player, accountAuthority, firstShip);
         }
         catch (InvalidDataException e)
         {

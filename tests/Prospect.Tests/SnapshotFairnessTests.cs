@@ -25,7 +25,7 @@ public sealed class SnapshotFairnessTests
             boxes[i] = new DesignBox(new GridSize(i % 35 * 2, i / 35 * 2, 0), new GridSize(2, 2, 2), content.Blocks.Get(i == 0 ? "core" : i == 1 ? "sensor" : "hull"));
         var design = HullDesign.Of(new BoxDesign("Health snapshot fixture", 1, boxes, content.Blocks.Limits, "snapshot"), content.Rules);
         content.Designs[content.PodDesign] = design;
-        using var rig = new ScriptedServer(content, maxPlayers: 1);
+        using var rig = new ScriptedServer(content, maxPlayers: 1, firstShip: FirstShipChoice.Pod);
         var peer = rig.Join(1);
         var hulls = (HullStore)typeof(ServerHost).GetField("_hulls", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(rig.Server)!;
         for (var i = 1; i < hulls.Slots; i++) if (hulls.IsAliveAt(i)) hulls.Destroy(hulls.HandleAt(i));

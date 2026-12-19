@@ -83,8 +83,8 @@ The settings file may hold the server's own values under `"server"`, beside the 
 - A file with a password in it should be readable by the server's user only.
 - A name is 1 to 48 characters after cleaning, the listing server's own rule.
 - `limits` is optional; what it can hold is under [Connection limits](#connection-limits).
-- `--part-ships` gives every new player the example ship built of parts in place of the starting ship, with or
-  without `--world`. See [Part ships](#part-ships-protocol-82).
+- Every new player starts in the starter, a ship built of parts. There is no flag for it. See
+  [Part ships](#part-ships-protocol-82).
 
 ## The hello
 
@@ -711,7 +711,7 @@ This status is an observation at open, not hosting authorization. Saved multipla
 The server owns scans and charts and filters dynamic live state by personal sensor coverage.
 `rules/exploration.json` is shared content and participates in content identity.
 The provisional values are in `roadmap/exploration.md`; extra equipment gives redundancy only.
-The starting ship has separate sensor and charting blocks.
+The Prospector, the ship of blocks, has separate sensor and charting blocks; the Starter's cockpit senses and charts.
 Equipment has the plating mass and hit points it replaces, preserving stock flight figures and geometry.
 
 ### Simulation and save contract
@@ -1237,12 +1237,12 @@ Active module spending is shared with client prediction through `ModuleScanRules
 A ship built of parts is a hull like any other on the wire. Rules and limits: [ships rework](roadmap/ships-rework.md),
 "P1 as built" and "P2 as built".
 
-- **Who has one.** A server started with `ServerConfig.PartShips` has the content's example part ship (`partShip`
-  in `fleet.json`) in its catalogue and gives every new owner one in place of the starting ship. Escorts of a
-  scripted run stay block ships.
-  - A dedicated server takes `--part-ships`. The client sets it only for a scripted `--open part-fly` run.
+- **Who has one.** Every server gives every new owner the starter (`starter` in `fleet.json`,
+  `content/parts/starter.json`; P10). It is appended to the catalogue as any part design is.
+  - `--part-ships` is gone (P10): a dedicated server always gives the starter.
+  - Tests and scripted runs may ask for the example ship or the pod instead (`ServerConfig.FirstShip`).
   - With a saved world the ship is found in the world's catalogue by its bytes, or added once at the end.
-  - Refused when the content names no part ship, or a saved catalogue is full: the server does not start.
+  - Refused when a saved catalogue is full: the server does not start. No wire field changed: protocol 85 stays.
 - **Design bytes.** A part design starts with the int32 -1 where a block design has its encoding (7). Then the name,
   class and colour as ever, the length of the tree's records, and the records (`PartBytes`), which name each part by
   its place in the part catalogue. Collision solids, mass and figures are worked out from the tree and never sent.

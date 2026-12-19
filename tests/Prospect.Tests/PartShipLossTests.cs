@@ -247,7 +247,7 @@ public class PartShipLossTests(ITestOutputHelper output)
     public void AShipOfBlocksStillLeavesItsDroneAtThePivotAndHalfItsSpeed()
     {
         using var rig = new PartShipRig(configure: (clock, clients) =>
-            new ServerConfig { MaxPlayers = clients, Clock = clock, SpawnSector = new SectorCoord(-5, 0, 0) });
+            new ServerConfig { MaxPlayers = clients, Clock = clock, SpawnSector = new SectorCoord(-5, 0, 0), FirstShip = FirstShipChoice.Pod });
         Assert.Null(rig.Design.Parts);
         rig.State.Velocity = new Vector3(12, 10, 6);
         rig.State.AngularVelocity = new Vector3(0.5f, -0.25f, 0.125f);

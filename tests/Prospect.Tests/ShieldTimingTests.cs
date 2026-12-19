@@ -44,7 +44,7 @@ public sealed class ShieldTimingTests : IDisposable
     {
         _client = new ClientSession(_link.Client, _content, "Pilot");
         _observer = new ClientSession(_observerLink.Client, _content, "Observer");
-        _server = new ServerHost(new ServerConfig { MaxPlayers = 2 }, _content, _link.Server, _observerLink.Server);
+        _server = new ServerHost(new ServerConfig { MaxPlayers = 2, FirstShip = FirstShipChoice.Pod }, _content, _link.Server, _observerLink.Server);
         var actions = ActionMap.Load(Path.Combine(AppContext.BaseDirectory, "content", "input", "bindings.json"));
         _world = new WorldView(_devices, actions, new ClientSettings(), _jobs, null!, _content.Designs);
         for (var i = 0; i < 20; i++)

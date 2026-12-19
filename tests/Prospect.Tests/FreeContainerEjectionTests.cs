@@ -1,4 +1,5 @@
 using System.Numerics;
+using Prospect.Game.Server;
 using Prospect.Game.World;
 using Xunit;
 
@@ -13,7 +14,7 @@ public sealed class FreeContainerEjectionTests
         var probe = new AllocationProbe();
         while (probe.Run())
         {
-            using var rig = new SaveRig(SaveRig.NewWorld(content), content);
+            using var rig = new SaveRig(SaveRig.NewWorld(content), content, config: WreckageTests.Blocks);
             rig.Join();
             var source = rig.Hulls.Info(0).BlockState;
             Assert.True(rig.Hulls.BlockStates.TryAddCargo(source, content, new(6, 0, 0, 100, 50, default), new byte[8]));

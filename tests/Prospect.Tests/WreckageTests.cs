@@ -10,6 +10,9 @@ namespace Prospect.Tests;
 
 public sealed class WreckageTests
 {
+    /// <summary>A server that gives the Prospector: these are the rules of a ship of blocks coming apart.</summary>
+    internal static ServerConfig Blocks => new() { FirstShip = FirstShipChoice.Pod };
+
     internal static GameContent Content(bool cargo = false)
     {
         var content = GameContent.Load();
@@ -33,7 +36,7 @@ public sealed class WreckageTests
     public void WreckTakesItsRacksCargoAndDestroyedRackLosesIt()
     {
         var content = Content(cargo: true);
-        using var rig = new SaveRig(SaveRig.NewWorld(content), content);
+        using var rig = new SaveRig(SaveRig.NewWorld(content), content, config: WreckageTests.Blocks);
         rig.Join();
         var source = rig.Hulls.Info(0).BlockState;
         Assert.True(rig.Hulls.BlockStates.TryAddCargo(source, content, new(6, 0, 0, 100, 50, default), new byte[8]));
@@ -102,7 +105,7 @@ public sealed class WreckageTests
     public void LifetimePausesNearPlayerAndSectorCapRemovesOldest()
     {
         var content = Content();
-        using var rig = new SaveRig(SaveRig.NewWorld(content), content, edit: snapshot =>
+        using var rig = new SaveRig(SaveRig.NewWorld(content), content, config: WreckageTests.Blocks, edit: snapshot =>
         {
             snapshot.SettingValues[Array.IndexOf(snapshot.SettingIds, "wreckLifetimeMinutes")] = 1;
             snapshot.SettingValues[Array.IndexOf(snapshot.SettingIds, "wreckMaxPerSector")] = 1;
@@ -133,7 +136,7 @@ public sealed class WreckageTests
     public void SplitKeepsHealthFuelSpinAndPointVelocityThenSplitsAgainAndRemovesEmptyWreck()
     {
         var content = Content();
-        using var rig = new SaveRig(SaveRig.NewWorld(content), content);
+        using var rig = new SaveRig(SaveRig.NewWorld(content), content, config: WreckageTests.Blocks);
         rig.Join();
         var hulls = rig.Hulls;
         var source = hulls.Info(0).BlockState;
@@ -176,7 +179,7 @@ public sealed class WreckageTests
         var probe = new AllocationProbe();
         while (probe.Run())
         {
-            using var rig = new SaveRig(SaveRig.NewWorld(content), content);
+            using var rig = new SaveRig(SaveRig.NewWorld(content), content, config: WreckageTests.Blocks);
             rig.Join();
             var tick = Tick(rig.Server);
             rig.Hulls.BlockStates.Lose(rig.Hulls.Info(0).BlockState, 2);

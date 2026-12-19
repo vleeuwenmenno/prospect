@@ -67,8 +67,8 @@ public sealed class ServerConfig
 
     /// <summary>
     /// Scripted captures only: the escorts of <see cref="ScriptedEscorts"/> are copies of the ship a new owner is
-    /// given instead of the pod, so a run that hands out ships of parts (<see cref="PartShips"/>) can show other owned
-    /// ones jump on a fleet order. It says nothing without escorts.
+    /// given instead of the pod, so a run that flies a ship of parts (<see cref="FirstShip"/>) shows other owned ones
+    /// of the same design jump on a fleet order. It says nothing without escorts.
     /// </summary>
     public bool ScriptedEscortsAsFirstShip { get; init; }
 
@@ -105,14 +105,14 @@ public sealed class ServerConfig
     public bool AllowDebugFill { get; init; }
 
     /// <summary>
-    /// Every new player starts in the content's example part ship (<see cref="GameContent.PartShip"/>) in place of
-    /// the pod (docs/roadmap/ships-rework.md, "Into play: stages"). With a saved world the design joins the world's
-    /// catalogue the first time and is found there afterwards; the part ships a world holds load and fly whether
-    /// this is set or not, as it only decides what a new owner is given. A scripted local game sets it
-    /// (<c>--open part-fly</c>), a dedicated server is started with <c>--part-ships</c>.
+    /// The ship a new owner is given. A game gives the content's starting ship of parts
+    /// (<see cref="FirstShipChoice.Starter"/>, <see cref="GameContent.Starter"/>); nothing a player or a host can set
+    /// changes that. Tests and scripted captures may ask for the content's example ship of parts or for the ship of
+    /// blocks instead (docs/roadmap/ships-rework.md, "P10 as built"). With a saved world a ship of parts joins the
+    /// world's catalogue the first time and is found there by its bytes afterwards; the ships a world holds load and fly
+    /// whatever this says, as it only decides what a new owner is given.
     /// </summary>
-    public bool PartShips { get; init; }
-
+    public FirstShipChoice FirstShip { get; init; }
     /// <summary>
     /// The name the host chose, shown to players and on the list. It must pass
     /// <see cref="ServerNames.TryNormalize"/>: 1 to 48 characters once cleaned, as the listing server demands.
@@ -715,12 +715,13 @@ public sealed partial class ServerHost : ITickHandler, ITransportHandler, IDispo
             if (world is null)
             {
                 _content = content.WithSettings(config.Settings ?? content.SettingCatalog.Defaults);
-                if (config.PartShips)
+                _firstShip = _content.PodDesign;
+                if (FirstShipFile(config.FirstShip, _content) is { } ship)
                 {
-                    // The server's catalogue alone has the part ship: every client is sent its design and reads
+                    // The server's catalogue alone has the ship of parts: every client is sent its design and reads
                     // it through the one validator, the host's own client included.
-                    _content = _content.WithPartShip();
-                    _partShip = _content.Designs.Length - 1;
+                    _content = _content.WithPartShip(ship);
+                    _firstShip = _content.Designs.Length - 1;
                 }
             }
             else
@@ -732,10 +733,11 @@ public sealed partial class ServerHost : ITickHandler, ITransportHandler, IDispo
                     throw new InvalidDataException("A saved world's limits leave it no room.");
                 _content = RestoreContent(config, content, world.World);
 
-                // A world that is given part ships keeps the design in its own catalogue from then on: the one it
-                // has already, or one more at the end, which the next save writes down with the rest.
-                if (config.PartShips)
-                    _content = WithWorldPartShip(_content, world.World, out _partShip);
+                // A world keeps the ship of parts its new owners are given in its own catalogue from then on: the one
+                // it has already, or one more at the end, which the next save writes down with the rest.
+                _firstShip = _content.PodDesign;
+                if (FirstShipFile(config.FirstShip, _content) is { } ship)
+                    _content = WithWorldPartShip(_content, world.World, ship, out _firstShip);
                 _compatibility = world.World.Compatibility;
                 _worldId = world.World.WorldId;
                 _worldName = world.World.Name;

@@ -251,7 +251,7 @@ public sealed class VisualDamageTests
         content.Designs[content.DroneDesign] = design;
         using var link = new LoopbackLink(); using var lateLink = new LoopbackLink(); using var observerLink = new LoopbackLink();
         var wire = new RefuseVisual(link.Server);
-        using var server = new ServerHost(new ServerConfig { MaxPlayers = 3 }, content, wire, lateLink.Server, observerLink.Server);
+        using var server = new ServerHost(new ServerConfig { MaxPlayers = 3, FirstShip = FirstShipChoice.Pod }, content, wire, lateLink.Server, observerLink.Server);
         using var client = new ClientSession(link.Client, content, "Dent observer");
         using var observer = new ClientSession(observerLink.Client, content, "Second observer");
         var hulls = (HullStore)typeof(ServerHost).GetField("_hulls", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(server)!;
@@ -298,7 +298,7 @@ public sealed class VisualDamageTests
     {
         var content = ReplicationContent(); var design = Design(); content.Designs[content.DroneDesign] = design;
         using var link = new LoopbackLink();
-        using var server = new ServerHost(new ServerConfig { MaxPlayers = 1 }, content, link.Server);
+        using var server = new ServerHost(new ServerConfig { MaxPlayers = 1, FirstShip = FirstShipChoice.Pod }, content, link.Server);
         using var client = new ClientSession(link.Client, content, "Rock observer");
         var hulls = (HullStore)typeof(ServerHost).GetField("_hulls", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(server)!;
         long tick = 0;

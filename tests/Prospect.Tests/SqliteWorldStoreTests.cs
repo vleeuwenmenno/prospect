@@ -1440,7 +1440,7 @@ public sealed class SqliteWorldStoreTests : IDisposable
         {
             var clock = new ManualTime();
             var link = new OwnerLink(content);
-            using var server = new ServerHost(new ServerConfig { Clock = clock, PartShips = true, World = new WorldPersistence(created.Store!, initial, created.Generation) }, content, link);
+            using var server = new ServerHost(new ServerConfig { Clock = clock, FirstShip = FirstShipChoice.Example, World = new WorldPersistence(created.Store!, initial, created.Generation) }, content, link);
             designs = server.Content.Designs.Length;
             Assert.Equal(initial.DesignCount + 1, designs);
             long callback = 0;
@@ -1495,7 +1495,7 @@ public sealed class SqliteWorldStoreTests : IDisposable
             Assert.Equal(designs, opened.Snapshot!.DesignCount);
             var clock = new ManualTime();
             var link = new OwnerLink(content);
-            using var server = new ServerHost(new ServerConfig { Clock = clock, PartShips = true, World = new WorldPersistence(opened.Store!, opened.Snapshot!, opened.Generation) }, content, link);
+            using var server = new ServerHost(new ServerConfig { Clock = clock, FirstShip = FirstShipChoice.Example, World = new WorldPersistence(opened.Store!, opened.Snapshot!, opened.Generation) }, content, link);
             Assert.Equal(designs, server.Content.Designs.Length);
             Assert.Equal(tick, server.Status.Tick);
             var hulls = Hulls(server);

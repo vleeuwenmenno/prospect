@@ -22,7 +22,7 @@ public class PartShipSaveTests(ITestOutputHelper output)
 
     /// <summary>Opens a world on a server that hands out part ships, or one that does not.</summary>
     internal static SaveRig Open(MemoryWorld folder, bool partShips = true, Func<WorldSnapshot, WorldSnapshot>? edit = null) =>
-        new(folder, Shipped, edit, config: new ServerConfig { PartShips = partShips });
+        new(folder, Shipped, edit, config: new ServerConfig { FirstShip = partShips ? FirstShipChoice.Example : FirstShipChoice.Pod });
 
     /// <summary>The slot of the hull the host's client was let in to.</summary>
     internal static int Flown(SaveRig rig) => (int)(rig.Link.Welcome.HullId & 0xFFFF);
@@ -879,7 +879,7 @@ public class PartShipSaveTests(ITestOutputHelper output)
         {
             MaxPlayers = players,
             Clock = clock,
-            PartShips = true,
+            FirstShip = FirstShipChoice.Example,
             World = new WorldPersistence(open.Store!, open.Snapshot!, open.Generation) { FinalRetryMilliseconds = 1 },
         }, content: content, started: server =>
         {

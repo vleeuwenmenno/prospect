@@ -55,26 +55,27 @@ public sealed class DedicatedWorldTests : IDisposable
     }
 
     [Fact]
-    public void PartShipsAreAskedForWithOrWithoutAWorldAndTheWorldKeepsTheDesign()
+    public void EveryDedicatedServerGivesTheStarterAndAWorldKeepsItsDesign()
     {
-        Assert.False(Build(out _).PartShips);
-        Assert.True(Build(out _, "--part-ships").PartShips);
+        // Nothing on the command line chooses the first ship: a dedicated server gives the starter, as every game does.
+        Assert.Equal(FirstShipChoice.Starter, Build(out _).FirstShip);
 
-        // With a world: the command line creates it as any other, and the server that runs it puts the part ship in
+        // With a world: the command line creates it as any other, and the server that runs it puts the starter in
         // the world's catalogue, where the next run finds it.
         var folder = Folder("parts");
         var stock = Shipped.Designs.Length;
         for (var run = 0; run < 2; run++)
         {
-            var config = Build(out var command, "--part-ships", "--world", folder, "--create-world");
-            Assert.True(config.PartShips);
+            var config = Build(out var command, "--world", folder, "--create-world");
+            Assert.Equal(FirstShipChoice.Starter, config.FirstShip);
             Assert.Equal(run == 0, command.WorldCreated);
             Assert.Equal(run == 0 ? stock : stock + 1, config.World!.World.DesignCount);
             var clock = new ManualTime();
             var link = new OwnerLink(Shipped);
-            using var server = new ServerHost(new ServerConfig { Clock = clock, PartShips = config.PartShips, World = config.World }, Shipped, link);
+            using var server = new ServerHost(new ServerConfig { Clock = clock, FirstShip = config.FirstShip, World = config.World }, Shipped, link);
             Assert.Equal(stock + 1, server.Content.Designs.Length);
             Assert.NotNull(server.Content.Designs[stock].Parts);
+            Assert.Equal("Starter", server.Content.Designs[stock].Name);
             link.Join();
             for (long callback = 0; callback < 20; callback++)
             {
@@ -94,13 +95,10 @@ public sealed class DedicatedWorldTests : IDisposable
             Assert.True(server.Close.Clean, server.Close.Error);
         }
 
-        // Without a part ship in the files there is nothing to hand out, world or not.
-        using var copy = new ContentCopy();
-        var bare = copy.Replace("ships/fleet.json", "\"partShip\"", "\"noPartShip\"").Load();
+        // The option that once asked for a ship of parts is gone: there is no question left for it to answer.
         var asked = new ServerCommand();
-        var result = asked.Parse(["--listing", "off", "--part-ships"], TextWriter.Null, TextWriter.Null, out var code);
-        Assert.Equal(0, code);
-        Assert.Contains("--part-ships", Assert.Throws<InvalidDataException>(() => asked.BuildConfig(result!, bare, null, _ => { })).Message);
+        asked.Parse(["--listing", "off", "--part-ships"], TextWriter.Null, TextWriter.Null, out var code);
+        Assert.NotEqual(0, code);
     }
 
     [Fact]

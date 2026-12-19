@@ -27,7 +27,7 @@ internal sealed class PartShipRig : IDisposable
     /// home sector a long manoeuvre ends on a rock.
     /// </summary>
     internal static ServerConfig OpenSpace(ManualTime clock, int clients) =>
-        new() { MaxPlayers = clients, Clock = clock, PartShips = true, SpawnSector = new SectorCoord(-5, 0, 0) };
+        new() { MaxPlayers = clients, Clock = clock, FirstShip = FirstShipChoice.Example, SpawnSector = new SectorCoord(-5, 0, 0) };
 
     internal readonly ServerHost Server;
     internal readonly ClientSession[] Clients;
@@ -51,7 +51,8 @@ internal sealed class PartShipRig : IDisposable
 
     /// <summary>
     /// <paramref name="configure"/> makes the server's configuration from the rig's clock and the number of players;
-    /// it must set <see cref="ServerConfig.PartShips"/>. With none the server is an unsaved private game and nothing more.
+    /// it chooses the first ship (<see cref="ServerConfig.FirstShip"/>). With none the server is an unsaved private game
+    /// that gives the example part ship and nothing more.
     /// <paramref name="started"/> is shown the server before it has ticked.
     /// </summary>
     internal PartShipRig(int clients = 1, Func<ManualTime, int, ServerConfig>? configure = null, GameContent? content = null, Action<ServerHost>? started = null)
@@ -65,7 +66,7 @@ internal sealed class PartShipRig : IDisposable
             ends[i] = _links[i].Server;
         }
 
-        var config = configure?.Invoke(_clock, clients) ?? new ServerConfig { MaxPlayers = clients, Clock = _clock, PartShips = true };
+        var config = configure?.Invoke(_clock, clients) ?? new ServerConfig { MaxPlayers = clients, Clock = _clock, FirstShip = FirstShipChoice.Example };
         Server = new ServerHost(config, content, ends);
 
         // The server as it was made, before a tick of it: what a saved world held when it was loaded.

@@ -624,7 +624,7 @@ Sensing and building:
 ## Into play: stages
 
 How a part ship becomes a hull the server owns. Twelve stages, in the order agreed above.
-Each is seen working before the next starts. P1 to P9 are built; the rest is the plan.
+Each is seen working before the next starts. P1 to P10 are built; the rest is the plan.
 
 What every stage stands on:
 
@@ -643,7 +643,7 @@ What every stage stands on:
   A second client is sent the design and sees it fly.
 - Changes: protocol 81. The network identity gains `parts/industrial.json`.
   Save codec 23, the save identity and evaluator 28 are unchanged.
-- Where: a scripted local run, or a dedicated server with `--part-ships`.
+- Where: a scripted local run, or a dedicated server with `--part-ships` (gone in P10: every server gives the starter).
 - Risk: a choice made on a rounded value parts server and client. Found and fixed: the wire normalises an
   attitude, so a step starts and ends on one that normalising leaves alone to the bit (`PartHull.Settle`).
 - Left out: shield, FTL, sensors, every role, editing, repair and break-up. "P2 as built" has the list.
@@ -697,7 +697,7 @@ What they change, and their risks:
 
 ### Handover
 
-1. **P10. The starting ship is a part ship.** See: a new game starts in one, and every capture view flies it.
+1. **P10. The starting ship is a part ship. Built.** See: a new game starts in the Starter. Role views fly an example ship.
 2. **P11. The workshop replaces the block editor.** See: the editor key opens the workshop; no block is left.
 3. **P12. Damage in full.** See: a hit cracks a part, a joint tears, every player sees the same dent.
 
@@ -722,7 +722,7 @@ A ship built of parts is a real hull in a real session. How to work on it is in 
 What is there:
 
 - The Skiff, [content/parts/skiff.json](../../content/parts/skiff.json): 20 parts, 23 hidden boxes, 65.2 t full.
-- `ServerConfig.PartShips` gives every player one in place of the Prospector. Escorts stay block ships.
+- `ServerConfig.PartShips` gave every player one in place of the Prospector (P10 replaced it: `FirstShip`). Escorts stay block ships.
 - The step is `PartHull.Step`: `HullState` in, `PartFlight` in doubles, rounded back once. Authority and prediction share it.
 - A session test flies 4,110 snapshots of hard manoeuvre. None corrects the client.
 - A hull with no part left is destroyed. A lost part takes its branch with it: "P4 as built".
@@ -767,7 +767,7 @@ What the bit-for-bit load needed:
   its step. Before, they were the ones the tick started from, and a load read others.
 - **Each hull's cold-cloud flag is saved.** The server looks once in a while; a load flew by other heat rates until then.
 
-No world remembers that it hands out part ships: that stays a launch flag. See Open 6.
+No world remembers what it hands out: since P10 every server gives the starter. See "P10 as built".
 
 ### The computer's switch (protocol 82)
 
@@ -1514,6 +1514,65 @@ A placed part has options. A right click on it opens them. A module bay's cover 
 - Drone bays, racks and hoppers have no doors.
 - The cover does not open or close in flight; it is chosen in the editor.
 
+## P10 as built
+
+Every new owner starts in the Starter, a ship of parts that only flies. How to work on it: `AGENTS.md`,
+"The starting ship".
+
+### The ship
+
+[content/parts/starter.json](../../content/parts/starter.json), `starter` in `fleet.json`. Every part is S, none resized or retuned.
+
+- Cockpit, a two-step fuselage, four service bays (reactor, battery, gyro, hyperspace drive), a two-step tank, an engine.
+- Eight thrusters: four on the fuselage, two on the reactor's bay, two on the drive's bay.
+- 20 parts, 22 hidden boxes, 597 bytes, 23.2 t full, 2.9 x 2.0 x 19.8 m.
+- No shield, laser, rack, beam, drone bay, hopper, bin or scanner. The cockpit senses 5 km and charts.
+
+Figures (`StarterShipTests` prints them as `STARTER` lines):
+
+- Push: 6.56 m/s² forward, 1.38 back, up and down, 0.69 each side. Rated 154 m/s, 307 boosting.
+- Turn: about 18, 16 and 87 degrees a second (pitch, yaw, roll).
+- Power: 10 MW made, 1.0 MW idle, 5.2 MW with every jet firing. Battery 100 MJ.
+- Fuel: 5,200 kg bipropellant, 23 minutes of the engine at full.
+- Drive: hyperspace, 800 km, 34.7 MJ a jump, charged at 8 MW in about 4.3 s.
+
+### Who gets it
+
+- Every server, local or dedicated, saved or not (`ServerConfig.FirstShip`, default `Starter`).
+- `--part-ships` is gone. A saved world finds the starter by its bytes or appends it once, at every start.
+- Content with no `starter` entry (the test fleet) gives the pod.
+- The pod stays a block design: the block New ship template, the block captures and the escorts of block views.
+- The save rule "pod, drones and starting fleet are block designs" is kept: the starter is no role.
+
+### What flies what (scripted runs)
+
+- The Starter: every view not named below, `--open jump`, `info`, `command`, `map`, `scan` and `edit` (the workshop on it) among them.
+- The example with the role: `cargo` (Freighter); `laser`, `ore`, `action-groups` (Miner); `drones`, `drone-scan`,
+  `modules`, `gas`, any `--module` run (Surveyor). `part-fly*` and `--fly-parts` fly an example too.
+- The Prospector: `edit-*`, `new-ship*`, `exhaust-shield*`, `rock-scrape`, and any view with `--fly-blocks`.
+- A player never meets `--fly-blocks` or `--fly-parts`: both need `--capture` or `--bench` in a private local game.
+- `make bench` keeps its block lines on the Prospector with `--fly-blocks`; the empty scene, resizing and sky fly the Starter.
+
+### Versions
+
+None moved. Ship files are in no identity, the starter is an ordinary appended design, and no layout or
+arithmetic changed: protocol 85, save codec 24, `PartBytes.Version` 2 and evaluator 32 stay.
+
+### Tested
+
+- `StarterShipTests`: parts and roles, push and turn on every axis, power for every jet and for the drive, 15
+  minutes of fuel at least, the drive's range and energy, bytes under `partDesignBytes`.
+- The same class, through a real server and client: a long manoeuvre never corrected and brought to rest, the
+  drone and back, a 30 km jump, a second ship built in the workshop, a world saved and opened with the starter once.
+- `DedicatedWorldTests`: a dedicated server gives the starter and refuses `--part-ships`.
+- Tests of block behaviour ask for the pod (`FirstShipChoice.Pod`); tests of part roles for the example.
+
+### What is not there
+
+- No shield (Open 28). It brakes at 1.4 m/s², as slowly as the Skiff: it takes about two minutes to stop from its rated speed.
+- Nothing refuels it: 5,200 kg is all it has (Open 11).
+- No laser or rack: a new player builds a ship that mines from the drone, for free (P3, P8).
+
 ## Decided: the gap
 
 - Block ships stay playable beside part ships until cargo, scanners, drone bays and mining exist as parts.
@@ -1542,9 +1601,7 @@ Not decided. Ask; do not guess and build.
 4. When the computer cannot give both the push and the turn asked: which gives way.
 5. Pitch and yaw with the computer off. Today only the held align button fires the turn groups, toward the view.
    Recommended: keys of their own (or the mouse while a key is held), so "rotate" is a key as the decision says.
-6. Should a saved world remember that it hands out part ships? Today it is a launch flag (`--part-ships`), and a
-   world opened without it gives a new player the Prospector. Recommended: leave it a flag until P10 makes the
-   starting ship a part ship, which settles it.
+6. Settled by P10: every server gives the starter, and nothing in a world says so. The flag is gone.
 7. The switch's default key. Every letter was bound, so it is the grave accent key, and the HUD names it
    "GRAVEACCENT". Recommended: the owner picks one; it is one line in `bindings.json`.
 
@@ -1563,8 +1620,7 @@ From P3. Each is built one way so the stage works; none was decided by the owner
     Recommended: yes, with the same worker plan (`PartFuel.Plan` is there for it).
 13. A new part ship takes the pod's class and colour, and its root is `newPartShipRoot` (`cockpit`, size `S`).
     Recommended: keep it; a choice of cockpit belongs with research.
-14. "Built of parts" is offered on every server, whatever `--part-ships` says. That flag only decides what a new
-    owner is given. Recommended: keep it; P10 removes the flag's question.
+14. Settled by P10: "Built of parts" is offered on every server, and every server gives the starter.
 15. A replaced hull's first tick is flown by the computer with dampeners on, as a block ship's is. A ship edited
     with the computer off is steadied for one tick. Recommended: carry the switch across the edit.
 
@@ -1603,6 +1659,14 @@ From P4: around it.
     only while entries of hulls gone from view wait to expire (`BlockTransferRules.TransferTicks`).
 27. A pilot who gets out of a ship is no longer written to the server's log: the line took memory in the tick.
     Recommended: keep it out until the log has a way to write without taking memory.
+
+From P10.
+
+28. Does the starter carry a shield? Built: no. A rock it strikes at speed takes parts off.
+    Recommended: one S shield emitter in a fifth service bay (about 1,500 points), as the Skiff carries.
+    That needs no retune: an emitter draws 3 MW while it recharges, and the reactor spares 3.8 MW with every jet firing.
+29. Block captures keep the Prospector through `--fly-blocks` and a list of block views. Built: so.
+    Recommended: keep it until P11 deletes block ships, then delete both.
 
 Working assumptions for stage 3 only
 

@@ -102,16 +102,52 @@ internal sealed class AppOptions
     /// <summary>Open the command view or the map once in space; for scripted screenshots.</summary>
     public string? OpenView { get; set; }
 
-    /// <summary>Whether the run starts in the example ship built of parts: the pilot view, or it with the Ship
-    /// window or in the command view, or any other view asked with <c>--fly-parts</c>.</summary>
-    public bool PartFly => FlyParts || OpenView is "part-fly" or "part-fly-info" or "part-fly-command";
+    /// <summary>
+    /// The ship a scripted run's server gives its owner (<see cref="ServerConfig.FirstShip"/>). A player's game always
+    /// starts in the starting ship of parts, and so does a scripted run unless its view needs something the starter
+    /// lacks: a view about a role (cargo, mining, drones, module scans) flies the example ship of parts that has it, a
+    /// view about the block editor or a block fixture flies the Prospector, the ship of blocks, until block ships go
+    /// (P11); so does a populated scene (<see cref="VisualBenchmark"/>), whose hulls and large plate are of blocks.
+    /// <c>--fly-parts</c> asks for the example for any view (the Skiff where no role is needed), and
+    /// <c>--fly-blocks</c> for the Prospector. Only scripted runs ask: a game a player starts is never given another.
+    /// </summary>
+    public FirstShipChoice ScriptedShip =>
+        FlyBlocks || VisualBenchmark is not null || (!FlyParts && BlockView) ? FirstShipChoice.Pod
+        : FlyParts || RoleView || OpenView is "part-fly" or "part-fly-info" or "part-fly-command" ? FirstShipChoice.Example
+        : FirstShipChoice.Starter;
+
+    /// <summary>Whether a scripted run flies a ship of parts: the starter or an example, anything but the Prospector.</summary>
+    public bool PartFly => ScriptedShip != FirstShipChoice.Pod;
+
+    /// <summary>Whether the run asked for its ship by name (<c>--fly-parts</c>, <c>--fly-blocks</c> or a <c>part-fly</c> view).</summary>
+    public bool ShipAsked => FlyParts || FlyBlocks || OpenView is "part-fly" or "part-fly-info" or "part-fly-command";
 
     /// <summary>
-    /// A scripted run's ship is the example ship built of parts whatever view it opens (<c>--fly-parts</c>): its
-    /// jump, its sector scan, its sensor's ring and fog and its Ship window are then captured through the views a
-    /// ship of blocks has. Its escorts, where a view brings any, are copies of it.
+    /// Views that need a role the starting ship has not: they fly the example ship of parts that has it (the
+    /// Freighter, the Miner or the Surveyor, chosen when the content is loaded).
+    /// </summary>
+    public bool RoleView => ModuleRun is not null || OpenView is "cargo" or "cargo-window" or "drones" or "drone-scan" or "modules"
+        or "gas" or "module-command" or "locator-popup" or "laser" or "laser-command" or "ore" or "action-groups" or "action-groups-popup";
+
+    /// <summary>
+    /// Views about the block editor and the fixtures built for ships of blocks (the exhaust pair held box behind box,
+    /// the debug scrape): they fly the Prospector until the workshop replaces the block editor (P11). Plain
+    /// <c>edit</c> is not one: it edits the ship flown, which on the starter opens the workshop.
+    /// </summary>
+    public bool BlockView => OpenView is { } view && (view.StartsWith("edit-", StringComparison.Ordinal)
+        || view is "new-ship" or "new-ship-refused" or "new-ship-editor" or "new-ship-closed" or "exhaust-shield" or "exhaust-shield-cold" or "rock-scrape");
+
+    /// <summary>
+    /// A scripted run's ship is the example ship built of parts whatever view it opens (<c>--fly-parts</c>): the
+    /// Skiff, or the example with the role its view needs. Its escorts, where a view brings any, are copies of it.
     /// </summary>
     public bool FlyParts { get; set; }
+
+    /// <summary>
+    /// A scripted run's ship is the Prospector, the ship of blocks, whatever view it opens (<c>--fly-blocks</c>):
+    /// what block-only captures and the benchmarks' block lines ask for until block ships go (P11).
+    /// </summary>
+    public bool FlyBlocks { get; set; }
 
     /// <summary>
     /// Whether a scripted run asked to build a ship of parts from the drone (<c>--open new-part-ship</c> and the
@@ -945,8 +981,8 @@ internal sealed class App : IDisposable
             var library = Worlds.Library!;
             var autosave = Settings.AutosaveSeconds;
             var fault = _options.SaveFault;
-            var partShips = ScriptedPartShips;
-            open = cancel => LocalWorlds.Create(library, Content, name, chosen, spawn, autosave, player, cancel, fault, AccountAuthority, partShips);
+            var firstShip = ScriptedFirstShip;
+            open = cancel => LocalWorlds.Create(library, Content, name, chosen, spawn, autosave, player, cancel, fault, AccountAuthority, firstShip);
         }
         else
         {
@@ -968,10 +1004,10 @@ internal sealed class App : IDisposable
                 ScriptedRockScrapeRest = Devices.Muted && _options.OpenView == "rock-scrape" ? _options.RockScrapeRest : null,
                 ScriptedExhaustShield = Devices.Muted ? _options.OpenView switch { "exhaust-shield" => 1, "exhaust-shield-cold" => 2, _ => 0 } : 0,
                 ScriptedEscorts = Devices.Muted && !hosted ? ScriptedEscorts(_options) : 0,
-                // With --fly-parts the other owned hulls are ships of parts too, so a fleet order is seen on one.
-                ScriptedEscortsAsFirstShip = Devices.Muted && !hosted && _options.FlyParts,
-                // Ships built of parts in play: a scripted run's own ship is the example part ship.
-                PartShips = !hosted && ScriptedPartShips,
+                // A game gives the starting ship of parts; a scripted run may ask for an example ship or the Prospector.
+                // Its escorts are copies of whatever it flies, so a fleet order is seen on ships of the same design.
+                FirstShip = hosted ? FirstShipChoice.Starter : ScriptedFirstShip,
+                ScriptedEscortsAsFirstShip = Devices.Muted && !hosted,
                 ScriptedFleetHurtSeconds = _options.HurtFleetSeconds,
                 ScriptedFillBinsSeconds = _options.FillBinsSeconds,
                 ScriptedFillBinsOther = _options.FillBinsOther,
@@ -995,10 +1031,10 @@ internal sealed class App : IDisposable
     }
 
     /// <summary>
-    /// Whether a scripted run asked to fly the example ship built of parts (<c>--open part-fly</c>): the server it
-    /// starts then gives a new owner one, in an unsaved game and in a saved world alike.
+    /// The ship a new owner is given in a game this client starts: the starting ship of parts, or for a scripted run
+    /// the ship its view asks for (<see cref="AppOptions.ScriptedShip"/>), in an unsaved game and in a saved world alike.
     /// </summary>
-    private bool ScriptedPartShips => Devices.Muted && _options.PartFly;
+    private FirstShipChoice ScriptedFirstShip => Devices.Muted ? _options.ScriptedShip : FirstShipChoice.Starter;
 
     /// <summary>
     /// Continues the world played last. Which one that is is read off the frame; a world that is no longer
@@ -1011,11 +1047,11 @@ internal sealed class App : IDisposable
         var title = Worlds.LastWorld?.Name ?? "Last world";
         var player = Settings.PlayerName;
         var autosave = Settings.AutosaveSeconds;
-        var partShips = ScriptedPartShips;
+        var firstShip = ScriptedFirstShip;
         Lifecycle.Enter(
             title,
             Worlds.List.LastWorld,
-            cancel => LocalWorlds.Continue(library, Content, autosave, player, cancel, _options.SaveFault, AccountAuthority, partShips),
+            cancel => LocalWorlds.Continue(library, Content, autosave, player, cancel, _options.SaveFault, AccountAuthority, firstShip),
             failed => _screens.ShowMenuError(failed)
         );
     }
@@ -1028,8 +1064,8 @@ internal sealed class App : IDisposable
         var player = Settings.PlayerName;
         var autosave = Settings.AutosaveSeconds;
         var folder = world.FolderId;
-        var partShips = ScriptedPartShips;
-        Lifecycle.Enter(world.Name, folder, cancel => LocalWorlds.Open(library, Content, folder, autosave, player, cancel, _options.SaveFault, AccountAuthority, partShips), failed => _screens.ShowLoadError(failed));
+        var firstShip = ScriptedFirstShip;
+        Lifecycle.Enter(world.Name, folder, cancel => LocalWorlds.Open(library, Content, folder, autosave, player, cancel, _options.SaveFault, AccountAuthority, firstShip), failed => _screens.ShowLoadError(failed));
     }
 
     /// <summary>Joins a server by address, without a password.</summary>
@@ -2379,7 +2415,7 @@ internal sealed class App : IDisposable
                     && workshop.Draft.HeldSymmetry == PartSymmetry.Mirror(),
                 // A ship of parts jumped: it was seen in the tunnel, it is out of it at rest in the jump's sense, far
                 // from where it started, and it is drawn from its parts on the far side.
-                "jump" when _options.FlyParts => _skySawTransit && World.Own.Jump == JumpPhase.None && World.DrawnPartHulls >= 1 && World.PartHullsBuilt
+                "jump" when _options.PartFly => _skySawTransit && World.Own.Jump == JumpPhase.None && World.DrawnPartHulls >= 1 && World.PartHullsBuilt
                     && snapshot is { OwnHull: >= 0 } && snapshot.Content.Designs[World.Own.Design].Parts is not null,
                 // The flown hull is a part ship, every part of it was drawn from a built model, and it flew.
                 "part-fly" or "part-fly-info" or "part-fly-command" => World.DrawnPartHulls >= 1 && World.PartHullsBuilt && World.DrawnParts >= 2

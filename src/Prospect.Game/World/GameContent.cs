@@ -29,11 +29,13 @@ public sealed class GameContent
         RockEditing.RockEditRules rockEdits,
         MiningRules mining,
         PartCatalog parts,
-        PartShipFile? partShip
+        PartShipFile? partShip,
+        PartShipFile? starter
     )
     {
         Parts = parts;
         PartShip = partShip;
+        Starter = starter;
         RockEdits = rockEdits;
         Mining = mining;
         Drones = drones;
@@ -147,6 +149,13 @@ public sealed class GameContent
     public PartShipFile? PartShip { get; }
 
     /// <summary>
+    /// The ship of parts every new owner starts in (<c>starter</c> in <c>fleet.json</c>, <c>content/parts/starter.json</c>),
+    /// or null when the files name none, as the test fleet's do: a new owner is then given the pod. It is no design of
+    /// the catalogue until a server adds it (<see cref="WithPartShip(PartShipFile)"/>); ship files are in no identity.
+    /// </summary>
+    public PartShipFile? Starter { get; }
+
+    /// <summary>
     /// This content as a world with the given settings plays by it: the same blocks, designs and galaxy rules,
     /// with every figure that a setting touches worked out again. Nothing here is changed, so one process can
     /// hold several worlds: a server and its client in a local game, or one server after another. The settings
@@ -163,7 +172,7 @@ public sealed class GameContent
         var designs = new HullDesign[Designs.Length];
         for (var i = 0; i < designs.Length; i++)
             designs[i] = Designs[i].WithRules(rules);
-        return new GameContent(Galaxy.Under(SettingCatalog, clean), Blocks, SettingCatalog, clean, rules, designs, PodDesign, DroneDesign, StartingFleet, Social, Identity, BlockTransfers, Editor, Exploration, Cargo, SaveIdentity, Drones, WorkDroneDesign, RockEdits, Mining, Parts, PartShip);
+        return new GameContent(Galaxy.Under(SettingCatalog, clean), Blocks, SettingCatalog, clean, rules, designs, PodDesign, DroneDesign, StartingFleet, Social, Identity, BlockTransfers, Editor, Exploration, Cargo, SaveIdentity, Drones, WorkDroneDesign, RockEdits, Mining, Parts, PartShip, Starter);
     }
 
     /// <summary>
@@ -184,7 +193,7 @@ public sealed class GameContent
 
     internal GameContent WithCatalogue(HullDesign[] designs, int pod, int drone, int[] fleet, int workDrone) =>
         new(Galaxy, Blocks, SettingCatalog, Settings, Rules, (HullDesign[])designs.Clone(), pod, drone,
-            (int[])fleet.Clone(), Social, Identity, BlockTransfers, Editor, Exploration, Cargo, SaveIdentity, Drones, workDrone, RockEdits, Mining, Parts, PartShip);
+            (int[])fleet.Clone(), Social, Identity, BlockTransfers, Editor, Exploration, Cargo, SaveIdentity, Drones, workDrone, RockEdits, Mining, Parts, PartShip, Starter);
 
     /// <summary>
     /// This content with one more design at the end of the catalogue. Every design it had keeps its number and is
@@ -196,7 +205,7 @@ public sealed class GameContent
         var designs = new HullDesign[Designs.Length + 1];
         Designs.CopyTo(designs, 0);
         designs[^1] = design;
-        return new GameContent(Galaxy, Blocks, SettingCatalog, Settings, Rules, designs, PodDesign, DroneDesign, StartingFleet, Social, Identity, BlockTransfers, Editor, Exploration, Cargo, SaveIdentity, Drones, WorkDroneDesign, RockEdits, Mining, Parts, PartShip);
+        return new GameContent(Galaxy, Blocks, SettingCatalog, Settings, Rules, designs, PodDesign, DroneDesign, StartingFleet, Social, Identity, BlockTransfers, Editor, Exploration, Cargo, SaveIdentity, Drones, WorkDroneDesign, RockEdits, Mining, Parts, PartShip, Starter);
     }
 
     /// <summary>
@@ -207,9 +216,16 @@ public sealed class GameContent
     /// saved world has it once such a server has run it. Throws <see cref="InvalidDataException"/> when the content
     /// names no part ship.
     /// </summary>
-    public GameContent WithPartShip()
+    public GameContent WithPartShip() =>
+        WithPartShip(PartShip ?? throw new InvalidDataException("fleet.json names no part ship (partShip)."));
+
+    /// <summary>
+    /// As <see cref="WithPartShip()"/>, for any ship of parts the files give (<see cref="PartShip"/> or
+    /// <see cref="Starter"/>): one more design at the end, admitted as a received design is.
+    /// </summary>
+    public GameContent WithPartShip(PartShipFile ship)
     {
-        var bytes = PartShipBytes();
+        var bytes = PartShipBytes(ship);
         return WithDesign(DesignBytes.Decode(bytes, System.Security.Cryptography.SHA256.HashData(bytes), this, parts: true));
     }
 
@@ -218,10 +234,12 @@ public sealed class GameContent
     /// so a saved world that has the ship already is found to have it. Throws <see cref="InvalidDataException"/>
     /// when the content names no part ship or the ship is too large to be sent.
     /// </summary>
-    internal byte[] PartShipBytes()
+    internal byte[] PartShipBytes() =>
+        PartShipBytes(PartShip ?? throw new InvalidDataException("fleet.json names no part ship (partShip)."));
+
+    /// <summary>As <see cref="PartShipBytes()"/>, for any ship of parts the files give.</summary>
+    internal byte[] PartShipBytes(PartShipFile ship)
     {
-        if (PartShip is not { } ship)
-            throw new InvalidDataException("fleet.json names no part ship (partShip).");
         var built = HullDesign.OfParts(ship.Name, ship.Class, ship.Color, ship.Tree, Rules, Blocks.Limits, "part ship");
         var bytes = DesignBytes.Encode(built);
         if (bytes.Length > BlockTransfers.MaxBytes)
@@ -240,6 +258,9 @@ public sealed class GameContent
 
     /// <summary>The <c>fleet.json</c> entry of the example ship of parts a server gives a new owner.</summary>
     public const string PartShipKey = "partShip";
+
+    /// <summary>The <c>fleet.json</c> entry of the ship of parts every new owner starts in (<see cref="Starter"/>).</summary>
+    public const string StarterKey = "starter";
 
     /// <summary>The entry of the example that carries a rack and a tractor beam.</summary>
     public const string CargoShipKey = "cargoShip";
@@ -387,7 +408,8 @@ public sealed class GameContent
             rockEdits,
             mining,
             parts,
-            partShip
+            partShip,
+            root.TryGetProperty(StarterKey, out var starter) ? PartShipFile.Read(starter, parts, directory) : null
         );
 
         // The drone a bay launches is a small craft of drone parts with no drive to leave its base behind with.

@@ -154,7 +154,7 @@ public sealed class JumpInputTests
     public void ControlsThroughoutAJumpNeverCancelItOnTheServerOrInPredictionAndHaltDoes()
     {
         using var link = new LoopbackLink();
-        using var server = new ServerHost(new ServerConfig { MaxPlayers = 1 }, Content, link.Server);
+        using var server = new ServerHost(new ServerConfig { MaxPlayers = 1, FirstShip = FirstShipChoice.Pod }, Content, link.Server);
         using var client = new ClientSession(link.Client, Content, "Pilot");
         long tick = 0;
         void Step(int i)

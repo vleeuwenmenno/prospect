@@ -17,7 +17,7 @@ public sealed class VisualBenchmarkTests
     {
         var content = GameContent.Load();
         using var link = new LoopbackLink();
-        using var server = new ServerHost(new ServerConfig { MaxPlayers = 1, VisualBenchmark = new(count, activity, "near") }, content, link.Server);
+        using var server = new ServerHost(new ServerConfig { MaxPlayers = 1, FirstShip = FirstShipChoice.Pod, VisualBenchmark = new(count, activity, "near") }, content, link.Server);
         using var client = new ClientSession(link.Client, content, "Benchmark");
         for (var tick = 0; tick < 1800; tick++) { ((ITickHandler)server).Tick(tick); ((ITickHandler)client).Tick(tick); }
         var snapshot = client.AcquireSnapshot();
@@ -33,7 +33,7 @@ public sealed class VisualBenchmarkTests
     {
         var content = GameContent.Load();
         using var link = new LoopbackLink();
-        using var server = new ServerHost(new ServerConfig { MaxPlayers = 1, VisualBenchmark = new(30, "impacts", "near") }, content, link.Server);
+        using var server = new ServerHost(new ServerConfig { MaxPlayers = 1, FirstShip = FirstShipChoice.Pod, VisualBenchmark = new(30, "impacts", "near") }, content, link.Server);
         using var client = new ClientSession(link.Client, content, "Contacts");
         var events = new HashSet<(uint, uint)>();
         var late = false;
@@ -58,7 +58,7 @@ public sealed class VisualBenchmarkTests
     {
         var content = GameContent.Load();
         using var link = new LoopbackLink();
-        using var server = new ServerHost(new ServerConfig { MaxPlayers = 1, VisualBenchmark = new(30, "repair", "near") }, content, link.Server);
+        using var server = new ServerHost(new ServerConfig { MaxPlayers = 1, FirstShip = FirstShipChoice.Pod, VisualBenchmark = new(30, "repair", "near") }, content, link.Server);
         using var client = new ClientSession(link.Client, content, "Repair");
         uint old = 0;
         for (var tick = 0; tick < 400; tick++)

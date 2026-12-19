@@ -2,6 +2,7 @@ using System.Numerics;
 using System.Text.Json.Nodes;
 using Prospect.Client.Screens;
 using Prospect.Game.Client;
+using Prospect.Game.Server;
 using Prospect.Game.World;
 using Xunit;
 using ShipEditor = Prospect.Client.World.ShipEditor;
@@ -645,7 +646,7 @@ public class PartShipSensorTests(ITestOutputHelper output)
     public void AShipOfBlocksKeepsPausingAgeByTheContentsOneRadius()
     {
         // No part ship here: the pod's pilot pauses what lies within the content's 5 km, as it always did.
-        using var rig = new PartShipRig(configure: (clock, clients) => new() { MaxPlayers = clients, Clock = clock, SpawnSector = new SectorCoord(-5, 0, 0) });
+        using var rig = new PartShipRig(configure: (clock, clients) => new() { MaxPlayers = clients, Clock = clock, SpawnSector = new SectorCoord(-5, 0, 0), FirstShip = FirstShipChoice.Pod });
         var rules = rig.Server.Content.Exploration;
         Assert.Null(rig.Design.Parts);
         var chunks = MiningFixtures.Field<OreChunks>(rig.Server, "_chunks");

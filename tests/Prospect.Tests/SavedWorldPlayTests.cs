@@ -109,9 +109,9 @@ public sealed class SavedWorldPlayTests : IDisposable
     [Fact]
     public void AWorldStartedWithAShipOfPartsKeepsItAndContinuesInItWhereItStood()
     {
-        // The whole path a scripted capture takes (--open part-fly with --worlds): the world created on disk with a
-        // server that hands out part ships, played by a real client on the server's own thread, left, and continued
-        // by a launch that asks for nothing. The owner is back in the same ship of parts, where it stood.
+        // The whole path a player takes: the world created on disk by a launch that asks for nothing, its server
+        // giving the starting ship of parts, played by a real client on the server's own thread, left, and continued.
+        // The owner is back in the same ship of parts, where it stood, and the starter was added to the world once.
         static SessionSnapshot Flying(GameSession session) => WaitFor(session, s =>
         {
             // The design is sent, read on a worker and reported as installed, which the renderer does in play.
@@ -119,13 +119,14 @@ public sealed class SavedWorldPlayTests : IDisposable
             return s.State == SessionState.Active && s.OwnHull >= 0 && s.Hulls[s.OwnHull].Id != 0 && s.Content.Designs[s.Hulls[s.OwnHull].Design].Parts is not null;
         });
 
-        Enter("Parts", cancel => LocalWorlds.Create(_library, Content, "Parts", Content.SettingCatalog.Defaults, default, 30, "Tester", cancel, partShips: true));
+        Enter("Parts", cancel => LocalWorlds.Create(_library, Content, "Parts", Content.SettingCatalog.Defaults, default, 30, "Tester", cancel));
         var first = Play();
         var flown = Flying(first);
         var stock = Content.Designs.Length;
         Assert.Equal(stock, flown.Hulls[flown.OwnHull].Design);
         Assert.Equal(stock + 1, flown.Content.Designs.Length);
         var parts = flown.Content.Designs[stock].BlockCount;
+        Assert.Equal("Starter", flown.Content.Designs[stock].Name);
 
         // At rest, so where it stands is what a later snapshot of another run can be held to.
         var before = flown.Hulls[flown.OwnHull].Orientation;

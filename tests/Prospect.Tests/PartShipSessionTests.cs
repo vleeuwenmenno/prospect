@@ -159,7 +159,7 @@ public sealed class PartShipSessionTests(ITestOutputHelper output)
     [Fact]
     public void APartShipAndABlockShipStrikeEachOtherAndBothClientsSeeIt()
     {
-        using var rig = new PartShipRig(configure: (clock, players) => new ServerConfig { MaxPlayers = players, Clock = clock, PartShips = true, ScriptedEscorts = 1 });
+        using var rig = new PartShipRig(configure: (clock, players) => new ServerConfig { MaxPlayers = players, Clock = clock, FirstShip = FirstShipChoice.Example, ScriptedEscorts = 1 });
         var escort = rig.Escort();
         var other = rig.Hulls.HandleAt(escort).Packed;
         Assert.Null(rig.Field.Designs[rig.Hulls.Info(escort).Design].Parts);
@@ -363,7 +363,7 @@ public sealed class PartShipSessionTests(ITestOutputHelper output)
             "ships/fleet.json",
             "\"name\": \"Skiff\", \"class\": \"ship\", \"color\": [0.46, 0.48, 0.52]",
             "\"name\": \"Prospector\", \"class\": \"ship\", \"color\": [0.42, 0.38, 0.30]").Load();
-        using var rig = new PartShipRig(configure: (clock, players) => new ServerConfig { MaxPlayers = players, Clock = clock, PartShips = true, ScriptedEscorts = 1 }, content: content);
+        using var rig = new PartShipRig(configure: (clock, players) => new ServerConfig { MaxPlayers = players, Clock = clock, FirstShip = FirstShipChoice.Example, ScriptedEscorts = 1 }, content: content);
         var escort = rig.Escort();
         var block = rig.Hulls.HandleAt(escort).Packed;
         var blocks = rig.Hulls.Info(escort).Design;

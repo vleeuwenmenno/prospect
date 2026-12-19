@@ -40,8 +40,8 @@ Use the Makefile, not raw `dotnet` commands.
 | --- | --- |
 | `make setup` | First run on a machine: system packages for the OS (Vulkan; MoltenVK on macOS), the .NET SDK into `~/.dotnet`, restore. `make doctor` checks the toolchain and GPU. |
 | `make check` | Formatting, warnings-as-errors build and all tests. Must pass before work is called done. Takes about two minutes. |
-| `make bench` | Release benchmarks: an empty scene, resizing (`--bench-resize`), then editor cargo, Fuel menu, fuel-on-apply and mirror ghosts (four measured seconds each, after four seconds for scripted edits and workers to settle). Then, on the build as it is (the shipped ship carries tractor beams, racks and a drone bay), 25 s of cargo: jettison, drift, tractor pull and stow (`--open cargo --jettison 5`); it also fails unless the container was seen loose and is back in the hold. Then 25 s of drones: launch, hold station, recall and dock (`--open drones --drone-recall 12`); it also fails unless a drone was seen out and the bay is full again. Then the same 25 s on a ship of parts, the Surveyor (`--fly-parts --open drones --drone-recall 12 --sector -5,0,0`), failing on the same. Then 30 s of a drone scan (`--open drone-scan`); it also fails unless the result arrived. Then 14 s of a rock being scraped thirty passes (`--open rock-scrape`): edits, bricks and patch rebuilds on every thread; it also fails unless all 480 edits came back from the server and the patch was rebuilt and is drawn. Last, again on the shipped build (its two lasers in group 1 face forward), 16 s of a laser cutting a 199 m rock (`--open laser`); it also fails unless a beam was seen, eight scrapes came back and a chunk broke off. Then 20 s of ore collection (`--open ore`): the same cut with the tractor beams leading chunks into the hopper; it also fails unless a beam held a chunk and a bin holds ore. Then 12 s of a ship built of parts under boost (`--open part-fly --thrust forward,boost`): the server's part step, the client's prediction, its parts and plumes drawn; it also fails unless every part was drawn from a built model and the ship moved. Then 38 s of that ship through a jump (`--bench-sky jump --open jump --fly-parts`; it charges for 12.5 s and is through about 33 s in): it also fails unless it arrived, drawn from its parts. Last, the sky: 24 s of rebakes on one worker and 16 s on the machine's own (`--bench-sky drift`), then 28 s through a jump (`--bench-sky jump`); see "The sky" for what they fail on. Fails under 144 fps or on any managed allocation in the frame loop. Run it after touching anything that executes every frame or every tick. |
-| `make bench-scans` | Release benchmark with each module scan type repeating (gas, asteroid, locator), on a copy of the build whose scans and cooldowns are short (`tools/prepare_scan_bench.py`, which shortens the block scanners and every scanner part; the shipped ship carries every scanner), then the same three on a ship of parts, the Surveyor (`--fly-parts`). Fails on any managed allocation on any thread, or under five completed scans. Run it after touching module scans, their server worker or the module interface. |
+| `make bench` | Release benchmarks: an empty scene and resizing (`--bench-resize`) in the Starter, then editor cargo, Fuel menu, fuel-on-apply and mirror ghosts (four measured seconds each, after four seconds for scripted edits and workers to settle). Then, on the Prospector (`--fly-blocks`: it carries tractor beams, racks and a drone bay), 25 s of cargo: jettison, drift, tractor pull and stow (`--fly-blocks --open cargo --jettison 5`); it also fails unless the container was seen loose and is back in the hold. Then 25 s of drones: launch, hold station, recall and dock (`--fly-blocks --open drones --drone-recall 12`); it also fails unless a drone was seen out and the bay is full again. Then the same 25 s on a ship of parts, the Surveyor (`--fly-parts --open drones --drone-recall 12 --sector -5,0,0`), failing on the same. Then 30 s of a drone scan (`--fly-blocks --open drone-scan`); it also fails unless the result arrived. Then 14 s of a rock being scraped thirty passes (`--open rock-scrape`): edits, bricks and patch rebuilds on every thread; it also fails unless all 480 edits came back from the server and the patch was rebuilt and is drawn. Last, again on the Prospector (its two lasers in group 1 face forward), 16 s of a laser cutting a 199 m rock (`--fly-blocks --open laser`); it also fails unless a beam was seen, eight scrapes came back and a chunk broke off. Then 20 s of ore collection (`--fly-blocks --open ore`): the same cut with the tractor beams leading chunks into the hopper; it also fails unless a beam held a chunk and a bin holds ore. Then 12 s of a ship built of parts under boost (`--open part-fly --thrust forward,boost`): the server's part step, the client's prediction, its parts and plumes drawn; it also fails unless every part was drawn from a built model and the ship moved. Then 38 s of that ship through a jump (`--bench-sky jump --open jump --fly-parts`; it charges for 12.5 s and is through about 33 s in): it also fails unless it arrived, drawn from its parts. Last, the sky in the Starter: 24 s of rebakes on one worker and 16 s on the machine's own (`--bench-sky drift`), then 38 s through its jump (`--bench-sky jump --open jump`; it charges for 12 s and is through about 35 s in, as the Skiff); see "The sky" for what they fail on. Fails under 144 fps or on any managed allocation in the frame loop. Run it after touching anything that executes every frame or every tick. |
+| `make bench-scans` | Release benchmark with each module scan type repeating (gas, asteroid, locator), on a copy of the build whose scans and cooldowns are short (`tools/prepare_scan_bench.py`, which shortens the block scanners and every scanner part) on the Prospector (`--fly-blocks`, which carries every scanner), then the same three on a ship of parts, the Surveyor (`--fly-parts`). Fails on any managed allocation on any thread, or under five completed scans. Run it after touching module scans, their server worker or the module interface. |
 | `make bench-gas` | Release benchmark inside gas clouds (ordinary from inside, pilot and command view, huge, lightning, cold, inside a pair). Fails under 144 fps or on any managed allocation. Run it after touching the gas shaders or how gas is drawn. |
 | `make run ARGS="..."` | The client. `make server` is the dedicated server. |
 | `make listing` | The listing server on 127.0.0.1:8080. `make listing-image` builds its container. |
@@ -213,7 +213,7 @@ scenario run with `Run`, `Start` and `Stop`. `TEST_ENV` in the Makefile keeps co
   `OreChunkSimulation` (bounded contacts, no damage); `OreChunkMessage` 47 every 6 ticks by `Covered`; beams
   `LaserBeamsMessage` 46 unreliable each tick by `MaySeeHull`, held 6 ticks on the client, which predicts its own
   laser draw from them (`ClientWorld.Lasers.cs`). Save codec 20 (`WorldSnapshotCodec.Mining.cs`, `RestoreMining`).
-  Nothing here takes memory in the tick or the frame. Captures: on the shipped build (the Prospector's two
+  Nothing here takes memory in the tick or the frame. Captures: with `--fly-blocks` (the Prospector's two
   nose lasers are in group 1), `--open laser` (hull over a rock, group 1 fires from `--fire-at`, default 3 s; `--fire-group <digit>` works in any
   scripted view) or `--open laser-command` (command camera on the cut, `--rock-scrape-distance`); `make bench` runs
   `--open laser`. Tests: `MiningLaserTests` and friends. Gaps in `docs/roadmap/drones-mining.md`, "R3 as built".
@@ -357,7 +357,7 @@ scenario run with `Run`, `Start` and `Stop`. `TEST_ENV` in the Makefile keeps co
     beams to held chunks in `WorldView.DrawTractorBeams`; the Cargo window's ORE tab shows the same bins as tiles (see "Cargo holds").
   - Tests: `OreCollectionTests`, `OreModelTests`, the ore test in `EditorSessionTests`, `DefaultShipTests`,
     `TractorGuideTests` (the approach rule).
-  - Capture: `--open ore` on the shipped build (the laser view; each capture prints chunks, chunks in a beam and what
+  - Capture: `--fly-blocks --open ore` (the laser view; each capture prints chunks, chunks in a beam and what
     the bins hold; about 8.5 t at 40 s and 14.7 t at 60 s. The capture holds fire, so heat stops the lasers from
     23 s to 34 s and the battery is empty from about 36 s: the lasers wait for power until about 66 s, cut for about
     5 s and wait again). `--ore-window` (captures only, scratch `XDG_CONFIG_HOME`: a pinned window
@@ -656,7 +656,7 @@ scenario run with `Run`, `Start` and `Stop`. `TEST_ENV` in the Makefile keeps co
   `--open cargo --jettison 5 --drone-autopickup 3 --drone-popup` (scripted runs only); `--drone-ores <s>` turns
   "Pick up ores" on, for `--open ore`. Capture:
   `--open drones` (launch 3 at 1.5 s, recall at `--drone-recall`, default 14 s) and `--open edit-bay` (a bay's ghost
-  on a top face, hatch up); `make bench` runs `--open drones` on the shipped build.
+  on a top face, hatch up); `make bench` runs `--fly-blocks --open drones`.
 - **Drone scans (D3):** one scan, a group job: the true bulk composition at `scans.resolution` (0.1 %) and a map
   (veins as polylines with a radius per point, pockets with kind and ore, a 64-cell surface heat map: unstable pocket
   under a cell, how near rich ore is). There is no second level: never add a kind or a cheaper scan beside it.
@@ -1235,8 +1235,21 @@ scenario run with `Run`, `Start` and `Stop`. `TEST_ENV` in the Makefile keeps co
 
 - **A new hull design:** add it to `content/ships/fleet.json`. Stats are derived from blocks; do not add stat
   fields to the design file.
-- **The starting ship:** the shipped content gives a player one ship, the Prospector (`content/ships/prospector.json`,
-  the `pod` of `fleet.json`), and no starting fleet. It carries every part a ship can take (FTL drives of one kind
+- **The starting ship:** every new owner gets one ship, the Starter, a ship of parts (`content/parts/starter.json`,
+  `starter` in `fleet.json`), and no starting fleet. Rules and figures: docs/roadmap/ships-rework.md, "P10 as built".
+  - It only flies: 20 S parts, a hyperspace drive, no shield and no role. Never resize or retune a part for it.
+  - The server's choice is `ServerConfig.FirstShip` (`FirstShipChoice`: `Starter`, the default; `Example`; `Pod`).
+    Every server gives `Starter`; tests and scripted runs may ask for the others. `--part-ships` is gone.
+  - It is appended as any part design (`GameContent.WithPartShip(content.Starter)`); a saved world finds it by its
+    bytes or appends it once (`WithWorldPartShip`). It is no role: the pod, drones and starting fleet stay blocks.
+  - Content with no `starter` (the `FleetContent` fixtures) gives the pod. A test of block behaviour asks for `Pod`.
+  - `StarterShipTests` prints its figures (`STARTER` lines) and holds them, and flies it through a real server.
+  - Which ship a scripted run flies is `AppOptions.ScriptedShip`: role views (cargo, mining, drones, scans) fly the
+    example with the role, block views (`edit-*`, `new-ship*`, `exhaust-shield*`, `rock-scrape`) and any run with
+    `--fly-blocks` the Prospector, `--fly-parts` and `part-fly*` an example, every other view the Starter. A
+    capture below that says "the shipped build" or "the Prospector" for a role view now needs `--fly-blocks`.
+- **The Prospector** (`content/ships/prospector.json`, the `pod` of `fleet.json`) is the ship of blocks: the block
+  editor's template and the block captures' ship until P11. It carries every part a ship of blocks can take (FTL drives of one kind
   only: hyperspace), two mining lasers in group 1 among them, and an ore hopper on the stern deck (intake up, in
   view of both tractor beams) with four 1 x 1 x 2 ore bins under the keel. `DefaultShipTests` holds that, its tractor
   reach, the hopper's intake, bay hatch and lasers (straight ahead within the gimbal and clear of the hull; both firing net -6.8 MW at rest, so the 240 MJ battery lasts about 35 s of cutting and a laser overheats after 20 s; emptied, the lasers wait for 48 MJ, about 9 s at rest, for about 7 s more), and
@@ -1266,6 +1279,10 @@ The client opens a real window on the developer's desktop, and they are usually 
   special workspace still renders, and a capture still saves its image (scripted runs present without vsync).
   Do not create a headless output: a monitor manager such as hyprmoncfg adopts it and moves the developer's
   workspaces. Without such a rule (GNOME, macOS, Windows), tell the developer windows will appear first.
+- Which ship a run flies: the Starter, unless its view needs a role or blocks ("The starting ship"). The Starter has
+  no shield, rack, laser or block. A capture below written for the Prospector's parts (`--break-shield`,
+  `--hurt-fleet`, `--cut-hull`, `--fuel-callout`, `--coast`, a `--thrust` that names its engines or cold gas arrays)
+  needs `--fly-blocks`; `--fly-parts` gives the Skiff, which has a shield.
 - `--break-shield <seconds>` (0 to 600) makes the server break the own shield that many seconds into the run, as a
   hit that empties it would (`ServerConfig.ScriptedShieldBreakSeconds`): only with `--capture` or `--bench`, in an
   unsaved private local game (refused with `--worlds`, `--join`, `--host`). The pod restarts after the 8 s delay and
@@ -2104,9 +2121,10 @@ figure: the rework page, "P6 as built". No wire or save layout changed: protocol
 - **Evaluator 29.** The catalogue is in the network and save identities: worlds saved before P6 are refused.
 - **Tests:** `PartShipJumpTests`, `PartShipSensorTests`, the mid-jump theory in `PartShipSaveTests` (saved while
   aligning, charging and in the tunnel; two servers to the bit), `PartShipDrawTests`.
-- **Capture:** `--fly-parts` (scripted runs only, private local game) gives the Skiff for any view, and a view's
-  escorts are then Skiffs too (`ServerConfig.ScriptedEscortsAsFirstShip`; with `--open part-fly` alone they stay
-  copies of the pod). All with `--sector -5,0,0`:
+- **Capture:** the Starter flies these views by default, its escorts copies of it
+  (`ServerConfig.ScriptedEscortsAsFirstShip`). `--fly-parts` (scripted runs only, private local game) gives the
+  Skiff for any of them. A scripted run's escorts are always copies of the ship it flies. All with
+  `--sector -5,0,0`:
   - `--open jump --fly-parts --capture-after 6 --capture-count 60 --capture-every 0.55` (charge to 19 s, tunnel
     to 34 s, then arrival).
   - `--open jump-fleet --fly-parts --look -110 --zoom 3 --capture-after 20 --capture-count 16 --capture-every 0.8`.
