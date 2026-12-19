@@ -1311,6 +1311,18 @@ Other part ships' tanks (`SnapshotTanks`), after the last hull record of a snaps
 - **Disclosure.** Whoever may see a part hull (`MaySeeHull`) is told what its tanks hold and whether its pilot has
   the computer off. Both can be seen from how the ship flies; neither is told of a block ship.
 
+### Free faces and pads (protocol 86)
+
+- Part records are version 3. The parent target is still a little-endian uint16.
+  Authored nodes keep their indices. A face uses the parent's node count + 6 × box + side.
+  Boxes start at zero. Sides 0 to 5 are +X, −X, +Y, −Y, +Z, −Z. The absent target is still 65535.
+- U and V are signed millimetres from the expanded face centre. Joint angles keep their surface meaning.
+  The child index always names an authored socket. A face requires an `onSurface` socket.
+- Uploads and downloads check face range, exposure, host policy and the turned foot through `PartRules`.
+  Pads keep their size and offset checks. Both use the same overlap test in `PartAdmission`.
+- Records stay 28 bytes. The largest upload still fits `partDesignBytes` of 3,869 bytes.
+  Older peers fail the protocol check. The catalogue change also changes the content identity.
+
 ### A part's options (protocol 85)
 
 Rules: [ships rework](roadmap/ships-rework.md), "Options as built".
@@ -1329,7 +1341,7 @@ Rules: [ships rework](roadmap/ships-rework.md), "Options as built".
 Rules: [ships rework](roadmap/ships-rework.md), "A laser's action group".
 
 - **No version moved.** The group is the choice byte a mining laser's record already had: protocol 85,
-  `PartBytes.Version` 2, codec 24 and evaluator 31 stand. The first choice is group 1, so older designs read as before.
+  `PartBytes.Version` 2, codec 24 and evaluator 31 at that step. The first choice is group 1, so older designs read as before.
 - **Content identity changes.** `parts/industrial.json` gained the lasers' `options`. A client of the older build is
   refused at the handshake; it could not load the file either (an option it gives no meaning).
 - **Checked** as any choice: a byte past the eleven choices refuses the design, wherever it is decoded.

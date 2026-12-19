@@ -1977,6 +1977,21 @@ built by players (protocol 83)". What the player sees and every figure: the rewo
     --capture-count 4 --capture-every 2.5`: flying the ship built in the session.
   - Each capture prints the workshop's hull and draft, the edit's stage, what is flown, parts drawn, speed and fuel.
 
+### Free faces and pads
+
+- `PartDefinition.Faces` is `none` by default, `plates` for a round host or `all`.
+  A plate has `plate: true`, an `onSurface` socket and `faces: "all"`.
+  `TargetIndex` finds parent nodes and box faces. Use `Index` for authored child sockets only.
+- `PartFaces.Node` makes the surface frame from the expanded box. Another box covering the whole face closes it.
+  `PartRules.Fit` checks host, socket and foot. `PartFaces.Limits` bounds both placement and Slide.
+  `PartOverlap.Blocked` is still the one rule for a tilted foot.
+- File version 3 names `face:<box>:<side>` in `join.on`. Protocol 86 stores node count + 6 × box + side.
+  Side order is +X, −X, +Y, −Y, +Z, −Z. Records stay 28 bytes. `PartFuel.Match` already compares On, U and V.
+- `PartDraft.Snap` uses the nearest hit. SNAP takes matching pads at their centres.
+  `PointedFace` gives `DrawPartMarks` the outline. Symmetry searches faces separately from pads.
+- Tests include `PartFaceTests`, `PartShipUploadTests` and `FrameOrderTests`.
+  Capture with `--open part-edit-face`, `part-edit-pad`, `part-edit-tank` or `part-build-face` (after 18 seconds).
+
 ### Loss follows the tree (P4)
 
 A ship of parts that loses a part loses the branch that hung on it, and each branch leaves as one wreck. What the
