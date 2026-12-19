@@ -616,10 +616,14 @@ internal sealed class App : IDisposable
 
         _catalogueMeshes = new CatalogueMeshes(Jobs);
         // A scripted run that flies a ship of parts takes the example its view is about: the one with a rack for the
-        // cargo views, the one that mines for the laser, ore and action group views, else the plain one.
+        // cargo views, the one that mines for the laser, ore and action group views, the one with a drone bay and
+        // scanners for the drone and module views (a fetch too: it has a rack and a beam), else the plain one.
         Content = !options.PartFly ? GameContent.Load()
             : GameContent.Load(AppPaths.Content(), options.OpenView switch
             {
+                "cargo" when options.DroneFetchSeconds is not null || options.DroneAutoPickupSeconds is not null => GameContent.SurveyShipKey,
+                "drones" or "drone-scan" or "modules" or "gas" or "module-command" or "locator-popup" => GameContent.SurveyShipKey,
+                _ when options.ModuleRun is not null => GameContent.SurveyShipKey,
                 "cargo" or "cargo-window" => GameContent.CargoShipKey,
                 "laser" or "laser-command" or "ore" or "action-groups" or "action-groups-popup" => GameContent.MiningShipKey,
                 _ => GameContent.PartShipKey,
@@ -1798,7 +1802,10 @@ internal sealed class App : IDisposable
             {
                 // A prepared build's pod has a bay whose hatch faces left: the camera looks at that side from above
                 // and ahead, so the drones are seen leaving, holding and coming home.
-                World.SetCommandCapturePose(World.OwnPosition + new Double3(-8, 0, 0), 20f, -0.6f, -0.3f);
+                // The Surveyor (--fly-parts) is longer and its hatch faces up: the camera stands further off and looks at
+                // the air above the bay, where its drones hold.
+                if (_options.PartFly) World.SetCommandCapturePose(World.OwnPosition + new Double3(0, 6, 4), 46f, -0.9f, -0.25f);
+                else World.SetCommandCapturePose(World.OwnPosition + new Double3(-8, 0, 0), 20f, -0.6f, -0.3f);
             }
             else if (view is "edit-rack" or "edit-tank" or "edit-tank-long" or "edit-tank-slab" or "edit-scanner" or "edit-bay" or "edit-laser" or "edit-laser-group" && snapshot is { OwnHull: >= 0 })
             {
