@@ -16,7 +16,7 @@ public class PartBranchesTests(ITestOutputHelper output)
     /// The example ship, in the tree's own order: 0 cockpit, 1 fuselage, 2 adapter, bays 3, 4 and 5 one behind the
     /// other, 6 tank and 7 engine behind the last; thrusters 8 and 9 and batteries 10 and 11 on bay 5, thrusters 12
     /// and 13 and gyro 14 on bay 4, thrusters 15 and 16 and reactor 17 on bay 3, thrusters 18 and 19 on the fuselage,
-    /// and the jump drive 20 on the cockpit's back.
+    /// and the jump drive 20 on the cockpit's top.
     /// </summary>
     private static PartTree Skiff => Shipped.PartShip!.Tree;
 
@@ -122,7 +122,7 @@ public class PartBranchesTests(ITestOutputHelper output)
         Assert.Equal([0, 1, 18, 19, 20], Pieces(branches)[0]);
         Assert.Equal(Enumerable.Range(3, 15), Pieces(branches)[1]);
 
-        // The fuselage goes: the cockpit with the drive on its back is the ship, and each thing that hung on the
+        // The fuselage goes: the cockpit with the drive on its top is the ship, and each thing that hung on the
         // fuselage is a piece of its own.
         branches.Find(tree, Alive(tree, 1), wreck: false);
         Assert.Equal((4, 0), (branches.Count, branches.Kept));
@@ -157,7 +157,7 @@ public class PartBranchesTests(ITestOutputHelper output)
         var branches = new PartBranches();
         var tree = Skiff;
 
-        // The cockpit goes: what hung on its tail hangs together, the drive on its back is a piece alone, and none
+        // The cockpit goes: what hung on its tail hangs together, the drive on its top is a piece alone, and none
         // of it is the ship.
         branches.Find(tree, Alive(tree, 0), wreck: false);
         Assert.Equal((2, -1), (branches.Count, branches.Kept));

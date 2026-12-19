@@ -179,10 +179,10 @@ public sealed class PartCatalog
     /// <summary>
     /// The most sectors a drive may reach. A drive's range is a figure in sectors, and a hull's reach in metres is
     /// that times the world's sector size in single precision (<see cref="PartHull.Figures"/>): this keeps the product
-    /// finite at the widest sector the world can have (<see cref="RockIndex.MaxSectorSize"/>, which also covers the
-    /// 160 km the sector size setting allows).
+    /// finite, with half the float range to spare, at the widest sector the world can have
+    /// (<see cref="RockIndex.MaxSectorSize"/>, which also covers the 160 km the sector size setting allows).
     /// </summary>
-    public const double MaxFtlSectors = float.MaxValue / RockIndex.MaxSectorSize;
+    public const double MaxFtlSectors = float.MaxValue / 2 / RockIndex.MaxSectorSize;
 
     /// <summary>The longest reach of any part's sensor in this catalogue, in metres; zero when no part has one.</summary>
     public double SensorReach { get; }

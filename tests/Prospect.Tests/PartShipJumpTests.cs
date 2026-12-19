@@ -14,7 +14,7 @@ public class PartShipJumpTests(ITestOutputHelper output)
 {
     private static readonly GameContent Shipped = PartShipRig.Shipped;
 
-    /// <summary>The Skiff's jump drive, on its cockpit's back (<see cref="PartBranchesTests"/> names the tree).</summary>
+    /// <summary>The Skiff's jump drive, on its cockpit's top (<see cref="PartBranchesTests"/> names the tree).</summary>
     private const int Drive = 20;
 
     private static void Hit(PartShipRig rig, int slot, int part)

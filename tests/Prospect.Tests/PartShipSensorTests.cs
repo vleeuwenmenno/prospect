@@ -4,6 +4,7 @@ using Prospect.Client.Screens;
 using Prospect.Game.Client;
 using Prospect.Game.World;
 using Xunit;
+using ShipEditor = Prospect.Client.World.ShipEditor;
 
 namespace Prospect.Tests;
 
@@ -418,5 +419,295 @@ public class PartShipSensorTests(ITestOutputHelper output)
         var blind = JumpRules.Evaluate(rig.State.Position, target, rig.Hulls.Flight(rig.Slot), rules, charted: false);
         Assert.True(blind.CanIssueOrder && blind.Risk > 0);
         rig.AssertNeverCorrected("through two scans and a cancelled one");
+    }
+
+    private static void Sense(JsonObject part, double kilometres) =>
+        part["figures"]!.AsObject()["sensor"] = JsonNode.Parse($"{{\"fixed\": {kilometres.ToString(System.Globalization.CultureInfo.InvariantCulture)}}}");
+
+    private static void Lose(PartShipRig rig, int slot, int part)
+    {
+        Assert.True(rig.Hulls.BlockStates.Hit(rig.Hulls.Info(slot).BlockState, part, 1e9f), $"part {part} should be destroyed");
+        rig.Hulls.Info(slot).DamageTick = rig.Tick;
+    }
+
+    // ---------------------------------------------------------------- the workshop's words
+
+    [Fact]
+    public void EveryRefusalOfTheAdmissionHasWordsForThePlayerAndNoneIsFoundForAnAdmittedTree()
+    {
+        // A new refusal with no sentence would let the workshop upload a tree the server then ends as "invalid".
+        Assert.Null(ShipEditor.RefusalText(PartRefusal.None));
+        foreach (var refusal in Enum.GetValues<PartRefusal>().Where(r => r != PartRefusal.None))
+        {
+            var words = ShipEditor.RefusalText(refusal);
+            Assert.False(string.IsNullOrWhiteSpace(words), $"{refusal} has no words for the player");
+            Assert.NotEqual("The ship cannot be built", words);
+        }
+
+        // The one this review found missing: two kinds of drive, in the workshop's own sentence.
+        using var files = new ContentCopy();
+        var root = JsonNode.Parse(files.Read("parts/industrial.json"))!;
+        var parts = root["parts"]!.AsArray();
+        var drive = parts.First(part => Is(part!.AsObject(), "ftl", "S"))!.DeepClone().AsObject();
+        drive["id"] = "ftlWormhole";
+        drive["drive"] = "wormhole";
+        parts.Add(drive);
+        files.Write("parts/industrial.json", root.ToJsonString());
+        var content = files.Load();
+        var skiff = JsonNode.Parse(files.Read("parts/skiff.json"))!;
+        skiff["parts"]!.AsArray()[14]!["type"] = "ftlWormhole";
+        Assert.True(PartBytes.TryJson(content.Parts, System.Text.Encoding.UTF8.GetBytes(skiff.ToJsonString()), out var mixed, out var error), error);
+        var refusal2 = PartAdmission.Check(mixed!, out _);
+        Assert.Equal(PartRefusal.MixedDrives, refusal2);
+        Assert.Contains("FTL drive", ShipEditor.RefusalText(refusal2));
+    }
+
+    // ---------------------------------------------------------------- the reach a hull has
+
+    [Theory]
+    [InlineData(8.0, 1.0)]
+    [InlineData(1.0, 8.0)]
+    public void AShipWithTwoSensingPartsOfDifferentReachSensesByTheLongestLiveOneWhicheverComesFirst(double gyroKm, double reactorKm)
+    {
+        // Parts 0 (cockpit, 5 km), 14 (a gyro) and 17 (the reactor): the sensors are listed in part order, so the
+        // longest is first in one case and last in the other, and each is lost in turn.
+        using var files = Catalogue(part =>
+        {
+            if (Is(part, "reactor", "M")) Sense(part, reactorKm);
+            if (Is(part, "gyro", "M")) Sense(part, gyroKm);
+        });
+        var content = files.Load();
+        var ship = content.WithPartShip().Designs[^1];
+        Assert.Equal(("gyro", "reactor"), (ship.Parts!.Resolved[14].Definition.Role, ship.Parts.Resolved[17].Definition.Role));
+        var figure = new Dictionary<int, double> { [0] = 5000, [14] = gyroKm * 1000, [17] = reactorKm * 1000 };
+        int[][] losses = [[], [0], [14], [17], [0, 14], [0, 17], [14, 17], [0, 14, 17]];
+        foreach (var lost in losses)
+        {
+            var expected = figure.Where(f => !lost.Contains(f.Key)).Select(f => f.Value).DefaultIfEmpty(0).Max();
+            Assert.Equal(expected, ship.PartSensorReach(Alive(ship, lost)));
+        }
+
+        // A reach is a hull's, and never the proximity radius's less.
+        Assert.Equal(content.Exploration.ProximityRadius, ship.SensorRadius(Alive(ship, 0, 14, 17), false, content.Exploration));
+    }
+
+    [Theory]
+    [InlineData(0.1, 250)]
+    [InlineData(2.0, 2000)]
+    [InlineData(8.0, 8000)]
+    public void ASensorsReachIsTheSameOnTheServerAndInTheClientsMapAndNeverUnderTheProximityRadius(double kilometres, double metres)
+    {
+        // The catalogue lets a part sense down to a metre; a hull still senses what is beside it (250 m), and the
+        // map's rings and the fog of war must be drawn by the figure the server decides by.
+        using var files = Catalogue(part =>
+        {
+            if (Is(part, "cockpit")) Sense(part, kilometres);
+        });
+        var content = files.Load();
+        using var rig = new PartShipRig(configure: PartShipRig.OpenSpace, content: content);
+        var rules = rig.Server.Content.Exploration;
+        Assert.Equal(250, rules.ProximityRadius);
+        var hulls = rig.Hulls;
+        var pod = (byte)rig.Server.Content.PodDesign;
+        var at = rig.State.Position;
+        var near = hulls.Create(900, pod, rig.Field.Designs[pod], at + new Double3(0, metres - 60, 0));
+        var far = hulls.Create(900, pod, rig.Field.Designs[pod], at + new Double3(0, -(metres + 200), 0));
+        rig.Step(30);
+        Assert.True(rig.Server.Covered(rig.Info.Owner, hulls.State(near.Index).Position));
+        Assert.False(rig.Server.Covered(rig.Info.Owner, hulls.State(far.Index).Position));
+        Assert.Equal(metres, rig.Design.SensorRadius(hulls.Blocks(rig.Slot), true, rules));
+
+        // The Ship window reads the same rule ...
+        Assert.Equal(metres, SensorCoverage.RangeOf(rig.Design, hulls.Blocks(rig.Slot), rules, out var charts));
+        Assert.True(charts);
+
+        // ... and so does the map, collected from the snapshot a real session gave the client.
+        var snapshot = rig.Snap();
+        var coverage = new SensorCoverage();
+        coverage.Collect(snapshot, null, rig.State.Position);
+        var own = -1;
+        for (var i = 0; i < coverage.Count; i++)
+            if (coverage.Piloted[i]) own = i;
+        Assert.True(own >= 0, "the flown ship is among the sensors");
+        Assert.Equal(metres, coverage.RadiusOf(own));
+        Assert.True(coverage.Covers(rig.State.Position + new Double3(0, metres - 1, 0)));
+        Assert.False(coverage.Covers(rig.State.Position + new Double3(0, metres + 1, 0)));
+    }
+
+    [Fact]
+    public void ALostSensingPartShrinksWhatTheServerCoversAndSendsItsOwner()
+    {
+        // A gyro that senses 8 km, beside the cockpit's 5 km. A ship 7 km off is seen while the gyro lives.
+        using var files = Catalogue(part =>
+        {
+            if (Is(part, "gyro", "M")) Sense(part, 8);
+        });
+        using var rig = new PartShipRig(configure: PartShipRig.OpenSpace, content: files.Load());
+        var hulls = rig.Hulls;
+        var pod = (byte)rig.Server.Content.PodDesign;
+        const int Gyro = 14;
+        Assert.Equal("gyro", rig.Design.Parts!.Resolved[Gyro].Definition.Role);
+        var other = hulls.Create(900, pod, rig.Field.Designs[pod], rig.State.Position + new Double3(0, 7000, 0));
+        rig.Step(30);
+        Assert.Equal(8000, rig.Design.PartSensorReach(hulls.Blocks(rig.Slot)));
+        Assert.True(rig.Server.Covered(rig.Info.Owner, hulls.State(other.Index).Position));
+        Assert.NotNull(rig.Seen(other.Packed));
+
+        // The gyro is shot away (a leaf: the hull stays whole). Its 8 km go with it.
+        var count = hulls.Count;
+        Lose(rig, rig.Slot, Gyro);
+        rig.Step(10);
+        Assert.Equal(count, hulls.Count);
+        Assert.Equal(5000, rig.Design.PartSensorReach(hulls.Blocks(rig.Slot)));
+        Assert.False(rig.Server.Covered(rig.Info.Owner, hulls.State(other.Index).Position));
+        rig.Step(200);
+        Assert.Null(rig.Seen(other.Packed));
+    }
+
+    // ---------------------------------------------------------------- charting
+
+    [Fact]
+    public void AShipThatSensesButHasNoChartingPartAnswersNoEquipmentToAScan()
+    {
+        // The cockpit still senses 5 km; it just does not chart. The scan asks the charting part, not the sensor.
+        using var files = Catalogue(part =>
+        {
+            if (Is(part, "cockpit")) part.Remove("charts");
+        });
+        using var rig = new PartShipRig(configure: PartShipRig.OpenSpace, content: files.Load());
+        Assert.Equal(5000, rig.Design.PartSensorReach(rig.Hulls.Blocks(rig.Slot)));
+        Assert.True(rig.Design.Types[0].Sensor);
+        Assert.False(rig.Design.Types[0].Charting);
+        Assert.Equal(5000, SensorCoverage.RangeOf(rig.Design, rig.Hulls.Blocks(rig.Slot), rig.Server.Content.Exploration, out var charts));
+        Assert.False(charts);
+
+        rig.Clients[0].Input.RequestScan();
+        rig.Step(20);
+        Assert.Equal(ScanState.NoEquipment, rig.Snap().Exploration.Scan.State);
+        rig.Step(rig.Server.Content.Exploration.ScanTicks + 20);
+        Assert.Equal(0, rig.Snap().Exploration.ChartCount);
+        var coverage = new SensorCoverage();
+        coverage.Collect(rig.Snap(), null, rig.State.Position);
+        Assert.False(coverage.OwnCanChart);
+    }
+
+    // ---------------------------------------------------------------- what a loose thing's age waits for
+
+    [Theory]
+    [InlineData(2.0)]
+    [InlineData(8.0)]
+    public void ALooseContainerAnOreChunkAndAWreckStopAgeingWithinTheCockpitsOwnReach(double kilometres)
+    {
+        using var files = Catalogue(part =>
+        {
+            if (Is(part, "cockpit")) Sense(part, kilometres);
+        });
+        using var rig = new PartShipRig(configure: PartShipRig.OpenSpace, content: files.Load());
+        var inside = kilometres * 1000 - 500;
+        var outside = kilometres * 1000 + 500;
+        var containers = MiningFixtures.Field<FreeContainers>(rig.Server, "_containers");
+        var chunks = MiningFixtures.Field<OreChunks>(rig.Server, "_chunks");
+        var at = rig.State.Position;
+        var content = rig.Server.Content;
+        FreeContainer Container(double y) => new() { Position = at + new Double3(0, y, 0), Orientation = Quaternion.Identity, Resource = -1, Hull = 50 };
+        OreChunk Chunk(double x) => new() { Position = at + new Double3(x, 0, 0), Orientation = Quaternion.Identity, Resource = 0, Grade = 0.5f, Mass = 100 };
+        Assert.True(containers.Add(content, Container(inside), out _));
+        Assert.True(containers.Add(content, Container(-outside), out _));
+        Assert.True(chunks.Add(content, Chunk(inside), out _));
+        Assert.True(chunks.Add(content, Chunk(-outside), out _));
+        var pod = (byte)content.PodDesign;
+        var wrecks = new[] { inside, outside }.Select((metres, n) =>
+        {
+            var wreck = rig.Hulls.Create(0, pod, rig.Field.Designs[pod], at + new Double3(0, 0, n == 0 ? metres : -metres));
+            rig.Hulls.Info(wreck.Index).Wreck = true;
+            return wreck.Index;
+        }).ToArray();
+        rig.Step(40);
+
+        long ContainerAge(double sign) => containers.Items.ToArray().Single(c => Math.Sign(c.Position.Y - at.Y) == sign).Age;
+        long ChunkAge(double sign) => chunks.Items.ToArray().Single(c => Math.Sign(c.Position.X - at.X) == sign).Age;
+        Assert.Equal(0, ContainerAge(1));
+        Assert.InRange(ContainerAge(-1), 30, 45);
+        Assert.Equal(0, ChunkAge(1));
+        Assert.InRange(ChunkAge(-1), 30, 45);
+        Assert.Equal(0, rig.Hulls.Info(wrecks[0]).WreckAge);
+        Assert.InRange(rig.Hulls.Info(wrecks[1]).WreckAge, 30, 45);
+    }
+
+    [Fact]
+    public void AShipOfBlocksKeepsPausingAgeByTheContentsOneRadius()
+    {
+        // No part ship here: the pod's pilot pauses what lies within the content's 5 km, as it always did.
+        using var rig = new PartShipRig(configure: (clock, clients) => new() { MaxPlayers = clients, Clock = clock, SpawnSector = new SectorCoord(-5, 0, 0) });
+        var rules = rig.Server.Content.Exploration;
+        Assert.Null(rig.Design.Parts);
+        var chunks = MiningFixtures.Field<OreChunks>(rig.Server, "_chunks");
+        var at = rig.State.Position;
+        OreChunk Chunk(double x) => new() { Position = at + new Double3(x, 0, 0), Orientation = Quaternion.Identity, Resource = 0, Grade = 0.5f, Mass = 100 };
+        Assert.True(chunks.Add(rig.Server.Content, Chunk(rules.SensorRadius - 500), out _));
+        Assert.True(chunks.Add(rig.Server.Content, Chunk(-(rules.SensorRadius + 500)), out _));
+        rig.Step(40);
+        Assert.Equal(0, chunks.Items.ToArray().Single(c => c.Position.X > at.X).Age);
+        Assert.InRange(chunks.Items.ToArray().Single(c => c.Position.X < at.X).Age, 30, 45);
+    }
+
+    // ---------------------------------------------------------------- the drive's reach
+
+    [Fact]
+    public void ADriveMayReachAsFarAsAFloatHoldsAtTheWidestSectorAndNoFurther()
+    {
+        using var files = Catalogue(part =>
+        {
+            if (Is(part, "ftl", "S")) part["figures"]!["ftlRange"]!["fixed"] = PartCatalog.MaxFtlSectors;
+        });
+        var content = files.Load();
+        var ship = content.WithPartShip().Designs[^1];
+        ship.PartFigures(Alive(ship), default, out var flight, out _);
+        var widest = (float)PartCatalog.MaxFtlSectors * (float)RockIndex.MaxSectorSize;
+        Assert.True(float.IsFinite(widest), $"{PartCatalog.MaxFtlSectors} sectors of {RockIndex.MaxSectorSize} m overflow");
+        Assert.True(float.IsFinite(flight.FtlMaxDistance));
+        Assert.Equal(PartCatalog.MaxFtlSectors, flight.FtlMaxDistance / content.Rules.SectorSize, PartCatalog.MaxFtlSectors * 1e-6);
+        Assert.True(160_000 <= RockIndex.MaxSectorSize, "the sector size setting's largest is within the bound's sector");
+    }
+
+    [Fact]
+    public void OfTwoDrivesOfOneKindTheFirstLiveOnesRangeIsTheShipsWhicheverIsLongerAndWhicheverIsLost()
+    {
+        // A drive of 25 sectors beside the S drive's 10, once with the far drive first in the tree (the aft
+        // bay's battery socket) and once last (the cockpit's top).
+        using var files = new ContentCopy();
+        var root = JsonNode.Parse(files.Read("parts/industrial.json"))!;
+        var parts = root["parts"]!.AsArray();
+        var far = parts.First(part => Is(part!.AsObject(), "ftl", "S"))!.DeepClone().AsObject();
+        far["id"] = "ftlFar";
+        far["figures"]!["ftlRange"]!["fixed"] = 25;
+        parts.Add(far);
+        files.Write("parts/industrial.json", root.ToJsonString());
+        var content = files.Load();
+        var skiff = JsonNode.Parse(files.Read("parts/skiff.json"))!;
+
+        HullDesign Ship(string first, string last)
+        {
+            var copy = skiff.DeepClone();
+            copy["parts"]!.AsArray()[14]!["type"] = first;
+            copy["parts"]!.AsArray()[20]!["type"] = last;
+            Assert.True(PartBytes.TryJson(content.Parts, System.Text.Encoding.UTF8.GetBytes(copy.ToJsonString()), out var tree, out var error), error);
+            return HullDesign.OfParts("Twin", HullClass.Ship, Vector3.One, tree!, content.Rules, content.Blocks.Limits);
+        }
+
+        var sector = content.Rules.SectorSize;
+        foreach (var (first, last, both, firstLost, lastLost) in new[] { ("ftlFar", "ftl", 25, 10, 25), ("ftl", "ftlFar", 10, 25, 10) })
+        {
+            var ship = Ship(first, last);
+            var drives = Enumerable.Range(0, ship.BlockCount).Where(i => ship.Parts!.Resolved[i].Definition.Role == "ftl").ToArray();
+            Assert.Equal(2, drives.Length);
+            ship.PartFigures(Alive(ship), default, out var flight, out var sheet);
+            Assert.Equal(both * sector, flight.FtlMaxDistance);
+            Assert.Equal(flight.FtlMaxDistance, sheet.FtlMaxDistance);
+            ship.PartFigures(Alive(ship, drives[0]), default, out flight, out _);
+            Assert.Equal(firstLost * sector, flight.FtlMaxDistance);
+            ship.PartFigures(Alive(ship, drives[1]), default, out flight, out _);
+            Assert.Equal(lastLost * sector, flight.FtlMaxDistance);
+        }
     }
 }

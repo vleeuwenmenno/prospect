@@ -124,7 +124,13 @@ internal sealed partial class SensorCoverage
     public bool OwnCanChart;
 
     /// <summary>Collects this frame's sensors from the snapshot's own hulls, at the positions the world draws them.</summary>
-    public void Collect(SessionSnapshot snapshot, WorldView world)
+    public void Collect(SessionSnapshot snapshot, WorldView world) => Collect(snapshot, world.Galaxy, world.OwnPosition);
+
+    /// <summary>
+    /// As the other form, with what it takes of the world given directly: the galaxy and where the flown hull is
+    /// drawn (every other hull is at its snapshot's position, as <see cref="WorldView.HullPosition"/> has it).
+    /// </summary>
+    public void Collect(SessionSnapshot snapshot, Galaxy? galaxy, Double3 ownPosition)
     {
         Count = 0;
         OwnCanChart = false;
@@ -145,7 +151,7 @@ internal sealed partial class SensorCoverage
             ReserveEntries(capacity);
         }
 
-        Configure(world.Galaxy, snapshot.Content.Exploration, snapshot.Content.Parts);
+        Configure(galaxy, snapshot.Content.Exploration, snapshot.Content.Parts);
 
         Radius = snapshot.Content.Exploration.SensorRadius;
         var designs = snapshot.Content.Designs;
@@ -173,7 +179,7 @@ internal sealed partial class SensorCoverage
                 Ids[Count] = hull.Id;
                 Piloted[Count] = hull.IsOwn;
                 _radii[Count] = _reach[i];
-                Positions[Count++] = world.HullPosition(hull);
+                Positions[Count++] = hull.IsOwn ? ownPosition : hull.Position;
             }
         }
     }
