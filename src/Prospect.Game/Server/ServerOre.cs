@@ -170,9 +170,8 @@ public sealed partial class ServerHost
             }
 
             var speed = Math.Min(rules.CarrySpeed, 0.9f * _content.Designs[_content.WorkDroneDesign].Flight.MaxSpeed);
-            var flight = _hulls.Flight(hull.Index);
             var goal = DroneFetch.CarryGoal(next, new Vector3(OreChunks.Half(_content.Mining, item.Mass)), handover,
-                WorldPoint(hull, flight.CenterOfMass), KeepOut(hull), rules.ClearanceMetres);
+                KeepOut(hull, rules.ClearanceMetres));
             DroneFetch.Pull(ref item.Velocity, goal.RelativeTo(next), carrier,
                 DroneFetch.CarryAcceleration(rules.CarryAcceleration, holding, item.Mass, rules.CarryFollowShare, push), speed,
                 _content.Cargo.Tractor.ApproachBrakeShare);

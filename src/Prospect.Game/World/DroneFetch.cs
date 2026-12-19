@@ -63,12 +63,12 @@ public static class DroneFetch
         Math.Min(acceleration * holding / (float)Math.Max(mass, 1e-3), share * weakestPush);
 
     /// <summary>
-    /// Where a carried body heads this tick for <paramref name="handover"/>: straight there, or round the hull's sphere
-    /// (<paramref name="centre"/>, <paramref name="hullRadius"/>) padded by the body's own reach and
-    /// <paramref name="clearance"/> when the straight way would cross it (<see cref="DroneSteering.Around"/>).
+    /// Where a carried body heads this tick for <paramref name="handover"/>: straight there, or round the hull's capsule
+    /// (<paramref name="hull"/>, already padded by the clearance) padded further by the body's own reach when the
+    /// straight way would cross it (<see cref="DroneSteering.Around"/>).
     /// </summary>
-    public static Double3 CarryGoal(Double3 body, Vector3 half, Double3 handover, Double3 centre, float hullRadius, float clearance) =>
-        DroneSteering.Around(body, handover, centre, hullRadius + half.Length() + clearance, out var waypoint) ? waypoint : handover;
+    public static Double3 CarryGoal(Double3 body, Vector3 half, Double3 handover, in KeepOut hull) =>
+        DroneSteering.Around(body, handover, hull.Padded(half.Length()), out var waypoint) ? waypoint : handover;
 
     /// <summary>
     /// One tick of the carriers' pull: the container's velocity relative to <paramref name="carrier"/> (the hull's

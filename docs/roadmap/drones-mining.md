@@ -336,7 +336,7 @@ Fixed 2026-11-17 after play showed drones wandering, losing loads and slow. Each
 - Drones launched together crossed and flew touching. Fix: drones of one hull on their way keep `separationMetres`
   apart, looking `separationSeconds` ahead (`DroneSteering.Apart`).
 - Drones and loads went through their own hull. A container below the ship was pulled into its belly and stuck,
-  never handed over. Fix: ways that cross the hull's sphere plus `clearanceMetres` go round it
+  never handed over. Fix: ways that cross the hull's keep-out plus `clearanceMetres` go round it
   (`DroneSteering.Around`, `DroneFetch.CarryGoal`); a drone goes round its load to a place on the far side.
 - Drones coming home met at one hold point and the hatch. Fix: each waits at its own slot beside the hold point
   (never on the hatch's line) and one at a time lines up (`LaneTaken`).
@@ -344,6 +344,28 @@ Fixed 2026-11-17 after play showed drones wandering, losing loads and slow. Each
   could go out. Fix: `EndFetch` parks them at their hold points (`ToHold`) and the next fetch takes them where they
   are; only a recall, a jump or the loss of the base ship brings them in.
 - Slow: the work drone had two ion thrusters a side (3 m/s²). It now has four (5.3 m/s²).
+
+### Long ships (fixed 2026-12-19)
+
+The sphere round a hull fit a long ship of parts badly. Both faults have a test.
+
+- A container under the Surveyor's keel never arrived. The beam's hand-over point, over the roof, lay inside the
+  sphere. The carried load cut across the sphere's edge; inside it, with its goal inside too, nothing was gone round,
+  so it was pulled up against the keel until the fetch ran out (`AContainerUnderTheKeel...`, `PartDroneReviewTests`).
+- A drone leaving the roof hatch for a place under the keel grazed the sensor mast twice: "out" from inside the sphere
+  was out from the mass centre, which on a long ship runs along the hull (`ADroneSentUnderAPartShip...`).
+- Fix, one rule for both kinds of ship (`DroneSteering.Around`):
+  - The keep-out is a capsule along the longest axis of the box round every block or part and mount
+    (`HullDesign.KeepOut`). A compact hull's is the sphere through its box's corners, about the box's middle.
+  - Out from inside is out from the capsule's core: from a long hull's side.
+  - A target inside the capsule is come at only from its own side: straight within the cone over it, from inside or
+    out; from anywhere else, round to the surface over it first. Inside on the other side is out first.
+  - A leg round turns toward the side the way passes on, at most to the tangent from where the mover is and never under
+    20 degrees, so a leg from the surface never dips back in and the old in-and-out stall cannot start.
+- Ships of blocks take the same capsule: about the box's middle, a sphere through its corners where the box is no
+  longer than it is wide, never round the flight radius about the mass centre.
+  The block tests (`DroneFlightTests`, `DroneFetchTests`, `DroneBayTests`) pass unchanged, and a load just under the
+  pod, inside its keep-out, is brought round (`ALoadJustUnderTheHullIsBroughtRoundItToo`).
 
 ### A body a beam cannot stop
 
