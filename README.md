@@ -16,6 +16,11 @@ Build a part tree in place, or start from an S or M cockpit under Load.
 Part cards show a preview picture of each part, and resting the pointer on a card opens a hover panel beside the list with a larger view and its figures.
 Save and load designs in the config folder under `designs/parts`. Only the attached ship is saved.
 Opened from the menu it builds designs, not ships, and leaves your flying ship alone.
+Right-click a placed part (a click without moving; a right drag still orbits) for its options, its other variants
+and **Select all of this type**. A module bay's **Cover** is **Open** or **Closed**: closed draws a cover over its
+slots, empty ones too, and hides the modules in them. It is the look only: mass, collision and the shield are
+unchanged. Each choice is one undo step, follows symmetry, and is kept by copies, saved designs, the server and
+saved worlds. Designs saved before options load with every bay open. Worlds saved before them are refused.
 
 **Build a ship of parts and fly it.** In the escape drone, `B` opens New ship: choose **Parts**, type a name, `Enter`.
 The server places a lone cockpit ahead of the drone and the part workshop opens on it, where it floats.
@@ -887,7 +892,8 @@ Part workshop (private local game, `Esc`, **Part workshop**; or on a ship of par
 - `W/S`, `A/D` tilt, `Q/E` twist. Shift turns in fine steps. Space resets, `C` toggles angle snap.
   `G` cycles the joining face. `X` raises the symmetry count, `Shift`+`X` lowers it, `R` switches mirror and radial.
 - With Slide, Rotate or Length, click a part and drag its handle: an axis, a ring or the end.
-  Right-click for variants. The shipped set has one variant per role and size.
+  Right-click a placed part for its options panel (a bay's cover, variants, select all of its type); `Esc` or a
+  press elsewhere closes it. The shipped set has one variant per role and size.
 - In Select, Shift-click adds a part to the selection or takes it out.
 - Save asks for a name: `Enter` saves, and `Enter` again overwrites a name that is taken.
 - Ctrl with `A` selects the same type, `C/V` copies and pastes a branch, `Z/Y` undoes and redoes. Delete discards or removes.
