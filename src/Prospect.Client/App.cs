@@ -107,11 +107,12 @@ internal sealed class AppOptions
     /// starts in the starting ship of parts, and so does a scripted run unless its view needs something the starter
     /// lacks: a view about a role (cargo, mining, drones, module scans) flies the example ship of parts that has it, a
     /// view about the block editor or a block fixture flies the Prospector, the ship of blocks, until block ships go
-    /// (P11). <c>--fly-parts</c> asks for the example for any view (the Skiff where no role is needed), and
+    /// (P11); so does a populated scene (<see cref="VisualBenchmark"/>), whose hulls and large plate are of blocks.
+    /// <c>--fly-parts</c> asks for the example for any view (the Skiff where no role is needed), and
     /// <c>--fly-blocks</c> for the Prospector. Only scripted runs ask: a game a player starts is never given another.
     /// </summary>
     public FirstShipChoice ScriptedShip =>
-        FlyBlocks || (!FlyParts && BlockView) ? FirstShipChoice.Pod
+        FlyBlocks || VisualBenchmark is not null || (!FlyParts && BlockView) ? FirstShipChoice.Pod
         : FlyParts || RoleView || OpenView is "part-fly" or "part-fly-info" or "part-fly-command" ? FirstShipChoice.Example
         : FirstShipChoice.Starter;
 

@@ -9,8 +9,6 @@ The product decisions are the persistence roadmap's; this is how the code keeps 
   The client creates, continues and loads private worlds (see "In the client" below); a hosted client game is not saved.
 - No account a server can verify, so a saved world lets in the host's own client and nobody else.
 - No claim, no offline protection, no migration between builds, no catalogue compaction.
-- No world remembers that it hands out ships built of parts: that is a launch flag (`--part-ships`), asked
-  again each time the world is opened. Open in [the ships rework](roadmap/ships-rework.md).
 
 Saved multiplayer and moving a world between machines stay undelivered until verified accounts land.
 
@@ -570,11 +568,17 @@ A world holds ships built of parts as it holds any hull. Rules: [ships rework](r
   Load derives capacity from live emitters and admits the intact shell again. Meshes are never saved.
   The new industrial catalogue changes the save identity, so a pre-P5 world with the old catalogue is refused.
 - **Roles stay block designs.** The pod, the escape drone, the work drone and the starting fleet must be designs of
-  blocks: a save that names a part design for one is refused.
+  blocks: a save that names a part design for one is refused. Revisited for P10 and kept.
+  - The starter is no role. It is a catalogue design like one a player built, and no field names it.
+  - The pod stays the block template: the New ship dialog's block choice, block captures and old tests.
+  - Nothing moved: codec 24, protocol 85 and evaluator 32 stay. Ship files are in no identity.
 - **The cold flag.** Bit 1 of a hull's flags byte (bit 0 is the escape drone) keeps whether the server's last look
   found it in a cold cloud (`SavedHull.Cold`). Any other bit refuses the save.
-- **Who gets one.** Nothing in the save says. A server started with `ServerConfig.PartShips` looks for the example
-  ship in the catalogue by its bytes and adds it at the end once, if the catalogue has room (else it does not start).
+- **Who gets one.** Every new owner gets the starter (`content/parts/starter.json`, P10). Nothing in the save says so.
+  - At every start the server looks for the starter in the catalogue by its bytes and adds it at the end once.
+  - With no room in the catalogue the server does not start.
+  - A world saved before P10 gains the starter on its first open; its owners keep the ships they had.
+  - `StarterShipTests` saves, closes and opens a world twice and finds the starter's bytes in it once.
 
 Load rule, the whole save refused otherwise:
 

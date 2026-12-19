@@ -646,14 +646,14 @@ All in `content/blocks/blocks.json`. Tunable; change them there, never in code.
 - `ftlEnergyPerTonne` 2.0 → 1.5 for the same reason: a jump costs a ship about what it did (pod 62 MJ, vessels
   118 MJ), so the fleet still charges within the 12 s calculation and jumps together.
 
-The command pod, mining vessel and survey vessel are no longer shipped: a player starts in the Prospector alone. The
+The command pod, mining vessel and survey vessel are no longer shipped: a player started in the Prospector alone, and since P10 starts in the Starter, a ship of parts. The
 three live on as test fixtures (`tests/Prospect.Tests/fixtures/ships`).
 
 Shipped designs, tanks full, measured by `PropulsionTests`:
 
 | Design | Forward | Braking, sideways, up, down | Engines at full thrust | Boosting whenever the drive allows | One thruster direction at full |
 | --- | --- | --- | --- | --- | --- |
-| Prospector (the one starting ship) | 12.1 m/s² | braking 9.3, others 6.5 m/s² | 83 min | 34 min | braking 62 min, others 83 min |
+| Prospector (the ship of blocks) | 12.1 m/s² | braking 9.3, others 6.5 m/s² | 83 min | 34 min | braking 62 min, others 83 min |
 | Drone | 11.6 m/s² | braking 5.8, others 2.9 m/s² | no tanks: electric | no tanks | no tanks |
 
 Boost, measured with the battery full and the drive never overheating (`PropulsionTests`, `PowerFlowTests`):

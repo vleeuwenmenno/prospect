@@ -2,7 +2,7 @@
 
 # PROSPECT
 
-A multiplayer space sandbox: you start in one mining ship, mine asteroids, build hulls and run a fleet across star
+A multiplayer space sandbox: you start in one small ship, mine asteroids, build hulls and run a fleet across star
 systems. C# on .NET 10, built on the [BRUTAL](https://github.com/ahwootech/BRUTAL) framework (Vulkan, GLFW,
 Dear ImGui, RakNet). Windows x64, Linux x64 and Apple Silicon macOS.
 
@@ -49,10 +49,10 @@ The server places a lone cockpit ahead of the drone and the part workshop opens 
 - Not built: a warning before Apply dumps fuel, and a mark on the parts a damaged ship has lost.
 - A ship of blocks never becomes one of parts, nor the other way round.
 
-**Ships built of parts fly and are saved, in one place only.** A dedicated server started with `--part-ships` gives
-every new player the example part ship, the Skiff (`content/parts/skiff.json`: a cockpit, a fuselage, three service
+**Ships built of parts fly and are saved.** Every new player starts in one, the Starter (see "The starting ship").
+The example part ship is the Skiff (`content/parts/skiff.json`: a cockpit, a fuselage, three service
 bays with a reactor, a gyro, a battery and a shield emitter, eight thruster blocks of five nozzles each, a tank, a main engine
-and a hyperspace drive; 21 parts, 66.8 t full), in place of the Prospector. It is a hull the server owns like any other.
+and a hyperspace drive; 21 parts, 66.8 t full). A part ship is a hull the server owns like any other.
 
 - It flies on the ordinary flight keys: thrust pushes where each jet sits, fuel has mass, and the client predicts it
   with the server's own code. It is drawn from its parts, with a plume at each firing jet.
@@ -118,8 +118,7 @@ The scripted view `--fly-parts --open drones` flies the Surveyor (`content/parts
   A part is lost only when its hit points are gone: joints do not tear, and a wreck cannot be joined on again.
 - Not built: keys for pitch and yaw with the computer off. Plumes show only where the ship is pushed along its own
   axes, so jets that only turn it show none. The Ship window lists its parts as "Blocks" and its volume as 0.
-- No world remembers that it hands out part ships: a server asks for them with `--part-ships` each time it starts,
-  and without it a new player gets the Prospector. Ships already in the world stay what they are.
+- A world saved before the Starter gains it when opened: its players keep the ships they had.
 - A local game has the Skiff only in a scripted run (`--open part-fly` or `--fly-parts`, with `--capture` or `--bench`). A ship of
   parts of your own you can build in any game, from the drone.
 
@@ -553,7 +552,7 @@ Milestone 1 (skeleton) is complete. On top of it, the first slice of the world i
   their faces. Mass, moments of
   inertia, acceleration in each direction, turn rates, top speed, hull and shield points, tank room and the power
   budget are all computed from them and shown on the ship's data sheet.
-- **Flight.** The Prospector flies with inertia: thrust on all three axes, roll, dampeners, and a boost that heats
+- **Flight.** A ship of blocks such as the Prospector flies with inertia: thrust on all three axes, roll, dampeners, and a boost that heats
   up and locks out. Each direction is pushed by the parts that face away from it: two engines and four hot thrusters
   face back and push forward; cold gas thrusters push every other way, and the ion drive in the nose and two ion
   thrusters brake on power alone. It accelerates at about 12.1 m/s², brakes at 9.3 and strafes at 6.5. Thrust burns fuel, boost four and a half times as much, and the dampeners burn it while they brake;
@@ -671,8 +670,13 @@ Milestone 1 (skeleton) is complete. On top of it, the first slice of the world i
   a richer sector has ore in more of its rocks and at a better grade. An ore-bearing asteroid has one main ore and
   up to two others mixed in (nickel or titanium in iron, silver or gold in copper), only ones its sector has, and
   at least 30 % of every asteroid is rock. Nothing can be mined yet.
-- **The starting ship.** Each player starts in one ship, the Prospector (`content/ships/prospector.json`), and no
-  other hull. It carries every part a ship can take: 45 blocks (boxes and wedges) and 80 mounted parts, 192.6 t,
+- **The starting ship.** Each player starts in one ship of parts, the Starter (`content/parts/starter.json`), and no
+  other hull. It only flies: 20 small parts (cockpit, fuselage, eight thrusters, reactor, battery, gyro, hyperspace
+  drive, tank, engine), 23.2 t full, 20 m long. It pushes 6.6 m/s² forward, 1.4 back, up and down, 0.7 sideways;
+  10 MW made, 100 MJ battery, 5,200 kg fuel (23 minutes of the engine), an 800 km jump. No shield, lasers, cargo,
+  drones or scanners: build a ship that has them from the drone.
+- **The Prospector.** The ship of blocks (`content/ships/prospector.json`), still the block editor's template and
+  the block captures' ship (`--fly-blocks`). It carries every part a ship of blocks can take: 45 blocks (boxes and wedges) and 80 mounted parts, 192.6 t,
   7 x 4 x 10 m. Rated 205 m/s (409 boosting), turning 68 to 119 degrees a second. Two generators make 12 MW against
   6.8 MW idle (twelve cells of gyros, six scanners), four batteries hold 240 MJ, one shield emitter gives 1,500 points.
   Fuel: 2,000 kg bipropellant (two engines), 450 kg nitrogen (52 cold gas arrays of 2 x 2 nozzles), 300 kg hydrazine (four hot
@@ -1122,7 +1126,7 @@ make server ARGS="--settings my-world.json"                                     
 ## Hosting and joining
 
 Dedicated server options and defaults: `make server ARGS="--help"`.
-`--part-ships` starts every new player in the example ship built of parts, with or without `--world`.
+Every new player starts in the Starter, with or without `--world`; there is no flag for it.
 CLI options override the settings file. Password precedence is CLI, then nonempty `PROSPECT_PASSWORD`, then file.
 An empty CLI password clears it.
 
