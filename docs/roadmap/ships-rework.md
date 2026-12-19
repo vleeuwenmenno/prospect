@@ -987,8 +987,13 @@ A part ship senses, charts its sector and jumps. Try `--open jump --fly-parts`.
 - With no live sensing part it senses the proximity radius, 250 m. That is the block rule for a hull with no sensor.
 - A shipped part ship always has one: the cockpit is the command part, and losing it ends the ship.
 - That reach is the hull's radius everywhere the server asks: `MaySeeHull`, `Covered`, contacts, loose cargo, rocks.
+- No hull senses under the proximity radius (250 m), whatever a figure says. One rule, `HullDesign.SensorRadius`,
+  read by the server and the client alike.
+- Loose containers, ore chunks and wrecks stop ageing within the connected pilot's own reach.
+  A ship of blocks pauses them by the content's one radius, as before.
 - Gas cuts it as it cuts a block ship's: the cost is a share of the sensor's own reach.
-- A figure may be 0.001 to 100 km (`PartCatalog.MaxSensorKilometres`). Longer would not fit the gas cache's eight sectors.
+- A figure may be 0.001 to 100 km (`PartCatalog.MaxSensorKilometres`). 100 km is a memory cap, not a hard limit:
+  at 20 km sectors the gas cache keeps a shell of six sectors round a sensor at that reach and refuses only past eight.
 - The client draws each sensor by its own reach: ring, fog, the map's live sensors (`SensorCoverage.RadiusOf`).
 
 ### Sector scans
@@ -1003,6 +1008,7 @@ A part ship senses, charts its sector and jumps. Try `--open jump --fly-parts`.
 - The `ftl` module names its kind: `"drive": "hyperspace"`, `"wormhole"` or `"rift"`. Shipped: hyperspace only.
 - Figures, both in `industrial.json`: `ftlPower` in MW and `ftlRange` in sectors.
   S is 8 MW and 10 sectors. M is 32 MW and 10 sectors.
+  A range may not pass `PartCatalog.MaxFtlSectors`, so its metres stay finite at the widest sector.
 - One kind a ship. Admission refuses two (`PartRefusal.MixedDrives`), for uploads, saves and downloads alike.
 - Several drives of one kind are allowed. The first live one says kind and range. Every live one adds its power.
   That is the block rule (`BoxHullSums`).
@@ -1050,6 +1056,9 @@ Refusals, by the reasons a block ship gets:
   A drive lost in mid-charge. A fleet order. No battery; a wreck. The tunnel attitude. Blind damage. No memory.
 - `PartShipSensorTests`: reach from the catalogue, 2 and 8 km sessions, a ship with no sensing part, the scan
   with cancel and cooldown, drive data refused at load, mixed drives, gas, the client's rings.
+  Also: the longest live reach in either order, a lost sensing part, a ship that senses but does not chart,
+  the proximity floor on server and client, the pilot's own reach pausing ageing, two drives of different range,
+  every refusal worded in the workshop.
 - `PartShipSaveTests`: saved while turning, charging and in the tunnel. Two servers agree to the bit for
   1,941 to 3,072 ticks after the load, through arrival.
 - `PartShipDrawTests`: a part stretched about its ship, not itself.
@@ -1218,6 +1227,12 @@ Working choices of P6 for the owner to confirm. Each is data or one line to chan
 - **Sensor reach.** Built: 5 km on both cockpits, as decided. Should the M cockpit reach further?
   Recommended: no; a longer reach is the sensor part's job.
 - **Wormhole and rift drives as parts.** Not shipped. Recommended: add them with their models, not before.
+- **Gas and a long sensor.** Built: a stretch of gas costs a share of the sensor's own reach, so a longer sensor
+  pays more metres for the same cloud. Should it? Recommended: keep. It is the block rule, one setting tunes it, and
+  a flat cost in metres would blind a short sensor in a cloud a long one crosses.
+- **The 100 km sensor cap.** Built: `PartCatalog.MaxSensorKilometres`, a memory cap. At 100 km and 20 km sectors the
+  gas cache keeps a shell of six sectors round a sensor (13 a side). It refuses only past eight sectors, 160 km at 20 km.
+  Recommended: keep 100 km until a sensor part needs more; raising it is one number and the cube's memory.
 
 ### Open editor choices
 

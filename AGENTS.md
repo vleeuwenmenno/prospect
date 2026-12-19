@@ -2022,9 +2022,11 @@ figure: the rework page, "P6 as built". No wire or save layout changed: protocol
 
 - **Data.** `parts/industrial.json`: a part's `sensor` figure (km), `"charts": true`, an `ftl` module's
   `"drive"` (`hyperspace`, `wormhole`, `rift`), `ftlPower` (MW) and `ftlRange` (sectors). `PartCatalog.Check`
-  refuses a drive with no figures, figures with no drive, a part that charts without sensing and a reach over
-  `PartCatalog.MaxSensorKilometres` (100: the gas cache covers eight sectors of the smallest size).
-- **Read once a design.** `PartDrives.Ftl` and `PartDrives.Sensors` (`Drive`, `Sensor`: the part and its figures).
+  refuses a drive with no figures, figures with no drive, a drive range over `PartCatalog.MaxFtlSectors` (its
+  metres must stay finite at the widest sector), a part that charts without sensing and a reach over
+  `PartCatalog.MaxSensorKilometres` (100: a memory cap on the gas cache, which itself refuses only past eight sectors).
+- **Read once a design.** `PartDrives.Ftl` and `PartDrives.Sensors` (`Drive`, `Sensor`: the part and its figures; whether a part
+  charts is `PartDefinition.Charts` alone, read where the stand-in block is made).
   `PartAdmission.Check` refuses two kinds of drive (`PartRefusal.MixedDrives`).
 - **The drive is figures.** `PartHull.Figures` fills `FlightParams.FtlKind`, `FtlMaxDistance`, `FtlPower` and
   `FtlEnergy` from the live drives each tick, as `BoxHullSums` does for blocks: the first live one says kind and
@@ -2037,12 +2039,17 @@ figure: the rework page, "P6 as built". No wire or save layout changed: protocol
 - **The sensor is a radius a hull.** `PartHull.SensorReach` (`HullDesign.PartSensorReach(alive)`): the longest
   reach among live sensing parts, in metres. The stand-in blocks carry `BlockType.Sensor` and `Charting`, so
   "has a live sensor" and "can chart" are asked as of any hull.
-  - Server: `ServerHost.SensorRadius(slot)` is the one place a hull's radius is worked out (`ServerVisibility.cs`):
-    a block design's is the content's, a part design's its own, neither under the proximity radius.
+  - One rule, `HullDesign.SensorRadius(alive, hasSensorBlock, rules)`: a block design's radius is the content's, a part
+    design's its own, and no hull's is under the proximity radius. The server, `SensorCoverage.RangeOf` and
+    `SensorCoverage.Collect` all call it; never clamp or choose a radius a second way.
+  - Server: `ServerHost.SensorRadius(slot)` applies it to a hull (`ServerVisibility.cs`). The cleanups a nearby
+    pilot pauses (loose containers, ore chunks, wrecks) read the pilot's own reach through `GatherPilots`, one
+    pass over the connections and never over the bodies; a block ship's pilot still pauses by the content's radius.
     `GasSensors.Covers` / `Reach` take the radius; gas costs a share of it. Never read `rules.SensorRadius` for a
     hull anywhere else. The gas cache is sized for the longest reach any catalogue part has (`RangeFor`).
   - Client: `SensorCoverage.RangeOf` (the Ship window's row too), `RadiusOf` and `SetReach` for rings, fog and
-    the map. Never draw a sensor by `rules.SensorRadius` without asking them.
+    the map. Never draw a sensor by `rules.SensorRadius` without asking them. `SensorCoverage.Collect(snapshot,
+    galaxy, ownPosition)` is the form a test gives a real session's snapshot.
 - **Sector scans** need a live charting part (`Charting`), as a block ship needs its sector scanner. Module scans
   stay refused (P9).
 - **Drawing.** `ShipPartRenderer.Draw` takes the hull's material and stretch; `Instance` stretches a part about
