@@ -1,0 +1,178 @@
+using System.Numerics;
+using System.Text.Json.Nodes;
+using Prospect.Engine.IO;
+using Prospect.Game.Client;
+using Prospect.Game.Protocol;
+using Prospect.Game.Server;
+using Prospect.Game.World;
+using Xunit;
+
+namespace Prospect.Tests;
+
+/// <summary>
+/// Stage nine of the part ships: a ship built of parts keeps drones and scans by the rules a ship of blocks has. The
+/// example is the Surveyor (<c>content/parts/surveyor.json</c>): a sensor mast on its cockpit, a gas scanner, an
+/// asteroid scanner and an advanced locator on its first fuselage, a drone bay behind that, then a tractor beam over
+/// a cargo rack.
+/// </summary>
+public sealed class PartDroneTests(ITestOutputHelper output)
+{
+    internal static readonly GameContent Content = GameContent.Load(AppPaths.Content(), GameContent.SurveyShipKey);
+
+    /// <summary>The Surveyor as a design, built as a server builds it.</summary>
+    internal static HullDesign Surveyor(GameContent? content = null) => Build(content ?? Content, (content ?? Content).PartShip!.Tree);
+
+    internal static HullDesign Build(GameContent content, PartTree tree) =>
+        HullDesign.OfParts("Surveyor", HullClass.Ship, Vector3.One, tree, content.Rules, content.Blocks.Limits);
+
+    internal static HullDesign Build(GameContent content, params PartInstance[] parts)
+    {
+        Assert.True(PartRules.TryCreate(content.Parts, parts, preorder: false, out var tree, out _, out var error), error);
+        return Build(content, tree!);
+    }
+
+    /// <summary>The shipped content with the Surveyor as its part ship and the part catalogue changed by <paramref name="parts"/>.</summary>
+    internal static GameContent Variant(Action<JsonArray>? parts = null, Action<ContentCopy>? other = null)
+    {
+        using var copy = new ContentCopy();
+        copy.Replace("ships/fleet.json", "\"file\": \"skiff\"", "\"file\": \"surveyor\"");
+        if (parts is not null)
+        {
+            var node = JsonNode.Parse(copy.Read("parts/industrial.json"))!;
+            parts(node["parts"]!.AsArray());
+            copy.Write("parts/industrial.json", node.ToJsonString());
+        }
+
+        other?.Invoke(copy);
+        return copy.Load();
+    }
+
+    /// <summary>The first part of a role in a design, in the tree's order.</summary>
+    internal static int Part(HullDesign design, string role, int nth = 0)
+    {
+        var parts = design.Parts!.Resolved;
+        for (var i = 0; i < parts.Length; i++)
+            if (parts[i].Definition.Role == role && nth-- == 0) return i;
+        throw new InvalidOperationException($"no {role}");
+    }
+
+    internal static List<int> Drones(PartShipRig rig)
+    {
+        var found = new List<int>();
+        for (var i = 0; i < rig.Hulls.Slots; i++)
+            if (rig.Hulls.IsAliveAt(i) && rig.Hulls.Info(i).WorkDrone) found.Add(i);
+        return found;
+    }
+
+    internal static BayView Bays(PartShipRig rig, int client = 0) => rig.Snap(client).Bays;
+
+    /// <summary>Ticks until <paramref name="done"/> holds, at most <paramref name="seconds"/> of play.</summary>
+    internal static void Until(PartShipRig rig, Func<bool> done, float seconds, string what)
+    {
+        for (var i = 0; i < seconds * 60 && !done(); i++) rig.Step();
+        Assert.True(done(), what);
+    }
+
+    // ---------------------------------------------------------------- the design
+
+    [Fact]
+    public void TheSurveyorListsItsBayScannersMastBeamAndRackAsTheCatalogueGivesThem()
+    {
+        var design = Surveyor();
+        var tree = design.Parts!;
+        for (var i = 0; i < tree.Parts.Length; i++)
+            output.WriteLine($"PART {i,2} {tree.Resolved[i].Definition.Id} {tree.Resolved[i].Definition.Size} centre {design.BlockOffsets[i]} half {design.BlockHalfExtents[i]}");
+
+        Assert.Single(design.Bays);
+        var bay = design.Bays[0];
+        Assert.Equal("droneBay", tree.Resolved[bay].Definition.Role);
+        var spec = design.Types[bay].Bay!;
+        Assert.Equal(new BaySpec(4, 2, 90, ModuleQuality.Common, 5000), spec);
+        Assert.Equal(BlockFacing.Up, design.BayFace(bay));
+        Assert.Equal(BlockFacing.Up, DroneBayRules.Hatch(design, bay));
+
+        // The M bay keeps twice the drones and lets twice as many out at once; its drones carry what an S bay's do.
+        var m = Content.Parts.Parts.ToArray().First(p => p.Role == "droneBay" && p.Size == "M").Bay!;
+        Assert.Equal(new BaySpec(8, 4, 90, ModuleQuality.Common, 5000), m.Spec());
+
+        Assert.Single(design.Tractors.ToArray());
+        Assert.Empty(design.Lasers.ToArray());
+        Assert.Empty(design.Hoppers);
+        Assert.Equal(0, design.Bins.Length);
+        Assert.True(design.Types[Part(design, "cargoRack")].Cargo > 0);
+        Assert.True(TractorReach.PartOpening(design, design.FullSet, design.Tractors[0], Part(design, "cargoRack")));
+
+        // The scanners are equipment by their parts: one more than the part's index, as a block ship's by its mount.
+        PartHull.Figures(design, Content.Rules, design.FullSet, default, out _, out var stats);
+        Assert.Equal(Part(design, "gasScanner") + 1, stats.GasScanner.Mount);
+        Assert.Equal(Part(design, "asteroidScanner") + 1, stats.AsteroidScanner.Mount);
+        Assert.Equal(Part(design, "advancedLocator") + 1, stats.AsteroidLocator.Mount);
+        Assert.True(stats.AsteroidLocator.Filter);
+        Assert.False(stats.GasScanner.Filter);
+
+        // The figures a block ship's scanners have, to the digit.
+        foreach (var (family, id) in new[] { (ModuleFamily.GasScanner, "gasScanner"), (ModuleFamily.AsteroidScanner, "asteroidScanner"), (ModuleFamily.AsteroidLocator, "advancedLocator") })
+        {
+            var block = Content.Blocks.Get(id).Module;
+            var part = stats.Module(family);
+            Assert.Equal((block.Quality, block.Mark, block.Range, block.Accuracy, block.ScanSeconds, block.PowerDraw, block.CooldownSeconds, block.Filter),
+                (part.Quality, part.Mark, part.Range, part.Accuracy, part.ScanSeconds, part.PowerDraw, part.CooldownSeconds, part.Filter));
+        }
+
+        // The mast senses farther than the cockpit, and only the cockpit charts.
+        Assert.Equal(8000.0, design.PartSensorReach(design.FullSet));
+        var mast = Part(design, "sensorMast");
+        Assert.True(design.Types[mast].Sensor);
+        Assert.False(design.Types[mast].Charting);
+        Span<ulong> without = stackalloc ulong[design.FullSet.Length];
+        design.FullSet.CopyTo(without);
+        BlockSet.Remove(without, mast);
+        Assert.Equal(5000.0, design.PartSensorReach(without));
+    }
+    // ---------------------------------------------------------------- launch, hold, recall
+
+    internal static PartShipRig Rig(int clients = 1, GameContent? content = null) => new(clients, PartShipRig.OpenSpace, content ?? Content);
+
+    [Fact]
+    public void DronesLeaveAPartShipsBayHoldStationAboveItsHatchAndComeHomeWhileTheClientIsNeverCorrected()
+    {
+        using var rig = Rig();
+        var design = rig.Design;
+        Assert.Equal("droneBay", design.Parts!.Resolved[design.Bays[0]].Definition.Role);
+        var bays = Bays(rig);
+        Assert.Equal(rig.Own, bays.Hull);
+        Assert.Equal(1, bays.Count);
+        Assert.Equal((design.Bays[0], 4, 4, 0, 0, true, true), (bays.Bays[0].Block, bays.Bays[0].Capacity, bays.Bays[0].Stocked, bays.Bays[0].Out, bays.Bays[0].Pending, bays.Bays[0].Live, bays.Bays[0].HatchClear));
+
+        rig.Reset();
+        rig.Clients[0].Input.LaunchDrones(rig.Own, 3);
+        Until(rig, () => Drones(rig).Count == 3 && Bays(rig).Bays[0].Out == 3, 20, "three drones came out");
+        Assert.Equal(1, Bays(rig).Bays[0].Stocked);
+
+        // They hold station on the hatch's side of the ship: above it, as the hatch faces up.
+        rig.Step(600);
+        var up = Vector3.Transform(Vector3.UnitY, rig.State.Orientation);
+        foreach (var slot in Drones(rig))
+        {
+            var offset = rig.Hulls.State(slot).Position.RelativeTo(rig.State.Position);
+            output.WriteLine($"DRONE {slot} up {Vector3.Dot(offset, up):0.00} m, {offset.Length():0.00} m off, {rig.Hulls.State(slot).Velocity.Length():0.000} m/s");
+            Assert.True(Vector3.Dot(offset, up) > design.BlockHalfExtents[design.Bays[0]].Y, "a drone holds above the hatch");
+            Assert.True(rig.Hulls.State(slot).Velocity.Length() < 0.5f, "a holding drone is at rest");
+            Assert.Equal(rig.Info.Owner, rig.Hulls.Info(slot).Owner);
+        }
+
+        // The client shows them as hulls of the work drone design.
+        var seen = 0;
+        var snapshot = rig.Snap();
+        for (var i = 0; i < snapshot.HullCount; i++)
+            if (snapshot.Hulls[i].Design == Content.WorkDroneDesign) seen++;
+        Assert.Equal(3, seen);
+
+        rig.Clients[0].Input.RecallDrones(rig.Own);
+        Until(rig, () => Drones(rig).Count == 0 && Bays(rig).Bays[0].Stocked == 4, 60, "every drone docked");
+        Assert.Equal(0, Bays(rig).Bays[0].Out);
+        output.WriteLine(rig.Figures);
+        rig.AssertNeverCorrected("with drones launched, holding and docking");
+        Assert.Equal(0, rig.Contacts);
+    }
+}

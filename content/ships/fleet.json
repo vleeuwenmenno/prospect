@@ -6,5 +6,6 @@
   "startingFleet": [],
   "miningShip": { "file": "miner", "name": "Miner", "class": "ship", "color": [0.46, 0.48, 0.52] },
   "cargoShip": { "file": "freighter", "name": "Freighter", "class": "ship", "color": [0.46, 0.48, 0.52] },
+  "surveyShip": { "file": "surveyor", "name": "Surveyor", "class": "ship", "color": [0.46, 0.48, 0.52] },
   "partShip": { "file": "skiff", "name": "Skiff", "class": "ship", "color": [0.46, 0.48, 0.52] }
 }

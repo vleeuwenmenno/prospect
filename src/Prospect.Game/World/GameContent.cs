@@ -247,9 +247,13 @@ public sealed class GameContent
     /// <summary>The entry of the example that mines: lasers, a tractor beam, a hopper and bins.</summary>
     public const string MiningShipKey = "miningShip";
 
+    /// <summary>The entry of the example with a drone bay, the module scanners, a sensor mast, a rack and a tractor beam.</summary>
+    public const string SurveyShipKey = "surveyShip";
+
     /// <summary>
     /// As the other form, naming which of <c>fleet.json</c>'s example ships of parts is the content's part ship
-    /// (<see cref="PartShipKey"/>, <see cref="CargoShipKey"/> or <see cref="MiningShipKey"/>). Ship files are not in
+    /// (<see cref="PartShipKey"/>, <see cref="CargoShipKey"/>, <see cref="MiningShipKey"/> or
+    /// <see cref="SurveyShipKey"/>). Ship files are not in
     /// the identity, so the choice changes neither it nor what a saved world needs.
     /// </summary>
     public static GameContent Load(string directory, string example)
