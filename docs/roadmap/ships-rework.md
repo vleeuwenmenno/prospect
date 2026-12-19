@@ -171,6 +171,12 @@ The owner flew the 22 m Starter: "looks huge, like a late game ship", "VERY clun
 - Built as a part option that shows (`PartOption`, chosen in the right-click panel), so files, the wire and saves keep it.
 - This replaces "the sleek family" as a set of separate variants. A variant still means other figures or nodes.
 
+### Next after XS: XS modules in bays (owner's idea, 2026-12-20)
+
+- One S service bay houses about four XS modules: scanner, shield, battery and the like.
+- It is the slot rule that exists (an M bay takes two S modules), one class down.
+- Not built. It follows the first XS parts; the slot counts for S and M bays are then to be settled.
+
 ### Open: XS and skins
 
 - FTL and shield on the XS Starter. Recommended and built first: FTL as one small clip-on module, no shield.
