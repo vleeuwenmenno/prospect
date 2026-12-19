@@ -50,6 +50,33 @@ public sealed class ShipPartRendererTests
     }
 
     [Fact]
+    public void AModelAskedForAheadIsKeptWhileAnySlotIsEmpty()
+    {
+        // The drones' models are asked for when a catalogue is installed and first drawn much later. The cache took
+        // the least recently used slot for every new model, empty or not, so those were the first to be given up,
+        // and a drone launched minutes in had its model built again on a worker, with memory, in the middle of play.
+        using var jobs = new JobSystem(1, "PartAhead");
+        int uploads = 0;
+        var cache = new ShipPartMeshes(jobs, Catalog, Look, (_, _) => uploads++, 8);
+        var ahead = Truss(1);
+        // Asked for before any frame, as a catalogue is installed: its slot's last use is the same as an empty one's.
+        Assert.Equal(-1, cache.Find(ahead));
+        cache.Flush();
+        jobs.CompleteAll();
+        for (int steps = 2, frame = 1; steps <= 6; steps++, frame ^= 1)
+        {
+            cache.Begin(frame);
+            Assert.Equal(-1, cache.Find(Truss(steps)));
+            cache.Flush();
+            jobs.CompleteAll();
+        }
+        cache.Begin(0);
+        Assert.Equal(6, uploads);
+        Assert.True(cache.Find(ahead) >= 0);
+        Assert.Equal(6, uploads);
+    }
+
+    [Fact]
     public void SlotWaitsForBothFencesBeforeReplacingALength()
     {
         using var jobs = new JobSystem(1, "PartEviction");

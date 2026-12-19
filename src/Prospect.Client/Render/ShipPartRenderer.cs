@@ -71,6 +71,18 @@ internal sealed unsafe class ShipPartRenderer : IDisposable
     }
 
     /// <summary>
+    /// Asks for the models of <paramref name="parts"/> before anything draws them, so their build (which takes memory
+    /// on a worker) runs while a catalogue is installed rather than in the middle of play. A model is otherwise built
+    /// the first time a hull is drawn with it: a drone first launched minutes into a session took 133 KB then. Only
+    /// as many as one build takes at once are asked for; the rest are built when first drawn, as before.
+    /// </summary>
+    internal void Want(ReadOnlySpan<ShipPartDraw> parts)
+    {
+        for (int i = 0; i < parts.Length; i++)
+            if (!parts[i].Covered) _cache.Find(parts[i].Part);
+    }
+
+    /// <summary>
     /// Draws the parts of one ship at its pose. <paramref name="material"/> is the hull's own as <c>mesh.vert</c>
     /// reads it (<see cref="WorldView.Material"/>: the pilot's own hull inside its jump, or the opening that cuts a
     /// hull seen jumping), zero for an ordinary hull; <paramref name="stretch"/> draws the whole ship out along its

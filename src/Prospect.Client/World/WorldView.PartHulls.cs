@@ -42,6 +42,13 @@ internal sealed partial class WorldView
             _partsLeft = new ShipPartDraw[longest];
         if (catalog is not null)
             _scene?.PrepareShipParts(_jobs, catalog, ShipPartLook.Current);
+
+        // The drones (crafts of one part) appear in the middle of play, when a bay launches or a pilot steps out:
+        // their models are asked for now, so that is never the moment a worker builds one.
+        if (_scene?.ShipParts is { } renderer)
+            for (var i = 0; i < designs.Length; i++)
+                if (_partHulls[i] is { Length: 1 } parts && parts[0].Part.Definition.Craft)
+                    renderer.Want(parts);
     }
 
     /// <summary>

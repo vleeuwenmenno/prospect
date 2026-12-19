@@ -83,7 +83,9 @@ internal sealed class ShipPartMeshes(JobSystem jobs, PartCatalog catalog, ShipPa
                 entry.Frames |= _bit;
                 return i;
             }
-            if (!entry.Pending && entry.Frames == 0 && (free < 0 || entry.Last < _entries[free].Last)) free = i;
+            // An empty slot is taken before any model is given up: a model asked for ahead of its first draw
+            // (ShipPartRenderer.Want) was otherwise the least recently used and the first to go.
+            if (!entry.Pending && entry.Frames == 0 && (free < 0 || Age(in entry) < Age(in _entries[free]))) free = i;
         }
         if (free >= 0 && !_busy && _build.Count < _build.Slots.Length)
         {
@@ -93,6 +95,9 @@ internal sealed class ShipPartMeshes(JobSystem jobs, PartCatalog catalog, ShipPa
         }
         return -1;
     }
+
+    // When a slot was last used, for the choice of one to give up; a slot that holds nothing comes before all.
+    private static long Age(in Entry entry) => entry.Part.Definition is null ? long.MinValue : entry.Last;
 
     /// <summary>
     /// The finished model of the same part that is nearest: with the same look before any other, then the nearest
