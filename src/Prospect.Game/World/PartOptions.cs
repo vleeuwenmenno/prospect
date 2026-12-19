@@ -18,6 +18,19 @@ public sealed record PartOption(string Id, ImmutableArray<string> Choices)
     /// <summary>The most choices one option may offer. An options panel shows them all in rows of buttons.</summary>
     public const int MaxChoices = 16;
 
+    /// <summary>
+    /// The option of a module bay's cover: <see cref="Open"/>, the first choice, shows the bay's slots and what is
+    /// in them; <see cref="Closed"/> draws a cover over them (<see cref="PartCovers"/>). The look only: boxes, mass,
+    /// shield and collision are the same either way.
+    /// </summary>
+    public const string Cover = "cover";
+
+    /// <summary>See <see cref="Cover"/>.</summary>
+    public const string Open = "open";
+
+    /// <summary>See <see cref="Cover"/>.</summary>
+    public const string Closed = "closed";
+
     /// <summary>The place of a choice among this option's, or -1 when it has no such choice.</summary>
     public int Index(string? choice)
     {
@@ -49,6 +62,63 @@ public sealed record PartOption(string Id, ImmutableArray<string> Choices)
                 valid = !string.IsNullOrWhiteSpace(option.Choices[j]) && option.Index(option.Choices[j]) == j;
         }
         if (!valid) throw new InvalidDataException($"Invalid options for {part}.");
+    }
+
+    /// <summary>
+    /// Throws <see cref="InvalidDataException"/> unless every option the part declares is one the game gives a
+    /// meaning, on a part that can have it: an option nothing reads would be a switch that does nothing. A new
+    /// option is a case here, whatever reads it, and its words in the workshop's look; the tree, its records, the
+    /// draft and the options panel carry it as they stand.
+    /// </summary>
+    internal static void CheckMeaning(PartDefinition part)
+    {
+        foreach (var option in part.Options)
+        {
+            bool known = option.Id switch
+            {
+                // A cover lies over slots, so only a part that has them may be closed, and it starts open.
+                Cover => part.Nodes.Any(node => node.Kind == PartJoin.Slot) && option.Choices is [Open, Closed],
+                _ => false
+            };
+            if (!known) throw new InvalidDataException($"Option {option.Id} is unknown, or {part.Id} cannot have it with these choices.");
+        }
+    }
+}
+
+/// <summary>
+/// The one rule of what a closed bay's cover hides (<see cref="PartOption.Cover"/>), for whoever draws or picks
+/// parts: a part seated in a slot of a bay whose cover is closed is under the cover. It changes nothing but the
+/// look: such a part is still on the ship, weighs, works and collides as before.
+/// </summary>
+public static class PartCovers
+{
+    /// <summary>Whether this part is a bay with its cover closed.</summary>
+    public static bool Closed(in ResolvedPart part) => part.Options != 0 && part.Chose(PartOption.Cover, PartOption.Closed);
+
+    /// <summary>
+    /// The bay whose closed cover lies over part <paramref name="index"/>, by its place in the same list, or -1 for
+    /// a part in the open. The lists are a tree's, or a branch's whose parts name their parents by their place in
+    /// it (its root has none).
+    /// </summary>
+    public static int Over(ReadOnlySpan<PartInstance> parts, ReadOnlySpan<ResolvedPart> resolved, int index)
+    {
+        int parent = parts[index].Parent;
+        if ((uint)parent >= (uint)resolved.Length || !Closed(resolved[parent])) return -1;
+        var bay = resolved[parent].Definition;
+        int node = bay.Index(parts[index].Join.On);
+        return node >= 0 && bay.Nodes[node].Kind == PartJoin.Slot ? parent : -1;
+    }
+
+    /// <inheritdoc cref="Over(ReadOnlySpan{PartInstance}, ReadOnlySpan{ResolvedPart}, int)"/>
+    public static int Over(PartTree tree, int index) => Over(tree.Parts, tree.Resolved, index);
+
+    /// <summary>How many of a tree's bays have their cover closed.</summary>
+    public static int Count(PartTree tree)
+    {
+        int closed = 0;
+        foreach (ref readonly var part in tree.Resolved)
+            if (Closed(part)) closed++;
+        return closed;
     }
 }
 

@@ -12,6 +12,9 @@ internal sealed partial class WorldView
     // order, which is the order of the hull's alive bits. Null for a block ship.
     private ShipPartDraw[]?[] _partHulls = [];
 
+    // The tree of each part design, by design number: which bay stands over a part under a closed cover.
+    private PartTree?[] _partTrees = [];
+
     // The parts a damaged part ship still has, gathered for one draw; as long as the longest design's list.
     private ShipPartDraw[] _partsLeft = [];
 
@@ -32,6 +35,9 @@ internal sealed partial class WorldView
     internal void InstallPartHulls(HullDesign[] designs)
     {
         _partHulls = ListPartHulls(designs, out var catalog, out var longest);
+        _partTrees = new PartTree?[designs.Length];
+        for (var i = 0; i < designs.Length; i++)
+            _partTrees[i] = _partHulls[i] is null ? null : designs[i].Parts;
         if (_partsLeft.Length < longest)
             _partsLeft = new ShipPartDraw[longest];
         if (catalog is not null)
@@ -68,21 +74,38 @@ internal sealed partial class WorldView
         return lists;
     }
 
+    /// <summary>
+    /// The parts of a design's list (<see cref="ListPartHulls"/>) that a hull with these alive bits draws, into
+    /// <paramref name="left"/>; the count. A part under a closed bay's cover (<see cref="ShipPartDraw.Covered"/>) is
+    /// left out only while that bay is still on the hull: a module that outlived its bay is a wreck of its own, in
+    /// the open, and is drawn.
+    /// </summary>
+    internal static int PartsLeft(ReadOnlySpan<ShipPartDraw> parts, PartTree tree, ReadOnlySpan<ulong> alive, Span<ShipPartDraw> left)
+    {
+        var count = 0;
+        for (var i = 0; i < parts.Length; i++)
+        {
+            if (!BlockSet.Has(alive, i))
+                continue;
+            if (!parts[i].Covered)
+                left[count++] = parts[i];
+            else if (!BlockSet.Has(alive, tree.Parts[i].Parent))
+                left[count++] = parts[i] with { Covered = false };
+        }
+
+        return count;
+    }
+
     // One part ship: the parts its alive bits name, at the hull's drawn pose. A part's model that is not built yet
     // is left out until it is, as in the workshop. The material and the stretch are the hull's own, as a ship of
     // blocks' mesh takes them: without them a ship of parts was a dark shell in its own jump's tunnel, and neither
     // cut by a jump's opening nor drawn out into one.
     private void DrawPartHull(in HullView hull, Double3 origin, Quaternion orientation, Double3 camera, float material, float stretch)
     {
-        if (_scene.ShipParts is not { } renderer || hull.Design >= _partHulls.Length || _partHulls[hull.Design] is not { } parts)
+        if (_scene.ShipParts is not { } renderer || hull.Design >= _partHulls.Length || _partHulls[hull.Design] is not { } parts
+            || _partTrees[hull.Design] is not { } tree)
             return;
-        var alive = hull.Blocks.Span;
-        var left = 0;
-        for (var i = 0; i < parts.Length; i++)
-        {
-            if (BlockSet.Has(alive, i))
-                _partsLeft[left++] = parts[i];
-        }
+        var left = PartsLeft(parts, tree, hull.Blocks.Span, _partsLeft);
 
         PartHullsBuilt &= renderer.Draw(_partsLeft.AsSpan(0, left), origin, orientation, camera, material: material, stretch: stretch);
         DrawnPartHulls++;

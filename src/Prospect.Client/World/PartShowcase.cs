@@ -116,7 +116,12 @@ internal sealed partial class PartShowcase
             foreach (var role in ShipPartLook.Roles)
                 foreach (var definition in catalog.Parts)
                     if (definition.Role == role && definition.Size == size && (roleFilter is null || role == roleFilter))
+                    {
                         parts.Add(Resolve(catalog, definition, steps));
+                        // A bay stands on the sheet twice: with its cover closed it is another model of the same part.
+                        if (definition.Option(PartOption.Cover) >= 0)
+                            parts.Add(Resolve(catalog, definition, steps, default(PartChoices).With(PartOption.Cover, PartOption.Closed)));
+                    }
             if (parts.Count == 0)
                 continue;
             used++;
@@ -161,14 +166,14 @@ internal sealed partial class PartShowcase
         return new PartShowcase(catalog, look, items, $"part-ship: {name}, {items.Length} parts");
     }
 
-    private static ResolvedPart Resolve(PartCatalog catalog, PartDefinition definition, int steps)
+    private static ResolvedPart Resolve(PartCatalog catalog, PartDefinition definition, int steps, PartChoices options = default)
     {
         var want = definition.Length is { } l ? Math.Clamp(steps, l.MinSteps, l.MaxSteps) : 0;
         // A resolved part is only made through a design; a one-part design of a command part is enough, and anything else
         // is resolved as a child of the smallest cockpit, then taken out of the tree.
         PartInstance[] parts = definition.Role is "cockpit" or "droneCore"
             ? [new(definition.Id, definition.Size, want)]
-            : [new("cockpit", definition.Size == "S" || definition.Role == "adapter" ? "S" : definition.Size), new(definition.Id, definition.Size, want, 0, Join(definition))];
+            : [new("cockpit", definition.Size == "S" || definition.Role == "adapter" ? "S" : definition.Size), new(definition.Id, definition.Size, want, 0, Join(definition), options)];
         if (!PartRules.TryCreate(catalog, parts, out var tree, out var error))
             throw new InvalidDataException($"part-sheet: {definition.Id} {definition.Size}: {error}");
         return tree!.Resolved[^1];

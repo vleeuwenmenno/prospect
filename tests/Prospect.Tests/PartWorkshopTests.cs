@@ -66,6 +66,150 @@ public sealed class PartWorkshopTests
         Assert.Equal(before, w.Draft.Count);
     }
 
+    /// <summary>
+    /// The options panel's state without a window: it opens on a placed part and selects it, never while a part is
+    /// in hand or a dialog is up; a choice is one edit and closes it, or leaves it on the part where the look says
+    /// so; Back closes it before anything else; any other edit of the draft leaves it without a part to stand on.
+    /// </summary>
+    [Fact]
+    public void TheOptionsPanelOpensOnAPlacedPartAndAChoiceIsOneEdit()
+    {
+        var w = new PartWorkshop { Shown = true };
+        var devices = new InputDevices();
+        w.Update(devices, Keys, true, false, .5f, Size, .016f);
+        var bay = Array.FindIndex(w.Draft.Tree.Parts.ToArray(), p => p.Type == "serviceBay");
+        var tank = Array.FindIndex(w.Draft.Tree.Parts.ToArray(), p => p.Type == "tank");
+        Assert.False(w.Menu.IsOpen);
+        Assert.Equal(PartEdit.UnknownPart, w.ChooseOption(PartOption.Cover, PartOption.Closed));
+
+        w.OpenMenu(-1, new(10, 10));
+        w.OpenMenu(w.Draft.Count, new(10, 10));
+        Assert.False(w.Menu.IsOpen);
+        w.Hold(w.Catalog.Parts.ToArray().First(p => p.Id == "thruster"), false);
+        w.OpenMenu(bay, new(10, 10));
+        Assert.False(w.Menu.IsOpen);
+        w.Back();
+        w.Dialog = WorkshopDialog.Load;
+        w.OpenMenu(bay, new(10, 10));
+        Assert.False(w.Menu.IsOpen);
+        w.Dialog = WorkshopDialog.None;
+
+        w.OpenMenu(bay, new(300, 200));
+        Assert.True(w.Menu.IsOpen);
+        Assert.Equal((bay, bay), (w.Menu.Part, w.Selected));
+        Assert.Equal(new float2(300, 200), w.Menu.At);
+        Assert.True(w.Menu.Stands(w.Draft.Tree));
+
+        // A choice the part does not offer changes nothing and says so; the right one is one undo step.
+        Assert.Equal(PartEdit.UnknownOption, w.ChooseOption(PartOption.Cover, "ajar"));
+        Assert.Equal(0, w.Draft.UndoDepth);
+        Assert.NotNull(w.Feedback);
+        w.OpenMenu(bay, new(300, 200));
+        Assert.Equal(PartEdit.Done, w.ChooseOption(PartOption.Cover, PartOption.Closed));
+        Assert.Equal(1, w.Draft.UndoDepth);
+        Assert.Equal(PartOption.Closed, w.Draft.Option(bay, PartOption.Cover));
+        Assert.Equal("Cover: Closed", w.Feedback);
+        Assert.False(w.Menu.IsOpen);
+        Assert.True(w.Dirty);
+
+        // Where the look keeps the panel, it follows the part into the tree the edit made.
+        w.MenuStays = true;
+        w.OpenMenu(bay, new(300, 200));
+        Assert.Equal(PartEdit.Unchanged, w.ChooseOption(PartOption.Cover, PartOption.Closed));
+        Assert.True(w.Menu.IsOpen);
+        Assert.Equal(PartEdit.Done, w.ChooseOption(PartOption.Cover, PartOption.Open));
+        Assert.True(w.Menu.Stands(w.Draft.Tree));
+        Assert.Equal(bay, w.Menu.Part);
+        Assert.Equal(2, w.Draft.UndoDepth);
+
+        // Back closes the panel and nothing else. Again, it goes on to what it did before: it leaves, and without
+        // a question, since a cover closed and opened again is the ship as it was saved.
+        w.Back();
+        Assert.False(w.Menu.IsOpen);
+        Assert.True(w.Shown);
+        Assert.Equal(WorkshopDialog.None, w.Dialog);
+        Assert.False(w.Dirty);
+        w.Back();
+        Assert.False(w.Shown);
+        w.Shown = true;
+
+        // An edit made any other way leaves the panel on a tree that is gone, and the next frame closes it.
+        w.OpenMenu(bay, new(300, 200));
+        w.History(false);
+        Assert.False(w.Menu.Stands(w.Draft.Tree));
+        w.Update(devices, Keys, true, false, .5f, Size, .016f);
+        Assert.False(w.Menu.IsOpen);
+
+        // The row that selects every part of a kind is no edit.
+        w.OpenMenu(tank, new(300, 200));
+        var depth = w.Draft.UndoDepth;
+        w.SelectMenuType();
+        Assert.False(w.Menu.IsOpen);
+        Assert.Equal(WorkshopTool.Select, w.Tool);
+        Assert.Equal(depth, w.Draft.UndoDepth);
+        Assert.True(w.Draft.Selection[tank]);
+    }
+
+    /// <summary>
+    /// The scripted views a capture uses go through the same calls: <c>part-edit-options</c> opens the panel on the
+    /// bay where it is on screen once the camera rests, and <c>--part-covers</c> closes every bay by the draft's edit.
+    /// </summary>
+    [Fact]
+    public void TheCaptureViewsOpenThePanelAndCloseTheCoversThroughTheDraft()
+    {
+        var w = new PartWorkshop { Shown = true };
+        w.Setup("part-edit-options", covers: true);
+        var bay = Array.FindIndex(w.Draft.Tree.Parts.ToArray(), p => p.Type == "serviceBay");
+        Assert.Equal(bay, w.Selected);
+        Assert.Equal(PartOption.Closed, w.Draft.Option(bay, PartOption.Cover));
+        Assert.Equal(1, PartCovers.Count(w.Draft.Tree));
+        Assert.Equal(1, w.Draft.UndoDepth);
+        var muted = new InputDevices { Muted = true };
+        w.Update(muted, Keys, false, false, .5f, Size, .016f);
+        Assert.False(w.Menu.IsOpen);
+        for (var i = 0; i < 120; i++) w.Update(muted, Keys, false, false, .5f, Size, .016f);
+        Assert.True(w.Menu.IsOpen);
+        Assert.Equal(bay, w.Menu.Part);
+        Assert.InRange(w.Menu.At.X, 0, Size.X);
+        Assert.InRange(w.Menu.At.Y, 0, Size.Y);
+        for (var i = 0; i < 120; i++) w.Update(muted, Keys, false, false, .5f, Size, .016f);
+        Assert.True(w.Menu.IsOpen);
+
+        var open = new PartWorkshop();
+        open.Setup("part-edit-options");
+        Assert.Equal(0, PartCovers.Count(open.Draft.Tree));
+        Assert.False(open.Dirty);
+        Assert.Equal(1, new PartWorkshop().CloseCovers());
+    }
+
+    /// <summary>The look has words for every option the catalogue declares, and bad panel figures are refused.</summary>
+    [Fact]
+    public void TheLookNamesEveryOptionAndBadPanelFiguresFail()
+    {
+        var w = new PartWorkshop();
+        var look = w.Look;
+        Assert.True(look.Valid());
+        Assert.True(look.Covers(w.Catalog));
+        Assert.Equal("COVER"u8.ToArray(), look.Options[PartOption.Cover].TitleText);
+        Assert.Equal("Closed"u8.ToArray(), look.Options[PartOption.Cover].ChoiceText[PartOption.Closed]);
+        Assert.False((look with { Menu = look.Menu with { Width = 0 } }).Valid());
+        Assert.False((look with { Menu = look.Menu with { ChoicesPerRow = 0 } }).Valid());
+        Assert.False((look with { Menu = look.Menu with { ChoiceHeight = float.NaN } }).Valid());
+        Assert.False((look with { Menu = null! }).Valid());
+        Assert.False((look with { Options = null! }).Valid());
+        Assert.False((look with { Options = new() { [PartOption.Cover] = new("", new() { [PartOption.Open] = "Open", [PartOption.Closed] = "Closed" }) } }).Valid());
+        Assert.False((look with { Options = new() { [PartOption.Cover] = new("Cover", new() { [PartOption.Open] = "Open" }) } }).Valid());
+        Assert.False((look with { Options = new() { [PartOption.Cover] = new("Cover", new() { [PartOption.Open] = "Open", [PartOption.Closed] = "A label far too long to fit" }) } }).Valid());
+
+        // Words for an option are not enough: every choice the catalogue offers needs its label.
+        var none = look with { Options = new() };
+        Assert.True(none.Valid());
+        Assert.False(none.Covers(w.Catalog));
+        var other = look with { Options = new() { [PartOption.Cover] = new("Cover", new() { [PartOption.Open] = "Open", ["ajar"] = "Ajar" }) } };
+        Assert.True(other.Valid());
+        Assert.False(other.Covers(w.Catalog));
+    }
+
     [Fact]
     public void LengthDragMakesOneEditAndBackAsksBeforeDiscard()
     {

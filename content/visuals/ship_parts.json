@@ -82,5 +82,19 @@
   "rackRollers": 4,
   "mastTines": 3,
   "turretSeatWidth": 0.82,
-  "intakeLight": [1, 0.38, 0.015]
+  "intakeLight": [1, 0.38, 0.015],
+
+  "bayCover": {
+    "halfWidth": 0.94,
+    "top": 0.95,
+    "bottom": 0.57,
+    "chamfer": 0.15,
+    "endGap": 0.03,
+    "panelLength": 1.1,
+    "margin": 0.05,
+    "band": 0.09,
+    "stripes": 9,
+    "hinge": 0.022,
+    "latch": 0.1
+  }
 }

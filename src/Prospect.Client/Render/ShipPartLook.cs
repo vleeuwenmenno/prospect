@@ -202,6 +202,9 @@ internal sealed class ShipPartLook
     public float TurretSeatWidth { get; set; } = .82f;
     public float[] IntakeLight { get; set; } = [1, .38f, .015f];
 
+    /// <summary>The cover of a module bay whose cover is closed (<see cref="PropulsionModels.BuildBayCover"/>).</summary>
+    public BayCoverLook BayCover { get; set; } = new();
+
     /// <summary>The shipped file, read once.</summary>
     public static ShipPartLook Current => _current ??= Load(AppPaths.Content("visuals", "ship_parts.json"));
 
@@ -258,8 +261,59 @@ internal sealed class ShipPartLook
             throw new InvalidDataException("ship_parts.json: enginePlume and thrusterPlume name plumes of propulsion.json, and thrusterAxialNozzle is 1 to 3.");
         if (RackRollers is < 2 or > 6 || MastTines is < 2 or > 5 || !Within(TurretSeatWidth, .78f, .85f) || !Colour(IntakeLight))
             throw new InvalidDataException("ship_parts.json: invalid roller count, mast, turret seat or intake light.");
+        // The cover stands outside the bay it closes: past the wall plates (the body's width and a panel's lift),
+        // its skirt's foot between the top of those plates and the top of the walls, and its top and shoulders over
+        // the lifting rails, whose outer corner lies 1.704 half widths from the axis along the diagonal. Its leaves
+        // and latches stay inside the class's width.
+        var cover = BayCover;
+        if (cover is null || !(Within(cover.HalfWidth, 1f - Inset + PanelLift + 0.005f, 1f - PanelLift) && Within(cover.Top, 0.93f, 1f - 1.4f * PanelLift)
+            && Within(cover.Bottom, 0.555f, 0.6f) && Within(cover.Chamfer, 0.02f, 0.3f) && cover.HalfWidth + cover.Top - cover.Chamfer >= 1.72f
+            && Within(cover.EndGap, 0.025f, 0.1f) && Within(cover.PanelLength, 0.4f, 4f) && Within(cover.Margin, 0.01f, 0.1f)
+            && Within(cover.Band, 0.02f, 0.2f) && cover.Stripes is >= 3 and <= 12 && Within(cover.Hinge, 0.005f, cover.Margin)
+            && Within(cover.Latch, 2f * Seam, 0.2f)))
+            throw new InvalidDataException("ship_parts.json: a bayCover figure is out of range (the cover stands outside the bay's walls and over its lifting rails, inside the class's width).");
         if (ReactorFins is < 6 or > 12 || BatteryCells is < 2 or > 4 || WheelSpokes is < 3 or > 8
             || ShieldPetals is < 6 or > 12 || DriveCoils is < 2 or > 4)
             throw new InvalidDataException("ship_parts.json: a module detail count is out of range.");
     }
+}
+
+/// <summary>
+/// The cover of a closed module bay, the <c>bayCover</c> entry of <c>ship_parts.json</c>. Every length is a share of
+/// the half width of the bay's size class, as the rest of the look is.
+/// </summary>
+internal sealed class BayCoverLook
+{
+    /// <summary>Half the cover's width: outside the bay's wall plates, inside the class's width.</summary>
+    public float HalfWidth { get; set; } = 0.94f;
+
+    /// <summary>How high its flat top stands above the axis: over the bay's lifting rails.</summary>
+    public float Top { get; set; } = 0.95f;
+
+    /// <summary>How high the foot of its skirts stands: over the wall plates, below the top of the walls.</summary>
+    public float Bottom { get; set; } = 0.57f;
+
+    /// <summary>How far its shoulders are cut, between the skirts and the top.</summary>
+    public float Chamfer { get; set; } = 0.15f;
+
+    /// <summary>The gap it leaves to each end bulkhead, where the bulkhead's bolt heads stand.</summary>
+    public float EndGap { get; set; } = 0.03f;
+
+    /// <summary>The length a door panel aims for along the bay; the doors are split into as many as fit.</summary>
+    public float PanelLength { get; set; } = 1.1f;
+
+    /// <summary>The margin its panels and bands keep from its edges.</summary>
+    public float Margin { get; set; } = 0.05f;
+
+    /// <summary>The width of the hazard band across each end of the top.</summary>
+    public float Band { get; set; } = 0.09f;
+
+    /// <summary>Stripes in a hazard band.</summary>
+    public int Stripes { get; set; } = 9;
+
+    /// <summary>The radius of the hinge along each shoulder: no more than the margin, so it clears the leaves.</summary>
+    public float Hinge { get; set; } = 0.022f;
+
+    /// <summary>Half the length of a latch across the middle seam.</summary>
+    public float Latch { get; set; } = 0.1f;
 }

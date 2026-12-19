@@ -8,6 +8,13 @@
   "dialogWidth": 360, "loadDialogHeight": 380, "smallDialogHeight": 232,
   "markScale": 0.6, "looseTint": [0.27, 0.75, 1.0],
   "feedbackSeconds": 2.5,
+  "menu": {
+    "width": 236, "headerHeight": 26, "captionHeight": 20, "choiceHeight": 26, "rowHeight": 28,
+    "pad": 6, "gap": 4, "choicesPerRow": 2, "closeOnChoice": true
+  },
+  "options": {
+    "cover": {"title": "Cover", "choices": {"open": "Open", "closed": "Closed"}}
+  },
   "preview": {
     "cardPixels": 48, "cardAtlasPixels": 96,
     "hoverPixels": 112, "hoverAtlasPixels": 224,

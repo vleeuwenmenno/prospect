@@ -1,4 +1,5 @@
 using System.Numerics;
+using Brutal.Numerics;
 using Prospect.Game.World;
 
 namespace Prospect.Client.World;
@@ -8,6 +9,7 @@ internal sealed partial class PartWorkshop
     private string? _sample;
     private int _bay;
     private Vector3 _benchTarget;
+    private bool _menuSampled;
 
     /// <summary>Part id whose card is held hovered by a scripted capture (<c>--open part-edit-hover</c>); null otherwise.</summary>
     internal string? ScriptedHoverPart;
@@ -17,9 +19,22 @@ internal sealed partial class PartWorkshop
         throw new InvalidDataException(id);
     }
 
-    internal void Setup(string view)
+    /// <summary>
+    /// Scripted captures only (<c>--part-covers</c>): closes the cover of every part that has one, through the
+    /// draft's own edit, as the options panel does a part at a time. Returns how many it closed.
+    /// </summary>
+    internal int CloseCovers()
+    {
+        int closed = 0;
+        for (int i = 0; i < Draft.Count; i++)
+            if (Draft.Option(i, PartOption.Cover) == PartOption.Open && Draft.SetOption(i, PartOption.Cover, PartOption.Closed) == PartEdit.Done) closed++;
+        return closed;
+    }
+
+    internal void Setup(string view, bool covers = false)
     {
         _sample = view;
+        if (covers) CloseCovers();
         _bay = Find("serviceBay");
         switch (view)
         {
@@ -65,11 +80,26 @@ internal sealed partial class PartWorkshop
             case "part-edit-search": Search = "thr"; break;
             case "part-edit-load": Dialog = WorkshopDialog.Load; break;
             case "part-edit-hover": ScriptedHoverPart = "engine"; break;
+            case "part-edit-options": Select(_bay); break;
         }
     }
 
-    private void Sample(float tangent, float height)
+    private void Sample(float tangent, float2 screen)
     {
+        float height = screen.Y;
+        if (_sample == "part-edit-options")
+        {
+            // The right click a capture cannot make: the panel is opened where the bay is on screen, once the camera
+            // has come to rest on the ship, through the call the click makes.
+            if (_menuSampled || Clock < 1.5f) return;
+            _menuSampled = true;
+            var to = Centre(_bay) - Camera.Position;
+            float depth = Vector3.Dot(to, Camera.Forward), pixels = height / (2 * tangent);
+            if (depth <= 0) return;
+            OpenMenu(_bay, new float2(screen.X / 2 + Vector3.Dot(to, Camera.Right) / depth * pixels, screen.Y / 2 - Vector3.Dot(to, Camera.Up) / depth * pixels));
+            return;
+        }
+
         if (!Draft.Holding) return;
         if (_sample == "part-edit-full")
         {

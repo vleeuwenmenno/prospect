@@ -82,11 +82,42 @@ internal sealed record WorkshopGroup(string Title, string Icon, string Tip, stri
           || part.Variant.Contains(query, StringComparison.OrdinalIgnoreCase);
 }
 
+/// <summary>
+/// The figures of the options panel a right click on a placed part opens (the <c>menu</c> block of
+/// <c>part_editor.json</c>), in unscaled pixels. <paramref name="ChoicesPerRow"/> is how many of an option's choices
+/// stand side by side before the next row. <paramref name="CloseOnChoice"/> closes the panel when a choice is made
+/// in it; without it the panel stays on the part, and any other edit still closes it.
+/// </summary>
+internal sealed record WorkshopMenuLook(float Width, float HeaderHeight, float CaptionHeight, float ChoiceHeight, float RowHeight,
+    float Pad, float Gap, int ChoicesPerRow, bool CloseOnChoice)
+{
+    internal bool Valid() => Width is >= 180 and <= 420 && HeaderHeight is >= 18 and <= 40 && CaptionHeight is >= 12 and <= 32
+        && ChoiceHeight is >= 18 and <= 40 && RowHeight is >= 18 and <= 40 && Pad is >= 2 and <= 16 && Gap is >= 0 and <= 12
+        && ChoicesPerRow is >= 1 and <= 4;
+}
+
+/// <summary>
+/// The words for one of a part's options (<see cref="PartOption"/>) in the options panel, by the option's
+/// identifier in the <c>options</c> block of <c>part_editor.json</c>: its title and a label for each choice.
+/// </summary>
+internal sealed record WorkshopOptionWords(string Title, Dictionary<string, string> Choices)
+{
+    /// <summary>The title in capitals, as a section's caption is drawn.</summary>
+    [JsonIgnore] public byte[] TitleText { get; set; } = [];
+
+    /// <summary>Each choice's label, by the choice's identifier.</summary>
+    [JsonIgnore] public Dictionary<string, byte[]> ChoiceText { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>What the bar says once a choice is made ("Cover: Closed"), by the choice's identifier, built at load.</summary>
+    [JsonIgnore] public Dictionary<string, string> Said { get; } = new(StringComparer.Ordinal);
+}
+
 internal sealed record WorkshopLook(float Yaw, float Pitch, float Orbit, float Zoom, float Response, float Framing, float Clearance, float FarScale,
     float SnapPixels, float DragPixels, float RingPixels, float HandlePixels, int Turn, int Fine, float StepPixels, int SlideMm,
     float CardHeight, float SwatchPixels, float SizeChipWidth, float SizeChipHeight, float ControlButtonHeight,
     float DialogWidth, float LoadDialogHeight, float SmallDialogHeight,
-    float MarkScale, float[] LooseTint, float FeedbackSeconds, WorkshopPreviewLook Preview, WorkshopGroup[] Groups, Dictionary<string, WorkshopCard> Cards)
+    float MarkScale, float[] LooseTint, float FeedbackSeconds, WorkshopPreviewLook Preview, WorkshopGroup[] Groups, Dictionary<string, WorkshopCard> Cards,
+    WorkshopMenuLook Menu, Dictionary<string, WorkshopOptionWords> Options)
 {
     internal static WorkshopLook Load(PartCatalog catalog)
     {
@@ -106,13 +137,34 @@ internal sealed record WorkshopLook(float Yaw, float Pitch, float Orbit, float Z
     {
         if (Preview is null || !PartPreviewAtlas.TryPlan(catalog.Parts.Length, Preview, out _)) return false;
         foreach (var p in catalog.Parts)
+        {
             if (!Cards.TryGetValue(p.Id, out var card) || card.Figure != null && !p.Figures.ContainsKey(card.Figure)) return false;
+            // Every option a part declares has its words, and every choice of it a label: the panel never shows an identifier.
+            foreach (var option in p.Options)
+            {
+                if (!Options.TryGetValue(option.Id, out var words)) return false;
+                foreach (var choice in option.Choices)
+                    if (!words.ChoiceText.ContainsKey(choice)) return false;
+            }
+        }
         return true;
     }
 
     internal bool Valid()
     {
         if (Cards == null || Preview == null || !Preview.Valid() || FeedbackSeconds is not (>= .5f and <= 10)) return false;
+        if (Menu == null || !Menu.Valid() || Options == null) return false;
+        foreach (var words in Options.Values)
+        {
+            if (words == null || string.IsNullOrWhiteSpace(words.Title) || words.Title.Length > 24 || words.Choices is not { Count: >= 2 }) return false;
+            words.TitleText = Encoding.UTF8.GetBytes(words.Title.ToUpperInvariant());
+            foreach (var (choice, label) in words.Choices)
+            {
+                if (string.IsNullOrWhiteSpace(label) || label.Length > 16) return false;
+                words.ChoiceText[choice] = Encoding.UTF8.GetBytes(label);
+                words.Said[choice] = $"{words.Title}: {label}";
+            }
+        }
         foreach (var card in Cards.Values)
         {
             if (card == null || string.IsNullOrWhiteSpace(card.Title) || card.Title.Length > 24

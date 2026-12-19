@@ -341,6 +341,113 @@ public sealed class PartShipBuildTests(ITestOutputHelper output)
         }
     }
 
+    // The Skiff with every bay's cover closed, as a player closes them in the workshop's draft.
+    private static PartTree Covered(PartTree tree)
+    {
+        var draft = new PartDraft(tree, 8);
+        for (var i = 0; i < draft.Count; i++)
+            if (draft.Option(i, PartOption.Cover) == PartOption.Open)
+                Assert.Equal(PartEdit.Done, draft.SetOption(i, PartOption.Cover, PartOption.Closed));
+        Assert.Equal(3, PartCovers.Count(draft.Tree));
+        return draft.Tree;
+    }
+
+    /// <summary>
+    /// A bay's cover is in the design a player launches (docs/roadmap/ships-rework.md, "A part's options"): the
+    /// server admits it with the figures of the open ship, another player's client is sent it and lists the modules
+    /// under it as covered, and an edit that only opens a cover keeps every tank's fuel.
+    /// </summary>
+    [Fact]
+    public void ABaysClosedCoverReachesTheServerAndAnotherPlayerAndAnEditOfItMovesNoFuel()
+    {
+        using var yard = new PartYard(clients: 2);
+        var rig = yard.Rig;
+        var given = rig.Design;
+        Assert.Equal(0, PartCovers.Count(given.Parts!));
+        yard.ToDrone(0);
+        var created = yard.NewShip(0, "Kestrel");
+        var built = yard.Apply(0, Covered(yard.Skiff), yard.DesignOf(created));
+        var design = yard.DesignOf(built);
+        Assert.Equal(3, PartCovers.Count(design.Parts!));
+        var bytes = DesignBytes.Encode(design);
+
+        // Look only: the server's figures are those of the open ship it gave the player.
+        Assert.Equal(given.Flight, design.Flight);
+        Assert.Equal(given.Stats, design.Stats);
+        Assert.Equal(given.ShellStep, design.ShellStep);
+        Assert.Equal(given.BlockOffsets.ToArray(), design.BlockOffsets.ToArray());
+        Assert.Equal(given.BlockHalfExtents.ToArray(), design.BlockHalfExtents.ToArray());
+
+        // Both players have the design with its covers closed, to the byte, and draw its modules as covered.
+        Assert.True(yard.Until(() => rig.Seen(built, 1) is not null), "the other player sees the built ship");
+        for (var client = 0; client < 2; client++)
+        {
+            var theirs = rig.Snap(client).Content.Designs[rig.Seen(built, client)!.Value.Design];
+            Assert.Equal(bytes, DesignBytes.Encode(theirs));
+            Assert.Equal(3, PartCovers.Count(theirs.Parts!));
+            var list = Prospect.Client.World.WorldView.ListPartHulls([theirs], out _, out _)[0]!;
+            var covered = list.Count(part => part.Covered);
+            Assert.True(covered >= 3, $"client {client} hides {covered} modules");
+            for (var i = 0; i < list.Length; i++)
+                Assert.Equal(PartCovers.Over(design.Parts!, i) >= 0, list[i].Covered);
+        }
+
+        // Flown, then edited again with one cover opened: the same parts, so the tank keeps what it held.
+        yard.Board(0, built);
+        var capacity = design.Tanks[0].Capacity;
+        yard.SetLevels(built, capacity * 0.5);
+        Assert.Equal((EditorPhase.Open, EditorReason.None), (yard.Open(0).Phase, yard.Editor(0).Reason));
+        var again = new PartDraft(design.Parts!, 8);
+        var bay = Array.FindIndex(design.Parts!.Parts.ToArray(), part => part.Type == "serviceBay");
+        Assert.Equal(PartEdit.Done, again.SetOption(bay, PartOption.Cover, PartOption.Open));
+        var rebuilt = yard.Apply(0, again.Tree, design);
+        Assert.True(yard.Until(() => yard.Own(0) == rebuilt), "the pilot flies the rebuilt ship");
+        Assert.Equal(2, PartCovers.Count(yard.DesignOf(rebuilt).Parts!));
+        Assert.InRange(yard.Levels(rebuilt)[0], capacity * 0.5 - Burnt, capacity * 0.5);
+        Assert.True(yard.Until(() => rig.Seen(rebuilt, 1) is { } seen && PartCovers.Count(rig.Snap(1).Content.Designs[seen.Design].Parts!) == 2),
+            "the other player sees the ship with one bay open");
+        output.WriteLine($"covers: {bytes.Length} bytes of design, {yard.Designs} designs in the catalogue");
+    }
+
+    /// <summary>A saved world gives a ship back with the covers its builder closed: the design's bytes hold them.</summary>
+    [Fact]
+    public void AWorldSavedWithClosedBaysLoadsThemClosed()
+    {
+        MemoryWorld folder;
+        byte[] bytes;
+        ulong entity;
+        using (var yard = new PartYard(world: content => SaveRig.NewWorld(content)))
+        {
+            var rig = yard.Rig;
+            folder = yard.World!;
+            yard.ToDrone(0);
+            var created = yard.NewShip(0, "Kestrel");
+            var built = yard.Apply(0, Covered(yard.Skiff), yard.DesignOf(created));
+            yard.Board(0, built);
+            bytes = DesignBytes.Encode(yard.DesignOf(built));
+            entity = rig.Hulls.Info(PartYard.Index(built)).Entity;
+            yard.Close();
+        }
+
+        Assert.True(folder.Clean);
+        var saved = folder.Decode();
+        var kept = saved.Hulls.Take(saved.HullCount).Single(hull => hull.Entity == entity);
+        Assert.Equal(bytes, saved.Designs[kept.Design]);
+
+        using (var yard = new PartYard(world: _ => folder))
+        {
+            var rig = yard.Rig;
+            Assert.Equal(entity, rig.Info.Entity);
+            Assert.Equal(bytes, DesignBytes.Encode(rig.Design));
+            Assert.Equal(3, PartCovers.Count(rig.Design.Parts!));
+            var theirs = rig.Snap().Content.Designs[rig.Seen(rig.Own)!.Value.Design];
+            Assert.Equal(3, PartCovers.Count(theirs.Parts!));
+            Assert.Equal(bytes, DesignBytes.Encode(theirs));
+            rig.Fly(new PlayerControls { Roll = 1 }, 120);
+            rig.AssertNeverCorrected("after the load, covers closed");
+        }
+    }
+
     // The most a ship burns in the one tick its new hull has flown when it is read: its dampeners, at the least.
     private const double Burnt = 1.5;
 
@@ -585,7 +692,7 @@ internal sealed class PartYard : IDisposable
     /// an earlier yard closed. <paramref name="escorts"/> gives each player that many block ships beside the part ship.
     /// <paramref name="limits"/> gives that world's save limits.
     /// </summary>
-    internal PartYard(int clients = 1, int quiet = 1, int commit = 0, int peerWait = 0, int ready = 5, int partBytes = 3357,
+    internal PartYard(int clients = 1, int quiet = 1, int commit = 0, int peerWait = 0, int ready = 5, int partBytes = 3869,
         int escorts = 0, Action<ContentCopy>? edit = null, Func<GameContent, MemoryWorld>? world = null, Func<GameContent, SaveLimits>? limits = null)
     {
         _files.Write("net/editor.json", $$"""{ "quietSeconds": {{quiet}}, "uploads": 2, "uploadSeconds": 5, "readySeconds": {{ready}}, "peerWaitSeconds": {{peerWait}}, "commitSeconds": {{commit}}, "partDesignBytes": {{partBytes}} }""");

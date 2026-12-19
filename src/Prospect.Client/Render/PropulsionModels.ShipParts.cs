@@ -47,6 +47,9 @@ internal static partial class PropulsionModels
             default: return false;
         }
         kit.Pads(part);
+        // The cover is a model of its own laid over the finished bay, so a closed bay is the open one and more.
+        if (definition.Role == "serviceBay" && PartCovers.Closed(part))
+            BuildBayCover(kit, part);
         return true;
     }
 

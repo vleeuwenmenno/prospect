@@ -86,6 +86,8 @@ internal sealed unsafe class ShipPartRenderer : IDisposable
         for (int i = 0; i < parts.Length; i++)
         {
             ref readonly var part = ref parts[i];
+            // Under a closed bay's cover: on the ship, and not drawn.
+            if (part.Covered) continue;
             int slot = _cache.Find(part.Part);
             if (slot < 0)
             {

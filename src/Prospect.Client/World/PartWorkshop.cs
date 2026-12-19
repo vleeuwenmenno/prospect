@@ -10,7 +10,7 @@ using Prospect.Game.World;
 namespace Prospect.Client.World;
 
 internal enum WorkshopTool { Move, Slide, Rotate, Length, Select }
-internal enum WorkshopDialog { None, Save, Load, Leave, Variants }
+internal enum WorkshopDialog { None, Save, Load, Leave }
 
 internal sealed partial class PartWorkshop
 {
@@ -59,6 +59,7 @@ internal sealed partial class PartWorkshop
     internal PartWorkshop()
     {
         Look = WorkshopLook.Load(Catalog);
+        MenuStays = !Look.Menu.CloseOnChoice;
         Specs = Screens.WorkshopPartSpec.BuildAll(Catalog, Look);
         if (!PartBytes.TryJson(Catalog, File.ReadAllBytes(AppPaths.Content("parts", "prospector.json")), out var tree, out var error))
             throw new InvalidDataException(error);
@@ -179,6 +180,8 @@ internal sealed partial class PartWorkshop
 
     internal void Back()
     {
+        // The options panel is the topmost thing there is: Escape closes it and nothing else.
+        if (Menu.Close()) return;
         if (Dialog != default) CloseDialog();
         else if (Dragging || Draft.Holding) LetGo();
         else Leave();
@@ -367,6 +370,8 @@ internal sealed partial class PartWorkshop
         Draft.Pick(origin, ray, out var hull);
         Loose = Draft.PickLoose(origin, ray, out var piece) && piece.Distance < hull.Distance ? piece.Part : -1;
         Hover = Loose < 0 ? hull.Part : -1;
+        // A module under a closed cover is not seen, so the pointer is on the bay that hides it.
+        if (Hover >= 0 && PartCovers.Over(Draft.Tree, Hover) is >= 0 and var bay) Hover = bay;
         if (Draft.Holding)
         {
             Snap = Draft.Snap(origin, ray, reach, origin + ray * (Camera.Distance / Vector3.Dot(Camera.Forward, ray)));
@@ -433,6 +438,7 @@ internal sealed partial class PartWorkshop
         if (active && CardDrag && d.RawMouseDown(GlfwMouseButton.Right)) { Back(); return; }
         if (Dragging && actions.Pressed(d, InputAction.Pause, true)) return;
         var pointer = d.MousePosition;
+        bool closed = TrackMenu(d, pointer, dt);
         if (active && !Dragging && !over && d.MousePressed(GlfwMouseButton.Right)) { _press = pointer; _right = true; }
         if (active && !Dragging && !over && d.MousePressed(GlfwMouseButton.Middle)) _pan = true;
         _pan &= active && d.RawMouseDown(GlfwMouseButton.Middle);
@@ -440,7 +446,7 @@ internal sealed partial class PartWorkshop
         Camera.Update(Draft.Bounds, Selected >= 0 ? Centre(Selected) : null, _right && active ? delta : default, _pan ? delta : default,
             active && !over ? d.Scroll : 0, tangent, screen.Y, dt);
         HandlesAt(screen, screen.Y / (2 * tangent), pointer);
-        if (d.Muted) { Sample(tangent, screen.Y); return; }
+        if (d.Muted) { Sample(tangent, screen); return; }
         float pixels = screen.Y / (2 * tangent);
         var ray = Vector3.Normalize(Camera.Forward + Camera.Right * ((pointer.X - screen.X / 2) / pixels) - Camera.Up * ((pointer.Y - screen.Y / 2) / pixels));
         if (OverPanel)
@@ -456,7 +462,7 @@ internal sealed partial class PartWorkshop
             if (active && !over && move.X * move.X + move.Y * move.Y < Look.DragPixels * Look.DragPixels * Scale * Scale)
             {
                 if (Draft.Holding) Back();
-                else if (Hover >= 0) { Select(Hover); Dialog = WorkshopDialog.Variants; }
+                else if (Hover >= 0) OpenMenu(Hover, pointer);
             }
         }
         if (Dragging) { Adjust(pointer, active && d.RawMouseDown(GlfwMouseButton.Left), shift); return; }
@@ -466,7 +472,7 @@ internal sealed partial class PartWorkshop
             CardDrag = false;
             if (Palette.Contains(pointer)) { Result = Draft.Discard(); return; }
         }
-        if (!active || over || Dialog != default) return;
+        if (!active || over || Dialog != default || closed) return;
         if (released || d.MousePressed(GlfwMouseButton.Left))
         {
             if (!Draft.Holding && BeginHandle(pointer)) return;
@@ -499,13 +505,15 @@ internal sealed partial class PartWorkshop
         renderer.Draw(_batch.AsSpan(0, Draft.Count), anchor, turn, camera, hovered: Hover, selection: Draft.Selection);
         for (int i = 0; i < Draft.LooseCount; i++)
             for (int j = 0; j < Draft.LooseMembers(i); j++)
-                Branch(Draft.LooseParts(i, j), Draft.LoosePoses(i, j), true, false);
+                Branch(Draft.LooseInstances(i, j), Draft.LooseParts(i, j), Draft.LoosePoses(i, j), true, false);
         if (OverPanel) return;
         for (int i = 0; i < Draft.GhostCount; i++)
-            Branch(Draft.GhostParts(i), Draft.GhostPoses(i), false, Draft.GhostResult(i) != PartEdit.Done);
-        void Branch(ReadOnlySpan<ResolvedPart> parts, ReadOnlySpan<PartPose> poses, bool loose, bool refused)
+            Branch(Draft.GhostInstances(i), Draft.GhostParts(i), Draft.GhostPoses(i), false, Draft.GhostResult(i) != PartEdit.Done);
+        // A held or parked bay keeps its cover closed over its modules, as it would on the ship.
+        void Branch(ReadOnlySpan<PartInstance> placed, ReadOnlySpan<ResolvedPart> parts, ReadOnlySpan<PartPose> poses, bool loose, bool refused)
         {
-            for (int i = 0; i < parts.Length; i++) _batch[i] = ShipPartDraw.From(parts[i], poses[i]);
+            for (int i = 0; i < parts.Length; i++)
+                _batch[i] = ShipPartDraw.From(parts[i], poses[i]) with { Covered = PartCovers.Over(placed, parts, i) >= 0 };
             renderer.Draw(_batch.AsSpan(0, parts.Length), anchor, turn, camera, ghost: true, refused: refused, loose: loose ? Look.LooseTint : null);
         }
     }

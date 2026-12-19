@@ -90,7 +90,9 @@ public sealed class PartAdmissionTests(ITestOutputHelper output)
             ("a parent that is not there", records => Word(records, 2, 2, 400)),
             ("a root with a parent", records => Word(records, 0, 2, 0)),
             ("no part at all", records => BinaryPrimitives.WriteUInt16LittleEndian(records.AsSpan(2), 0)),
-            ("another record version", records => BinaryPrimitives.WriteUInt16LittleEndian(records, 2)),
+            ("another record version", records => BinaryPrimitives.WriteUInt16LittleEndian(records, 3)),
+            ("the record version before options", records => BinaryPrimitives.WriteUInt16LittleEndian(records, 1)),
+            ("a choice for a part with no option", records => BinaryPrimitives.WriteUInt32LittleEndian(records.AsSpan(8 + 28 * 1 + 24), 1)),
             ("a box count that is not the tree's", records => BinaryPrimitives.WriteInt32LittleEndian(records.AsSpan(4), 5)),
             ("a box count below nothing", records => BinaryPrimitives.WriteInt32LittleEndian(records.AsSpan(4), -1)),
         };
@@ -101,7 +103,7 @@ public sealed class PartAdmissionTests(ITestOutputHelper output)
             output.WriteLine($"{name}: {Refused(HostileParts.Wrap("Hostile", records))}");
         }
 
-        static void Word(byte[] records, int part, int at, ushort value) => BinaryPrimitives.WriteUInt16LittleEndian(records.AsSpan(8 + 24 * part + at), value);
+        static void Word(byte[] records, int part, int at, ushort value) => BinaryPrimitives.WriteUInt16LittleEndian(records.AsSpan(8 + 28 * part + at), value);
     }
 
     [Fact]
@@ -212,8 +214,8 @@ public sealed class PartAdmissionTests(ITestOutputHelper output)
         Assert.Equal(125, Decode(HostileParts.Design(Catalog, HostileParts.Canonical(Catalog, within))).PartNozzles.Length);
 
         // Parts: the count is in the header, and a count past the catalogue's limit is refused before a record is read.
-        var many = new byte[8 + 24 * 129];
-        BinaryPrimitives.WriteUInt16LittleEndian(many, 1);
+        var many = new byte[8 + 28 * 129];
+        BinaryPrimitives.WriteUInt16LittleEndian(many, 2);
         BinaryPrimitives.WriteUInt16LittleEndian(many.AsSpan(2), 129);
         BinaryPrimitives.WriteInt32LittleEndian(many.AsSpan(4), 129);
         Assert.Contains("header", Refused(HostileParts.Wrap("Many", many)));
@@ -485,16 +487,19 @@ internal static class HostileParts
 {
     private const ushort None = ushort.MaxValue;
 
-    /// <summary>The tree's records: a header and twenty-four bytes a part.</summary>
-    internal static byte[] Records(PartCatalog catalog, PartInstance[] parts, int? boxes = null)
+    /// <summary>
+    /// The tree's records: a header and twenty-eight bytes a part. A part's last four bytes are its options' word:
+    /// what its own choices come to, or the word given for it in <paramref name="words"/>, whatever it says.
+    /// </summary>
+    internal static byte[] Records(PartCatalog catalog, PartInstance[] parts, int? boxes = null, uint?[]? words = null)
     {
-        var bytes = new byte[8 + 24 * parts.Length];
+        var bytes = new byte[8 + 28 * parts.Length];
         var count = 0;
         for (var i = 0; i < parts.Length; i++)
         {
             var p = parts[i];
             var type = catalog.Index(p.Type, p.Size);
-            var record = bytes.AsSpan(8 + 24 * i, 24);
+            var record = bytes.AsSpan(8 + 28 * i, 28);
             var definition = type >= 0 ? catalog.Parts[type] : null;
             count += definition?.Boxes.Length ?? 1;
             var parent = (uint)p.Parent < (uint)parts.Length ? catalog.Index(parts[p.Parent].Type, parts[p.Parent].Size) : -1;
@@ -510,9 +515,13 @@ internal static class HostileParts
             BinaryPrimitives.WriteUInt16LittleEndian(record[14..], (ushort)p.Join.Angles.Z);
             BinaryPrimitives.WriteInt32LittleEndian(record[16..], p.Join.U);
             BinaryPrimitives.WriteInt32LittleEndian(record[20..], p.Join.V);
+            uint word = 0;
+            if (words is not null && words[i] is { } given) word = given;
+            else definition?.TryChoose(p.Options, out word);
+            BinaryPrimitives.WriteUInt32LittleEndian(record[24..], word);
         }
 
-        BinaryPrimitives.WriteUInt16LittleEndian(bytes, 1);
+        BinaryPrimitives.WriteUInt16LittleEndian(bytes, 2);
         BinaryPrimitives.WriteUInt16LittleEndian(bytes.AsSpan(2), (ushort)parts.Length);
         BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(4), boxes ?? count);
         return bytes;

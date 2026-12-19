@@ -332,6 +332,7 @@ public sealed class PartCatalog
             _parts[i] = p with { Nodes = p.Nodes.OrderBy(n => n.Id, StringComparer.Ordinal).ToImmutableArray() };
             // Options are named by their place in a tree's records, so their order is the identifiers' too.
             PartOption.Check(p.Options, p.Id);
+            PartOption.CheckMeaning(p);
             _parts[i] = _parts[i] with { Options = p.Options.OrderBy(o => o.Id, StringComparer.Ordinal).ToImmutableArray() };
             if (i > 0 && Parts[i - 1].Id == p.Id && !PartOption.Same(Parts[i - 1].Options, Parts[i].Options))
                 throw new InvalidDataException($"The sizes of {p.Id} differ in their options.");

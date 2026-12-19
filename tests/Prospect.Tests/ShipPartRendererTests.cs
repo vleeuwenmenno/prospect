@@ -102,6 +102,73 @@ public sealed class ShipPartRendererTests
         Assert.Equal(built, cache.Nearest(four));
     }
 
+    /// <summary>
+    /// A bay with its cover closed is a model of its own, beside the open one of the same definition and length:
+    /// the cache keys on the part's choices. Until the closed one is built the open one stands in, and never the
+    /// other way round once both are there.
+    /// </summary>
+    [Fact]
+    public void AClosedBayIsAModelOfItsOwnBesideTheOpenOne()
+    {
+        using var jobs = new JobSystem(1, "PartCovers");
+        var meshes = new Dictionary<int, MeshData>();
+        var cache = new ShipPartMeshes(jobs, Catalog, Look, (slot, mesh) => meshes[slot] = mesh, 4);
+        var bays = PartShowcase.Sheet(Catalog, Look, "M", 0, "serviceBay").Items;
+        Assert.Equal(2, bays.Length);
+        ResolvedPart open = bays[0].Part, closed = bays[1].Part;
+        Assert.Same(open.Definition, closed.Definition);
+        Assert.False(PartCovers.Closed(open));
+        Assert.True(PartCovers.Closed(closed));
+
+        cache.Begin(0);
+        Assert.Equal(-1, cache.Find(open));
+        cache.Flush();
+        jobs.CompleteAll();
+        cache.Begin(1);
+        var first = cache.Find(open);
+        Assert.True(first >= 0);
+        Assert.Equal(-1, cache.Find(closed));
+        Assert.Equal(first, cache.Nearest(closed));
+        cache.Flush();
+        jobs.CompleteAll();
+        cache.Begin(0);
+        var second = cache.Find(closed);
+        Assert.True(second >= 0);
+        Assert.NotEqual(first, second);
+        Assert.Equal(second, cache.Nearest(closed));
+        Assert.Equal(first, cache.Nearest(open));
+        Assert.Equal(first, cache.Find(open));
+
+        // The cover is added to the bay: the open bay's geometry comes first and unchanged.
+        MeshData bay = meshes[first], covered = meshes[second];
+        Assert.True(covered.Vertices.Count > bay.Vertices.Count);
+        Assert.Equal(bay.Vertices, covered.Vertices.GetRange(0, bay.Vertices.Count));
+        Assert.Equal(bay.Indices, covered.Indices.GetRange(0, bay.Indices.Count));
+    }
+
+    /// <summary>A part under a closed cover is in the list and not drawn: the renderer makes no instance for it.</summary>
+    [Fact]
+    public void AShipWithClosedBaysListsItsModulesAsCovered()
+    {
+        var closed = default(PartChoices).With(PartOption.Cover, PartOption.Closed);
+        PartInstance[] parts =
+        [
+            new("cockpit", "M"),
+            new("serviceBay", "M", 0, 0, new("tail", "nose"), closed),
+            new("battery", "S", 0, 1, new("S1")),
+            new("serviceBay", "M", 0, 1, new("tail", "nose")),
+            new("gyro", "S", 0, 3, new("S1"))
+        ];
+        Assert.True(PartRules.TryCreate(Catalog, parts, out var tree, out var error), error);
+        var ship = PartShowcase.Ship(Catalog, Look, tree!, "covers");
+        Assert.Equal(tree!.Parts.Length, ship.Items.Length);
+        for (var i = 0; i < ship.Items.Length; i++)
+        {
+            Assert.Equal(tree.Parts[i].Type == "battery", ship.Items[i].Covered);
+            Assert.Equal(ship.Items[i].Covered, ShipPartDraw.From(tree, i).Covered);
+        }
+    }
+
     [Fact]
     public void CaptureUsesRealSocketsAndDryMass()
     {

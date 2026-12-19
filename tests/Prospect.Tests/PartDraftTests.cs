@@ -351,7 +351,7 @@ public sealed class PartDraftTests
         Assert.Equal(Bytes(d), Bytes(loaded));
         Assert.False(PartBytes.TryJson(Catalog, new byte[Catalog.Limits.MaxJsonBytes + 1], out _, out _));
         Assert.False(PartBytes.TryJson(Catalog, file[..^1], out _, out _));
-        Assert.False(PartBytes.TryJson(Catalog, "{\"version\":2,\"parts\":[{\"type\":\"cab\",\"size\":\"S\"}]}"u8, out _, out _));
+        Assert.False(PartBytes.TryJson(Catalog, "{\"version\":3,\"parts\":[{\"type\":\"cab\",\"size\":\"S\"}]}"u8, out _, out _));
         Assert.False(PartBytes.TryJson(Catalog, "{\"version\":1,\"parts\":[{\"type\":\"cab\",\"size\":\"S\",\"parent\":0}]}"u8, out _, out _));
         Assert.False(PartBytes.TryJson(Catalog, "{\"version\":1,\"version\":1,\"parts\":[]}"u8, out _, out _));
     }
