@@ -329,6 +329,61 @@ public class PartShipJumpTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void TheAttitudeADriveTurnsAShipOntoIsOneTheWireCarriesUnchanged()
+    {
+        // The drive writes the attitude itself as it fires, nose on the destination, and no part step runs in the
+        // tunnel to settle it. A record's reader normalises every attitude, so one that normalising moves would
+        // reach the pilot's client a rounding off, and the two would fly on from different attitudes at arrival.
+        var ship = PartShipRig.Shipped.WithPartShip().Designs[^1];
+        using var hulls = new HullStore(2);
+        var field = new HullField(hulls, [ship]);
+        hulls.Create(1, 0, ship, new Double3(1000, -2000, 3000));
+        var random = new Random(5);
+        var moved = 0;
+        for (var n = 0; n < 2000; n++)
+        {
+            var forward = Vector3.Normalize(new Vector3(random.NextSingle() - 0.5f, random.NextSingle() - 0.5f, random.NextSingle() - 0.5f));
+            var from = new Double3(1000, -2000, 3000);
+            var target = from + new Double3(forward.X, forward.Y, forward.Z) * (20_000 + 280_000 * random.NextDouble());
+
+            // On the last tick of its charge, whatever way it faced.
+            ref var state = ref hulls.State(0);
+            var flight = hulls.Flight(0);
+            state.Position = from;
+            state.Orientation = Quaternion.Identity;
+            state.Velocity = state.AngularVelocity = Vector3.Zero;
+            state.Energy = flight.EnergyStorage;
+            state.Jump = JumpPhase.Charge;
+            state.JumpTimer = flight.FtlEnergy;
+            state.JumpCalculation = flight.FtlCalculateSeconds;
+            state.JumpTunnelElapsed = 0;
+            hulls.Info(0).Order = new HullOrder { Kind = OrderKind.Jump, Target = target };
+            field.BeginRound();
+            field.Step(0, default);
+            Assert.Equal(JumpPhase.Tunnel, hulls.State(0).Jump);
+
+            var attitude = hulls.State(0).Orientation;
+            var normalised = Quaternion.Normalize(attitude);
+            Assert.True(
+                BitConverter.SingleToInt32Bits(attitude.X) == BitConverter.SingleToInt32Bits(normalised.X) && BitConverter.SingleToInt32Bits(attitude.Y) == BitConverter.SingleToInt32Bits(normalised.Y)
+                && BitConverter.SingleToInt32Bits(attitude.Z) == BitConverter.SingleToInt32Bits(normalised.Z) && BitConverter.SingleToInt32Bits(attitude.W) == BitConverter.SingleToInt32Bits(normalised.W),
+                $"jump {n}: in the tunnel at {attitude}, which a record's reader makes {normalised}");
+
+            // Still the drive's attitude: the nose on the destination.
+            var course = Vector3.Normalize(target.RelativeTo(from));
+            Assert.True(Vector3.Dot(Vector3.Transform(-Vector3.UnitZ, attitude), course) > 0.999999f, $"jump {n}: the nose is off its course");
+
+            // How often the drive's own figure is one the reader would have moved: the cases this test is for.
+            var up = MathF.Abs(course.Y) > 0.99f ? Vector3.UnitX : Vector3.UnitY;
+            var written = Quaternion.CreateFromRotationMatrix(Matrix4x4.CreateWorld(Vector3.Zero, course, up));
+            if (Quaternion.Normalize(written) != written) moved++;
+        }
+
+        Assert.True(moved > 20, $"only {moved} of 2000 jumps had an attitude the wire would have changed");
+        output.WriteLine($"{moved} of 2000 jumps: the drive's own attitude is one a record's reader would have changed");
+    }
+
+    [Fact]
     public void TheServersTickAndThePredictingClientTakeNoMemoryThroughAWholeJump()
     {
         using var rig = new PartShipRig(clients: 2, configure: PartShipRig.OpenSpace);

@@ -203,6 +203,13 @@ public class PartShipSensorTests(ITestOutputHelper output)
                 // With the content's radius the form that takes a reach is the other form, to the bit.
                 Assert.Equal(GasSensors.Reach(galaxy, clouds, rules, sensor, direction), GasSensors.Reach(galaxy, clouds, rules, rules.SensorRadius, sensor, direction));
 
+                // A sensor of its own reach is cut by gas exactly as every sensor would be were the content's radius
+                // that figure: the gas takes a share of the sensor's own reach, not of another's.
+                var short2 = rules with { SensorRadius = 2000 };
+                Assert.Equal(GasSensors.Reach(galaxy, clouds, short2, sensor, direction), GasSensors.Reach(galaxy, clouds, rules, 2000, sensor, direction));
+                var probe = sensor + direction * (1500 / direction.Length);
+                Assert.Equal(GasSensors.Covers(galaxy, clouds, short2, sensor, probe), GasSensors.Covers(galaxy, clouds, rules, 2000, sensor, probe));
+
                 // In clear space a sensor reaches exactly as far as its figure says.
                 Assert.Equal(2000, GasSensors.Reach(galaxy, [], rules, 2000, sensor, direction));
 
