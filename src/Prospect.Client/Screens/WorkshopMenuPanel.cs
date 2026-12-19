@@ -70,9 +70,11 @@ internal sealed class WorkshopMenuPanel(UiContext ui)
 
     /// <summary>
     /// Draws the panel when it is open on a part of the draft as it stands. A press on a choice acts on release:
-    /// one edit of the draft through the workshop, which also decides whether the panel then closes.
+    /// one edit of the draft through the workshop, which also decides whether the panel then closes. The panel is
+    /// kept inside <paramref name="area"/> (the view between the workshop's side panels and above its bar), or the
+    /// whole display without one, so it never lies over another window.
     /// </summary>
-    public void Draw(PartWorkshop w)
+    public void Draw(PartWorkshop w, HudRect? area = null)
     {
         _spotCount = 0;
         var menu = w.Menu;
@@ -103,7 +105,9 @@ internal sealed class WorkshopMenuPanel(UiContext ui)
         height += row + pad;
         var size = new float2(R(look.Width), height);
         var inner = size.X - 2f * pad;
-        var placed = MapCourseMenu.Place(menu.At, size, ui.DisplaySize, scale);
+        var region = area ?? new HudRect(0f, 0f, ui.DisplaySize.X, ui.DisplaySize.Y);
+        var corner = new float2(region.Left, region.Top);
+        var placed = corner + MapCourseMenu.Place(menu.At - corner, size, new float2(region.Width, region.Height), scale);
         var since = w.Clock - menu.OpenedAt;
         var appear = MapCourseMenu.Appear(since);
         var min = MapCourseMenu.Shown(placed, since, scale);

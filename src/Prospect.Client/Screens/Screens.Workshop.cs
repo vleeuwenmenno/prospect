@@ -167,7 +167,7 @@ internal sealed partial class ScreenHost
         if (w.Dialog != default) WorkshopFiles(w);
         // A tree on its way to the server is not changed, so no option of it is offered meanwhile.
         if (sending) w.Menu.Close();
-        _workshopMenu.Draw(w);
+        _workshopMenu.Draw(w, new HudRect(layout.Parts.Right, layout.Parts.Top, layout.Details.Left, layout.Bar.Top));
         if (BackPressed()) w.Escape(_ui.WantsTextInput);
         // The editor key leaves an edit of a ship in the world as Escape does, as it leaves the block editor.
         else if (w.Bound && _app.Actions.InterfaceShortcutPressed(_app.Devices, InputAction.ToggleEditor, _ui.WantsTextInput, false)) w.Escape(false);
