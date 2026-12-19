@@ -610,6 +610,10 @@ Every world saved before codec 24 is refused, those with no part ship included. 
 
 There is no migration. The world list shows such a world as "OTHER VERSION".
 
+A part's options (`PartBytes.Version` 2) moved `SaveCompatibility.DesignEncoding`: every world saved before them
+is refused, with no codec change. A bay's cover is in the catalogue's bytes and loads as it was saved
+(`PartShipBuildTests.AWorldSavedWithClosedBaysLoadsThemClosed`).
+
 A loaded world flies on as the one that was never saved, to the bit:
 
 - A part hull's figures between ticks are those of the parts and tanks it has, read again after its step

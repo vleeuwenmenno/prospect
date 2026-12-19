@@ -107,6 +107,9 @@ internal static class Program
                                   (Launch lit); part-build-edit launches it, flies it, opens the workshop on it again
                                   and fills its tanks (Apply); part-build-fly then leaves that edit, so --thrust
                                   moves a ship built in the session
+          --part-covers           With the part-edit and part-build views: close the cover of every bay of the
+                                  ship in the workshop, through the draft's own edit; a launched ship carries it.
+                                  --open part-edit-options opens the options panel on the example ship's bay
           --open part-fly         With --capture or --bench, private local game: start in the example ship built
                                   of parts (content/parts/skiff.json) in place of the Prospector; --thrust, --look,
                                   --zoom, --ram and --target work as for any ship; part-fly-info opens the Ship window
@@ -277,7 +280,7 @@ internal static class Program
                 case "--rock-interior-resource" when hasValue:
                     options.RockInteriorResource = args[++i];
                     break;
-                case "--open" when hasValue && args[i + 1] is "part-fly" or "part-fly-info" or "part-fly-command" or "part-edit" or "part-edit-fit" or "part-edit-refused" or "part-edit-mirror" or "part-edit-radial" or "part-edit-loose" or "part-edit-slide" or "part-edit-rotate" or "part-edit-length" or "part-edit-bay" or "part-edit-cargo" or "part-edit-search" or "part-edit-load" or "part-edit-full" or "part-edit-hover" or "rock-interior" or "exhaust-rock" or "rock-scrape" or "laser" or "laser-command" or "ore" or "action-groups" or "action-groups-popup" or "locator-popup" or "exhaust-shield" or "exhaust-shield-cold" or "command" or "drone" or "map" or "map-ftl" or "map-menu" or "map-hover" or "map-card" or "map-card-near" or "map-card-far" or "map-tilt" or "map-reach" or "map-reach-tilt" or "scan" or "command-fog" or "command-fog-one" or "command-fog-pair" or "command-fog-far" or "command-menu" or "command-menu-fleet" or "command-menu-close" or "command-menu-far" or "info" or "galaxy" or "jump" or "jump-wormhole" or "jump-rift" or "jump-fleet" or "jump-fleet-ahead" or "world-settings" or "menu" or "controls" or "players" or "social" or "friends" or "chat" or "hud" or "edit" or "edit-drone" or "edit-fill" or "edit-fill-done" or "edit-turn" or "edit-rings" or "edit-ion" or "edit-tank" or "edit-cargo" or "cargo" or "edit-rack" or "edit-tank-long" or "edit-tank-slab" or "edit-tank-fuel" or "edit-advanced-locator" or "edit-palette-tip" or "edit-scanner" or "edit-bay" or "drones" or "drone-scan" or "edit-mount" or "edit-laser" or "edit-laser-group" or "edit-mirror" or "edit-box-select" or "edit-select-all" or "edit-menu" or "edit-resize" or "edit-dump" or "edit-discard" or "edit-save" or "edit-load" or "edit-load-confirm" or "new-ship" or "new-ship-refused" or "new-ship-editor" or "new-ship-closed" or "new-part-ship" or "part-build" or "part-build-edit" or "part-build-fly" or "scan-pilot" or "scan-command" or "interface" or "charts" or "pinned-charts" or "cargo-window" or "modules" or "module-command" or "gas" or "pinned-gas" or "leave" or "delete-world" or "delete-incompatible" or "deleted-incompatible":
+                case "--open" when hasValue && args[i + 1] is "part-fly" or "part-fly-info" or "part-fly-command" or "part-edit" or "part-edit-fit" or "part-edit-refused" or "part-edit-mirror" or "part-edit-radial" or "part-edit-loose" or "part-edit-slide" or "part-edit-rotate" or "part-edit-length" or "part-edit-bay" or "part-edit-cargo" or "part-edit-search" or "part-edit-load" or "part-edit-full" or "part-edit-hover" or "part-edit-options" or "rock-interior" or "exhaust-rock" or "rock-scrape" or "laser" or "laser-command" or "ore" or "action-groups" or "action-groups-popup" or "locator-popup" or "exhaust-shield" or "exhaust-shield-cold" or "command" or "drone" or "map" or "map-ftl" or "map-menu" or "map-hover" or "map-card" or "map-card-near" or "map-card-far" or "map-tilt" or "map-reach" or "map-reach-tilt" or "scan" or "command-fog" or "command-fog-one" or "command-fog-pair" or "command-fog-far" or "command-menu" or "command-menu-fleet" or "command-menu-close" or "command-menu-far" or "info" or "galaxy" or "jump" or "jump-wormhole" or "jump-rift" or "jump-fleet" or "jump-fleet-ahead" or "world-settings" or "menu" or "controls" or "players" or "social" or "friends" or "chat" or "hud" or "edit" or "edit-drone" or "edit-fill" or "edit-fill-done" or "edit-turn" or "edit-rings" or "edit-ion" or "edit-tank" or "edit-cargo" or "cargo" or "edit-rack" or "edit-tank-long" or "edit-tank-slab" or "edit-tank-fuel" or "edit-advanced-locator" or "edit-palette-tip" or "edit-scanner" or "edit-bay" or "drones" or "drone-scan" or "edit-mount" or "edit-laser" or "edit-laser-group" or "edit-mirror" or "edit-box-select" or "edit-select-all" or "edit-menu" or "edit-resize" or "edit-dump" or "edit-discard" or "edit-save" or "edit-load" or "edit-load-confirm" or "new-ship" or "new-ship-refused" or "new-ship-editor" or "new-ship-closed" or "new-part-ship" or "part-build" or "part-build-edit" or "part-build-fly" or "scan-pilot" or "scan-command" or "interface" or "charts" or "pinned-charts" or "cargo-window" or "modules" or "module-command" or "gas" or "pinned-gas" or "leave" or "delete-world" or "delete-incompatible" or "deleted-incompatible":
                     options.OpenView = args[++i];
                     break;
                 case "--browser-sample" when hasValue:
@@ -504,6 +507,9 @@ internal static class Program
                     break;
                 case "--fly-parts":
                     options.FlyParts = true;
+                    break;
+                case "--part-covers":
+                    options.PartCovers = true;
                     break;
                 case "--cold-cloud":
                     options.ColdCloud = true;
@@ -803,6 +809,9 @@ internal static class Program
 
         if (options.OpenView is "laser" or "laser-command" or "ore" && (options.CapturePath is null && options.BenchSeconds <= 0 || options.JoinHost is not null || options.Hosting.Visibility != ServerVisibility.Private || options.WorldsRoot is not null))
             return Fail("--open laser and --open ore work only with --capture or --bench, in an unsaved private local game.");
+
+        if (options.PartCovers && !options.PartBuild && options.OpenView?.StartsWith("part-edit", StringComparison.Ordinal) != true)
+            return Fail("--part-covers works only with the part-edit and part-build views.");
 
         if (options.PartBuild && (options.CapturePath is null && options.BenchSeconds <= 0 || options.JoinHost is not null || options.Hosting.Visibility != ServerVisibility.Private || options.WorldsRoot is not null))
             return Fail("--open new-part-ship and --open part-build work only with --capture or --bench, in an unsaved private local game.");

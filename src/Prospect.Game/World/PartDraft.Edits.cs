@@ -164,6 +164,39 @@ public sealed partial class PartDraft
 
     private static bool Joint(in PartInstance a, in PartInstance b) => SameJoint(a.Parent, a.Join, b.Parent, b.Join);
 
+    /// <summary>
+    /// Choose for one of a placed part's options (<see cref="PartOption"/>), on its symmetry peers too: one undo
+    /// step. Nothing moves, so nothing can collide. A peer that has no such option stays as it is and is counted
+    /// in Skipped. Unchanged when the part and its peers already have the choice.
+    /// </summary>
+    public PartEdit SetOption(int i, string option, string choice)
+    {
+        if (Busy) return PartEdit.Holding;
+        if (!Has(i)) return PartEdit.UnknownPart;
+        if (!Offers(i, option, choice)) return PartEdit.UnknownOption;
+        var parts = new List<PartInstance>(Tree.Parts.ToArray());
+        int skipped = 0;
+        foreach (int peer in Members(i))
+        {
+            if (Offers(peer, option, choice)) parts[peer] = parts[peer] with { Options = parts[peer].Options.With(option, choice) };
+            else skipped++;
+        }
+        // The rules put the choices in their one form, so choosing what a part already has changes nothing.
+        if (Build(parts, [.. _current.Links], _current.Loose) is not { } next) return PartEdit.Limit;
+        Skipped = skipped;
+        return Commit(next);
+    }
+
+    /// <summary>What a placed part has for one of its options, or null for an option the part has not.</summary>
+    public string? Option(int i, string option) => Has(i) ? Tree.Resolved[i].Chosen(option) : null;
+
+    private bool Offers(int i, string option, string choice)
+    {
+        var definition = Tree.Resolved[i].Definition;
+        int index = definition.Option(option);
+        return index >= 0 && definition.Options[index].Index(choice) >= 0;
+    }
+
     /// <summary>Swap variants of a role at the same size. Branches losing their interface are parked.</summary>
     public PartEdit Replace(int i, string type) => !Has(i) ? PartEdit.UnknownPart : ReplaceParts(Members(i), type);
 
@@ -184,7 +217,7 @@ public sealed partial class PartDraft
             if (def.Role != Tree.Resolved[i].Definition.Role) return PartEdit.WrongRole;
             if (!def.Allows(parts[i].Steps)) return PartEdit.BadLength;
             if (def.Handed && _current.Links[i].Mode.Plane != MirrorAxes.None) return PartEdit.BadSymmetry;
-            parts[i] = parts[i] with { Type = type };
+            parts[i] = parts[i] with { Type = type, Options = def.Keep(parts[i].Options) };
             int end = i + Tree.Branch(i).Length;
             for (int j = i + 1; j < end; j += Tree.Branch(j).Length)
                 if (def.Index(parts[j].Join.On) < 0) cut[j] = true;

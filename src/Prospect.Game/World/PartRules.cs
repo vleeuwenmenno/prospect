@@ -52,7 +52,14 @@ public static class PartRules
                 return false;
             }
             boxes += definition.Boxes.Length;
-            resolved[i] = definition.Resolve(p.Steps);
+            if (!definition.TryChoose(p.Options, out uint chosen) || !definition.TryChoices(chosen, out var choices))
+            {
+                error = $"Part {i}: unknown option or choice.";
+                return false;
+            }
+            // One form for the same choices: an option's first choice is never written down.
+            if (choices != p.Options) parts[i] = p = p with { Options = choices };
+            resolved[i] = definition.Resolve(p.Steps, chosen);
 
             if (i == 0)
             {

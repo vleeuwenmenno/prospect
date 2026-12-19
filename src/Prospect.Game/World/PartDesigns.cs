@@ -18,8 +18,8 @@ public static class PartDesigns
 
     /// <summary>
     /// The most bytes a part design the catalogue admits can be: the longest name and as many records as the
-    /// catalogue's part limit (<c>maxParts</c>) and record bytes (<c>maxBytes</c>) both allow. 3,357 for the shipped
-    /// catalogue: 277 bytes of header and 128 records of 24 bytes after an 8-byte count. A server's editor rules may
+    /// catalogue's part limit (<c>maxParts</c>) and record bytes (<c>maxBytes</c>) both allow. 3,869 for the shipped
+    /// catalogue: 277 bytes of header and 128 records of 28 bytes after an 8-byte count. A server's editor rules may
     /// allow less (<see cref="EditorRules.PartDesignBytes"/>), never more.
     /// </summary>
     public static int MaxBytes(PartCatalog catalog) => MaxBytes(catalog, LongestName);

@@ -46,7 +46,9 @@ public enum PartEdit
     /// <summary>Another join in the branch would break.</summary>
     InvalidBranch,
     /// <summary>Unsupported symmetry.</summary>
-    BadSymmetry
+    BadSymmetry,
+    /// <summary>The part has no such option, or the option no such choice.</summary>
+    UnknownOption
 }
 
 /// <summary>
@@ -216,7 +218,6 @@ public sealed partial class PartDraft
 
     // For the tests, which follow every part of a session by its id.
     internal ReadOnlySpan<Link> Links => _current.Links;
-    internal ReadOnlySpan<PartInstance> LooseInstances(int index, int member) => _current.Loose[index].Members[member].Parts;
     internal ReadOnlySpan<Link> LooseLinks(int index, int member) => _current.Loose[index].Members[member].Links;
     internal PartPose LooseAxis(int index) => _current.Loose[index].Axis;
     internal PartSnap Preview => _previous;

@@ -696,7 +696,8 @@ scenario run with `Run`, `Start` and `Stop`. `TEST_ENV` in the Makefile keeps co
   kept out of the edit's own refusals (`ShipEditor.FillResult`) and posted as notices. Remove the button, request,
   reasons, flag, notices and setting together when it is no longer needed.
 - **Part workshop:** private local game menu, `--start local --open part-edit` with a muted capture.
-  Append `-fit`, `-refused`, `-mirror`, `-radial`, `-loose`, `-slide`, `-rotate`, `-length`, `-bay`, `-search`, `-load` or `-hover`.
+  Append `-fit`, `-refused`, `-mirror`, `-radial`, `-loose`, `-slide`, `-rotate`, `-length`, `-bay`, `-search`, `-load`, `-hover` or `-options`.
+  `--part-covers` closes every bay's cover through the draft's own edit (part-edit and part-build views).
   Set `UiScale` to 2 in scratch settings for the large interface. `make bench` includes `part-edit-full` (128 parts, mirror).
   `PartWorkshop` drives `PartDraft` and emits poses for `ShipPartRenderer`. `JointOf` supplies the frame for handles;
   Slide draws double-ended U and V arrow handles on surface attachments, Rotate draws rings, Length draws a handle.
@@ -1905,7 +1906,7 @@ built by players (protocol 83)". What the player sees and every figure: the rewo
   any decode), `Length`, `MaxBytes`, `TryLone` (the lone command part a new ship starts as).
 - **Limits** are `EditorRules` and `content/net/editor.json`: `newPartShipRoot`, `newPartShipSize`,
   `partDesignBytes`. The last lies between the lone part and the largest design the catalogue admits, both with a
-  255-byte name (`PartDesigns.MaxBytes`: 3,357 shipped), or loading refuses.
+  255-byte name (`PartDesigns.MaxBytes`: 3,869 shipped), or loading refuses.
   Change all three places with `docs/hosting.md`.
 - **Server** (`ServerEditor.cs`, `ServerNewShip.cs`). `EditorRequestKind.NewPartShip` (8) makes the lone command
   part through `CreateHull`, by the block path's checks (`CheckNewShip`). `BeginEdit` opens a part hull, damaged
@@ -2087,6 +2088,50 @@ Rules the second reading added. Each has a test in `PartCargoReviewTests`.
 - A slot, a pull and a release are worked out in the rack's frame. A rack may be rolled onto its side: test one.
 - Only the owner is sent a hold. A near copy of another player's loaded part ship flies by its dry mass, so a
   `NearWatch` test of a loaded ship does not hold. Whether to send the load is open in the rework page.
+
+### A part's options (bay covers)
+
+A right click on a placed part in the workshop opens its options. A module bay's cover (open or closed) is the
+first. Rules and figures: the rework page, "Options as built". Wire: `docs/hosting.md`, "A part's options (protocol 85)".
+
+- **Data.** A definition declares `options` (`PartOption`: id, choices, the first the default; at most
+  `PartOption.Limit` 4, two to `MaxChoices` 16 choices). `PartCatalog` orders them by id and refuses sizes that
+  differ. `PartOption.CheckMeaning` is the one list of options the game knows: a new option is a case there, its
+  words in `part_editor.json` (`options`) and whatever reads it. Never declare an option nothing reads.
+- **The tree.** `PartInstance.Options` (`PartChoices`) keeps only choices that are not the first, sorted by option
+  id; `PartRules.TryCreate` puts every part in that form and refuses an undeclared option or choice.
+  `ResolvedPart.Options` is the same as one byte an option in definition order: what records carry and what a
+  model is keyed on. Read a choice through `ResolvedPart.Chosen` / `Chose`.
+- **Bytes.** A record is 28 bytes, the choices last (`PartBytes.Version` 2). `TryDecode` refuses a byte past the
+  part's options or choices. A version 1 design file loads with every option at its first choice; records of
+  version 1 are not read. `partDesignBytes` 3,869; protocol 85; `DesignBytes.SaveEncoding` moved, so older worlds
+  are refused; no codec change.
+- **The draft.** `PartDraft.SetOption(part, option, choice)` is the one edit: one undo step, on symmetry peers
+  (a peer without the option is counted in `Skipped`), `PartEdit.UnknownOption` for one the part lacks.
+  Copies, moves, parking, mirror, radial, undo, files and the server keep the choice because it is in the instance.
+  A variant swap keeps what the new variant declares (`PartDefinition.Keep`).
+- **The panel.** `PartMenu` (font-free state: part, tree it was opened for, where) on `PartWorkshop.Menu`;
+  `PartWorkshop.Menu.cs` opens it on a right click without moving (the old Variants dialog is gone: variants are
+  rows of the panel), closes it on any edit (`Menu.Stands` compares the tree), a dialog, a held part, a press off it
+  (that press goes no further) and Escape (`Back` closes it first). Choices go through `ChooseOption`,
+  `ChooseVariant`, `SelectMenuType`. The window is `WorkshopMenuPanel` (the screens hold one; `FrameOrderTests`
+  draws the same class); a row acts on release and the draft is changed after `ImGui.End`. Figures: `menu` in
+  `part_editor.json` (`WorkshopMenuLook`; `closeOnChoice`).
+- **Covers.** `PartCovers` (shared) is the one rule: `Closed(part)`, `Over(parts, resolved, i)` (the bay whose closed
+  cover lies over a part in one of its slots). The cover model is `PropulsionModels.BuildBayCover`
+  (`PropulsionModels.BayCover.cs`, figures `bayCover` in `ship_parts.json`, `BayCoverLook`), added to the bay's own
+  model, so a closed bay is a model of its own; `ShipPartMeshes.Find` and `Nearest` key on `Options`. A covered part is
+  never drawn (`ShipPartDraw.Covered`, skipped in `ShipPartRenderer.Draw`), so it cannot fight the cover; on a hull it is
+  drawn again once its bay is lost (`WorldView.PartsLeft`). The workshop's hover on a covered module is its bay.
+  Look only: boxes, mass, shield, collision and figures never read a choice.
+- **Tests:** `PartOptionTests`, the option tests in `PartShipBuildTests` (server, another player, save and load),
+  `PartShipDrawTests`, `ShipPartRendererTests`, `ShipPartModelTests`, `PartWorkshopTests`, and
+  `WorkshopRightClick...` in `FrameOrderTests`.
+- **Capture:** `--open part-edit-options` (the panel on the example's first bay, opened through the click's own
+  call 1.5 s in; capture after 3 s), `--open part-edit --part-covers`, and
+  `--sector -5,0,0 --open part-build-fly --part-covers --thrust forward,boost --thrust-at 16 --look 60 --zoom 2
+  --capture-after 14` (launched with closed bays, flown). `--bench 30 --open part-build-fly --part-covers --sector -5,0,0
+  --thrust forward,boost --thrust-at 17` measures only the flight (16 s warm-up while the ship is built): 0 bytes.
 
 ## Free containers: cargo step 2
 

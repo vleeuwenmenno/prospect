@@ -94,7 +94,78 @@ public sealed record PartDefinition(string Id, string Role, string Variant, stri
         return -1;
     }
 
-    internal ResolvedPart Resolve(int steps) => new(this, steps, checked((Length?.StepMm ?? 0) * steps));
+    /// <summary>
+    /// What the player may choose for each placed part of this kind, ordered by identifier. Every size of a part
+    /// declares the same ones.
+    /// </summary>
+    public ImmutableArray<PartOption> Options { get; init; } = [];
+
+    /// <summary>The place of an option among this part's, or -1 when it has no such option.</summary>
+    public int Option(string? id)
+    {
+        for (int i = 0; i < Options.Length; i++)
+            if (Options[i].Id == id) return i;
+        return -1;
+    }
+
+    /// <summary>
+    /// A placed part's choices as one byte an option, in the options' order: the place of the chosen choice, zero
+    /// for the first. False for an option or a choice this part does not declare.
+    /// </summary>
+    internal bool TryChoose(PartChoices choices, out uint word)
+    {
+        word = 0;
+        foreach (ref readonly var item in choices.Items)
+        {
+            int option = Option(item.Option);
+            int choice = option < 0 ? -1 : Options[option].Index(item.Choice);
+            if (choice < 0) return false;
+            word |= (uint)choice << (8 * option);
+        }
+        return true;
+    }
+
+    /// <summary>
+    /// The choices a word of bytes stands for, in the form a tree keeps them: only what is not an option's first
+    /// choice. False for a byte past this part's options or past an option's choices.
+    /// </summary>
+    internal bool TryChoices(uint word, out PartChoices choices)
+    {
+        choices = default;
+        for (int option = 0; option < PartOption.Limit; option++)
+        {
+            int choice = (int)(word >> (8 * option)) & 0xFF;
+            if (choice == 0) continue;
+            if (option >= Options.Length || choice >= Options[option].Choices.Length) return false;
+            choices = choices.With(Options[option].Id, Options[option].Choices[choice]);
+        }
+        return true;
+    }
+
+    /// <summary>
+    /// Of another part's choices, those this part has too: what a part keeps when it is swapped for another variant.
+    /// </summary>
+    internal PartChoices Keep(PartChoices choices)
+    {
+        uint word = 0;
+        foreach (ref readonly var item in choices.Items)
+        {
+            int option = Option(item.Option);
+            int choice = option < 0 ? -1 : Options[option].Index(item.Choice);
+            if (choice > 0) word |= (uint)choice << (8 * option);
+        }
+        TryChoices(word, out var kept);
+        return kept;
+    }
+
+    internal ResolvedPart Resolve(int steps, uint options = 0) => new(this, steps, checked((Length?.StepMm ?? 0) * steps), options);
+
+    /// <summary>A placed part of this kind at its length and with its choices; a choice this part has not is left out.</summary>
+    internal ResolvedPart Resolve(in PartInstance part)
+    {
+        TryChoose(Keep(part.Options), out uint word);
+        return Resolve(part.Steps, word);
+    }
 
     /// <summary>Resolves this part at its default length (its minimum steps, or zero for a fixed-length part).</summary>
     public ResolvedPart ResolveDefault() => Resolve(Length?.MinSteps ?? 0);
@@ -103,8 +174,8 @@ public sealed record PartDefinition(string Id, string Role, string Variant, stri
 /// <summary>Validated geometry and figures evaluated from the same length, without temporary arrays.</summary>
 public readonly struct ResolvedPart
 {
-    internal ResolvedPart(PartDefinition definition, int steps, int length)
-        => (Definition, Steps, LengthMm) = (definition, steps, length);
+    internal ResolvedPart(PartDefinition definition, int steps, int length, uint options = 0)
+        => (Definition, Steps, LengthMm, Options) = (definition, steps, length, options);
 
     /// <summary>The size-specific source of the part's geometry.</summary>
     public PartDefinition Definition { get; }
@@ -112,6 +183,24 @@ public readonly struct ResolvedPart
     public int Steps { get; }
     /// <summary>The displacement of end anchors along Z.</summary>
     public int LengthMm { get; }
+    /// <summary>
+    /// What was chosen for the part's options, one byte each in the order of <see cref="PartDefinition.Options"/>:
+    /// the place of the choice among the option's, so zero for a part nobody changed.
+    /// </summary>
+    public uint Options { get; }
+
+    /// <summary>The place of what was chosen for the option at this place among the part's.</summary>
+    public int Choice(int option) => (int)(Options >> (8 * option)) & 0xFF;
+
+    /// <summary>The identifier of what was chosen for an option, or null for an option the part has not.</summary>
+    public string? Chosen(string option)
+    {
+        int index = Definition.Option(option);
+        return index < 0 ? null : Definition.Options[index].Choices[Choice(index)];
+    }
+
+    /// <summary>Whether this choice was made for this option. Never for an option or a choice the part has not.</summary>
+    public bool Chose(string option, string choice) => Chosen(option) == choice;
 
     /// <summary>Returns a joining frame's local data at this length.</summary>
     public PartNode Node(int index)
@@ -241,6 +330,12 @@ public sealed class PartCatalog
                 throw new InvalidDataException($"Inconsistent or duplicate part {p.Id}.");
             Check(p, file.Ores);
             _parts[i] = p with { Nodes = p.Nodes.OrderBy(n => n.Id, StringComparer.Ordinal).ToImmutableArray() };
+            // Options are named by their place in a tree's records, so their order is the identifiers' too.
+            PartOption.Check(p.Options, p.Id);
+            PartOption.CheckMeaning(p);
+            _parts[i] = _parts[i] with { Options = p.Options.OrderBy(o => o.Id, StringComparer.Ordinal).ToImmutableArray() };
+            if (i > 0 && Parts[i - 1].Id == p.Id && !PartOption.Same(Parts[i - 1].Options, Parts[i].Options))
+                throw new InvalidDataException($"The sizes of {p.Id} differ in their options.");
             // A figure is affine in the length, so the longest reach of a part is at one of its two ends.
             SensorReach = Math.Max(SensorReach, 1000 * Math.Max(
                 p.Resolve(p.Length?.MinSteps ?? 0).Figure(PartDefinition.SensorFigure),

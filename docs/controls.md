@@ -37,6 +37,9 @@ Mouse gestures, Alt for a copy and Ctrl chords are fixed. So is Shift:
 - Select: adds to the selection or takes from it.
 - Turn keys, rings: fine steps.
 
+A right click on a placed part (press and release without moving) opens its options panel. It is a fixed mouse
+gesture: a right drag still orbits. `Escape` or a press outside the panel closes it.
+
 See the [workshop controls](../README.md#controls).
 
 ## Limits

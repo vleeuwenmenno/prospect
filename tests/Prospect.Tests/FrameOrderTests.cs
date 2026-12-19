@@ -111,6 +111,7 @@ public sealed class FrameOrderTests : IDisposable
     private bool _surfaceOpen;
     private bool _interfaceMode;
     private EditorMenuPanel? _editorMenu;
+    private WorkshopMenuPanel? _workshopMenu;
 
     // The map with its unit list, drawn instead of the quick buttons while set, and what the map took from it.
     private bool _mapShown;
@@ -499,6 +500,187 @@ public sealed class FrameOrderTests : IDisposable
         Assert.Equal(WorkshopDialog.None, w.Dialog);
         Assert.Equal(selected, w.Selected);
         Frame(() => Button(GlfwMouseButton.Left, false));
+    }
+
+    // Where a placed part's middle is on screen, in the workshop's own view.
+    private float2 WorkshopPartAt(PartWorkshop w, int part)
+    {
+        var box = w.Draft.Tree.Resolved[part].Box(0);
+        var centre = w.Draft.Tree.Poses[part].Point(new((box.Min.X + box.Max.X) * .0005, (box.Min.Y + box.Max.Y) * .0005, (box.Min.Z + box.Max.Z) * .0005)).RelativeTo(default);
+        Assert.True(_world.Project(_world.OwnDrawnPosition + new Double3(centre.X, centre.Y, centre.Z), out var at));
+        return at;
+    }
+
+    private float2 WorkshopChoice(int option, int choice)
+    {
+        Assert.True(_workshopMenu!.TryCentre(WorkshopMenuPanel.Control.Choice, option, choice, out var at), $"the panel has no choice {choice} of option {option}");
+        return at;
+    }
+
+    // A right click as a hand makes it: down and up without moving, a frame apart.
+    private void WorkshopRightClick(float2 at)
+    {
+        Frame(() => Move(at));
+        Frame();
+        Frame(() => Button(GlfwMouseButton.Right, true));
+        Frame(() => Button(GlfwMouseButton.Right, false));
+        // The panel is drawn the frame after it opens, and its controls are known the frame after that.
+        Frame();
+        Frame();
+    }
+
+    private void WorkshopLeftClick(float2 at)
+    {
+        Frame(() => Move(at));
+        Frame();
+        Frame(() => Button(GlfwMouseButton.Left, true));
+        Frame();
+        Frame(() => Button(GlfwMouseButton.Left, false));
+        Frame();
+    }
+
+    /// <summary>
+    /// The options panel through the real pointer path: a right click on a bay (not a right drag, which orbits) opens
+    /// it on that bay and selects it; a click on Closed closes the bay's cover in one undo step, closes the panel and
+    /// reaches nothing under it; Escape closes the panel and nothing else; a press beside it closes it and does no
+    /// more; and where the look keeps the panel open, a choice leaves it standing on the same part.
+    /// </summary>
+    [Fact]
+    public void WorkshopRightClickOnABayOpensItsOptionsAndAClickClosesItsCover()
+    {
+        UseTips();
+        _workshopMenu = new WorkshopMenuPanel(_tipKit!);
+        var w = _world.OpenWorkshop();
+        _drawOver = () => EscapeWorkshop(w);
+        for (var i = 0; i < 4; i++) Frame();
+        Assert.True(w.Look.Menu.CloseOnChoice);
+        Assert.False(w.MenuStays);
+        var bay = Array.FindIndex(w.Draft.Tree.Parts.ToArray(), p => p.Type == "serviceBay");
+        Assert.True(bay > 0);
+        Assert.Equal(PartOption.Open, w.Draft.Option(bay, PartOption.Cover));
+
+        // A right drag over the bay turns the camera and opens nothing.
+        var at = WorkshopPartAt(w, bay);
+        Frame(() => Move(at));
+        Frame();
+        Assert.Equal(bay, w.Hover);
+        var forward = w.Camera.Forward;
+        Frame(() => Button(GlfwMouseButton.Right, true));
+        Frame(() => Move(at + new float2(60, 0)));
+        Frame(() => Button(GlfwMouseButton.Right, false));
+        Frame();
+        Assert.NotEqual(forward, w.Camera.Forward);
+        Assert.False(w.Menu.IsOpen);
+        Assert.False(_workshopMenu.TryCentre(WorkshopMenuPanel.Control.Choice, 0, 0, out _));
+
+        // A right click on it opens the panel on it.
+        for (var i = 0; i < 30; i++) Frame();
+        at = WorkshopPartAt(w, bay);
+        WorkshopRightClick(at);
+        Assert.True(w.Menu.IsOpen);
+        Assert.Equal(bay, w.Menu.Part);
+        Assert.Equal(bay, w.Selected);
+        Assert.Equal(WorkshopDialog.None, w.Dialog);
+        var open = WorkshopChoice(0, 0);
+        var closed = WorkshopChoice(0, 1);
+        Assert.True(w.Menu.Contains(open) && w.Menu.Contains(closed));
+        Assert.True(_workshopMenu.TryCentre(WorkshopMenuPanel.Control.SameType, 0, 0, out _));
+
+        // The pointer goes onto the panel: it stays, and the world under it is not aimed at.
+        Frame(() => Move(closed));
+        Frame();
+        Assert.True(w.Menu.IsOpen);
+        Assert.Equal(-1, w.Hover);
+
+        // Closed, on release: one undo step, the panel gone, nothing grabbed through it.
+        var depth = w.Draft.UndoDepth;
+        var before = PartBytes.Encode(w.Draft.Tree, out _);
+        Frame(() => Button(GlfwMouseButton.Left, true));
+        Frame();
+        Assert.Equal(PartOption.Open, w.Draft.Option(bay, PartOption.Cover));
+        Assert.True(w.Menu.IsOpen);
+        Frame(() => Button(GlfwMouseButton.Left, false));
+        Frame();
+        Assert.Equal(PartOption.Closed, w.Draft.Option(bay, PartOption.Cover));
+        Assert.Equal(depth + 1, w.Draft.UndoDepth);
+        Assert.False(w.Menu.IsOpen);
+        Assert.False(w.Draft.Holding);
+        Assert.Equal(bay, w.Selected);
+        Assert.True(w.Dirty);
+        Frame();
+        Assert.False(_workshopMenu.TryCentre(WorkshopMenuPanel.Control.Choice, 0, 0, out _));
+
+        // The panel opened again shows what the bay has now; Escape closes it and leaves the workshop as it is.
+        WorkshopRightClick(WorkshopPartAt(w, bay));
+        Assert.True(w.Menu.IsOpen);
+        Tap(GlfwKey.Escape);
+        Assert.False(w.Menu.IsOpen);
+        Assert.True(w.Shown);
+        Assert.Equal(WorkshopDialog.None, w.Dialog);
+        Assert.Equal(PartOption.Closed, w.Draft.Option(bay, PartOption.Cover));
+
+        // A left press beside the panel, on another part, closes it and does no more: nothing is grabbed.
+        WorkshopRightClick(WorkshopPartAt(w, bay));
+        Assert.True(w.Menu.IsOpen);
+        var tank = Array.FindIndex(w.Draft.Tree.Parts.ToArray(), p => p.Type == "tank");
+        var beside = WorkshopPartAt(w, tank);
+        Assert.False(w.Menu.Contains(beside));
+        Frame(() => Move(beside));
+        Frame();
+        Assert.True(w.Menu.IsOpen);
+        Frame(() => Button(GlfwMouseButton.Left, true));
+        Assert.False(w.Menu.IsOpen);
+        Assert.False(w.Draft.Holding);
+        Frame(() => Button(GlfwMouseButton.Left, false));
+        Frame();
+        Assert.False(w.Draft.Holding);
+        Assert.Equal(depth + 1, w.Draft.UndoDepth);
+
+        // One undo opens the cover again: the very tree it was.
+        w.History(false);
+        Assert.Equal(PartOption.Open, w.Draft.Option(bay, PartOption.Cover));
+        Assert.Equal(before, PartBytes.Encode(w.Draft.Tree, out _));
+
+        // Where the look keeps the panel open, a choice leaves it on the part and the next click changes it back.
+        w.MenuStays = true;
+        WorkshopRightClick(WorkshopPartAt(w, bay));
+        WorkshopLeftClick(WorkshopChoice(0, 1));
+        Assert.Equal(PartOption.Closed, w.Draft.Option(bay, PartOption.Cover));
+        Assert.True(w.Menu.IsOpen);
+        Assert.Equal(w.Selected, w.Menu.Part);
+        WorkshopLeftClick(WorkshopChoice(0, 0));
+        Assert.Equal(PartOption.Open, w.Draft.Option(bay, PartOption.Cover));
+        Assert.True(w.Menu.IsOpen);
+        Assert.Equal(depth + 2, w.Draft.UndoDepth);
+
+        // Taking a part in hand closes it.
+        w.Hold(w.Catalog.Parts.ToArray().First(p => p.Id == "thruster"), false);
+        Frame();
+        Assert.False(w.Menu.IsOpen);
+        w.Back();
+        _drawOver = null;
+    }
+
+    /// <summary>A part with no option still has a panel: its name, the word that it has none, and the select row.</summary>
+    [Fact]
+    public void WorkshopRightClickOnAPartWithNoOptionSaysSo()
+    {
+        UseTips();
+        _workshopMenu = new WorkshopMenuPanel(_tipKit!);
+        var w = _world.OpenWorkshop();
+        for (var i = 0; i < 4; i++) Frame();
+        var tank = Array.FindIndex(w.Draft.Tree.Parts.ToArray(), p => p.Type == "tank");
+        WorkshopRightClick(WorkshopPartAt(w, tank));
+        Assert.True(w.Menu.IsOpen);
+        Assert.Equal(tank, w.Menu.Part);
+        Assert.False(_workshopMenu.TryCentre(WorkshopMenuPanel.Control.Choice, 0, 0, out _));
+        Assert.True(_workshopMenu.TryCentre(WorkshopMenuPanel.Control.SameType, 0, 0, out var row));
+        var tanks = w.Draft.Tree.Parts.ToArray().Count(p => p.Type == "tank");
+        WorkshopLeftClick(row);
+        Assert.False(w.Menu.IsOpen);
+        Assert.Equal(WorkshopTool.Select, w.Tool);
+        Assert.Equal(tanks, w.Draft.Selection.ToArray().Count(x => x));
+        Assert.Equal(0, w.Draft.UndoDepth);
     }
 
     [Fact]
@@ -1199,6 +1381,13 @@ public sealed class FrameOrderTests : IDisposable
         {
             Kit.BeginFrame(_tipKit!);
             menuPanel.Draw(_world.Editor, menuDraft, _devices.MousePosition);
+        }
+
+        // The part workshop's options panel after its other windows, as the workshop screen draws it: the production panel.
+        if (_workshopMenu is { } optionsPanel && _world.Workshop is { Shown: true } optionsWorkshop)
+        {
+            Kit.BeginFrame(_tipKit!);
+            optionsPanel.Draw(optionsWorkshop);
         }
 
         // The quick buttons, drawn after the world as ScreenHost draws them.

@@ -1311,6 +1311,19 @@ Other part ships' tanks (`SnapshotTanks`), after the last hull record of a snaps
 - **Disclosure.** Whoever may see a part hull (`MaySeeHull`) is told what its tanks hold and whether its pilot has
   the computer off. Both can be seen from how the ship flies; neither is told of a block ship.
 
+### A part's options (protocol 85)
+
+Rules: [ships rework](roadmap/ships-rework.md), "Options as built".
+
+- **The tree's records grew.** Each part record carries four bytes of choices (one a part option, in the
+  definition's order): 28 bytes, `PartBytes.Version` 2. Design bytes travel in uploads and catalogue downloads, so an
+  older build would read them wrong: the version moved. No message's own layout changed.
+- **`partDesignBytes`** is 3,869: 128 records of 28 bytes with the longest name.
+- **Checked** wherever a design is decoded (upload, download, saved catalogue): a choice past what the part's
+  definition declares refuses the design.
+- **Content identity changes.** `parts/industrial.json` gained the bays' `options`.
+- **Disclosure.** Nothing new: whoever is sent a design sees its bays' covers, as they see the ship.
+
 ### Part shields (P5, protocol 84)
 
 - The shared part catalogue supplies emitter ratings and grid limits. A different catalogue fails the content check.
@@ -1368,9 +1381,10 @@ A player builds a ship of parts through the ship editor's own messages. No messa
 - **Limits** (`content/net/editor.json`, `EditorRules`):
   - `newPartShipRoot` (`cockpit`) and `newPartShipSize` (`S`): the lone command part a new ship starts as.
     Loading refuses a part the catalogue lacks or one that is no command part.
-  - `partDesignBytes` (3,357): the most bytes a part design upload may announce. At most the largest design the
-    part catalogue admits (`PartDesigns.MaxBytes`: 277 bytes of header with a 255-byte name, an 8-byte count and
-    `maxParts` (128) records of 24 bytes), at least the lone part with that name (309). Loading refuses any other.
+  - `partDesignBytes` (3,869 since protocol 85): the most bytes a part design upload may announce. At most the
+    largest design the part catalogue admits (`PartDesigns.MaxBytes`: 277 bytes of header with a 255-byte name, an
+    8-byte count and `maxParts` (128) records of 28 bytes), at least the lone part with that name (313). Loading
+    refuses any other.
   - Every other limit is the block editor's: `uploads`, `uploadSeconds`, `commitSeconds`, `readySeconds`,
     `peerWaitSeconds`, `maxOwnedShips`, `quietSeconds`.
 - **A new ship.** The drone's pilot only, by the checks of "New ships from a drone": name, ship limit, clear spot,

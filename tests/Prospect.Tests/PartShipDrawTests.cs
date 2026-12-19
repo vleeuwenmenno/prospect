@@ -75,6 +75,70 @@ public sealed class PartShipDrawTests(ITestOutputHelper output)
         output.WriteLine($"{mesh.Nozzles.Length} nozzles, the furthest {worst:0.000} m outside its part's bounds");
     }
 
+    /// <summary>
+    /// What a hull draws of its design's list: the parts it still has, less the modules under a closed bay's cover.
+    /// A module whose bay was shot away is in the open, a wreck of its own, and is drawn. No memory a hull.
+    /// </summary>
+    [Fact]
+    public void AHullDrawsNoModuleUnderAClosedCoverUnlessItsBayIsGone()
+    {
+        var draft = new PartDraft(Ship.Parts!, 8);
+        for (var i = 0; i < draft.Count; i++)
+            if (draft.Option(i, PartOption.Cover) == PartOption.Open)
+                Assert.Equal(PartEdit.Done, draft.SetOption(i, PartOption.Cover, PartOption.Closed));
+        var tree = draft.Tree;
+        var design = HullDesign.OfParts("Covered", HullClass.Ship, Vector3.One, tree, Content.Rules, Content.Blocks.Limits);
+        var list = WorldView.ListPartHulls([design], out _, out var longest)[0]!;
+        Assert.Equal(tree.Parts.Length, longest);
+        var covered = 0;
+        for (var i = 0; i < list.Length; i++)
+        {
+            Assert.Equal(PartCovers.Over(tree, i) >= 0, list[i].Covered);
+            if (list[i].Covered) covered++;
+        }
+
+        Assert.Equal(3, PartCovers.Count(tree));
+        Assert.True(covered >= 3, $"only {covered} modules under the Skiff's three covers");
+
+        // The open Skiff draws every part.
+        var open = WorldView.ListPartHulls([Ship], out _, out _)[0]!;
+        Assert.DoesNotContain(open, part => part.Covered);
+        var left = new ShipPartDraw[longest];
+        Span<ulong> alive = stackalloc ulong[BlockSet.WordCount(list.Length)];
+        alive.Fill(ulong.MaxValue);
+        Assert.Equal(open.Length, WorldView.PartsLeft(open, Ship.Parts!, alive, left));
+
+        // Whole, the covered ship draws all but its covered modules, and none of what it draws is covered.
+        Assert.Equal(list.Length - covered, WorldView.PartsLeft(list, tree, alive, left));
+        Assert.DoesNotContain(left[..(list.Length - covered)], part => part.Covered);
+
+        // A bay shot away: its modules are drawn, the other bays' stay hidden.
+        var module = Array.FindIndex(list, part => part.Covered);
+        var bay = tree.Parts[module].Parent;
+        var under = 0;
+        for (var i = 0; i < list.Length; i++)
+            if (PartCovers.Over(tree, i) == bay) under++;
+        alive[bay >> 6] &= ~(1UL << (bay & 63));
+        var count = WorldView.PartsLeft(list, tree, alive, left);
+        Assert.Equal(list.Length - 1 - covered + under, count);
+        Assert.DoesNotContain(left[..count], part => part.Covered);
+        Assert.Contains(left[..count], part => ReferenceEquals(part.Part.Definition, list[module].Part.Definition) && part.Position == list[module].Position);
+
+        // The lost module itself is not drawn, covered or not.
+        alive[module >> 6] &= ~(1UL << (module & 63));
+        Assert.Equal(count - 1, WorldView.PartsLeft(list, tree, alive, left));
+
+        var probe = new AllocationProbe();
+        var words = new ulong[BlockSet.WordCount(list.Length)];
+        Array.Fill(words, ulong.MaxValue);
+        var sum = 0;
+        while (probe.Measuring())
+            sum += WorldView.PartsLeft(list, tree, words, left);
+        Assert.Equal(0, probe.Bytes);
+        Assert.True(sum > 0);
+        output.WriteLine($"COVERS Skiff: {list.Length} parts, {covered} under 3 covers, {list.Length - covered} drawn whole");
+    }
+
     [Fact]
     public void ThePartRendererIsReadiedUnderTheCatalogueTheDesignsWereReadWith()
     {

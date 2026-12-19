@@ -46,6 +46,7 @@ internal sealed partial class ScreenHost
         _app = app;
         _ui = ui;
         _editorMenu = new EditorMenuPanel(ui);
+        _workshopMenu = new WorkshopMenuPanel(ui);
         InitializeJoin();
         InitializeControls();
         InitializeNewGame();

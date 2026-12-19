@@ -119,6 +119,13 @@ internal sealed class AppOptions
     /// </summary>
     public bool PartBuild => OpenView is "new-part-ship" or "part-build" or "part-build-edit" or "part-build-fly";
 
+    /// <summary>
+    /// A scripted run closes the cover of every bay of the ship it builds (<c>--part-covers</c>, with the
+    /// <c>part-edit</c> and <c>part-build</c> views): through the draft's own edit, so a launched ship carries the
+    /// choice to the server and back as a player's would.
+    /// </summary>
+    public bool PartCovers { get; set; }
+
     /// <summary>Muted deterministic camera placement around a generated cloud.</summary>
     public string? GasView { get; set; }
     /// <summary>Muted run only: the gas quality to draw with, in place of the setting (which is neither read nor saved over).</summary>
@@ -1635,7 +1642,7 @@ internal sealed class App : IDisposable
         {
             _newShipView = null;
             if (_options.PartBuild)
-                _screens.PreviewPartBuild(newShip, snapshot, Session.Client.Input);
+                _screens.PreviewPartBuild(newShip, snapshot, Session.Client.Input, _options.PartCovers);
             else
                 _screens.PreviewNewShip(newShip, snapshot, Session.Client.Input);
         }
@@ -1656,7 +1663,7 @@ internal sealed class App : IDisposable
             if (_options.MapCell is { } mapCell && view != "galaxy")
                 _screens.SetMapCell(mapCell);
             if (Devices.Muted && view.StartsWith("part-edit", StringComparison.Ordinal))
-                _screens.OpenWorkshop(view);
+                _screens.OpenWorkshop(view, _options.PartCovers);
             else if (Devices.Muted && view is "exhaust-shield" or "exhaust-shield-cold")
             {
                 ScriptedThrust.TryParse(view == "exhaust-shield-cold" ? "right" : "forward", out var exhaustThrust);
@@ -2206,8 +2213,8 @@ internal sealed class App : IDisposable
                     Console.WriteLine($"capture shield: strength {World.Own.ShieldHit.Strength}, age {World.Own.ShieldHitAge}, position {World.Own.Position}, patch {World.Shields.LatestPatch(World.Own.Id)}");
                 if (_options.PartBuild)
                 {
-                    var built = World.Workshop is { Shown: true, Bound: true } bound ? $"workshop on hull {World.Editor.Hull} ({(bound.Fresh ? "new" : "flown")}), draft {bound.Draft.Count} parts" : "workshop closed";
-                    Console.WriteLine($"capture {_capturesTaken:D2} part build at {_sinceSplash:F1}s: {built}; edit {World.Editor.Stage}; flying {(snapshot is { OwnIsDrone: true } ? "the drone" : snapshot is { OwnHull: >= 0 } ? snapshot.Content.Designs[World.Own.Design].Name : "nothing")} of {(snapshot is { OwnHull: >= 0 } && snapshot.Content.Designs[World.Own.Design].Parts is { } flown ? $"{flown.Parts.Length} parts" : "blocks")}; {World.DrawnParts} parts of {World.DrawnPartHulls} hulls drawn, models built {World.PartHullsBuilt}; speed {World.Own.Velocity.Length():F1} m/s, fuel {World.Own.Fuel.Amount.Bipropellant:F0} kg");
+                    var built = World.Workshop is { Shown: true, Bound: true } bound ? $"workshop on hull {World.Editor.Hull} ({(bound.Fresh ? "new" : "flown")}), draft {bound.Draft.Count} parts with {Prospect.Game.World.PartCovers.Count(bound.Draft.Tree)} covers closed" : "workshop closed";
+                    Console.WriteLine($"capture {_capturesTaken:D2} part build at {_sinceSplash:F1}s: {built}; edit {World.Editor.Stage}; flying {(snapshot is { OwnIsDrone: true } ? "the drone" : snapshot is { OwnHull: >= 0 } ? snapshot.Content.Designs[World.Own.Design].Name : "nothing")} of {(snapshot is { OwnHull: >= 0 } && snapshot.Content.Designs[World.Own.Design].Parts is { } flown ? $"{flown.Parts.Length} parts with {Prospect.Game.World.PartCovers.Count(flown)} covers closed" : "blocks")}; {World.DrawnParts} parts of {World.DrawnPartHulls} hulls drawn, models built {World.PartHullsBuilt}; speed {World.Own.Velocity.Length():F1} m/s, fuel {World.Own.Fuel.Amount.Bipropellant:F0} kg");
                 }
 
                 if (_options.PartFly && _options.CutPart >= 0 && snapshot is not null)
@@ -2279,7 +2286,9 @@ internal sealed class App : IDisposable
 
         // Editor fixtures fill cargo through 2.2 s and resize at 2 s; their worker rebuilds must settle
         // before steady-state allocation is measured.
-        var warmup = _options.OpenView?.StartsWith("part-edit", StringComparison.Ordinal) == true || _options.OpenView?.StartsWith("edit", StringComparison.Ordinal) == true ? 4f : BenchWarmupSeconds;
+        // part-build-fly builds, launches and leaves an edit through the server first (about 14 s): only flight is measured.
+        var warmup = _options.OpenView == "part-build-fly" ? 16f
+            : _options.OpenView?.StartsWith("part-edit", StringComparison.Ordinal) == true || _options.OpenView?.StartsWith("edit", StringComparison.Ordinal) == true ? 4f : BenchWarmupSeconds;
         if (_sinceSplash < warmup)
             return;
 

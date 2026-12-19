@@ -101,14 +101,14 @@ internal sealed partial class ScreenHost
         else PartBuildLink.Apply(editor, w, bridge);
     }
 
-    internal void OpenWorkshop(string? sample = null)
+    internal void OpenWorkshop(string? sample = null, bool covers = false)
     {
         _sessionMenuOpen = false;
         _workshopHover.Reset();
         _workshopHoverScrolled = false;
         var w = _app.World.OpenWorkshop();
         if (_app.Designs.Store is { } store) w.Store = new(Path.Combine(store.Root, "parts"), w.Catalog);
-        if (sample != null) w.Setup(sample);
+        if (sample != null) w.Setup(sample, covers);
         _workSearch.SetValue(w.Search);
         if (w.Name.IsEmpty) w.Rename("Prospector");
         RefreshWorkshopKeys();
@@ -134,7 +134,7 @@ internal sealed partial class ScreenHost
         if (_workshopHints is not null) return;
         string K(InputAction action) => (_workKeys[(int)action] ?? "–").ToUpperInvariant();
         _workshopHints = Encoding.UTF8.GetBytes(
-            $"RIGHT DRAG ORBIT   MIDDLE DRAG PAN   WHEEL ZOOM   {K(InputAction.WorkshopFrame)} FRAME   RIGHT CLICK VARIANTS   CTRL+C / CTRL+V COPY / PASTE   CTRL+Z UNDO   CTRL+Y REDO   {K(InputAction.WorkshopDelete)} REMOVE   ESC LEAVE");
+            $"RIGHT DRAG ORBIT   MIDDLE DRAG PAN   WHEEL ZOOM   {K(InputAction.WorkshopFrame)} FRAME   RIGHT CLICK OPTIONS   CTRL+C / CTRL+V COPY / PASTE   CTRL+Z UNDO   CTRL+Y REDO   {K(InputAction.WorkshopDelete)} REMOVE   ESC LEAVE");
         _workshopHeldHints = Encoding.UTF8.GetBytes(
             $"{K(InputAction.WorkshopPitchUp)}/{K(InputAction.WorkshopPitchDown)} {K(InputAction.WorkshopYawLeft)}/{K(InputAction.WorkshopYawRight)} {K(InputAction.WorkshopRollLeft)}/{K(InputAction.WorkshopRollRight)} TURN   SHIFT FINE   {K(InputAction.WorkshopReset)} RESET   {K(InputAction.WorkshopFace)} FACE   RIGHT CLICK CANCEL   RIGHT DRAG ORBIT   MIDDLE DRAG PAN   WHEEL ZOOM");
         _workshopTurnHint = Encoding.UTF8.GetBytes(
@@ -165,6 +165,9 @@ internal sealed partial class ScreenHost
         WorkshopBottomBar(w, layout.Bar);
         if (dialog) ImGui.EndDisabled();
         if (w.Dialog != default) WorkshopFiles(w);
+        // A tree on its way to the server is not changed, so no option of it is offered meanwhile.
+        if (sending) w.Menu.Close();
+        _workshopMenu.Draw(w, new HudRect(layout.Parts.Right, layout.Parts.Top, layout.Details.Left, layout.Bar.Top));
         if (BackPressed()) w.Escape(_ui.WantsTextInput);
         // The editor key leaves an edit of a ship in the world as Escape does, as it leaves the block editor.
         else if (w.Bound && _app.Actions.InterfaceShortcutPressed(_app.Devices, InputAction.ToggleEditor, _ui.WantsTextInput, false)) w.Escape(false);
@@ -1055,19 +1058,6 @@ internal sealed partial class ScreenHost
                     if (w.Draft.LooseCount > 0) Kit.Body("Loose parts will also be lost."u8);
                     Kit.Space(12);
                     if (Kit.Button("Discard"u8, ButtonKind.Primary, 160)) w.Discard();
-                    break;
-                case WorkshopDialog.Variants:
-                    Kit.Caption("SWAP VARIANT"u8, Theme.Accent);
-                    var current = w.Draft.Tree.Resolved[w.Selected].Definition;
-                    bool any = false;
-                    foreach (var option in w.Catalog.Parts)
-                    {
-                        if (option.Role != current.Role || option.Size != current.Size || option.Id == current.Id) continue;
-                        any = true;
-                        if (WorkButton(Kit.F($"{option.Variant}"), innerWidth)) { w.Result = w.Draft.ReplaceSelected(option.Id); w.Dialog = default; }
-                    }
-                    if (!any) Kit.Body(Kit.F($"Only {current.Variant} available"));
-                    if (WorkButton("Select all of this type"u8, innerWidth)) { w.Draft.SelectType(w.Selected); w.Dialog = default; w.Tool = WorkshopTool.Select; }
                     break;
                 case WorkshopDialog.Save:
                     WorkshopName(w, innerWidth);

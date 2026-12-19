@@ -267,6 +267,7 @@
         },
         {"id": "S1", "kind": "slot", "size": "S", "at": {"y": -240, "z": 1200}, "angles": {"x": 270}}
       ],
+      "options": [{"id": "cover", "choices": ["open", "closed"]}],
       "boxes": [{"min": {"x": -1000, "y": -1000, "z": 0}, "max": {"x": 1000, "y": 1000, "z": 2400}, "massShare": 10000}],
       "figures": {"mass": {"fixed": 1.1}},
       "materials": {"iron": 7000, "nickel": 2000, "titanium": 1000}
@@ -471,6 +472,7 @@
         {"id": "S1", "kind": "slot", "size": "S", "at": {"x": -640, "y": -480, "z": 2000}, "angles": {"x": 270}},
         {"id": "S2", "kind": "slot", "size": "S", "at": {"x": 640, "y": -480, "z": 2000}, "angles": {"x": 270}}
       ],
+      "options": [{"id": "cover", "choices": ["open", "closed"]}],
       "boxes": [{"min": {"x": -2000, "y": -2000, "z": 0}, "max": {"x": 2000, "y": 2000, "z": 4000}, "massShare": 10000}],
       "figures": {"mass": {"fixed": 4.4}},
       "materials": {"iron": 7000, "nickel": 2000, "titanium": 1000}

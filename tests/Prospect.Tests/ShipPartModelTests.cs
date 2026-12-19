@@ -43,7 +43,7 @@ public sealed class ShipPartModelTests
 
     private static float Half(in ResolvedPart part) => Catalog.Sizes[part.Definition.Size].WidthMm / 2000f;
 
-    private static string Name(in ResolvedPart part) => $"{part.Definition.Id} {part.Definition.Size}";
+    private static string Name(in ResolvedPart part) => $"{part.Definition.Id} {part.Definition.Size}{(PartCovers.Closed(part) ? " closed" : "")}";
 
     [Fact]
     public void ShowcasePartsStayOutOfSessionsAndTheWorkshop()
@@ -179,7 +179,9 @@ public sealed class ShipPartModelTests
         var built = Built();
         foreach (var role in ShipPartLook.Roles)
             Assert.Contains(built, b => b.Part.Definition.Role == role);
-        Assert.Equal(Catalog.Parts.ToArray().Count(p => ShipPartLook.Roles.Contains(p.Role)), built.Count);
+        // A part with a cover is on the sheet twice: open, and closed, which is a model of its own.
+        Assert.Equal(Catalog.Parts.ToArray().Sum(p => !ShipPartLook.Roles.Contains(p.Role) ? 0 : p.Option(PartOption.Cover) >= 0 ? 2 : 1), built.Count);
+        Assert.Equal(2, built.Count(b => PartCovers.Closed(b.Part)));
         foreach (var (part, vertices, indices) in built)
         {
             Assert.True(indices.Count >= 300, $"{Name(part)} has only {indices.Count / 3} triangles");
@@ -379,7 +381,11 @@ public sealed class ShipPartModelTests
             File.WriteAllText(path, text);
             ShipPartLook.Load(path);
             // A chamfer that eats the outline, a colour past one, a bell wider than its box, an oversized cooling slot and a broken file.
-            foreach (var (from, to) in new[] { ("\"chamfer\": 0.3", "\"chamfer\": 0.8"), ("\"accent\": [0.80", "\"accent\": [1.80"), ("\"bellExit\": 0.86", "\"bellExit\": 0.99"), ("\"coolingSlot\": 0.28", "\"coolingSlot\": 1.2"), ("\"driveCoils\": 3", "\"driveCoils\": 0"), ("\"rackRollers\": 4", "\"rackRollers\": 0"), ("{", "[") })
+            foreach (var (from, to) in new[] { ("\"chamfer\": 0.3", "\"chamfer\": 0.8"), ("\"accent\": [0.80", "\"accent\": [1.80"), ("\"bellExit\": 0.86", "\"bellExit\": 0.99"), ("\"coolingSlot\": 0.28", "\"coolingSlot\": 1.2"), ("\"driveCoils\": 3", "\"driveCoils\": 0"), ("\"rackRollers\": 4", "\"rackRollers\": 0"),
+                // A cover narrower than the bay it lies over, one that stands past the detail margin, one that reaches
+                // the bulkheads' joint planes, and stripes too few to read.
+                ("\"halfWidth\": 0.94", "\"halfWidth\": 0.7"), ("\"top\": 0.95", "\"top\": 1.2"), ("\"endGap\": 0.03", "\"endGap\": 0"), ("\"stripes\": 9", "\"stripes\": 1"),
+                ("{", "[") })
             {
                 Assert.Contains(from, text);
                 File.WriteAllText(path, ReplaceFirst(text, from, to));
@@ -392,11 +398,52 @@ public sealed class ShipPartModelTests
         }
     }
 
+    /// <summary>
+    /// A closed bay is the open bay with a cover added: the bay's own geometry is the same to the vertex, and the
+    /// cover lies between the bulkheads (never on a stack joint's plane), across the whole width of the slots and
+    /// over the top of everything the open bay draws, in every class and at every length a bay is made in.
+    /// </summary>
+    [Fact]
+    public void ABaysCoverIsAddedToTheBayAndLiesOverItsSlots()
+    {
+        var bays = Built(role: "serviceBay");
+        Assert.Equal(4, bays.Count);
+        foreach (var size in new[] { "S", "M" })
+        {
+            var open = bays.Single(b => b.Part.Definition.Size == size && !PartCovers.Closed(b.Part));
+            var closed = bays.Single(b => b.Part.Definition.Size == size && PartCovers.Closed(b.Part));
+            Assert.Same(open.Part.Definition, closed.Part.Definition);
+            Assert.Equal(open.Vertices, closed.Vertices.GetRange(0, open.Vertices.Count));
+            Assert.Equal(open.Indices, closed.Indices.GetRange(0, open.Indices.Count));
+            var cover = closed.Vertices.GetRange(open.Vertices.Count, closed.Vertices.Count - open.Vertices.Count).Select(P).ToArray();
+            Assert.NotEmpty(cover);
+            float h = Half(open.Part), length = open.Vertices.Max(v => v.Position.Z);
+
+            // Between the bulkheads: the joint planes at both ends keep the class's outline and nothing else.
+            Assert.True(cover.Min(v => v.Z) > 0.01f * h, $"{size}: the cover reaches the nose joint");
+            Assert.True(cover.Max(v => v.Z) < length - 0.01f * h, $"{size}: the cover reaches the tail joint");
+            Assert.True(cover.Max(v => v.Z) - cover.Min(v => v.Z) > length * 0.8f, $"{size}: the cover leaves the bay's ends open");
+
+            // Over every slot, and above everything the open bay draws between its bulkheads.
+            foreach (var node in open.Part.Definition.Nodes)
+            {
+                if (node.Kind != PartJoin.Slot) continue;
+                PropulsionModels.NodeFrame(node, out var at, out _, out _, out _);
+                Assert.True(cover.Min(v => v.X) < at.X && cover.Max(v => v.X) > at.X, $"{size}: slot {node.Id} lies beside the cover");
+                Assert.True(cover.Max(v => v.Y) > at.Y, $"{size}: slot {node.Id} lies above the cover");
+            }
+
+            float z0 = cover.Min(v => v.Z), z1 = cover.Max(v => v.Z);
+            float inside = open.Vertices.Select(P).Where(v => v.Z > z0 && v.Z < z1).Max(v => v.Y);
+            Assert.True(cover.Max(v => v.Y) >= inside, $"{size}: the bay stands {inside - cover.Max(v => v.Y):F3} m through its cover");
+        }
+    }
+
     [Fact]
     public void TheSheetLaysEveryPartOutApart()
     {
         var sheet = PartShowcase.Sheet(Catalog, Look);
-        Assert.Equal(Catalog.Parts.ToArray().Count(p => ShipPartLook.Roles.Contains(p.Role)), sheet.Items.Length);
+        Assert.Equal(Catalog.Parts.ToArray().Sum(p => !ShipPartLook.Roles.Contains(p.Role) ? 0 : p.Option(PartOption.Cover) >= 0 ? 2 : 1), sheet.Items.Length);
         Assert.All(PartShowcase.Sheet(Catalog, Look, "S").Items, item => Assert.Equal("S", item.Part.Definition.Size));
         Assert.Throws<InvalidDataException>(() => PartShowcase.Sheet(Catalog, Look, "XL"));
         Assert.True(sheet.Radius > 5f);

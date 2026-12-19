@@ -60,7 +60,10 @@ Reference: Star Citizen's components.
 - Some bays hold one module, some hold several.
 - Some modules also run outside a bay, mounted in the open: that looks industrial. Some require a bay.
 - A bay can be closed (decided 2026-12-19): doors or covers over its modules, for a cleaner hull.
-  The player chooses it for each bay in the editor. Not built; the rest is under "Open bay cover choices".
+  The player chooses it for each bay in the editor. Built: "Options as built".
+- A cover is the look only: hidden boxes, mass, shield shell, collision and figures are the same open or closed.
+- Module bays only. Drone bays, racks and hoppers get working doors with stages of their own.
+- A closed bay covers every slot, empty ones too. An open one shows them as before.
 
 ## Decided: styles
 
@@ -113,7 +116,7 @@ Agreed 2026-12-17.
 Agreed 2026-12-19.
 
 - **A part's options: right click, as in KSP.** A right click on a part opens its options: toggles and
-  selectors with several choices. A bay's open or closed is the first. Not built.
+  selectors with several choices. A bay's open or closed is the first. Built: "Options as built".
 
 ## Starting set
 
@@ -406,7 +409,8 @@ Card titles, descriptions, swatches, figures and group tips are data: `cards` an
 The screen sends gestures to `PartDraft`.
 
 - Start with a `PartTree`. Every committed ship goes through `PartRules`. Indices belong to one revision.
-- `Tree` is the attached ship, without what is held. `PartBytes` reads and writes it as bounded version 1 JSON or hashed bytes.
+- `Tree` is the attached ship, without what is held. `PartBytes` reads and writes it as bounded version 2 JSON or hashed bytes
+  (version 1 files still load, every option at its first choice).
 - `Load` puts a saved design in the open draft as one undo step.
 - A refusal leaves the ship and history alone. A refused `Drop` moves the ghosts like `Check`.
 - `TreeChanged` comes last in every call, and only for another ship.
@@ -1142,6 +1146,84 @@ A ship built of parts can carry, release and recover containers. Open Cargo with
 - No part lasers, hoppers, bins, drone bays or module scanners.
 - Other pilots' clients do not know a ship's load. See "Prediction".
 
+## Options as built
+
+A placed part has options. A right click on it opens them. A module bay's cover is the first.
+
+### What the player does
+
+- Right-click a placed part in the workshop: press and release without moving. A right drag still orbits.
+- The panel shows the part's name and class, a row of buttons for each option, its role's other variants and
+  **Select all of this type**. A part with neither options nor variants says "NO OPTIONS".
+- A choice acts on release. It is one undo step and takes the part's symmetry peers with it.
+- Escape, a press outside the panel, any edit, taking a part in hand and a dialog close it.
+  A tree being sent to the server offers no options.
+- The same panel works on a free-standing draft and on a real ship's edit.
+- Every module bay has **Cover**: **Open** (as before) or **Closed**.
+
+### The data
+
+- A part declares its options in `parts/industrial.json`: `"options": [{"id": "cover", "choices": ["open", "closed"]}]`.
+  The first choice is the default. At most four options a part, two to sixteen choices each.
+- The catalogue refuses an option the game gives no meaning (`PartOption.CheckMeaning`), sizes of one part that
+  differ in their options, and `cover` on a part without slots. A new option is a case there and its words.
+- A placed part keeps only what differs from the default (`PartInstance.Options`, `PartChoices`). Two parts with the
+  same choices compare equal, so a choice taken back leaves the very tree it was.
+- Words and panel figures are client data: `menu` and `options` in `content/visuals/part_editor.json`
+  (`WorkshopMenuLook`, `WorkshopOptionWords`). The look is refused when an option or a choice has no words.
+
+### Files, wire and saves
+
+- Records gain four bytes: one byte a choice, in the definition's option order (`ResolvedPart.Options`).
+  A record is 28 bytes. `PartBytes.Version` is 2.
+- Decoding refuses a byte past the part's options or an option's choices. So does `PartRules` for a file.
+- A design file of version 1 still loads, every bay open. A version 1 file that names options is refused.
+- `partDesignBytes` is 3,869 (128 records of 28 bytes). Protocol 85: design bytes travel in uploads and catalogue
+  downloads, and an older build would read 28-byte records as 24.
+- `DesignBytes.SaveEncoding` moves with `PartBytes.Version`, so every older saved world is refused.
+  No codec change: the choice is in the catalogue's bytes.
+- No content identity change beyond `industrial.json` itself, which gained the options. No evaluator change: nothing
+  the flight reads depends on a choice.
+
+### Edits that keep the choice
+
+- Mirror and radial copies, copy and paste, grabbing a branch, parking it, undo and redo, save and load.
+- A variant swap keeps the choices the new variant also declares (`PartDefinition.Keep`).
+- Fuel and cargo follow a part by its path of attachments (`PartFuel.Match`), which a choice does not change.
+
+### Drawing
+
+- A closed bay is another model of the same part: the bay and its cover (`PropulsionModels.BuildBayCover`, figures
+  `bayCover` in `content/visuals/ship_parts.json`). `ShipPartMeshes` keys a model on definition, length and options.
+- Modules in a closed bay's slots are not drawn (`PartCovers.Over`, `ShipPartDraw.Covered`), so a cover never fights a
+  module. They stay on the ship: mass, power, collision and the shield are unchanged.
+- The pointer over a covered module is on its bay.
+- A module whose bay is lost is drawn again: it is in the open, a wreck of its own (`WorldView.PartsLeft`).
+- The workshop, a flying part ship, other players and a loaded world draw the same.
+
+### Tested
+
+- `PartOptionTests`: the catalogue's rules, one undo step, the default not written down, peers, copies, moves,
+  variants, files of both versions, records that name an undeclared choice, fuel matching.
+- `PartShipBuildTests`: a closed cover reaches the server and another player; a world saved with closed bays loads
+  them closed.
+- `PartShipDrawTests`, `ShipPartRendererTests`, `ShipPartModelTests`: covered modules, the model cache, the cover's
+  model rules.
+- `PartWorkshopTests` and `FrameOrderTests`: the panel through the real pointer path.
+
+### Captures
+
+- `--start local --open part-edit-options --capture-after 3`: the panel open on the example ship's bay.
+- `--start local --open part-edit --part-covers --capture-after 3`: the example ship with its bays closed.
+- `--start local --sector -5,0,0 --open part-build-fly --part-covers --thrust forward,boost --thrust-at 16 --look 60
+  --zoom 2 --capture-after 14`: the ship built in the session, bays closed, in flight.
+
+### What is not there
+
+- No option but the cover. Tank fuel and action groups are later options of the same kind.
+- Drone bays, racks and hoppers have no doors.
+- The cover does not open or close in flight; it is chosen in the editor.
+
 ## Decided: the gap
 
 - Block ships stay playable beside part ships until cargo, scanners, drone bays and mining exist as parts.
@@ -1302,17 +1384,6 @@ Working choices of P6 for the owner to confirm. Each is data or one line to chan
   gas cache keeps a shell of six sectors round a sensor (13 a side). It refuses only past eight sectors, 160 km at 20 km.
   Recommended: keep 100 km until a sensor part needs more; raising it is one number and the cube's memory.
 
-### Open bay cover choices
-
-Decided 2026-12-19: the player chooses open or closed for each bay in the editor ("Decided: bays and modules").
-
-1. **What it changes.** Recommended: the look only. Hidden boxes, mass, shield shell and collision stay as they are.
-2. **Which parts.** Recommended: module bays first. Drone bays, racks and hoppers get working doors with their own stage.
-3. **Empty slots.** Recommended: a closed bay covers empty slots too; an open one shows them as today.
-
-Cost if built as recommended: one option a bay in the tree's records (`PartBytes.Version` moves, older worlds are
-refused) and a cover model a bay class.
-
 ### Open editor choices
 
 Workshop defaults to confirm:
@@ -1320,7 +1391,7 @@ Workshop defaults to confirm:
 - Keep `G` for the joining face and `F` for framing?
 - Keep 15° turns, 5° fine turns and 1° with snap off?
 - Keep new cockpits under Load and remember the last design only while the client runs?
-- Keep Move as the initial tool and right-click for the variant menu?
+- Keep Move as the initial tool? (A right click now opens the options panel, which lists the variants too.)
 
 These are working assumptions in the core. Each is a yes or no for the owner.
 

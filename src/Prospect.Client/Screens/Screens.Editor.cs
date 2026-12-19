@@ -81,6 +81,7 @@ internal sealed partial class ScreenHost
 
     private readonly EditorPalette _palette = new();
     private readonly EditorMenuPanel _editorMenu;
+    private readonly WorkshopMenuPanel _workshopMenu;
     private readonly ImInputString _partSearch = new(48);
     private EditorTuning? _editorTuning;
 

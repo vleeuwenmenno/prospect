@@ -166,12 +166,12 @@ public sealed class PartShipUploadTests(ITestOutputHelper output)
     [Fact]
     public void EditorRulesNoShipOfPartsCanBeBuiltOrBoundedUnderAreRefusedAtLoad()
     {
-        // The lone part is a cockpit of 309 bytes under a 255-byte name; the largest design the shipped catalogue
-        // admits is 3,357 bytes: 277 of header and 128 records of 24 after a count of 8.
+        // The lone part is a cockpit of 313 bytes under a 255-byte name; the largest design the shipped catalogue
+        // admits is 3,869 bytes: 277 of header and 128 records of 28 after a count of 8.
         var catalog = PartShipRig.Shipped.Parts;
-        Assert.Equal(3357, PartDesigns.MaxBytes(catalog));
-        Assert.Equal(3357, PartShipRig.Shipped.Editor.PartDesignBytes);
-        Assert.Equal(22 + 1 + 3080, PartDesigns.MaxBytes(catalog, 1));
+        Assert.Equal(3869, PartDesigns.MaxBytes(catalog));
+        Assert.Equal(3869, PartShipRig.Shipped.Editor.PartDesignBytes);
+        Assert.Equal(22 + 1 + 3592, PartDesigns.MaxBytes(catalog, 1));
 
         var refused = new (string Name, string Key, string Value)[]
         {
@@ -180,9 +180,9 @@ public sealed class PartShipUploadTests(ITestOutputHelper output)
             ("no root", "newPartShipRoot", "\" \""),
             ("a size the root is not made in", "newPartShipSize", "\"XL\""),
             ("no size", "newPartShipSize", "\"\""),
-            ("fewer bytes than the lone part takes", "partDesignBytes", "308"),
+            ("fewer bytes than the lone part takes", "partDesignBytes", "312"),
             ("no bytes", "partDesignBytes", "0"),
-            ("more bytes than the largest design the catalogue admits", "partDesignBytes", "3358"),
+            ("more bytes than the largest design the catalogue admits", "partDesignBytes", "3870"),
             ("more bytes than a design may be", "partDesignBytes", "40000"),
         };
         foreach (var (name, key, value) in refused)
@@ -195,7 +195,7 @@ public sealed class PartShipUploadTests(ITestOutputHelper output)
         }
 
         // At either end of the range the rules load.
-        foreach (var bytes in new[] { 309, 3357 })
+        foreach (var bytes in new[] { 313, 3869 })
         {
             using var files = new ContentCopy();
             files.Write("net/editor.json", Rules(files, "partDesignBytes", bytes.ToString()));
@@ -233,10 +233,10 @@ public sealed class PartShipUploadTests(ITestOutputHelper output)
         Assert.Equal((pod.Name, pod.Class, pod.Color), (skiff.Name, skiff.Class, skiff.Color));
         var designs = yard.Designs;
         var parts = PartYard.Bytes(yard.Tree(Small()), pod);
-        // Block bytes sent whole are held to the part ship's size limit first, which the pod's are over: the
-        // drone's go, refused for their kind before a decode, under any name.
+        // Block bytes sent whole are held to the part ship's size limit first: the drone's are well under it, so
+        // they go, refused for their kind before a decode, under any name.
         var blocks = Renamed(DesignBytes.Encode(yard.Content.Designs[yard.Content.DroneDesign]));
-        Assert.True(DesignBytes.Encode(pod).Length > yard.Content.Editor.PartDesignBytes && blocks.Length <= yard.Content.Editor.PartDesignBytes);
+        Assert.True(blocks.Length <= yard.Content.Editor.PartDesignBytes);
 
         // The part ship, edited: the pod's bytes named by their hash, and block bytes sent whole.
         Assert.Equal(EditorPhase.Open, yard.Open(0).Phase);

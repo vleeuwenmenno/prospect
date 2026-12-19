@@ -97,6 +97,7 @@
         {"id": "nose", "size": "S", "kind": "stack", "angles": {"y": 180}, "at": {}},
         {"id": "S1", "size": "S", "kind": "slot", "at": {"x": 0}}
       ],
+      "options": [{"id": "cover", "choices": ["open", "closed"]}],
       "boxes": [
         {"min": {"x": -1000, "y": -1000}, "max": {"x": 1000, "y": 1000, "z": 1000}, "massShare": 10000}
       ],
@@ -123,6 +124,7 @@
         {"id": "S2", "size": "S", "kind": "slot", "at": {"x": 1000}},
         {"id": "M1", "size": "M", "kind": "slot", "at": {"x": 0}}
       ],
+      "options": [{"id": "cover", "choices": ["open", "closed"]}],
       "boxes": [
         {"min": {"x": -2000, "y": -2000}, "max": {"x": 2000, "y": 2000, "z": 1000}, "massShare": 10000}
       ],
@@ -153,6 +155,7 @@
         {"id": "M2", "size": "M", "kind": "slot", "at": {"x": 2000}},
         {"id": "L1", "size": "L", "kind": "slot", "at": {"x": 0}}
       ],
+      "options": [{"id": "cover", "choices": ["open", "closed"]}],
       "boxes": [
         {"min": {"x": -4000, "y": -4000}, "max": {"x": 4000, "y": 4000, "z": 1000}, "massShare": 10000}
       ],

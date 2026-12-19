@@ -5,12 +5,16 @@ using Prospect.Game.World;
 
 namespace Prospect.Client.Render;
 
-/// <summary>A resolved catalogue key and a rigid pose in the ship's frame, in metres.</summary>
-internal readonly record struct ShipPartDraw(ResolvedPart Part, Vector3 Position, Quaternion Rotation)
+/// <summary>
+/// A resolved catalogue key and a rigid pose in the ship's frame, in metres. <paramref name="Covered"/> says the part
+/// sits under a closed bay's cover (<see cref="PartCovers"/>): it keeps its place in the list, so indices still name
+/// the tree's parts, and is not drawn.
+/// </summary>
+internal readonly record struct ShipPartDraw(ResolvedPart Part, Vector3 Position, Quaternion Rotation, bool Covered = false)
 {
     /// <summary>Use the tree's canonical order for selection and hover indices.</summary>
     internal static ShipPartDraw From(PartTree tree, int index)
-        => From(tree.Resolved[index], tree.Poses[index]);
+        => From(tree.Resolved[index], tree.Poses[index]) with { Covered = PartCovers.Over(tree, index) >= 0 };
 
     internal static ShipPartDraw From(ResolvedPart part, in PartPose p)
     {
@@ -22,8 +26,10 @@ internal readonly record struct ShipPartDraw(ResolvedPart Part, Vector3 Position
 }
 
 /// <summary>
-/// One catalogue and look revision per cache. Within it, definition identity includes id and size. Poses, including
-/// symmetry copies, are rigid transforms in this format. A slot is pinned until every frame that drew it has retired.
+/// One catalogue and look revision per cache. Within it, definition identity includes id and size; a model is that
+/// of a definition at a length with its options as chosen (a bay with its cover closed is another model than the
+/// same bay open). Poses, including symmetry copies, are rigid transforms in this format. A slot is pinned until
+/// every frame that drew it has retired.
 /// </summary>
 internal sealed class ShipPartMeshes(JobSystem jobs, PartCatalog catalog, ShipPartLook look, Action<int, MeshData> upload, int capacity = ShipPartMeshes.Capacity)
 {
@@ -70,7 +76,7 @@ internal sealed class ShipPartMeshes(JobSystem jobs, PartCatalog catalog, ShipPa
         for (int i = 0; i < _entries.Length; i++)
         {
             ref var entry = ref _entries[i];
-            if (ReferenceEquals(entry.Part.Definition, part.Definition) && entry.Part.Steps == part.Steps)
+            if (ReferenceEquals(entry.Part.Definition, part.Definition) && entry.Part.Steps == part.Steps && entry.Part.Options == part.Options)
             {
                 entry.Last = _time;
                 if (!entry.Ready) return -1;
@@ -89,18 +95,22 @@ internal sealed class ShipPartMeshes(JobSystem jobs, PartCatalog catalog, ShipPa
     }
 
     /// <summary>
-    /// The finished model of the same part whose length is nearest, or -1. Drawn while the right length is still being
-    /// built, so that a part whose length is dragged never blinks out.
+    /// The finished model of the same part that is nearest: with the same options before any other, then the nearest
+    /// length. -1 with none. Drawn while the right model is still being built, so that a part whose length is dragged
+    /// or whose option is changed never blinks out.
     /// </summary>
     internal int Nearest(in ResolvedPart part)
     {
         int best = -1;
+        long least = long.MaxValue;
         for (int i = 0; i < _entries.Length; i++)
         {
             ref readonly var entry = ref _entries[i];
-            if (entry.Ready && ReferenceEquals(entry.Part.Definition, part.Definition)
-                && (best < 0 || Math.Abs(entry.Part.Steps - part.Steps) < Math.Abs(_entries[best].Part.Steps - part.Steps)))
-                best = i;
+            if (!entry.Ready || !ReferenceEquals(entry.Part.Definition, part.Definition)) continue;
+            long distance = Math.Abs(entry.Part.Steps - part.Steps) + (entry.Part.Options == part.Options ? 0L : 1L << 32);
+            if (distance >= least) continue;
+            least = distance;
+            best = i;
         }
         if (best < 0) return -1;
         _entries[best].Last = _time;
