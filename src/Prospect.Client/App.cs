@@ -537,7 +537,7 @@ internal sealed class App : IDisposable
     {
         try
         {
-            var catalog = PartShowcase.LoadCaptureCatalog();
+            var catalog = PartShowcase.LoadCatalog();
             var look = ShipPartLook.Current;
             PartShowcase showcase;
             if (_options.PartShip is { } file)
@@ -623,12 +623,16 @@ internal sealed class App : IDisposable
 
         _catalogueMeshes = new CatalogueMeshes(Jobs);
         // A scripted run that flies a ship of parts takes the example its view is about: the one with a rack for the
-        // cargo views, the one that mines for the laser, ore and action group views, else the plain one. A run that
-        // builds a ship and gives its lasers groups (--part-groups) builds the one that mines.
+        // cargo views, the one that mines for the laser, ore and action group views, the one with a drone bay and
+        // scanners for the drone and module views (a fetch too: it has a rack and a beam), else the plain one. A run
+        // that builds a ship and gives its lasers groups (--part-groups) builds the one that mines.
         Content = !options.PartFly
             ? options.PartGroups is null ? GameContent.Load() : GameContent.Load(AppPaths.Content(), GameContent.MiningShipKey)
             : GameContent.Load(AppPaths.Content(), options.OpenView switch
             {
+                "cargo" when options.DroneFetchSeconds is not null || options.DroneAutoPickupSeconds is not null => GameContent.SurveyShipKey,
+                "drones" or "drone-scan" or "modules" or "gas" or "module-command" or "locator-popup" => GameContent.SurveyShipKey,
+                _ when options.ModuleRun is not null => GameContent.SurveyShipKey,
                 "cargo" or "cargo-window" => GameContent.CargoShipKey,
                 "laser" or "laser-command" or "ore" or "action-groups" or "action-groups-popup" => GameContent.MiningShipKey,
                 _ => GameContent.PartShipKey,
@@ -1807,7 +1811,10 @@ internal sealed class App : IDisposable
             {
                 // A prepared build's pod has a bay whose hatch faces left: the camera looks at that side from above
                 // and ahead, so the drones are seen leaving, holding and coming home.
-                World.SetCommandCapturePose(World.OwnPosition + new Double3(-8, 0, 0), 20f, -0.6f, -0.3f);
+                // The Surveyor (--fly-parts) is longer and its hatch faces up: the camera stands further off and looks at
+                // the air above the bay, where its drones hold.
+                if (_options.PartFly) World.SetCommandCapturePose(World.OwnPosition + new Double3(0, 6, 4), 46f, -0.9f, -0.25f);
+                else World.SetCommandCapturePose(World.OwnPosition + new Double3(-8, 0, 0), 20f, -0.6f, -0.3f);
             }
             else if (view is "edit-rack" or "edit-tank" or "edit-tank-long" or "edit-tank-slab" or "edit-scanner" or "edit-bay" or "edit-laser" or "edit-laser-group" && snapshot is { OwnHull: >= 0 })
             {
@@ -2137,7 +2144,8 @@ internal sealed class App : IDisposable
             && (_options.ThrustUntil is not { } until || _sinceSplash < until) ? held : null;
         if (_options.TargetNearest && Session is not null && _sinceSplash > 0.6f && World.TargetHull == 0)
             World.TargetNearestHull();
-        if (_options.TargetRock && Session is not null && _sinceSplash > 0.6f && World.TargetRock is null)
+        // Nearest the hull, so only once there is one: a ship of parts arrives after its design was downloaded.
+        if (_options.TargetRock && Session is not null && _sinceSplash > 0.6f && World.TargetRock is null && snapshot is { OwnHull: >= 0 })
             World.TargetNearestRock();
         // A scripted module request goes through the very path the key takes, so a module that cannot run says so on its
         // chip and the script tries again on the next frame until the gate is open.

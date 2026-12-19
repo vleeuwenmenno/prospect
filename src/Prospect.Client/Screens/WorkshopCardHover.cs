@@ -96,6 +96,25 @@ internal sealed class WorkshopPartSpec
             rows.Add(Row("ORE", oreText, Theme.Good));
         }
 
+        if (part.Bay is { } bay)
+        {
+            rows.Add(Row("DRONES", $"{bay.Capacity} kept  {bay.LaunchRate} leave at once", Theme.Good));
+            rows.Add(Row("REBUILD", $"{Num(bay.RebuildSeconds)} s a lost drone", Theme.Text));
+            rows.Add(Row("CARRY", $"{Num(bay.CarryKg / 1000)} t a drone", Theme.Text));
+            rows.Add(Row("HATCH", $"{IntakeSide(bay.Face)} face  {Num(IntakeMetres(resolved, bay.Face, 0))} × {Num(IntakeMetres(resolved, bay.Face, 1))} m", Theme.Good));
+        }
+
+        if (part.Scanner is { } scanner)
+        {
+            rows.Add(Row("SCANNER", $"{scanner.Quality}  {Num(scanner.Range)} m", Theme.Good));
+            rows.Add(Row("SCAN", $"{Num(scanner.ScanSeconds)} s at {Num(scanner.PowerDraw)} MW", Theme.Text));
+            rows.Add(Row("COOLDOWN", $"{Num(scanner.CooldownSeconds)} s", Theme.Text));
+            if (scanner.Filter) rows.Add(Row("FILTER", "Size and ore", Theme.Info));
+        }
+
+        if (part.Figures.TryGetValue(PartDefinition.SensorFigure, out var sensor))
+            rows.Add(Row("SENSOR", $"{Num(Eval(sensor))} km", Theme.Good));
+
         // Bounding dimensions of the part's real collision boxes at default length.
         int minX = int.MaxValue, minY = int.MaxValue, minZ = int.MaxValue;
         int maxX = int.MinValue, maxY = int.MinValue, maxZ = int.MinValue;
@@ -199,7 +218,7 @@ internal sealed class WorkshopPartSpec
 
         foreach (var entry in part.Figures.OrderBy(f => f.Key, StringComparer.Ordinal))
         {
-            if (entry.Key is "mass" or "thrust" or "burn" or "capacity" or "generation" or "storage" or "torque" or "power" or "shield" or "shieldRecharge" or PartMining.OreFigure)
+            if (entry.Key is "mass" or "thrust" or "burn" or "capacity" or "generation" or "storage" or "torque" or "power" or "shield" or "shieldRecharge" or PartMining.OreFigure or PartDefinition.SensorFigure)
                 continue;
             var valText = part.Length is not null && entry.Value.PerStep > 0
                 ? $"{Num(Eval(entry.Value))} (+{Num(entry.Value.PerStep)}/step)"

@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Copies a client build and fits the copy for the scan benchmark (`make bench-scans`).
 
-The shipped ship carries every scanner. The copy shortens each scanner's scan and cooldown, so a short run completes
-many scans instead of one. The build the copy was made from is never written to.
+The shipped ship carries every scanner, and so does the Surveyor, the example ship of parts the runs with
+`--fly-parts` fly. The copy shortens each scanner's scan and cooldown, block and part alike, so a short run
+completes many scans instead of one. The build the copy was made from is never written to.
 
 Usage: prepare_scan_bench.py <client build folder> <folder for the copy>
 """
@@ -33,6 +34,19 @@ def main() -> None:
         module["scanSeconds"] = SCAN_SECONDS
         module["cooldownSeconds"] = COOLDOWN_SECONDS
     blocks_path.write_text(json.dumps(catalogue, indent=2) + "\n")
+
+    # A scanner part names its own figures: every part that has them, of every size.
+    parts_path = target / "content" / "parts" / "industrial.json"
+    parts = json.loads(parts_path.read_text())
+    fitted = 0
+    for part in parts["parts"]:
+        if "scanner" in part:
+            part["scanner"]["scanSeconds"] = SCAN_SECONDS
+            part["scanner"]["cooldownSeconds"] = COOLDOWN_SECONDS
+            fitted += 1
+    if fitted == 0:
+        raise SystemExit(f"{parts_path} has no scanner part")
+    parts_path.write_text(json.dumps(parts, indent=2) + "\n")
     print(f"scan benchmark build: {target}")
 
 

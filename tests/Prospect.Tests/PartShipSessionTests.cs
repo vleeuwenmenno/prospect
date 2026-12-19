@@ -728,9 +728,11 @@ public sealed class PartShipSessionTests(ITestOutputHelper output)
         var points = rig.State.Hull;
         rig.Clients[0].Input.Submit(new PlayerControls { Forward = 1 });
 
-        // Each is a key or a button a player in a part ship still has. The ship has no scanner, rack, laser, bay or
+        // Each is a key or a button a player in a part ship still has. The Skiff has no scanner, rack, laser, bay or
         // edit to answer with, so the server must refuse each and fly on as if nothing was asked. Its drive and its
         // cockpit's sensor do answer (a jump, a sector scan): PartShipJumpTests and PartShipSensorTests hold those.
+        // A ship of parts that carries the part answers as a ship of blocks does: racks and beams in PartCargoTests,
+        // lasers, hoppers and bins in PartMiningTests, drone bays in PartDroneTests, scanners in PartScannerTests.
         Action[] asks =
         [
             () => input.StartGasScan(sector),

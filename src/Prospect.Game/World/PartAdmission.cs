@@ -34,6 +34,12 @@ public enum PartRefusal : byte
 
     /// <summary>More ore hoppers than a design may have.</summary>
     TooManyHoppers,
+
+    /// <summary>More drone bays than the pilot is told of.</summary>
+    TooManyBays,
+
+    /// <summary>Asteroid locators of both kinds: a ship carries basic ones or advanced ones, as a ship of blocks does.</summary>
+    MixedLocators,
 }
 
 /// <summary>
@@ -85,11 +91,18 @@ public static class PartAdmission
         }
 
         int tanks = 0, nozzles = 0, tractors = 0, lasers = 0, bins = 0, hoppers = 0;
+        int bays = 0, basicLocators = 0, advancedLocators = 0;
         var jump = FtlKind.None;
         var mixed = false;
         for (var i = 0; i < tree.Parts.Length; i++)
         {
             var definition = tree.Resolved[i].Definition;
+            if (definition.Bay != null) bays++;
+            if (definition.Scanner is { } scanner && PartScanner.FamilyOf(definition.Role) == ModuleFamily.AsteroidLocator)
+            {
+                if (scanner.Filter) advancedLocators++;
+                else basicLocators++;
+            }
             if (definition.Tractor != null) tractors++;
             if (definition.Laser != null) lasers++;
             if (definition.Hopper != null) hoppers++;
@@ -149,6 +162,23 @@ public static class PartAdmission
         {
             problem = "a ship has jump drives of one kind only";
             return PartRefusal.MixedDrives;
+        }
+
+        // The pilot is told of every bay in one message, and the server keeps a fixed page of records a hull. The
+        // block limits may be tighter, and the stand-in design is held to them.
+        var mostBays = Math.Min(DroneBayRules.MaxBays, blockLimits?.MaxBays ?? DroneBayRules.MaxBays);
+        if (bays > mostBays)
+        {
+            problem = $"a part ship has at most {mostBays} drone bays";
+            return PartRefusal.TooManyBays;
+        }
+
+        // One locator is the hull's equipment, and which kind it is decides whether a pulse may carry a filter: a
+        // ship with both would change kind as parts were lost. Several of one kind stay allowed.
+        if (basicLocators > 0 && advancedLocators > 0)
+        {
+            problem = "a ship has asteroid locators of one kind only";
+            return PartRefusal.MixedLocators;
         }
 
         solids = new BoxCollision(HullCollider.Expand(tree), true);

@@ -289,15 +289,33 @@ public static class DroneBayRules
     /// <summary>Fetches one hull may have under way at once, each with its own launches: the server's fixed storage.</summary>
     public const int MaxFetches = 8;
 
-    /// <summary>The way a bay's hatch faces: the block's facing, chosen when it was placed.</summary>
-    public static BlockFacing Hatch(HullDesign design, int block) => design.Boxes[block].Facing;
+    /// <summary>
+    /// The way a bay's hatch faces, in the bay's own frame: the block's facing, chosen when it was placed, or the face
+    /// a bay part names. On a ship of parts that frame is the part's turned solid, so the way out in the hull's frame
+    /// is <see cref="Normal(HullDesign, int)"/>, never this.
+    /// </summary>
+    public static BlockFacing Hatch(HullDesign design, int block) => design.BayFace(block);
 
     /// <summary>The unit vector out of a face, in the hull's frame.</summary>
     public static Vector3 Normal(BlockFacing face) => Facings.Vector(face);
 
-    /// <summary>The middle of a bay's hatch, on the block's face.</summary>
+    /// <summary>The unit vector out of a bay's hatch, in the hull's frame: a block's facing, or a bay part's face turned as the part is.</summary>
+    public static Vector3 Normal(HullDesign design, int block)
+    {
+        if (design.Parts is null) return Normal(Hatch(design, block));
+        PartBays.Hatch(design, block, out _, out var normal, out _, out _);
+        return normal;
+    }
+
+    /// <summary>The middle of a bay's hatch, on the block's face or the bay part's.</summary>
     public static Vector3 HatchPoint(HullDesign design, int block)
     {
+        if (design.Parts is not null)
+        {
+            PartBays.Hatch(design, block, out var middle, out _, out _, out _);
+            return middle;
+        }
+
         var face = Hatch(design, block);
         var axis = Facings.Axis(face);
         var point = design.BlockOffsets[block];
@@ -308,11 +326,13 @@ public static class DroneBayRules
     /// <summary>
     /// Whether a bay's hatch faces open space: nothing of the hull it still has stands in the box that runs
     /// <paramref name="clearance"/> metres out from the hatch's face, as wide as the face, and no part is mounted on
-    /// the hatch itself. Wedges count by their bounding boxes. Asks the design's collision tree, so a large hull
-    /// costs little; false once <paramref name="visits"/> tree nodes have been looked at without an answer.
+    /// the hatch itself. Wedges count by their bounding boxes; the parts of a ship of parts by their turned solids
+    /// (<see cref="PartBays.HatchClear"/>). Asks the design's collision tree, so a large hull costs little; false once
+    /// <paramref name="visits"/> tree nodes have been looked at without an answer.
     /// </summary>
     public static bool HatchClear(HullDesign design, ReadOnlySpan<ulong> alive, int block, float clearance, int visits)
     {
+        if (design.Parts is not null) return PartBays.HatchClear(design, alive, block, clearance, visits);
         var face = Hatch(design, block);
         design.MountsOf(block, out var start, out var end);
         var mounts = design.Mounts;
@@ -354,15 +374,15 @@ public static class DroneBayRules
 
     /// <summary>Where the <paramref name="order"/>-th drone of one launch appears: in front of the hatch, one behind another.</summary>
     public static Vector3 LaunchPoint(HullDesign design, int block, float droneRadius, float margin, int order) =>
-        HatchPoint(design, block) + Normal(Hatch(design, block)) * (droneRadius + margin + order * (2 * droneRadius + margin));
+        HatchPoint(design, block) + Normal(design, block) * (droneRadius + margin + order * (2 * droneRadius + margin));
 
     /// <summary>Where a returning drone lines up: straight out from the hatch.</summary>
     public static Vector3 StagingPoint(HullDesign design, int block, float distance) =>
-        HatchPoint(design, block) + Normal(Hatch(design, block)) * distance;
+        HatchPoint(design, block) + Normal(design, block) * distance;
 
     /// <summary>Where a drone is taken in: just outside the hatch, by its own radius.</summary>
     public static Vector3 DockPoint(HullDesign design, int block, float droneRadius) =>
-        HatchPoint(design, block) + Normal(Hatch(design, block)) * droneRadius;
+        HatchPoint(design, block) + Normal(design, block) * droneRadius;
 
     /// <summary>Where a bay's drones hold when the player names no point: straight out from its hatch.</summary>
     public static Vector3 DefaultHold(HullDesign design, int block, float distance) => StagingPoint(design, block, distance);
@@ -382,12 +402,28 @@ public static class DroneBayRules
     /// </summary>
     public static Vector3 HoldSlot(Vector3 point, BlockFacing face, int slot, float spacing)
     {
-        var count = Grid.Length / 2;
-        var entry = slot % count;
-        var layer = slot / count;
         var axis = Facings.Axis(face);
         var u = Vector3.Zero; var v = Vector3.Zero;
         u[(axis + 1) % 3] = 1; v[(axis + 2) % 3] = 1;
-        return point + (u * Grid[2 * entry] + v * Grid[2 * entry + 1]) * spacing + Normal(face) * (layer * spacing);
+        return HoldSlot(point, Normal(face), u, v, slot, spacing);
+    }
+
+    /// <summary>
+    /// As the other form, for the hatch of a bay of either kind of ship: the plane is the one across the bay's hatch,
+    /// which on a ship of parts is turned as the bay part is.
+    /// </summary>
+    public static Vector3 HoldSlot(HullDesign design, int block, Vector3 point, int slot, float spacing)
+    {
+        if (design.Parts is null) return HoldSlot(point, Hatch(design, block), slot, spacing);
+        PartBays.Hatch(design, block, out _, out var normal, out var u, out var v);
+        return HoldSlot(point, normal, u, v, slot, spacing);
+    }
+
+    private static Vector3 HoldSlot(Vector3 point, Vector3 normal, Vector3 u, Vector3 v, int slot, float spacing)
+    {
+        var count = Grid.Length / 2;
+        var entry = slot % count;
+        var layer = slot / count;
+        return point + (u * Grid[2 * entry] + v * Grid[2 * entry + 1]) * spacing + normal * (layer * spacing);
     }
 }

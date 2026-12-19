@@ -169,7 +169,8 @@ public sealed partial class ServerHost
 
     /// <summary>
     /// A hull replaced by an edit or a repair keeps its bays where they match one of the new design's (the same
-    /// cells and type): drones inside, out and being rebuilt. A bay that is new starts full; one whose block was lost
+    /// cells and type; on a ship of parts the same part at the same place in the tree, <see cref="PartBays.Match"/>):
+    /// drones inside, out and being rebuilt. A bay that is new starts full; one whose block was lost
     /// starts empty and rebuilds. Drones out of a bay that is gone are given another bay with room, or are lost.
     /// Call it after the new hull exists and before the old one is destroyed.
     /// </summary>
@@ -181,11 +182,20 @@ public sealed partial class ServerHost
         var before = _content.Designs[_hulls.Info(old.Index).Design];
         var after = _content.Designs[_hulls.Info(next.Index).Design];
         Span<int> moved = stackalloc int[DroneBayRules.MaxBays];
+        moved.Fill(-1);
+        if (before.Parts is not null && after.Parts is not null && to >= 0)
+        {
+            // A ship of parts: the same bay is the same part at the same place in the tree (PartBays.Match).
+            Span<int> same = stackalloc int[DroneBayRules.MaxBays];
+            PartBays.Match(before, after, same);
+            for (var n = 0; n < after.Bays.Length; n++)
+                if (same[n] >= 0) moved[same[n]] = n;
+        }
+
         for (var b = 0; b < before.Bays.Length; b++)
         {
-            moved[b] = -1;
             var box = before.Boxes[before.Bays[b]];
-            for (var n = 0; to >= 0 && n < after.Bays.Length && moved[b] < 0; n++)
+            for (var n = 0; before.Parts is null && to >= 0 && n < after.Bays.Length && moved[b] < 0; n++)
             {
                 var other = after.Boxes[after.Bays[n]];
                 if (other.At == box.At && other.Size == box.Size && other.Type == box.Type) moved[b] = n;
@@ -529,8 +539,7 @@ public sealed partial class ServerHost
         var rules = _content.Drones;
         var design = _content.Designs[_hulls.Info(hull.Index).Design];
         var block = design.Bays[bayIndex];
-        var face = DroneBayRules.Hatch(design, block);
-        var normal = DroneBayRules.Normal(face);
+        var normal = DroneBayRules.Normal(design, block);
         var local = DroneBayRules.LaunchPoint(design, block, drone.Flight.Radius, rules.HatchMarginMetres, order);
         var baseState = _hulls.State(hull.Index);
         var lever = local - _hulls.Flight(hull.Index).CenterOfMass;
@@ -600,8 +609,8 @@ public sealed partial class ServerHost
         }
 
         Vector3 point;
-        if (page.LaunchHasPoint) point = DroneBayRules.HoldSlot(page.LaunchPoint, face, page.LaunchSlot++, rules.HoldSpacingMetres);
-        else point = DroneBayRules.HoldSlot(DroneBayRules.DefaultHold(design, block, rules.HoldDistanceMetres), face, bay.Slot++, rules.HoldSpacingMetres);
+        if (page.LaunchHasPoint) point = DroneBayRules.HoldSlot(design, block, page.LaunchPoint, page.LaunchSlot++, rules.HoldSpacingMetres);
+        else point = DroneBayRules.HoldSlot(design, block, DroneBayRules.DefaultHold(design, block, rules.HoldDistanceMetres), bay.Slot++, rules.HoldSpacingMetres);
         _orders[_orderCount++] = new TaskOrder
         {
             Task = OrderTask.Hold,
@@ -702,7 +711,7 @@ public sealed partial class ServerHost
         Double3 waypoint;
         if (hull && _hulls.IsAlive(order.Base)
             && DroneSteering.Around(position, place, WorldPoint(order.Base, _hulls.Flight(order.Base.Index).CenterOfMass),
-                _hulls.Flight(order.Base.Index).Radius + radius + rules.ClearanceMetres, out waypoint))
+                KeepOut(order.Base) + radius + rules.ClearanceMetres, out waypoint))
             goal = DroneSteering.Beyond(position, waypoint);
         else if (bodyRadius > 0 && DroneSteering.Around(position, place, body, bodyRadius + radius, out waypoint))
             goal = waypoint;
@@ -723,6 +732,17 @@ public sealed partial class ServerHost
         if (!aimed) { Fly(drone, goal, slack); return; }
         var wanted = DroneSteering.Wanted(position, goal, frame, push) + apart;
         Fly(drone, DroneSteering.Target(position, _hulls.State(drone.Index).Velocity, wanted, push), slack);
+    }
+
+    /// <summary>
+    /// The radius of the sphere about a hull's mass centre that drones and what they carry go round
+    /// (<see cref="HullDesign.RadiusAbout"/>): a ship of blocks' flight radius, a ship of parts' own size.
+    /// </summary>
+    private float KeepOut(HullHandle hull)
+    {
+        ref readonly var flight = ref _hulls.Flight(hull.Index);
+        var design = _content.Designs[_hulls.Info(hull.Index).Design];
+        return design.Parts is null ? flight.Radius : design.RadiusAbout(flight.CenterOfMass);
     }
 
     /// <summary>Below this speed, in metres a second, a drone's place counts as at rest and it is flown to the place itself.</summary>
@@ -759,7 +779,7 @@ public sealed partial class ServerHost
         }
 
         var block = design.Bays[order.Bay];
-        var normal = DroneBayRules.Normal(DroneBayRules.Hatch(design, block));
+        var normal = DroneBayRules.Normal(design, block);
         var radius = _content.Designs[_content.WorkDroneDesign].Flight.Radius;
         var stagingLocal = DroneBayRules.StagingPoint(design, block, rules.StagingMetres);
         var staging = WorldPoint(order.Base, stagingLocal);
@@ -807,8 +827,8 @@ public sealed partial class ServerHost
     /// never the hold point itself, which is on the line the drone in the lane flies in along.
     /// </summary>
     private Vector3 HomeSlot(HullDesign design, int bay, ref BayRecord record) =>
-        DroneBayRules.HoldSlot(DroneBayRules.DefaultHold(design, design.Bays[bay], _content.Drones.HoldDistanceMetres),
-            DroneBayRules.Hatch(design, design.Bays[bay]), 1 + record.Slot++, _content.Drones.HoldSpacingMetres);
+        DroneBayRules.HoldSlot(design, design.Bays[bay], DroneBayRules.DefaultHold(design, design.Bays[bay], _content.Drones.HoldDistanceMetres),
+            1 + record.Slot++, _content.Drones.HoldSpacingMetres);
 
     /// <summary>
     /// Whether another drone of the same bay is lining up in front of the hatch, or flying in from there and still

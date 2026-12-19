@@ -77,6 +77,8 @@ internal sealed partial class ShipEditor
         PartRefusal.TooManyNozzles => "Too many engines and thrusters for one ship",
         PartRefusal.Overlap => "Parts overlap",
         PartRefusal.MixedDrives => "A ship takes one kind of FTL drive; this one has two",
+        PartRefusal.TooManyBays => "Too many drone bays for one ship",
+        PartRefusal.MixedLocators => "A ship takes one kind of asteroid locator; this one has both",
         _ => "The ship cannot be built",
     };
 

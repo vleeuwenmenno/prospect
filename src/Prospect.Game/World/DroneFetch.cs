@@ -37,15 +37,21 @@ public static class DroneFetch
 
     /// <summary>
     /// The hand-over point for <paramref name="mount"/>, in the hull's own frame in metres from its pivot: straight out
-    /// from the beam's emitter along the face it is mounted on.
+    /// from the beam's emitter along the face it is mounted on. On a ship of parts that is out of the beam part's
+    /// outer face, the way the part is turned (<see cref="PartMining.Outward"/>).
     /// </summary>
-    public static Vector3 Handover(HullDesign design, int mount, float distance) =>
-        TractorReach.Emitter(design.Boxes, design.Mounts[mount], design.BlockSize) + Facings.Vector(design.Mounts[mount].Face) * distance
-        - (design.CenterOfMass + new Vector3(.5f)) * design.BlockSize;
+    public static Vector3 Handover(HullDesign design, int mount, float distance) => design.Parts is not null
+        ? design.MountOffsets[mount] + PartMining.Outward(design, mount) * distance
+        : TractorReach.Emitter(design.Boxes, design.Mounts[mount], design.BlockSize) + Facings.Vector(design.Mounts[mount].Face) * distance
+            - (design.CenterOfMass + new Vector3(.5f)) * design.BlockSize;
 
-    /// <summary>The same point in the grid-origin metres <see cref="TractorReach"/> works in.</summary>
-    public static Vector3 HandoverGrid(HullDesign design, int mount, float distance) =>
-        TractorReach.Emitter(design.Boxes, design.Mounts[mount], design.BlockSize) + Facings.Vector(design.Mounts[mount].Face) * distance;
+    /// <summary>
+    /// The same point in the frame <see cref="TractorReach.Sees"/> works in: grid-origin metres for a ship of blocks,
+    /// the hull's own frame for a ship of parts.
+    /// </summary>
+    public static Vector3 HandoverGrid(HullDesign design, int mount, float distance) => design.Parts is not null
+        ? Handover(design, mount, distance)
+        : TractorReach.Emitter(design.Boxes, design.Mounts[mount], design.BlockSize) + Facings.Vector(design.Mounts[mount].Face) * distance;
 
     /// <summary>
     /// The acceleration the carriers give a body of <paramref name="mass"/> kilograms when those holding on carry

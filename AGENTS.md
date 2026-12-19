@@ -40,8 +40,8 @@ Use the Makefile, not raw `dotnet` commands.
 | --- | --- |
 | `make setup` | First run on a machine: system packages for the OS (Vulkan; MoltenVK on macOS), the .NET SDK into `~/.dotnet`, restore. `make doctor` checks the toolchain and GPU. |
 | `make check` | Formatting, warnings-as-errors build and all tests. Must pass before work is called done. Takes about two minutes. |
-| `make bench` | Release benchmarks: an empty scene, resizing (`--bench-resize`), then editor cargo, Fuel menu, fuel-on-apply and mirror ghosts (four measured seconds each, after four seconds for scripted edits and workers to settle). Then, on the build as it is (the shipped ship carries tractor beams, racks and a drone bay), 25 s of cargo: jettison, drift, tractor pull and stow (`--open cargo --jettison 5`); it also fails unless the container was seen loose and is back in the hold. Then 25 s of drones: launch, hold station, recall and dock (`--open drones --drone-recall 12`); it also fails unless a drone was seen out and the bay is full again. Then 30 s of a drone scan (`--open drone-scan`); it also fails unless the result arrived. Then 14 s of a rock being scraped thirty passes (`--open rock-scrape`): edits, bricks and patch rebuilds on every thread; it also fails unless all 480 edits came back from the server and the patch was rebuilt and is drawn. Last, again on the shipped build (its two lasers in group 1 face forward), 16 s of a laser cutting a 199 m rock (`--open laser`); it also fails unless a beam was seen, eight scrapes came back and a chunk broke off. Then 20 s of ore collection (`--open ore`): the same cut with the tractor beams leading chunks into the hopper; it also fails unless a beam held a chunk and a bin holds ore. Then 12 s of a ship built of parts under boost (`--open part-fly --thrust forward,boost`): the server's part step, the client's prediction, its parts and plumes drawn; it also fails unless every part was drawn from a built model and the ship moved. Then 38 s of that ship through a jump (`--bench-sky jump --open jump --fly-parts`; it charges for 12.5 s and is through about 33 s in): it also fails unless it arrived, drawn from its parts. Last, the sky: 24 s of rebakes on one worker and 16 s on the machine's own (`--bench-sky drift`), then 28 s through a jump (`--bench-sky jump`); see "The sky" for what they fail on. Fails under 144 fps or on any managed allocation in the frame loop. Run it after touching anything that executes every frame or every tick. |
-| `make bench-scans` | Release benchmark with each module scan type repeating (gas, asteroid, locator), on a copy of the build whose scans and cooldowns are short (`tools/prepare_scan_bench.py`; the shipped ship carries every scanner). Fails on any managed allocation on any thread, or under five completed scans. Run it after touching module scans, their server worker or the module interface. |
+| `make bench` | Release benchmarks: an empty scene, resizing (`--bench-resize`), then editor cargo, Fuel menu, fuel-on-apply and mirror ghosts (four measured seconds each, after four seconds for scripted edits and workers to settle). Then, on the build as it is (the shipped ship carries tractor beams, racks and a drone bay), 25 s of cargo: jettison, drift, tractor pull and stow (`--open cargo --jettison 5`); it also fails unless the container was seen loose and is back in the hold. Then 25 s of drones: launch, hold station, recall and dock (`--open drones --drone-recall 12`); it also fails unless a drone was seen out and the bay is full again. Then the same 25 s on a ship of parts, the Surveyor (`--fly-parts --open drones --drone-recall 12 --sector -5,0,0`), failing on the same. Then 30 s of a drone scan (`--open drone-scan`); it also fails unless the result arrived. Then 14 s of a rock being scraped thirty passes (`--open rock-scrape`): edits, bricks and patch rebuilds on every thread; it also fails unless all 480 edits came back from the server and the patch was rebuilt and is drawn. Last, again on the shipped build (its two lasers in group 1 face forward), 16 s of a laser cutting a 199 m rock (`--open laser`); it also fails unless a beam was seen, eight scrapes came back and a chunk broke off. Then 20 s of ore collection (`--open ore`): the same cut with the tractor beams leading chunks into the hopper; it also fails unless a beam held a chunk and a bin holds ore. Then 12 s of a ship built of parts under boost (`--open part-fly --thrust forward,boost`): the server's part step, the client's prediction, its parts and plumes drawn; it also fails unless every part was drawn from a built model and the ship moved. Then 38 s of that ship through a jump (`--bench-sky jump --open jump --fly-parts`; it charges for 12.5 s and is through about 33 s in): it also fails unless it arrived, drawn from its parts. Last, the sky: 24 s of rebakes on one worker and 16 s on the machine's own (`--bench-sky drift`), then 28 s through a jump (`--bench-sky jump`); see "The sky" for what they fail on. Fails under 144 fps or on any managed allocation in the frame loop. Run it after touching anything that executes every frame or every tick. |
+| `make bench-scans` | Release benchmark with each module scan type repeating (gas, asteroid, locator), on a copy of the build whose scans and cooldowns are short (`tools/prepare_scan_bench.py`, which shortens the block scanners and every scanner part; the shipped ship carries every scanner), then the same three on a ship of parts, the Surveyor (`--fly-parts`). Fails on any managed allocation on any thread, or under five completed scans. Run it after touching module scans, their server worker or the module interface. |
 | `make bench-gas` | Release benchmark inside gas clouds (ordinary from inside, pilot and command view, huge, lightning, cold, inside a pair). Fails under 144 fps or on any managed allocation. Run it after touching the gas shaders or how gas is drawn. |
 | `make run ARGS="..."` | The client. `make server` is the dedicated server. |
 | `make listing` | The listing server on 127.0.0.1:8080. `make listing-image` builds its container. |
@@ -591,7 +591,9 @@ scenario run with `Run`, `Start` and `Stop`. `TEST_ENV` in the Makefile keeps co
   and seen through `MaySeeHull`. Caps are `blocks/drones.json` (shared): per player, and `HullReserve` below the
   255-hull ceiling. Wire: protocol 64, `DroneCommandMessage` (39, reliable, after admission, one command per
   `commandSeconds`) and `BayMessage` (40, the flown hull's bays and the newest `DroneReply`, reliable on change).
-  Save: codec 17 keeps each bay's drones and rebuild; drones out are docked by the capture and never saved.
+  Save: codec 17 keeps each bay's drones and rebuild; drones out are docked by the capture and never saved. A lost
+  bay is saved empty, and its drones out are docked in the hull's other live bays as far as those have room
+  (`ServerSave`): counted back into the lost bay, the load rule refused the world.
   Fetch (D2): `OrderTask.Fetch` on a free container (`ServerDroneFetch.cs`, shared rules in `DroneFetch`). Drones
   never stow: they carry a container to the hand-over point straight out from a tractor mount (`DroneFetch.Handover`,
   `handoverMetres`) and set that beam's claim (`TractorSimulation.Receiver` picks the mount and rack), so packing,
@@ -1732,10 +1734,10 @@ Scripted captures with `--start local --sector 290,0,100` and `--capture-after 6
 - `--part-ship content/parts/modules.json` draws the example from `PartTree.Poses`.
   Use `--part-camera 24,145,-20` for the bow, `22,-35,-18` for the stern or `16,92,-63` for the open bays.
   The camera takes metres, yaw and pitch. Yaw 0 looks along -Z.
-- `--part-ship content/parts/hauler.json` uses the private `PartShowcase.LoadCaptureCatalog` merge with
-  `industrial_round2.json` (zero hull rating). Never share it with the workshop or session.
+- `--part-ship content/parts/hauler.json` draws the example that carries every hold and surface part. All its parts
+  are in the one catalogue now: there is no second file and no private merge.
   Cameras: bow `26,145,-22`, stern `27,-37,-19`, above `23,90,-74`.
-- Round two close-ups: `--part-sheet --part-class S --part-role droneBay --part-camera 4,34,-61`.
+- Close-ups of those parts: `--part-sheet --part-class S --part-role droneBay --part-camera 4,34,-61`.
   Other holds: `cargoRack`, `oreHopper`, `oreBin`. Surface parts: `tractorBeam`, `miningLaser`, `gasScanner`,
   `asteroidScanner`, `asteroidLocator`, `advancedLocator` (try `1.5,30,-35`) and `sensorMast` (`2.14,30,-18`).
 - Add `--part-select 3 --part-hover 0 --part-com` for blue selection, gold hover and dry centre of mass.
@@ -1875,9 +1877,9 @@ A ship built of parts is a real hull in a session and in a saved world. The plan
   - The tag is `ScreenHost.DrawFlightTags` ("COMPUTER OFF" and the key, in the slot above the left of the console,
     before the AUTO-ALIGN tag), named from `WorldView.ComputerKeyName`. The console's dampeners word reads off
     while the computer is off: nothing dampens then.
-- **Not built** is listed in the rework page and README. A new role must not reach a part design by accident: the
-  design lists no laser, drone bay, hopper, bin or module scanner, and `PartShipSessionTests` asks for each.
-  Its sensing parts and its drive do answer: "Sensors and FTL (P6)" below.
+- **Not built** is listed in the rework page and README. A role reaches a part design only through a part that has
+  it: the Skiff carries no laser, drone bay, hopper, bin or module scanner, and `PartShipSessionTests` asks for each
+  and gets nothing. Ships that carry them: "Cargo on a ship of parts (P7)" and the two sections after it.
 - **Tests:** `PartShipSaveTests` (round trip to the bit, two servers side by side, twenty-three refusals, a ship
   of blocks in transit without a drive, a real client), `PartShipComputerTests` (the bit, agreement off, on and
   thrown in mid-manoeuvre, a lost thruster, an order, the drone, another player's ship with it off), `PartShipTankWireTests` (entries, a full world of 255
@@ -2074,7 +2076,7 @@ figure: the rework page, "P6 as built". No wire or save layout changed: protocol
     the map. Never draw a sensor by `rules.SensorRadius` without asking them. `SensorCoverage.Collect(snapshot,
     galaxy, ownPosition)` is the form a test gives a real session's snapshot.
 - **Sector scans** need a live charting part (`Charting`), as a block ship needs its sector scanner. Module scans
-  stay refused (P9).
+  need a scanner part: "Drones and scanners on a ship of parts (P9)".
 - **Drawing.** `ShipPartRenderer.Draw` takes the hull's material and stretch; `Instance` stretches a part about
   its ship's length, never its own. A jump's effects read the hull, so they need nothing else.
 - **Evaluator 29.** The catalogue is in the network and save identities: worlds saved before P6 are refused.
@@ -2143,6 +2145,47 @@ Rules the second reading added. Each has a test in `PartCargoReviewTests`.
 - A laser's group is chosen in the workshop: "A part's options", the group. In flight the override table is as for blocks.
 - Not built: the laser head is not posed (`DrawLaserTurrets` skips part designs), other players are not sent a part
   ship's ore.
+
+### Drones and scanners on a ship of parts (P9)
+
+- `industrial.json` owns the parts: `droneBay` (`"bay"`: the block bay's names and bounds, and the hatch's `face`;
+  `PartBay`), the four scanner roles (`"scanner"`: the block module's names and bounds, `PartScanner`; the role is
+  the family, `PartScanner.FamilyOf`; `"filter": true` on `advancedLocator` and nothing else) and `sensorMast` (a
+  `sensor` figure). `PartCatalog.Load` refuses a role without its data, data on another role and a figure out of bounds.
+- A bay is the stand-in's `BlockType.Bay` (`PartHull.Carrier`): `HullDesign.Bays`, the bay page, the wire and the save
+  are the block ship's. Its geometry is never the stand-in grid. `DroneBayRules` (`Normal(design, block)`,
+  `HatchPoint`, `HatchClear`, `HoldSlot(design, block, ...)`, launch, staging, dock) asks `PartBays.Hatch` and
+  `PartBays.HatchClear` of the bay's turned solid (`HullDesign.CargoSolids`, `BayFace`). A new caller takes the forms
+  that take the design, never `Normal(Hatch(design, block))`: a bay may be rolled onto its side.
+- Drones and what they carry keep out of `ServerHost.KeepOut(hull)` (`HullDesign.RadiusAbout` about the mass
+  centre), never a part hull's `Flight.Radius`: that is measured from the nose, nearly the ship's whole length.
+- A fetch's hand-over is `DroneFetch.Handover` / `HandoverGrid` (the beam part's `MountOffsets` along
+  `PartMining.Outward`); `TractorSimulation.Receiver` hands the design to `ChooseRack` for the part racks.
+- Equipment: `PartDrives.Scanners` (part order), chosen each tick in `PartHull.Figures`: quality, then mark, then the
+  first in tree order; `ModuleEquipment.Mount` is the part's index plus one. A scanner's `power` figure is idle draw.
+  After that it is the block path (`StartModuleScan`, `TickModules`). Never add a scan rule for a part hull.
+- Admission: `PartRefusal.TooManyBays` (`DroneBayRules.MaxBays` and the block limit) and `MixedLocators`. The
+  workshop's words are in `ShipEditor.RefusalText`, which has a case for every refusal.
+- Edit and repair: `ReplacePartHull` calls `CarryBays`. A bay is the same bay by `PartBays.Match`: `PartFuel.Match`
+  (the path of attachments) and then the same part, by id and size. Never pair a part ship's bays by its boxes.
+- Saves: codec 24 unchanged. A lost bay is saved empty ("Orders and drones"); a load refuses one that holds anything.
+- Versions: protocol 85, codec 24 and part bytes 2 unchanged. Evaluator 32. The catalogue is in both identities.
+- `--fly-parts` flies the Surveyor (`GameContent.SurveyShipKey`, `content/parts/surveyor.json`) with `drones`,
+  `drone-scan`, `modules`, `gas`, `module-command`, `locator-popup`, any `--module` run, and `cargo` with
+  `--drone-fetch` or `--drone-autopickup`. It has one S bay, four drones: the `drone-scan` rock is the largest it scans.
+  - `--open modules` asks for an edit, which on a part ship opens the workshop. For a scan's result:
+    `--fly-parts --target-rock --module asteroid`, `--fly-parts --module locator`,
+    `--fly-parts --open gas --module gas --sector 127,-1,-127`. Capture from 5 s.
+  - Fetch: `tools/prepare_drone_fetch_capture.py`, then `--fly-parts --open cargo --jettison 5 --drone-fetch 12
+    --sector -5,0,0`; add `--drone-camera 10,120,-8` for the carry beam (16 s to 30 s), or
+    `--drone-autopickup 3 --drone-popup` in place of the fetch for the popup.
+  - Workshop cards: `--open part-edit-drone-bay|part-edit-scanner|part-edit-locator|part-edit-mast`.
+- `--target-rock` waits for the flown hull and for its own sector: a part ship arrives after its design, and a
+  neighbour sector with fewer rocks is ready first.
+- Tests: `PartDroneTests`, `PartScannerTests`, `PartDroneReviewTests`. `make bench` runs `--fly-parts --open drones`;
+  `make bench-scans` runs each module scan on the Surveyor.
+- Not built: no hatch, scan range or sensor reach preview in the workshop; no sector scanner part; the work drone and
+  the escape drone are block designs.
 
 ### A part's options (bay covers, laser groups)
 

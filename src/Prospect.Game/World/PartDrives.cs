@@ -26,6 +26,9 @@ internal sealed class PartDrives
     /// <summary>A part that senses: its part and how far, in metres. Whether it charts is the part's own <c>Charts</c> flag, read where the stand-in block is made.</summary>
     internal readonly record struct Sensor(int Owner, double Reach);
 
+    /// <summary>A module scanner: its part and the figures every scan rule reads. Its family is its part's role.</summary>
+    internal readonly record struct Scanner(int Owner, ModuleSpec Spec);
+
     internal readonly PartTree Tree;
     internal readonly Jet[] Jets;
     internal readonly DesignTank[] Tanks;
@@ -36,6 +39,9 @@ internal sealed class PartDrives
 
     /// <summary>The tree's sensing parts, in part order: any part whose catalogue entry has a <c>sensor</c> figure.</summary>
     internal readonly Sensor[] Sensors;
+
+    /// <summary>The tree's module scanners, in part order. Admission holds its locators to one kind.</summary>
+    internal readonly Scanner[] Scanners;
 
     internal PartDrives(PartTree tree)
     {
@@ -52,12 +58,19 @@ internal sealed class PartDrives
         var modules = new List<Module>();
         var ftl = new List<Drive>();
         var sensors = new List<Sensor>();
+        var scanners = new List<Scanner>();
         for (int i = 0; i < tree.Parts.Length; i++)
         {
             ref readonly var part = ref tree.Resolved[i];
             var definition = part.Definition;
             var reach = 1000 * part.Figure(PartDefinition.SensorFigure);
             if (reach > 0) sensors.Add(new(i, reach));
+            if (definition.Scanner is { } scanner)
+            {
+                scanners.Add(new(i, scanner.Spec(definition)));
+                // What a scanner draws while it only stands by, as a block ship's scanner mount does.
+                if (part.Figure("power") > 0) modules.Add(new(i, 0, part.Figure("power"), 0, 0));
+            }
             switch (definition.Role)
             {
                 case "ftl":
@@ -106,5 +119,6 @@ internal sealed class PartDrives
         Modules = modules.ToArray();
         Ftl = ftl.ToArray();
         Sensors = sensors.ToArray();
+        Scanners = scanners.ToArray();
     }
 }

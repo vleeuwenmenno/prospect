@@ -66,6 +66,9 @@ internal static class PartHull
                 Laser = part.Definition.Laser?.Spec(),
                 Hopper = part.Definition.Hopper is not null,
                 OreCapacity = (float)(1000 * part.Figure(PartMining.OreFigure)),
+                // A bay answers as a block ship's does: the design lists its bays from these, and every bay rule
+                // reads its figures here.
+                Bay = part.Definition.Bay?.Spec(),
                 Mass = (float)mass,
                 Hull = (float)(mass * catalog.HullPerTonne),
                 Tank = fuel,
@@ -223,6 +226,21 @@ internal static class PartHull
             parts++;
         }
 
+        // The scanner of each family, by the rule a ship of blocks has: the best quality, then the highest mark, then
+        // the first in the tree's order. It is equipment exactly while its part is; it is named by its part, one more
+        // than the part's index, as a block ship's is by its mount.
+        ModuleEquipment gasScanner = default, asteroidScanner = default, asteroidLocator = default;
+        foreach (ref readonly var scanner in drives.Scanners.AsSpan())
+        {
+            if (!BlockSet.Has(alive, scanner.Owner)) continue;
+            ref var chosen = ref asteroidLocator;
+            if (scanner.Spec.Family == ModuleFamily.GasScanner) chosen = ref gasScanner;
+            else if (scanner.Spec.Family == ModuleFamily.AsteroidScanner) chosen = ref asteroidScanner;
+            if (chosen.Mount == 0 || scanner.Spec.Quality > chosen.Quality
+                || scanner.Spec.Quality == chosen.Quality && scanner.Spec.Mark > chosen.Mark)
+                chosen = ModuleEquipment.Of(scanner.Owner + 1, scanner.Spec);
+        }
+
         var byFuel = TankFuel.Fuel(power);
         var capacity = TankFuel.Fuel(room);
         flight = new FlightParams
@@ -301,6 +319,9 @@ internal static class PartHull
             FtlEnergy = flight.FtlEnergy,
             FtlPower = flight.FtlPower,
             FtlMaxDistance = flight.FtlMaxDistance,
+            GasScanner = gasScanner,
+            AsteroidScanner = asteroidScanner,
+            AsteroidLocator = asteroidLocator,
         };
     }
 

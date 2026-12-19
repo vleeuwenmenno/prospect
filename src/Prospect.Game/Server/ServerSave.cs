@@ -699,12 +699,29 @@ public sealed partial class ServerHost
             saved.Bins = ore.Length;
             ore.CopyTo(buffer.OreBins.AsSpan(buffer.BinCount));
             buffer.BinCount += ore.Length;
+            // A lost bay keeps nothing, and a load refuses one that does. Its drones out dock as a recall would send
+            // them: in the hull's other bays, as far as those have room. The rest have no bay to come home to.
+            var alive = _hulls.Blocks(i);
+            var homeless = 0;
             for (var b = 0; b < bays.Length; b++)
             {
                 var capacity = _content.Designs[info.Design].Types[bays[b]].Bay!.Capacity;
-                var stocked = SavedStock(page, b, capacity);
+                var live = BlockSet.Has(alive, bays[b]);
+                var stocked = live ? SavedStock(page, b, capacity) : 0;
+                if (!live) homeless += _bayPages[page].Bays[b].Out;
                 buffer.BayStocked[buffer.BayCount] = (byte)stocked;
-                buffer.BayRebuild[buffer.BayCount++] = stocked >= capacity ? 0 : SavedRebuild(page, b);
+                buffer.BayRebuild[buffer.BayCount++] = !live || stocked >= capacity ? 0 : SavedRebuild(page, b);
+            }
+
+            for (var b = 0; b < bays.Length && homeless > 0; b++)
+            {
+                if (!BlockSet.Has(alive, bays[b])) continue;
+                var capacity = _content.Designs[info.Design].Types[bays[b]].Bay!.Capacity;
+                ref var stocked = ref buffer.BayStocked[saved.BayStart + b];
+                var taken = Math.Min(homeless, capacity - stocked);
+                stocked += (byte)taken;
+                homeless -= taken;
+                if (stocked >= capacity) buffer.BayRebuild[saved.BayStart + b] = 0;
             }
 
             CaptureActionGroups(buffer, i, buffer.HullCount - 1);
