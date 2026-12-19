@@ -99,6 +99,18 @@ internal sealed partial class ScreenHost
                 editor.Request(world.Own, bridge);
                 Next();
                 break;
+            // An edit the server would not open, or ended (the ship was hit a moment ago, by --cut-part), is asked for
+            // again.
+            case 3 or 4 when !PartBuildReady && editor.Stage == EditorStage.Closed && world.Workshop is not { Shown: true } && !snapshot.OwnIsDrone && waited > 3f:
+                editor.Request(world.Own, bridge);
+                _partBuildStep = 3;
+                _partBuildAt = _ui.Time;
+                break;
+            // A damaged ship is shown as it is, Repair lit: filling its tanks is not what that capture is about.
+            case 3 when world.Workshop is { Shown: true, Bound: true, Fresh: false } && editor.Damaged && waited > 0.5f:
+                _partBuildStep = 4;
+                _partBuildAt = _ui.Time;
+                break;
             case 3 when world.Workshop is { Shown: true, Bound: true, Fresh: false } && editor.CanFillParts && waited > 0.5f:
                 editor.FillParts(bridge);
                 Next();

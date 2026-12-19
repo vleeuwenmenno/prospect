@@ -189,12 +189,10 @@ public sealed partial class ServerHost
             return;
         }
 
+        // A ship of parts is repaired as one of blocks is: replaced by the design it has, every part back, by the
+        // replacement its own kind has (ReplacePartHull). A part that was lost comes back with an empty tank.
         var design = _hulls.Info(connection.EditHull.Index).Design;
-        // Rebuilding a ship of parts that has lost some is a later stage: nothing here gives a part back, damaged
-        // or not, so a ship of parts is answered as one before anything is asked of its blocks.
-        if (_content.Designs[design].Parts is not null)
-            ReplyEdit(connection, EditorReason.PartShip);
-        else if (!NeedsRepair(connection))
+        if (!NeedsRepair(connection))
             ReplyEdit(connection, EditorReason.NoChange);
         else if (_tick < connection.EditNextCommit)
             ReplyEdit(connection, EditorReason.TooSoon, WaitSeconds(connection.EditNextCommit - _tick));
@@ -226,17 +224,9 @@ public sealed partial class ServerHost
             return;
         }
 
+        // A damaged hull's edit opens, of parts as of blocks: a repair is asked inside it, and a design committed
+        // for it before that is answered with RepairFirst (CommitEdit).
         ref var info = ref _hulls.Info(connection.Hull.Index);
-
-        // A ship of parts is edited as parts: what its edit may commit is asked where a design is announced and
-        // again where the hull is made. One that has lost a part or hull points cannot be rebuilt yet, and a
-        // damaged hull is never rebuilt as another design, so there is nothing an edit of it could do.
-        if (_content.Designs[info.Design].Parts is not null && NeedsRepair(connection.Hull.Index))
-        {
-            RefuseEdit(connection, hull, EditorReason.PartDamaged, 0);
-            return;
-        }
-
         if (_hulls.State(connection.Hull.Index).Jump != JumpPhase.None || info.Order.Kind == OrderKind.Jump || (connection.Order.Kind == OrderKind.Jump && connection.OrderId != info.OrderId))
         {
             RefuseEdit(connection, hull, EditorReason.Jumping, 0);
@@ -763,6 +753,10 @@ public sealed partial class ServerHost
     /// what the spin gives the way between them, so the ship as a whole goes on as it went. Fuel is carried tank
     /// to tank by part (<see cref="PartFuel"/>); the battery keeps its charge up to what the new parts store.
     /// Nothing else is carried: a ship of parts has no cargo, ore, bays, lasers or shield yet.
+    /// <para>
+    /// A repair is this with the design the hull has: every part is back and whole, a tank that was not lost holds
+    /// what it held, and one that was lost comes back empty, as nothing refuels a ship.
+    /// </para>
     /// </summary>
     private void ReplacePartHull(Connection connection, byte design, HullHandle old, in HullInfo oldInfo, in HullState oldState, HullDesign from, HullDesign to)
     {

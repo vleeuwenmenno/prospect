@@ -89,6 +89,29 @@ internal sealed partial class ShipEditor
         return true;
     }
 
+    /// <summary>
+    /// True while the edited ship of parts may be repaired: it has lost parts or hull points
+    /// (<see cref="Damaged"/>, the test the server makes) and the edit can take a request now. A damaged ship is
+    /// repaired before it is rebuilt as anything else, as a ship of blocks is.
+    /// </summary>
+    public bool CanRepairParts => CanBuild && Damaged;
+
+    /// <summary>
+    /// Asks the server to rebuild the edited ship of parts as the design it has, whole, with nothing uploaded: every
+    /// lost part back, a lost tank empty. The answer arrives as an apply's does. False, and nothing is sent, when
+    /// there is nothing to repair or the edit cannot take it now.
+    /// </summary>
+    public bool RepairParts(PlayerInputBridge bridge)
+    {
+        if (!CanRepairParts)
+            return false;
+        bridge.RepairEdit(Token);
+        Stage = EditorStage.Applying;
+        _commitSerial = Server.Serial;
+        Refusal = EditorReason.None;
+        return true;
+    }
+
     /// <summary>Whether a tree is, part for part, the one the edited ship has.</summary>
     public bool Unchanged(PartTree tree) => Parts is { } parts && parts.Parts.SequenceEqual(tree.Parts);
 
@@ -97,7 +120,7 @@ internal sealed partial class ShipEditor
     /// those of the design it has, never the workshop's draft: a tank that is only in the draft is filled after it
     /// has been applied. To be removed with the block editor's Fill tank button.
     /// </summary>
-    public bool CanFillParts => CanBuild && Server.DebugFill && Source is { Tanks.Length: > 0 };
+    public bool CanFillParts => CanBuild && !Damaged && Server.DebugFill && Source is { Tanks.Length: > 0 };
 
     /// <summary>Debug: asks the server to fill the edited part ship's tanks, as many as one request names.</summary>
     public bool FillParts(PlayerInputBridge bridge)

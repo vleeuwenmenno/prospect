@@ -581,6 +581,9 @@ Load rule, the whole save refused otherwise:
 - A part hull has no rack, bin or bay, so a record that gives it cargo, ore or drones is refused by that role's
   own rule. Hit points over a part's, hull points over the design's and charge over the battery refuse it too.
 - A part hull is never an escape drone: one saved as one is refused.
+- A part hull's live parts are one piece by its tree (`PartBranches.Whole`): the command part and what hangs on
+  it, or for a hull with no owner one branch. Parts in several pieces refuse the save, and so does an owned ship
+  without its command part. A tick never leaves either standing: a lost part takes its branch in the same tick.
 - A hull names a design the save holds (`WorldSnapshot.DesignCount`), never one the server added after it.
 - Any hull, of parts or blocks, saved in the jump tunnel without a jump drive is refused. Without a drive a hull
   may be saved aligning, charging or arriving: a drive lost then drops the order, or the jump ends on its own.
@@ -606,6 +609,11 @@ A loaded world flies on as the one that was never saved, to the bit:
   (`HullField.Step`, `AgeParts`). A load reads the same ones.
 - A save is the same bytes when it is loaded and saved again.
 - `PartShipSaveTests` runs two servers side by side, one loaded from the other's save: 1,019 ticks, every bit.
+- The same for a ship that came apart: the ship and its eight wrecks, 590 ticks, with more parts lost after the
+  load on both servers.
+
+A world saved before part ships came apart (same codec, an older build) may hold a part ship with a part lost
+above live parts. The rule above refuses it; nothing is converted.
 
 Not saved: the flight computer's switch (it is the pilot's, for a session), and what a connection holds.
 

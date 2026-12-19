@@ -22,7 +22,9 @@ public sealed class PartShipSessionTests(ITestOutputHelper output)
     [Fact]
     public void AServerAndAPredictingClientAgreeOnAPartShipThroughALongManoeuvre()
     {
-        using var rig = new PartShipRig();
+        // In open space: the manoeuvre is 1,200 m long, and in the home sector it ended nose first on a rock, which
+        // costs a ship of parts its command part and so the ship.
+        using var rig = new PartShipRig(configure: PartShipRig.OpenSpace);
         Assert.NotNull(rig.Design.Parts);
         Assert.Equal(rig.Design.Parts!.Parts.Length, rig.Design.BlockCount);
 
@@ -57,6 +59,7 @@ public sealed class PartShipSessionTests(ITestOutputHelper output)
         rig.Fly(default, 360);
         rig.AssertNeverCorrected("rolling and swinging onto the view");
         Assert.Equal(0, rig.Contacts);
+        Assert.Equal(rig.Design.BlockCount, BlockSet.Count(rig.Hulls.Blocks(rig.Slot)));
         output.WriteLine($"whole manoeuvre: {rig.Figures}");
     }
 
@@ -262,7 +265,7 @@ public sealed class PartShipSessionTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public void APartThatIsLostIsGoneAloneAndAHullWithNoPartLeftIsGone()
+    public void APartWithNothingBelowItIsLostAloneAndAHullWithNoPartLeftIsGone()
     {
         using var rig = new PartShipRig();
         var design = rig.Design;
@@ -275,8 +278,8 @@ public sealed class PartShipSessionTests(ITestOutputHelper output)
         var push = rig.Hulls.Flight(rig.Slot).Push(BlockFacing.Front);
         var mass = rig.Hulls.Flight(rig.Slot).Mass;
 
-        // The engine is shot away. The hull flies on without it: no wreck is made of the part, and the tank it hung
-        // on stays, though a block ship would have lost what the part alone held on.
+        // The engine is shot away. Nothing hangs below it, so nothing leaves with it: the hull flies on without it
+        // and no wreck is made, and the tank it hung on stays. What a lost part takes with it is in PartShipLossTests.
         Assert.True(states.Hit(rig.Info.BlockState, engine, 1e9f));
         rig.Fly(default, 30);
         Assert.Equal(count, rig.Hulls.Count);
@@ -295,22 +298,21 @@ public sealed class PartShipSessionTests(ITestOutputHelper output)
         rig.Fly(default, 300);
         rig.AssertNeverCorrected("without the engine");
 
-        // The command part goes too: the hull is not destroyed for it, as a block ship is not for its core.
-        Assert.True(states.Hit(rig.Info.BlockState, 0, 1e9f));
-        rig.Fly(default, 30);
-        Assert.True(rig.Hulls.IsAliveAt(rig.Slot));
-
-        // Every part gone: the hull is, and the server and the client go on.
-        for (var i = 1; i < design.BlockCount; i++)
+        // Every part gone in one tick: the hull is, no wreck is left of it, the pilot is in the drone and the server
+        // and the client go on.
+        for (var i = 0; i < design.BlockCount; i++)
             if (BlockSet.Has(rig.Hulls.Blocks(rig.Slot), i)) states.Hit(rig.Info.BlockState, i, 1e9f);
         rig.Step(60);
         Assert.False(rig.Hulls.IsAlive(new HullHandle(rig.Slot, (int)(rig.Own >> 16))));
         Assert.Null(rig.Seen(rig.Own));
+        Assert.True(rig.Snap().OwnIsDrone);
+        for (var i = 0; i < rig.Hulls.Slots; i++)
+            Assert.False(rig.Hulls.IsAliveAt(i) && rig.Hulls.Info(i).Wreck, "a hull with no part left leaves no wreck");
         rig.Step(120);
     }
 
     [Fact]
-    public void AnEditOfAPartShipOpensAndOneThatHasLostAPartIsRefused()
+    public void AnEditOfAPartShipOpensAndOneThatHasLostAPartIsRepairedFirst()
     {
         using var rig = new PartShipRig();
         Assert.Equal(EditorPhase.Closed, rig.Snap().Editor.Phase);
@@ -326,16 +328,17 @@ public sealed class PartShipSessionTests(ITestOutputHelper output)
         Assert.True(rig.Hulls.IsAliveAt(rig.Slot));
         Assert.NotNull(rig.Design.Parts);
 
-        // A ship that has lost a part cannot be rebuilt from its tree until repair exists: the rebuilt hull would
-        // have the part back for nothing. The server says so, and a repair asked for it is refused as a part ship's.
+        // A ship that has lost a part is edited as a damaged ship of blocks is: the edit opens, and the editor asks
+        // for a repair before anything else. The repair itself is in PartShipLossTests.
         var last = rig.Design.BlockCount - 1;
         rig.Hulls.BlockStates.Hit(rig.Info.BlockState, last, 1e9f);
         rig.Step(30);
         Assert.False(BlockSet.Has(rig.Hulls.Blocks(rig.Slot), last));
+        Assert.True(rig.Design.NeedsRepair(rig.Hulls.Revision(rig.Slot), rig.State.Hull));
         var serial = rig.Snap().Editor.Serial;
         rig.Clients[0].Input.RequestEdit(rig.Own);
         for (var n = 0; n < 240 && rig.Snap().Editor.Serial == serial; n++) rig.Step();
-        Assert.Equal((EditorPhase.Closed, EditorReason.PartDamaged), (rig.Snap().Editor.Phase, rig.Snap().Editor.Reason));
+        Assert.Equal((EditorPhase.Open, EditorReason.None), (rig.Snap().Editor.Phase, rig.Snap().Editor.Reason));
         Assert.True(rig.Hulls.IsAliveAt(rig.Slot));
         rig.Step(120);
     }

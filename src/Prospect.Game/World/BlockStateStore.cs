@@ -3,6 +3,9 @@ using System.Runtime.InteropServices;
 
 namespace Prospect.Game.World;
 
+/// <summary>A parent's piece labels, health and fuel by part, alongside the original loss log in revision order.</summary>
+internal readonly record struct SplitPart(int Piece, int Loss, float Health, double Fuel);
+
 /// <summary>Names one hull's block state in a <see cref="BlockStateStore"/>. The generation makes a released handle detectably stale.</summary>
 public readonly record struct BlockStateHandle(int Index, int Generation)
 {
@@ -353,7 +356,9 @@ public sealed unsafe partial class BlockStateStore : IDisposable
     /// Takes a block from the hull: out of the set, counted as a loss, its hit points gone from the total and the
     /// sums brought up to date, all here. Returns false, and changes nothing, if the block was gone already.
     /// </summary>
-    public bool Lose(BlockStateHandle handle, int block)
+    public bool Lose(BlockStateHandle handle, int block) => Lose(handle, block, true);
+
+    private bool Lose(BlockStateHandle handle, int block, bool updateSums)
     {
         var header = Find(handle);
         ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual((uint)block, (uint)header->Blocks);
@@ -381,9 +386,55 @@ public sealed unsafe partial class BlockStateStore : IDisposable
 
         RemoveCargoOf(header, block);
         RemoveOreOf(header, design, block);
-        design.Sums.Lose(SumsOf(header), alive, block);
+        if (updateSums) design.Sums.Lose(SumsOf(header), alive, block);
         design.Collision.Lose(CollisionCountsOf(header), block);
         return true;
+    }
+
+    /// <summary>Removes detached branches in part order, rebuilding the sums once for the whole change.</summary>
+    internal void ShedParts(BlockStateHandle handle, ReadOnlySpan<int> pieces)
+    {
+        for (var i = 0; i < pieces.Length; i++)
+            if (pieces[i] > 0) Lose(handle, i, false);
+        Design(handle).Sums.Build(SumsOf(Find(handle)), Alive(handle));
+    }
+
+    /// <summary>
+    /// Fits a fresh state to one branch. The loss log starts with the parent's losses and the total follows the
+    /// same subtraction order as individual losses. Only surviving parts contribute to the collision tree.
+    /// </summary>
+    internal void SetBranch(BlockStateHandle handle, ReadOnlySpan<SplitPart> parts, int piece, int revision, double total)
+    {
+        var header = Find(handle);
+        var design = Design(handle);
+        var alive = AliveOf(header);
+        var log = LossesOf(header);
+        var health = HitPointsOf(header);
+        var levels = TanksOf(header);
+        var counts = CollisionCountsOf(header);
+        counts.Clear();
+        health.Clear();
+        levels.Clear();
+        for (var i = 0; i < revision; i++) log[i] = parts[i].Loss;
+        for (var i = 0; i < parts.Length; i++)
+        {
+            if (parts[i].Piece == piece)
+            {
+                health[i] = parts[i].Health;
+                if (design.TankOf(i) is >= 0 and var tank) levels[tank] = parts[i].Fuel;
+                design.Collision.Add(counts, i);
+                continue;
+            }
+
+            BlockSet.Remove(alive, i);
+            if (BlockSet.Has(design.CoreSet, i)) header->CoresLost++;
+            if (parts[i].Piece < 0) continue;
+            log[revision++] = i;
+            total = Math.Max(0, total - parts[i].Health);
+        }
+        header->Revision = (uint)revision;
+        header->HitTotal = total;
+        design.Sums.Build(SumsOf(header), alive);
     }
 
     /// <summary>

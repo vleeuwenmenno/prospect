@@ -8,6 +8,9 @@ public readonly record struct HullHandle(int Index, int Generation)
 {
     public bool IsValid => Generation != 0;
 
+    /// <summary>Whether an incoming generation of the same slot precedes the current one, allowing for wrap.</summary>
+    internal static bool Older(uint incoming, uint current) => (ushort)((incoming >> 16) - (current >> 16)) >= 0x8000;
+
     /// <summary>The handle as one number, for the wire.</summary>
     public uint Packed => (uint)Generation << 16 | (uint)Index & 0xFFFF;
 }
@@ -155,6 +158,9 @@ public struct HullInfo
     /// client, which knows hulls by handle only.
     /// </summary>
     public ulong Entity;
+
+    /// <summary>Blocks charged to a wreck slot until its piece is built or evicted during the split pass.</summary>
+    internal int ReservedBlocks;
 }
 
 /// <summary>
@@ -268,6 +274,24 @@ public sealed unsafe class HullStore : IDisposable
     /// <summary>How many blocks the hull has lost; see <see cref="BlockStateStore.Revision"/>.</summary>
     public uint Revision(int index) => _blockStates.Revision(_infos[index].BlockState);
 
+    /// <summary>Charges a piece against both ceilings without building state for a wreck that may be evicted.</summary>
+    internal HullHandle ReserveWreck(byte design, int blocks, in HullState parent)
+    {
+        var handle = Create(0, design, parent);
+        _infos[handle.Index].ReservedBlocks = blocks;
+        _blockTotal += blocks;
+        return handle;
+    }
+
+    /// <summary>Gives a surviving reservation its own state. Its blocks have already been counted.</summary>
+    internal void BuildWreck(int index, HullDesign design)
+    {
+        ref var info = ref _infos[index];
+        info.BlockState = _blockStates.Create(design, hitPoints: true);
+        info.OwnsBlockState = true;
+        info.ReservedBlocks = 0;
+    }
+
     private HullHandle Create(uint owner, byte design, in HullState state)
     {
         var index = -1;
@@ -333,6 +357,7 @@ public sealed unsafe class HullStore : IDisposable
     private void Remove(ref HullInfo info)
     {
         info.Alive = false;
+        _blockTotal -= info.ReservedBlocks;
 
         // A hull over a state kept elsewhere may outlive it; only a store that decides its hulls reads the total.
         if (_blockStates.IsLive(info.BlockState))

@@ -22,6 +22,13 @@ internal sealed class PartShipRig : IDisposable
 
     internal static readonly GameContent Shipped = GameContent.Load();
 
+    /// <summary>
+    /// The rig's own server in a sector of the default galaxy with no rock in it, for a test that flies far: in the
+    /// home sector a long manoeuvre ends on a rock.
+    /// </summary>
+    internal static ServerConfig OpenSpace(ManualTime clock, int clients) =>
+        new() { MaxPlayers = clients, Clock = clock, PartShips = true, SpawnSector = new SectorCoord(-5, 0, 0) };
+
     internal readonly ServerHost Server;
     internal readonly ClientSession[] Clients;
     internal readonly HullStore Hulls;

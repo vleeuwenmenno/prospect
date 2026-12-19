@@ -75,10 +75,15 @@ internal sealed class BoxCollision
     internal (int Start, int End) Of(int owner) => (_first[owner], _first[owner + 1]);
 
     /// <summary>Takes every solid of a lost owner out of the counts a walk prunes by.</summary>
-    internal void Lose(Span<int> counts, int owner)
+    internal void Lose(Span<int> counts, int owner) => Change(counts, owner, -1);
+
+    /// <summary>Counts a surviving part in a piece built up from empty collision counts.</summary>
+    internal void Add(Span<int> counts, int owner) => Change(counts, owner, 1);
+
+    private void Change(Span<int> counts, int owner, int delta)
     {
         for (var box = _first[owner]; box < _first[owner + 1]; box++)
-            for (var node = _leaves[box]; node >= 0; node = _parents[node]) counts[node]--;
+            for (var node = _leaves[box]; node >= 0; node = _parents[node]) counts[node] += delta;
     }
 
     /// <summary>

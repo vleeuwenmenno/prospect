@@ -117,6 +117,10 @@ public sealed class HullField
     // give, and a ship at rest, or read again with nothing changed since the end of its last step, takes a copy.
     // Made only once the field has a part design; null for a field of blocks alone.
     private const int FigureEntries = 256;
+
+    // The pieces a ship of parts has come apart into, for whichever hull was asked last: room for the largest
+    // tree a design may have, taken once, so asking in a tick takes no memory.
+    private readonly PartBranches _branches = new();
     private HullDesign?[]? _figureDesigns;
     private bool[] _figureWrecks = [];
     private FlightParams[] _figures = [];
@@ -411,6 +415,58 @@ public sealed class HullField
     }
 
     internal bool IsPartHull(int index) => _partFlights[_hulls.Info(index).Design] is not null;
+
+    /// <summary>
+    /// The pieces the ship of parts in a slot has come apart into, by the one rule (<see cref="PartBranches"/>): a
+    /// lost part takes its branch with it. Null for a ship of blocks, which comes apart by its touching faces. The
+    /// labels are good until the next hull is asked.
+    /// </summary>
+    internal PartBranches? Branches(int index)
+    {
+        ref var info = ref _hulls.Info(index);
+        if (_designs[info.Design].Parts is not { } tree)
+            return null;
+        _branches.Find(tree, _hulls.Blocks(index), info.Wreck);
+        return _branches;
+    }
+
+    /// <summary>
+    /// Takes from the ship of parts in a slot every part that no longer hangs on it: the branches below the parts it
+    /// has lost, which leave it in the tick the part went. The hull keeps the piece <see cref="PartBranches.Kept"/>
+    /// names, its figures are read again off the parts it has left and the velocity goes over to its new centre, as
+    /// after any loss. The server calls this once it has made a wreck of each piece that left; a predicting client
+    /// calls it after its own round, on the isolated copy it predicts with, so a hull that it saw lose a part flies on
+    /// without the branch in the very tick the server's does. What became of the branch the client is told.
+    /// <para>
+    /// Does nothing for a ship of blocks, for a hull that has lost no part since it was last looked at, and for a
+    /// ship that has lost its command part: that ship has ended, which only the server brings about. Returns true
+    /// when parts were taken. Takes no memory.
+    /// </para>
+    /// </summary>
+    internal bool ShedBranches(int index)
+    {
+        ref var info = ref _hulls.Info(index);
+        var revision = _hulls.Revision(index);
+        if (info.ConnectivityRevision == revision)
+            return false;
+        if (Branches(index) is not { } branches)
+            return false;
+        if (branches.Kept < 0)
+            return false;
+        info.ConnectivityRevision = revision;
+        if (branches.Count == 1)
+            return false;
+
+        // Fitted to the parts it has before any goes, so the velocity moves by the branches' share of the centre alone.
+        Refit(index);
+        var states = _hulls.BlockStates;
+        states.ShedParts(info.BlockState, branches.Pieces);
+        Refit(index);
+        if (!states.HitPoints(info.BlockState).IsEmpty)
+            _hulls.State(index).Hull = (float)states.HitTotal(info.BlockState);
+        info.ConnectivityRevision = _hulls.Revision(index);
+        return true;
+    }
 
     /// <summary>
     /// Advances the stored ship of parts in a slot one tick with nothing to run into, exactly as <see cref="Step"/>

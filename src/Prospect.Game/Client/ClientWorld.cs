@@ -640,7 +640,7 @@ internal sealed partial class ClientWorld : IDisposable
 
             if (record.Id == 0 || record.Design >= _content.Designs.Length || !Visible(record.Id, header.ServerTick)) continue;
             if (!Observe(record, header.ServerTick)) continue;
-            if (!_replica.Accept(record, clientTick))
+            if (!_replica.Accept(record, clientTick, record.Id == header.OwnHull))
             {
                 HoldPose(record, header, clientTick);
                 continue;
@@ -919,6 +919,7 @@ internal sealed partial class ClientWorld : IDisposable
             if (!_near.IsAliveAt(i) || _nearSources[i] != state) continue;
             _near.BlockStates.CopyFrom(_near.Info(i).BlockState, _blocks, state);
             _near.Info(i).PredictDamage = record.HasHealth;
+            _near.Info(i).ConnectivityRevision = _blocks.Revision(state);
             _field.Refit(i);
             _near.State(i) = record.State;
             var mine = record.Owner == _playerId;
@@ -982,10 +983,11 @@ internal sealed partial class ClientWorld : IDisposable
         _correction = Vector3.Zero;
         SetOrder(default);
 
-        // The hull was being drawn as someone else's until now.
+        // The hull was being drawn as someone else's until now. A hull heard of earlier in the same slot of the
+        // server is gone, or this one could not be there (StoreRemote).
         for (var i = 0; i < _remotes.Length; i++)
         {
-            if (_remotes[i].Used && _remotes[i].Id == record.Id)
+            if (_remotes[i].Used && ((_remotes[i].Id ^ record.Id) & 0xFFFF) == 0)
                 Forget(ref _remotes[i]);
         }
     }
@@ -1145,13 +1147,17 @@ internal sealed partial class ClientWorld : IDisposable
         var slot = -1;
         for (var i = 0; i < _remotes.Length; i++)
         {
-            if (_remotes[i].Used && _remotes[i].Id == record.Id)
+            // Search past unused entries for the same server slot. Its old occupant gives way even at capacity.
+            ref var candidate = ref _remotes[i];
+            if (candidate.Used && (ushort)candidate.Id == (ushort)record.Id)
             {
+                if (HullHandle.Older(record.Id, candidate.Id)) return -1;
+                if (candidate.Id != record.Id) Forget(ref candidate);
                 slot = i;
                 break;
             }
 
-            if (slot < 0 && !_remotes[i].Used)
+            if (slot < 0 && !candidate.Used)
                 slot = i;
         }
 
@@ -1159,7 +1165,7 @@ internal sealed partial class ClientWorld : IDisposable
             return -1;
 
         ref var remote = ref _remotes[slot];
-        var known = remote.Used && remote.Id == record.Id;
+        var known = remote.Used;
         if (!known)
             remote = new Remote { Used = true, Id = record.Id, Newest = -1 };
 
@@ -1239,6 +1245,10 @@ internal sealed partial class ClientWorld : IDisposable
         _near.BlockStates.CopyFrom(_near.Info(0).BlockState, _blocks, _ownBlocks);
         _near.Info(0).PredictDamage = _ownHealth;
         _near.Info(0).FittedRevision = _blocks.Revision(_ownBlocks);
+
+        // What the server tells of a ship of parts is what hangs together: the branches below a lost part left it
+        // in the tick the part went. Only a loss predicted from here on is looked at for more (StepNear).
+        _near.Info(0).ConnectivityRevision = _blocks.Revision(_ownBlocks);
         _near.State(0) = own;
         _near.Flight(0) = _flight;
         _near.Info(0).Lasers = _ownLasers;
@@ -1276,6 +1286,7 @@ internal sealed partial class ClientWorld : IDisposable
             _near.Info(index).PredictDamage = remote.HasHealth;
             _near.Info(index).Wreck = remote.Owner == 0;
             _near.Info(index).FittedRevision = _blocks.Revision(remote.Blocks);
+            _near.Info(index).ConnectivityRevision = _blocks.Revision(remote.Blocks);
             var at = _canonicalCount++;
             var key = remote.Id & 0xFFFF;
             // Remotes were sorted above; insert the own hull at its authoritative slot.
@@ -1348,6 +1359,17 @@ internal sealed partial class ClientWorld : IDisposable
             var i = _canonical[at];
             if (_near.IsAliveAt(i))
                 _field.Step(i, i == 0 ? input : Unflown(_near.Info(i).Owner == _playerId, _near.Info(i).ComputerOff), _rocks, _predictionTick);
+        }
+
+        // A ship of parts that lost a part in this round loses the branch below it too, after the round as on the
+        // server, by the server's own rule: it flies on from the same parts in the same tick. Only the isolated
+        // copies predicted with are touched; what is published loses a part when the server says so, and the wreck
+        // the branch became is a hull the server tells of.
+        for (var at = 0; at < _canonicalCount; at++)
+        {
+            var i = _canonical[at];
+            if (_near.IsAliveAt(i))
+                _field.ShedBranches(i);
         }
         var scan = _modules.Scan;
         if (scan.State == ModuleScanState.Scanning && scan.Hull == _ownHullId

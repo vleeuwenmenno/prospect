@@ -140,6 +140,9 @@ internal static class Program
           --heat-tip <what>       With --capture or --bench, pilot view: show the boost heat row's details (boost)
                                   or the tooltip of an action group's cell (its digit), as the pointer on it does
           --cut-hull <sec>        Scripted unsaved private local game: cut the flown hull across its middle.
+          --cut-part <part>,<sec> Scripted unsaved private local game, with --open part-fly: the flown ship of parts
+                                  loses that part of its tree (0 is the command part) that many seconds in; with
+                                  --open part-build-edit the workshop then opens on the damaged ship, Repair lit
           --hurt-fleet <sec>      With --capture or --bench: hurt the other owned hulls that many seconds in;
                                   --hurt-kind damaged, broken, or tank (the flown hull loses its last fuel tank)
           --fill-bins <sec>       With --capture or --bench: fill the flown hull's ore bins that many seconds in, so the
@@ -614,6 +617,13 @@ internal static class Program
                 case "--cut-hull" when hasValue && float.TryParse(args[i + 1], out var cutAt) && cutAt is >= 0f and <= 600f:
                     options.HurtFleetSeconds = cutAt;
                     options.CutHull = true;
+                    i++;
+                    break;
+                case "--cut-part" when hasValue && args[i + 1].Split(',') is { Length: 2 } cut
+                    && int.TryParse(cut[0], out var cutPart) && cutPart is >= 0 and < 1024
+                    && float.TryParse(cut[1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var cutPartAt) && cutPartAt is >= 0f and <= 600f:
+                    options.HurtFleetSeconds = cutPartAt;
+                    options.CutPart = cutPart;
                     i++;
                     break;
                 case "--hurt-fleet" when hasValue && float.TryParse(args[i + 1], out var hurtAt) && hurtAt is >= 0f and <= 600f:

@@ -359,6 +359,7 @@ public sealed partial class ServerHost
 
         var entities = new HashSet<ulong>(world.HullCount);
         var restoredHulls = new HullHandle[world.HullCount];
+        var partPieces = new PartBranches();
         var blocks = 0;
         var losses = 0;
         var tanks = 0;
@@ -395,6 +396,14 @@ public sealed partial class ServerHost
                 throw new InvalidDataException($"Saved hull {i}: {error}.");
             if (_hulls.Revision(handle.Index) == (uint)saved.Blocks)
                 throw new InvalidDataException($"Saved hull {i} is a hull that was destroyed.");
+
+            // A ship of parts holds together by its tree. What a tick leaves standing is one piece: a ship with
+            // its command part and all that hangs on it, or a wreck that is one branch. Parts in several pieces
+            // are a hull the server never finished taking apart, and a ship without its command part has ended.
+            if (design.Parts is { } tree && !partPieces.Whole(tree, _hulls.Blocks(handle.Index), wreck: saved.Owner == 0))
+                throw new InvalidDataException(saved.Owner != 0 && !BlockSet.Has(_hulls.Blocks(handle.Index), 0)
+                    ? $"Saved hull {i} is a ship of parts that has lost its command part."
+                    : $"Saved hull {i} is a ship of parts whose parts do not hang together.");
 
             // A tank holds what it was saved with, and only what such a tank can: one figure for each tank of the
             // design, a number from nothing to the tank's capacity, and nothing in a tank that was lost.

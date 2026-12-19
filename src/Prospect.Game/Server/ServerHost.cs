@@ -85,6 +85,12 @@ public sealed class ServerConfig
     public bool ScriptedCutHull { get; init; }
 
     /// <summary>
+    /// With <see cref="ScriptedFleetHurtSeconds"/>: instead of hurting the other hulls, the flown ship of parts loses
+    /// this part, by its index in the tree, as a hit that destroys it would take it. Below zero for none.
+    /// </summary>
+    public int ScriptedCutPart { get; init; } = -1;
+
+    /// <summary>
     /// Debug: whether the ship editor's Fill tank button works (<see cref="EditorRequestKind.FillTank"/>): it fills the
     /// tanks of the hull being edited to capacity. Off by default; a private local game turns it on and a dedicated
     /// server only with <c>--debug-fill</c>. To be removed with the button.
@@ -573,6 +579,7 @@ public sealed partial class ServerHost : ITickHandler, ITransportHandler, IDispo
     {
         ITransport? listener = null;
         var world = config.World;
+        _splitParts = new SplitPart[byte.MaxValue * Math.Min(PartAdmission.MaxParts, content.Parts.Limits.MaxParts)];
         try
         {
             // A diagnostic scene is an unsaved private game: it never runs in a saved world, so restored fleets and
@@ -640,6 +647,7 @@ public sealed partial class ServerHost : ITickHandler, ITransportHandler, IDispo
                 _scriptedFleetHurtTank = config.ScriptedFleetHurtTank;
                 _scriptedFleetHurtCargo = config.ScriptedFleetHurtCargo;
                 _scriptedCutHull = config.ScriptedCutHull;
+                _scriptedCutPart = config.ScriptedCutPart;
                 _scriptedFleetHurtTick = (long)MathF.Ceiling(hurtAt / HullSim.Dt);
             }
             _visualBenchmark = config.VisualBenchmark;
@@ -1647,6 +1655,21 @@ public sealed partial class ServerHost : ITickHandler, ITransportHandler, IDispo
         var lost = connection.Hull;
         var wasDrone = _hulls.Info(lost.Index).EscapeDrone;
         var state = _hulls.State(lost.Index);
+        var design = _content.Designs[_hulls.Info(lost.Index).Design];
+        if (design.Parts is not null)
+        {
+            // Leave at the cockpit and drift with it, clear of any surviving wreck. A collision can end the
+            // ship before the wreckage pass, so both ways out must use the same point and velocity here.
+            var place = design.BlockOffsets[0];
+            var center = _hulls.Flight(lost.Index).CenterOfMass;
+            var away = place - center;
+            if (away.LengthSquared() > 1e-6f)
+                place += Vector3.Normalize(away) * _content.Designs[_content.DroneDesign].Flight.Radius;
+            state.Position += HullRotation.Rotate(place, state.Orientation);
+            state.Velocity += HullRotation.Rotate(Vector3.Cross(state.AngularVelocity, place - center), state.Orientation);
+        }
+        else
+            state.Velocity *= 0.5f;
         _hulls.Destroy(lost);
 
         // A new hull with a new durable name. A saved world always has room for it: see HasRoom.
@@ -1663,11 +1686,10 @@ public sealed partial class ServerHost : ITickHandler, ITransportHandler, IDispo
         {
             ref var escaped = ref _hulls.State(connection.Hull.Index);
             escaped.Orientation = state.Orientation;
-            escaped.Velocity = state.Velocity * 0.5f;
+            escaped.Velocity = state.Velocity;
         }
 
         ResetControl(connection);
-        Logs.Sim.Info($"{connection.Name} lost a hull and is in a drone");
     }
 
     private void SendRockDeltas(Connection connection, ReadOnlySpan<RockDelta> deltas, bool incremental = false)

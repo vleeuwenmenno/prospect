@@ -345,7 +345,7 @@ public sealed class PartShipBuildTests(ITestOutputHelper output)
     private const double Burnt = 1.5;
 
     [Fact]
-    public void ARepairAndAContainerAskedOfAnOpenEditOfAPartShipAreRefusedAsAPartShipAndTheEditStaysOpen()
+    public void ARepairOfAWholePartShipIsNoChangeAndAContainerIsRefusedAsAPartShipAndTheEditStaysOpen()
     {
         using var yard = new PartYard();
         var rig = yard.Rig;
@@ -354,13 +354,19 @@ public sealed class PartShipBuildTests(ITestOutputHelper output)
         var view = yard.Open(0);
         Assert.Equal(EditorPhase.Open, view.Phase);
 
-        // Undamaged or not, a ship of parts has nothing a repair of blocks could give back, and no rack.
-        foreach (var ask in new Action[] { () => rig.Clients[0].Input.RepairEdit(view.Token), () => rig.Clients[0].Input.AddContainer(view.Token, 0, 1, -1) })
+        // A ship of parts is repaired as a ship of blocks is (PartShipLossTests), so a whole one has nothing to
+        // repair; and it has no rack a container could go in.
+        var asks = new (Action Ask, EditorReason Answer)[]
+        {
+            (() => rig.Clients[0].Input.RepairEdit(view.Token), EditorReason.NoChange),
+            (() => rig.Clients[0].Input.AddContainer(view.Token, 0, 1, -1), EditorReason.PartShip),
+        };
+        foreach (var (ask, answer) in asks)
         {
             var serial = yard.Editor(0).Serial;
             ask();
             Assert.True(yard.Until(() => yard.Editor(0).Serial != serial), "the server should answer");
-            Assert.Equal((EditorPhase.Open, EditorReason.PartShip), (yard.Editor(0).Phase, yard.Editor(0).Reason));
+            Assert.Equal((EditorPhase.Open, answer), (yard.Editor(0).Phase, yard.Editor(0).Reason));
         }
 
         Assert.Equal(own, yard.Own(0));
