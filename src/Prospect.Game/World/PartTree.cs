@@ -5,9 +5,14 @@ namespace Prospect.Game.World;
 /// <summary>A parent interface and optional child face. U and V are millimetres in a surface frame.</summary>
 public readonly record struct PartAttachment(string? On, string? Using = null, PartAngles Angles = default, int U = 0, int V = 0);
 
-/// <summary>Only the player's choices are stored. The root has no parent or attachment.</summary>
+/// <summary>
+/// Only the player's choices are stored. The root has no parent or attachment. <paramref name="Options"/> is what
+/// was chosen for the options the part's definition declares (<see cref="PartOption"/>); a design file leaves it
+/// out for a part nobody changed.
+/// </summary>
 [method: JsonConstructor]
-public readonly record struct PartInstance(string Type, string Size, int Steps = 0, int Parent = -1, PartAttachment Join = default);
+public readonly record struct PartInstance(string Type, string Size, int Steps = 0, int Parent = -1, PartAttachment Join = default,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] PartChoices Options = default);
 
 /// <summary>A frozen design in canonical preorder. All indices refer to this revision alone.</summary>
 public sealed class PartTree

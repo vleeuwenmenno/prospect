@@ -32,7 +32,7 @@ public sealed partial class PartDraft
             {
                 var p = parts[i];
                 if (p.Parent == 0) _used.Add(p.Join.On!);
-                Resolved[i] = catalog.Parts[catalog.Index(p.Type, p.Size)].Resolve(p.Steps);
+                Resolved[i] = catalog.Parts[catalog.Index(p.Type, p.Size)].Resolve(p);
                 boxes += Resolved[i].Definition.Boxes.Length;
                 depth[i] = i == 0 ? 1 : 1 + depth[p.Parent];
                 Depth = Math.Max(Depth, depth[i]);
@@ -355,7 +355,7 @@ public sealed partial class PartDraft
             return PartEdit.BadSymmetry;
         foreach (var member in _held.Own.Members)
             if (!def.Allows(member.Parts[0].Steps)) return PartEdit.BadLength;
-        return Reshape(p => p with { Type = type });
+        return Reshape(p => p with { Type = type, Options = def.Keep(p.Options) });
     }
 
     private PartEdit Reshape(Func<PartInstance, PartInstance> change)
@@ -548,6 +548,9 @@ public sealed partial class PartDraft
     /// <summary>The pose of each of a held copy's parts in command space.</summary>
     public ReadOnlySpan<PartPose> GhostPoses(int copy = 0) => Ghost(copy).Branch.Poses;
 
+    /// <summary>A held copy's parts as they are placed, beside GhostParts: each names its parent by its place in the copy.</summary>
+    public ReadOnlySpan<PartInstance> GhostInstances(int copy = 0) => Ghost(copy).Branch.Parts;
+
     private Placement Ghost(int copy) => copy < GhostCount ? _held!.Plan[copy] : throw new ArgumentOutOfRangeException(nameof(copy));
 
     /// <summary>
@@ -648,6 +651,8 @@ public sealed partial class PartDraft
     public ReadOnlySpan<ResolvedPart> LooseParts(int index, int member = 0) => _current.Loose[index].Members[member].Resolved;
     /// <summary>The pose of each part of a parked branch in command space.</summary>
     public ReadOnlySpan<PartPose> LoosePoses(int index, int member = 0) => _current.Loose[index].Members[member].Poses;
+    /// <summary>The parts of a parked branch as they are placed, beside LooseParts: each names its parent by its place in the branch.</summary>
+    public ReadOnlySpan<PartInstance> LooseInstances(int index, int member = 0) => _current.Loose[index].Members[member].Parts;
 
     /// <summary>Resume dragging a parked assembly, from where it stands.</summary>
     public PartEdit TakeLoose(int index)
