@@ -54,6 +54,42 @@ public class PartShipLossTests(ITestOutputHelper output)
     }
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void APredictedTankStrikeShedsTheEngineUntilTheServerDecides(bool confirmed)
+    {
+        using var rig = new PartShipRig(configure: PartShipRig.OpenSpace);
+        var hulls = rig.Hulls;
+        hulls.BlockStates.SetHitPoints(rig.Info.BlockState, Tank, 0.01f);
+        var pod = (byte)rig.Server.Content.PodDesign;
+        var target = rig.State.Position + HullRotation.Rotate(rig.Design.BlockOffsets[Tank], rig.State.Orientation);
+        var across = HullRotation.Rotate(Vector3.UnitY, rig.State.Orientation);
+        var rammer = hulls.Create(900, pod, rig.Field.Designs[pod], target + across * 10);
+        hulls.State(rammer.Index).Velocity = across * -18;
+
+        // The client flies both hulls ahead. Wait for its own collision, before the server reaches the impact.
+        var near = rig.Near;
+        for (var n = 0; n < 60 && BlockSet.Has(near.Blocks(0), Tank); n++) rig.Step();
+        Assert.False(BlockSet.Has(near.Blocks(0), Tank), $"contacts {rig.Contacts}, predicted {string.Join(',', Parts(near, 0))}");
+        Assert.Equal(0u, hulls.Revision(rig.Slot));
+        Assert.Equal(0u, rig.View().Revision);
+        Assert.True(BlockSet.Has(rig.View().Blocks.Span, Engine));
+        output.WriteLine($"parts {string.Join(',', Parts(near, 0))}");
+        var shed = !BlockSet.Has(near.Blocks(0), Engine);
+
+        // In the second run the server moves the other hull out of the way before it can strike.
+        if (!confirmed) hulls.State(rammer.Index).Position += across * 200;
+        rig.Reset();
+        rig.Step(12);
+        output.WriteLine($"confirmed {confirmed}, shed {shed}: {rig.Figures}");
+        Assert.True(shed);
+        Assert.Equal(confirmed ? 2u : 0u, hulls.Revision(rig.Slot));
+        Assert.Equal(hulls.Revision(rig.Slot), rig.View().Revision);
+        Assert.Equal(hulls.Blocks(rig.Slot).ToArray(), near.Blocks(0).ToArray());
+        Assert.Equal(hulls.Blocks(rig.Slot).ToArray(), rig.View().Blocks.ToArray());
+    }
+
+    [Theory]
     [InlineData(1)]
     [InlineData(253)]
     public void LosingEveryFuselageAtThePartLimitKeepsTheNewestPieces(int ships)
