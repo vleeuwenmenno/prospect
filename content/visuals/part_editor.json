@@ -13,7 +13,8 @@
     "pad": 6, "gap": 4, "choicesPerRow": 2, "closeOnChoice": true
   },
   "options": {
-    "cover": {"title": "Cover", "choices": {"open": "Open", "closed": "Closed"}}
+    "cover": {"title": "Cover", "choices": {"open": "Open", "closed": "Closed"}},
+    "group": {"title": "Action group", "perRow": 5, "choices": {"1": "1", "2": "2", "3": "3", "4": "4", "5": "5", "6": "6", "7": "7", "8": "8", "9": "9", "10": "0", "none": "None"}}
   },
   "preview": {
     "cardPixels": 48, "cardAtlasPixels": 96,
@@ -28,7 +29,7 @@
   "cards": {
     "cargoRack": {"title":"Cargo rack","description":"Holds containers through one open face","color":"D19D54"},
     "tractorBeam": {"title":"Tractor beam","description":"Pulls loose containers into visible racks","color":"65BCD4"},
-    "miningLaser": {"title":"Mining laser","description":"Cuts rock; fires in action group 1","color":"E0704A"},
+    "miningLaser": {"title":"Mining laser","description":"Cuts rock with its action group","color":"E0704A"},
     "oreHopper": {"title":"Ore hopper","description":"Takes ore chunks in through its top face","color":"B58A4C"},
     "oreBin": {"title":"Ore bin","description":"Holds raw ore, one kind a bin","color":"A8763E"},
     "cockpit": {"title":"Cockpit","description":"Command nose section","color":"B8A97C"},

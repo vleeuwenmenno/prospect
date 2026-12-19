@@ -1,6 +1,9 @@
 namespace Prospect.Game.World;
 
-/// <summary>Retains cargo by block type and grid anchor or by attachment path, and repacks before any hull is replaced.</summary>
+/// <summary>
+/// Retains cargo by block type and grid anchor, or on a ship of parts by the same part (<see cref="PartFuel.Match"/>:
+/// the same attachments under the same kinds of part), and repacks before any hull is replaced.
+/// </summary>
 public static class CargoTransfer
 {
     /// <summary>Finds a surviving rack. Moving or replacing an occupied rack requires unloading it first.</summary>

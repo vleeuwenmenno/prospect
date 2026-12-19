@@ -113,20 +113,20 @@ public sealed class PartFuelTests
     }
 
     [Fact]
-    public void TheMatchIsThePathOfAttachmentsFromTheCommandPart()
+    public void TheMatchIsThePathOfAttachmentsFromTheCommandPartUnderTheSameKindsOfPart()
     {
         var from = Row(2, 4);
         var to = Row(2, 4, 2);
         var same = new int[to.Parts!.Parts.Length];
         PartFuel.Match(from.Parts!, to.Parts, same);
 
-        // Cockpit, body and both tanks are where they were; the third tank stands where the engine stood, and the
-        // engine behind it is new to the tree.
-        Assert.Equal([0, 1, 2, 3, 4, -1], same);
+        // Cockpit, body and both tanks are where they were; the third tank stands where the engine stood and is
+        // no engine, and the engine behind it is new to the tree.
+        Assert.Equal([0, 1, 2, 3, -1, -1], same);
 
-        // The place is the path and nothing else. A truss put in before the body moves everything one step down
-        // the row: the truss stands in the body's place, the body in the first tank's and the one tank left in the
-        // second tank's, whose fuel it therefore keeps.
+        // The place is the path under the same kinds of part. A truss put in before the body stands in the body's
+        // place and is no body, so nothing behind it is the part it was: by the path alone the body was taken for
+        // the first tank and the one tank left for the second, whose fuel it kept.
         var moved = Ship(Content,
             Part("cockpit", "S"),
             Part("truss", "S", 0, "tail", "nose", steps: 1),
@@ -134,11 +134,9 @@ public sealed class PartFuelTests
             Part("tank", "S", 2, "tail", "nose", steps: 2));
         same = new int[4];
         PartFuel.Match(from.Parts!, moved.Parts!, same);
-        Assert.Equal([0, 1, 2, 3], same);
-        Assert.Equal("fuselage", from.Parts!.Parts[same[1]].Type);
+        Assert.Equal([0, -1, -1, -1], same);
 
-        // What stands in a tank's place but is no tank takes nothing: the first tank's fuel is pumped, here into
-        // no room at all, and dumped with what the smaller tank could not keep.
+        // Both tanks' fuel is pumped, in the tree's order, into the one tank there is, and the rest is dumped.
         Assert.Equal([5200d], Carry(from, [1000, 9000], moved, out var dumped));
         Assert.Equal(4800f, dumped.Bipropellant);
 

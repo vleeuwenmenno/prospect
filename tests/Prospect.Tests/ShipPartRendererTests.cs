@@ -146,6 +146,45 @@ public sealed class ShipPartRendererTests
         Assert.Equal(bay.Indices, covered.Indices.GetRange(0, bay.Indices.Count));
     }
 
+    /// <summary>
+    /// A mining laser's action group is no part of its look: lasers in different groups are one model, built once.
+    /// </summary>
+    [Fact]
+    public void LasersInDifferentGroupsAreOneModel()
+    {
+        using var jobs = new JobSystem(1, "PartGroups");
+        var uploads = 0;
+        var cache = new ShipPartMeshes(jobs, Catalog, Look, (_, _) => uploads++, 4);
+        PartInstance[] parts =
+        [
+            new("cockpit", "S"),
+            new("fuselage", "S", 2, 0, new("tail", "nose")),
+            new("miningLaser", "S", 0, 1, new("portFore", "base")),
+            new("miningLaser", "S", 0, 1, new("starboardFore", "base"), default(PartChoices).With(PartOption.Group, "3")),
+            new("miningLaser", "S", 0, 1, new("roof", "base"), default(PartChoices).With(PartOption.Group, PartOption.NoGroup)),
+        ];
+        Assert.True(PartRules.TryCreate(Catalog, parts, preorder: true, out var tree, out _, out var error), error);
+        // The tree puts siblings in its own order: each laser is found by the group it was given.
+        ResolvedPart In(int group) => tree!.Resolved.ToArray().Single(part => part.Definition.Laser is not null && PartOption.GroupOf(part) == group);
+        ResolvedPart one = In(1), three = In(3), none = In(ActionGroups.None);
+        Assert.NotEqual(one.Options, three.Options);
+
+        cache.Begin(0);
+        Assert.Equal(-1, cache.Find(three));
+        Assert.Equal(-1, cache.Find(none));
+        cache.Flush();
+        jobs.CompleteAll();
+        cache.Begin(1);
+        var slot = cache.Find(one);
+        Assert.True(slot >= 0);
+        Assert.Equal(slot, cache.Find(three));
+        Assert.Equal(slot, cache.Find(none));
+        Assert.Equal(slot, cache.Nearest(three));
+        cache.Flush();
+        jobs.CompleteAll();
+        Assert.Equal(1, uploads);
+    }
+
     /// <summary>A part under a closed cover is in the list and not drawn: the renderer makes no instance for it.</summary>
     [Fact]
     public void AShipWithClosedBaysListsItsModulesAsCovered()

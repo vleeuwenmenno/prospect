@@ -99,9 +99,17 @@ internal sealed record WorkshopMenuLook(float Width, float HeaderHeight, float C
 /// <summary>
 /// The words for one of a part's options (<see cref="PartOption"/>) in the options panel, by the option's
 /// identifier in the <c>options</c> block of <c>part_editor.json</c>: its title and a label for each choice.
+/// <paramref name="PerRow"/> is how many of its choices stand side by side, for an option with many short ones (an
+/// action group's digits); zero takes the panel's own figure (<see cref="WorkshopMenuLook.ChoicesPerRow"/>).
 /// </summary>
-internal sealed record WorkshopOptionWords(string Title, Dictionary<string, string> Choices)
+internal sealed record WorkshopOptionWords(string Title, Dictionary<string, string> Choices, int PerRow = 0)
 {
+    /// <summary>The most choices of one option that may stand in a row: narrower buttons would not hold a label.</summary>
+    internal const int MaxPerRow = 6;
+
+    /// <summary>How many of this option's choices stand in a row in a panel with this look.</summary>
+    internal int Across(WorkshopMenuLook menu) => PerRow > 0 ? PerRow : menu.ChoicesPerRow;
+
     /// <summary>The title in capitals, as a section's caption is drawn.</summary>
     [JsonIgnore] public byte[] TitleText { get; set; } = [];
 
@@ -156,7 +164,8 @@ internal sealed record WorkshopLook(float Yaw, float Pitch, float Orbit, float Z
         if (Menu == null || !Menu.Valid() || Options == null) return false;
         foreach (var words in Options.Values)
         {
-            if (words == null || string.IsNullOrWhiteSpace(words.Title) || words.Title.Length > 24 || words.Choices is not { Count: >= 2 }) return false;
+            if (words == null || string.IsNullOrWhiteSpace(words.Title) || words.Title.Length > 24 || words.Choices is not { Count: >= 2 }
+                || words.PerRow is < 0 or > WorkshopOptionWords.MaxPerRow) return false;
             words.TitleText = Encoding.UTF8.GetBytes(words.Title.ToUpperInvariant());
             foreach (var (choice, label) in words.Choices)
             {

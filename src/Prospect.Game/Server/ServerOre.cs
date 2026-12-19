@@ -35,8 +35,8 @@ public sealed partial class ServerHost
     /// <summary>
     /// Gives a hull that replaces another (an edit or a repair) the ore the old one held where its bins survive: by
     /// overlap in the shared grid first, the rest into other bins (<see cref="OreBins.Transfer"/>); on a ship of
-    /// parts by the bin's place in the tree first (<see cref="PartOre.Transfer"/>). What finds no room is dumped and
-    /// logged. Call it before the new hull's figures are read.
+    /// parts the same bin first, by its attachments and kind (<see cref="PartOre.Transfer"/>). What finds no room is
+    /// dumped and logged. Call it before the new hull's figures are read.
     /// </summary>
     private void CarryOre(BlockStateHandle oldState, HullDesign from, BlockStateHandle newState, HullDesign to)
     {

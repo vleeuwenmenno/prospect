@@ -126,6 +126,13 @@ internal sealed class AppOptions
     /// </summary>
     public bool PartCovers { get; set; }
 
+    /// <summary>
+    /// A scripted run builds the example ship that mines and puts its mining lasers, in the tree's order, in these
+    /// action groups before Launch (<c>--part-groups</c>, with the <c>part-build</c> views): through the draft's own
+    /// edit, so the launched ship's design carries the groups as a player's would.
+    /// </summary>
+    public int[]? PartGroups { get; set; }
+
     /// <summary>Muted deterministic camera placement around a generated cloud.</summary>
     public string? GasView { get; set; }
     /// <summary>Muted run only: the gas quality to draw with, in place of the setting (which is neither read nor saved over).</summary>
@@ -616,8 +623,10 @@ internal sealed class App : IDisposable
 
         _catalogueMeshes = new CatalogueMeshes(Jobs);
         // A scripted run that flies a ship of parts takes the example its view is about: the one with a rack for the
-        // cargo views, the one that mines for the laser, ore and action group views, else the plain one.
-        Content = !options.PartFly ? GameContent.Load()
+        // cargo views, the one that mines for the laser, ore and action group views, else the plain one. A run that
+        // builds a ship and gives its lasers groups (--part-groups) builds the one that mines.
+        Content = !options.PartFly
+            ? options.PartGroups is null ? GameContent.Load() : GameContent.Load(AppPaths.Content(), GameContent.MiningShipKey)
             : GameContent.Load(AppPaths.Content(), options.OpenView switch
             {
                 "cargo" or "cargo-window" => GameContent.CargoShipKey,
@@ -1650,7 +1659,7 @@ internal sealed class App : IDisposable
         {
             _newShipView = null;
             if (_options.PartBuild)
-                _screens.PreviewPartBuild(newShip, snapshot, Session.Client.Input, _options.PartCovers);
+                _screens.PreviewPartBuild(newShip, snapshot, Session.Client.Input, _options.PartCovers, _options.PartGroups);
             else
                 _screens.PreviewNewShip(newShip, snapshot, Session.Client.Input);
         }

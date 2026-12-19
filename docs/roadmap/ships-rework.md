@@ -828,9 +828,9 @@ The bytes are the attacker's. Nothing is decoded on the tick.
   each ask. The answer is `WrongKind` or `PartShip`.
 - **The new hull goes on as the old one went.** The command part keeps its place, heading and spin. The new
   mass centre gets the velocity the old hull had at that point, spin included. Dry, that is exact to the float.
-- **Fuel by part.** A tank is the same part when the path of attachments from the command part to it is the same:
-  node, U and V at every step. Its length, turn and type do not count. It keeps what it held, up to its new room.
-  The rest is pumped into same-fuel room in tree order. Only a shortage dumps. `PartFuel.Transfer`. See Open 8.
+- **Fuel by part.** A tank that is the same part keeps what it held, up to its new room.
+  The rest is pumped into same-fuel room in tree order. Only a shortage dumps. `PartFuel.Transfer`.
+  What "the same part" is: "The same part across an edit" below.
 - **A full catalogue** refuses a new ship and a new design with `CatalogueFull`, and the player reads why.
 - **A damaged part ship** is repaired first, as a block ship is. See "P4 as built".
 
@@ -1134,7 +1134,8 @@ A ship built of parts can carry, release and recover containers. Open Cargo with
 - Slots turn with the rack. Cargo adds its payload mass and moments across the rack's hidden box.
   The owner receives the hold. Other pilots see the loose body and beam within sensor coverage.
 - Destroy a rack and its containers fly loose. Break off its branch and they stay in the wreck.
-  Repair and Apply keep loaded racks by attachment path. An edit that cannot keep everything is refused.
+  Repair and Apply keep a loaded rack that is the same part ("The same part across an edit").
+  An edit that cannot keep everything is refused.
 - Protocol 84, codec 24 and part bytes 1 carry the same records. Evaluator 30 counts cargo in flight.
   Earlier identities are incompatible. Loading restarts pulls from saved loose poses and velocities.
 
@@ -1190,7 +1191,9 @@ A ship built of parts mines by the block ship's rules. Press `1` for group 1, th
 
 - A laser fires from the middle of its outer face, along its own +Z. Gimbal, own-hull clearance and the cut are the
   block rules, asked of the turned solids (`LaserAim`, `PartMining`). Its own part is left out of the clearance.
-- Every laser starts in group 1. The popup and the Ship window move it to another group in flight (the server's override table).
+- A laser fires with the group its builder chose in the workshop: group 1 unless changed ("Options as built").
+- The popup and the Ship window move it to another group in flight (the server's override table).
+  DESIGN there gives the builder's group back.
 - Power: shields, then tractor beams, then lasers, all or nothing (`FlightModel.PayLasers`, one place for both kinds).
 - Heat, overheat, the wait for power and cold clouds are `LaserHeat.Step`, unchanged. A wreck fires nothing.
 - A beam leads a chunk to a hopper's intake by the rack-opening rule (`TractorReach.PartIntake`): staging outside the
@@ -1201,9 +1204,9 @@ A ship built of parts mines by the block ship's rules. Press `1` for group 1, th
 ### Loss, edit, save
 
 - A lost bin loses its ore. A branch that breaks off keeps the ore of the bins in it, as its wreck.
-- Repair and Apply carry ore by the bin's path of attachments (`PartOre.Transfer`): the same bin first, up to its room,
-  then into other bins (`OreBins.Add`), then dumped and logged. A repair keeps each laser's heat; an edit starts every
-  laser at the old hull's hottest, as for blocks.
+- Repair and Apply carry ore by bin (`PartOre.Transfer`): the same bin first, up to its room ("The same part across
+  an edit"), then into other bins (`OreBins.Add`), then dumped and logged.
+- A repair keeps each laser's heat; an edit starts every laser at the old hull's hottest, as for blocks.
 - Saved as a block ship's bins: codec 24 unchanged. Laser heat is not saved, as for blocks.
 
 ### Versions
@@ -1229,10 +1232,60 @@ A ship built of parts mines by the block ship's rules. Press `1` for group 1, th
 ### What is not there
 
 - The laser's head stays fixed along its axis. The beam turns within the gimbal.
-- The workshop has no action group setting: every laser starts in group 1. A part options panel is on another branch.
 - No gimbal or reach preview in the workshop, and no preview of ore an edit would dump.
 - Other players are not sent a part ship's ore. Their copy of a loaded Miner flies by its dry mass, as for cargo.
 - Drone ore hauling stays switched off. Drone bays and module scanners are P9.
+
+## The same part across an edit
+
+An edit keeps fuel, cargo and ore in the part that held them. This is what "the same part" means.
+
+### The rule
+
+- A part of the new tree is the same part as one of the old tree when its parent is the same part, it sits on the
+  same node at the same U and V, and it is the same kind: the same definition id and size class.
+- So the kind is asked at every step from the command part. A part behind another kind of part is another part.
+- The command part is always itself: nothing is put in before the root, and an edit keeps it where it was.
+- One function: `PartFuel.Match`, with `PartFuel.Kind`. Fuel, ore and cargo all ask it; so does the editor.
+
+### What does not count
+
+- Length. A longer tank, rack or bin is the part where it stands; its nodes keep their names.
+- How it is turned, and its options (a cover, an action group).
+
+### What does count
+
+- Another variant of the same role is another kind: a variant has figures, nodes and a fuel of its own.
+- Two trees cannot tell a swap from taking a part out and putting another in.
+
+### What is no longer the same part
+
+- Fuel is pumped into same-fuel room in the tree's order, then dumped (`PartFuel.Transfer`).
+- Ore goes to bins of that ore first, then empty ones, then is dumped and logged (`PartOre.Transfer`).
+- A loaded rack refuses the edit, on the server and in the editor's check alike (`CargoTransfer`): unload first.
+- Laser heat does not ask the match: an edit starts every laser at the old hull's hottest.
+
+### What it changes
+
+- A segment put into a chain no longer moves each bin's ore, each tank's fuel or each rack's containers one place
+  down the chain. Before, the path alone took the next part for the one that stood there.
+- A Miner with a fuselage put in before its hopper keeps each bin's ore: every bin is "another part", and its ore
+  goes back into the bins front first. Bins of one ore then fill front first, and their grades mix by mass.
+- Tanks behind a new segment are pumped front first: 1,000, 0 and 3,000 kg become 4,000, 0 and 0. No fuel is lost.
+- A ship with a segment put in before its racks is refused while a rack is loaded. Before, with the front rack
+  empty, the front rack was given the load of the rack behind it.
+
+### Limits
+
+- A part put in before a chain of its own kind still shifts what the chain holds: a fourth bin before three bins.
+  Two trees cannot say which bin is new. See Open 8.
+- Swapping a part for another kind spills everything behind it too, though nothing behind it moved.
+
+### Versions and tests
+
+- No version moves: the rule is what a server does with an edit. Nothing on the wire or in a save changed.
+- `PartEditMatchTests`: the rule against a copy of the old one over random edits, and a Miner, a tanker and a
+  Freighter with a segment put in, each through a real server edit. `PartFuelTests` holds the old cases.
 
 ## Options as built
 
@@ -1248,6 +1301,8 @@ A placed part has options. A right click on it opens them. A module bay's cover 
   A tree being sent to the server offers no options.
 - The same panel works on a free-standing draft and on a real ship's edit.
 - Every module bay has **Cover**: **Open** (as before) or **Closed**.
+- Every mining laser has **Action group**: **1** to **9**, **0** (group 10) or **None**. It starts in group 1.
+  A mirrored pair takes the choice together; place the lasers without mirror to give each its own group.
 
 ### The data
 
@@ -1259,6 +1314,18 @@ A placed part has options. A right click on it opens them. A module bay's cover 
   same choices compare equal, so a choice taken back leaves the very tree it was.
 - Words and panel figures are client data: `menu` and `options` in `content/visuals/part_editor.json`
   (`WorkshopMenuLook`, `WorkshopOptionWords`). The look is refused when an option or a choice has no words.
+  An option's `perRow` (0 to 6) lays its choices out in rows: the group's eleven stand five to a row.
+
+### A laser's action group
+
+- Declared on both mining lasers: `{"id": "group", "choices": ["1", ..., "10", "none"]}`. Eleven choices of sixteen.
+- The catalogue admits it only on a part with `laser` data and only with exactly these choices in this order
+  (`PartOption.GroupChoices`): the place of a choice is the group.
+- A part design's laser mount reports it as `DesignMount.Group` (`PartOption.GroupOf`, read in `HullDesign`).
+  Everything else reads the mount, as for blocks: the server's fire plan, `GroupOf` on both sides, the strip, the popup.
+- A laser that declares no option is in group 1. **None** never fires until the pilot gives it a group in flight.
+- A group changed in flight is the hull's own setting, saved with it, and gone with an edit: the new hull starts in
+  its design's groups.
 
 ### Files, wire and saves
 
@@ -1268,6 +1335,10 @@ A placed part has options. A right click on it opens them. A module bay's cover 
 - A design file of version 1 still loads, every bay open. A version 1 file that names options is refused.
 - `partDesignBytes` is 3,869 (128 records of 28 bytes). Protocol 85: design bytes travel in uploads and catalogue
   downloads, and an older build would read 28-byte records as 24.
+- The group moved none of these. It is the choice byte a record already has, and the first choice is group 1, so
+  every design made before it reads as it did: `PartBytes.Version` 2, protocol 85, codec 24, evaluator 31.
+- `industrial.json` changed, so the network and save identities changed: a world saved before the group is refused,
+  and a client of the older build is refused at the handshake.
 - `DesignBytes.SaveEncoding` moves with `PartBytes.Version`, so every older saved world is refused.
   No codec change: the choice is in the catalogue's bytes.
 - No content identity change beyond `industrial.json` itself, which gained the options. No evaluator change: nothing
@@ -1277,12 +1348,13 @@ A placed part has options. A right click on it opens them. A module bay's cover 
 
 - Mirror and radial copies, copy and paste, grabbing a branch, parking it, undo and redo, save and load.
 - A variant swap keeps the choices the new variant also declares (`PartDefinition.Keep`).
-- Fuel and cargo follow a part by its path of attachments (`PartFuel.Match`), which a choice does not change.
+- Fuel, cargo and ore follow the same part (`PartFuel.Match`), and a choice does not make a part another part.
 
 ### Drawing
 
 - A closed bay is another model of the same part: the bay and its cover (`PropulsionModels.BuildBayCover`, figures
-  `bayCover` in `content/visuals/ship_parts.json`). `ShipPartMeshes` keys a model on definition, length and options.
+  `bayCover` in `content/visuals/ship_parts.json`). `ShipPartMeshes` keys a model on definition, length and the choices that
+  show (`ResolvedPart.Look`, `PartOption.Shows`): lasers in different groups are one model.
 - Modules in a closed bay's slots are not drawn (`PartCovers.Over`, `ShipPartDraw.Covered`), so a cover never fights a
   module. They stay on the ship: mass, power, collision and the shield are unchanged.
 - The pointer over a covered module is on its bay.
@@ -1297,7 +1369,9 @@ A placed part has options. A right click on it opens them. A module bay's cover 
   them closed.
 - `PartShipDrawTests`, `ShipPartRendererTests`, `ShipPartModelTests`: covered modules, the model cache, the cover's
   model rules.
-- `PartWorkshopTests` and `FrameOrderTests`: the panel through the real pointer path.
+- `PartWorkshopTests` and `FrameOrderTests`: the panel through the real pointer path, a laser's group row included.
+- `PartLaserGroupTests`: the catalogue's rules, the design's mounts for every choice, bytes and files, a mirrored
+  pair, an upload seen by another player, firing only with the group, a world saved and loaded.
 
 ### Captures
 
@@ -1305,10 +1379,15 @@ A placed part has options. A right click on it opens them. A module bay's cover 
 - `--start local --open part-edit --part-covers --capture-after 3`: the example ship with its bays closed.
 - `--start local --sector -5,0,0 --open part-build-fly --part-covers --thrust forward,boost --thrust-at 16 --look 60
   --zoom 2 --capture-after 14`: the ship built in the session, bays closed, in flight.
+- `--start local --open part-edit-groups --capture-after 3`: the panel on a laser of a mirrored pair in group 3.
+- `--start local --sector -5,0,0 --open part-build-fly --part-groups 2,3 --capture-after 16`: the Miner built in the
+  session with its lasers in groups 2 and 3; the strip shows both cells. `--part-groups` takes one group a laser,
+  in the tree's order, 0 for none.
 
 ### What is not there
 
-- No option but the cover. Tank fuel and action groups are later options of the same kind.
+- Two options: the cover and a laser's group. Tank fuel is a later option of the same kind.
+- No way to give the two lasers of a mirrored pair different groups but to place them without mirror.
 - Drone bays, racks and hoppers have no doors.
 - The cover does not open or close in flight; it is chosen in the editor.
 
@@ -1348,8 +1427,8 @@ Not decided. Ask; do not guess and build.
 
 From P3. Each is built one way so the stage works; none was decided by the owner.
 
-8. What "the same part" is for fuel across an edit. Built: the same path of attachments from the command part.
-   A tank slid along its surface or moved to another node is another part; its fuel is pumped, not lost.
+8. Settled in part: the same part is the same path of attachments under the same kinds of part. See "The same
+   part across an edit". Still open: a part put in before a chain of its own kind shifts what the chain holds.
    Recommended: keep it. The other choice is a part id kept in the draft and sent, which costs bytes a part.
 9. Settled by P4: a damaged part ship is repaired first, as a block ship is. See "P4 as built".
 10. May a ship have more than one command part? Built: yes, the part rules allow a cockpit as a child.
@@ -1502,7 +1581,6 @@ Placement and figures:
 - Should larger beams pull harder? Keep Common figures in both sizes until there is a reason to scale them.
 - Should the Skiff carry cargo by default? Keep the Freighter separate to preserve the Skiff's mass and handling.
 - Should a longer rack gain more room at the ends? Keep the fixed flange clearance so every added metre is usable.
-- What is "the same rack" across an edit? Built: the same path of attachments from the command part, as for fuel (Open 8).
 - Should other pilots be sent a part ship's load? Built: no. It would be a section beside the tanks' and a new protocol.
 
 ### Open mining choices
@@ -1511,7 +1589,3 @@ Placement and figures:
 - The chase camera of a long ship puts the aim outside forward lasers' gimbal. Built: nothing; the pilot looks lower.
   Recommended: aim from the laser group's middle, or a mining camera, when mining is reworked.
 - The collector of the mining rework would replace the hopper and the beam's share in ore. Built: hopper and beam.
-- An edit matches tanks, racks and bins by their chain of attachment points only (`PartFuel.Match`), not by type.
-  A segment put into a chain (a fuselage between the fuselage and the hopper) moves each bin's ore, and each tank's
-  fuel, one place down the chain. Built: that rule. Recommended: also match the part's type, so a changed chain
-  spills instead.

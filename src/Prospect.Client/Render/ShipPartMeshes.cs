@@ -27,8 +27,8 @@ internal readonly record struct ShipPartDraw(ResolvedPart Part, Vector3 Position
 
 /// <summary>
 /// One catalogue and look revision per cache. Within it, definition identity includes id and size; a model is that
-/// of a definition at a length with its options as chosen (a bay with its cover closed is another model than the
-/// same bay open). Poses, including symmetry copies, are rigid transforms in this format. A slot is pinned until
+/// of a definition at a length with the choices that show on it (<see cref="ResolvedPart.Look"/>: a bay with its
+/// cover closed is another model than the same bay open, a laser in another action group is not). Poses, including symmetry copies, are rigid transforms in this format. A slot is pinned until
 /// every frame that drew it has retired.
 /// </summary>
 internal sealed class ShipPartMeshes(JobSystem jobs, PartCatalog catalog, ShipPartLook look, Action<int, MeshData> upload, int capacity = ShipPartMeshes.Capacity)
@@ -76,7 +76,7 @@ internal sealed class ShipPartMeshes(JobSystem jobs, PartCatalog catalog, ShipPa
         for (int i = 0; i < _entries.Length; i++)
         {
             ref var entry = ref _entries[i];
-            if (ReferenceEquals(entry.Part.Definition, part.Definition) && entry.Part.Steps == part.Steps && entry.Part.Options == part.Options)
+            if (ReferenceEquals(entry.Part.Definition, part.Definition) && entry.Part.Steps == part.Steps && entry.Part.Look == part.Look)
             {
                 entry.Last = _time;
                 if (!entry.Ready) return -1;
@@ -95,7 +95,7 @@ internal sealed class ShipPartMeshes(JobSystem jobs, PartCatalog catalog, ShipPa
     }
 
     /// <summary>
-    /// The finished model of the same part that is nearest: with the same options before any other, then the nearest
+    /// The finished model of the same part that is nearest: with the same look before any other, then the nearest
     /// length. -1 with none. Drawn while the right model is still being built, so that a part whose length is dragged
     /// or whose option is changed never blinks out.
     /// </summary>
@@ -107,7 +107,7 @@ internal sealed class ShipPartMeshes(JobSystem jobs, PartCatalog catalog, ShipPa
         {
             ref readonly var entry = ref _entries[i];
             if (!entry.Ready || !ReferenceEquals(entry.Part.Definition, part.Definition)) continue;
-            long distance = Math.Abs(entry.Part.Steps - part.Steps) + (entry.Part.Options == part.Options ? 0L : 1L << 32);
+            long distance = Math.Abs(entry.Part.Steps - part.Steps) + (entry.Part.Look == part.Look ? 0L : 1L << 32);
             if (distance >= least) continue;
             least = distance;
             best = i;
