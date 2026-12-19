@@ -287,9 +287,15 @@ internal sealed class CargoMotion(CargoMotionLook look)
                 continue;
             }
             var from = CargoSlots.Centre(design, catalog, _hold[i]);
-            var axis = (int)design.Boxes[_hold[i].Rack].Facing >> 1;
-            from[axis] = CargoEjection.Exit(design, _hold[i].Rack, CargoSlots.Half(catalog, _hold[i]), catalog);
-            Start(i, design, catalog, from, Quaternion.Identity);
+            var held = _hold[i];
+            if (design.Parts != null)
+                from = PartRack.Point(design, catalog, held.Rack, held.Size, held.At, catalog.UnitSize * .1f);
+            else
+            {
+                var axis = (int)design.RackFace(held.Rack) >> 1;
+                from[axis] = CargoEjection.Exit(design, held.Rack, CargoSlots.Half(catalog, held), catalog);
+            }
+            Start(i, design, catalog, from, PartRack.Turn(design, held.Rack));
         }
         // A container gone waits for the body it became.
         for (var o = 0; o < oldCount; o++)
@@ -321,14 +327,14 @@ internal sealed class CargoMotion(CargoMotionLook look)
     public CargoStage Pose(int i, HullDesign design, CargoCatalog catalog, out Vector3 offset, out Quaternion turn, out Vector3 light)
     {
         offset = CargoSlots.Centre(design, catalog, _hold[i]);
-        turn = Quaternion.Identity;
+        turn = PartRack.Turn(design, _hold[i].Rack);
         var stage = Stage(i);
         ref readonly var m = ref _motion[i];
         if (m.Moves && stage is CargoStage.Transferring or CargoStage.Positioning)
         {
             var e = Ease(Progress(m));
             offset = Vector3.Lerp(m.From, offset, e);
-            turn = Quaternion.Slerp(m.Turn, Quaternion.Identity, e);
+            turn = Quaternion.Slerp(m.Turn, turn, e);
         }
         light = Light(stage, m.Moves ? _now - (m.Start + m.Duration) : double.PositiveInfinity);
         return stage;
@@ -399,13 +405,20 @@ internal sealed class CargoMotion(CargoMotionLook look)
         var duration = Math.Clamp(distance / look.SlideSpeed, look.MinSeconds, look.MaxSeconds);
         // The share of the path after which the container is wholly inside its rack: before it, it is crossing the opening.
         var rack = _hold[i].Rack;
-        var face = (int)design.Boxes[rack].Facing;
+        var face = (int)design.RackFace(rack);
         var axis = face >> 1;
         var sign = (face & 1) == 0 ? 1f : -1f;
         var plane = design.BlockOffsets[rack][axis] + sign * design.BlockHalfExtents[rack][axis];
         var half = CargoSlots.Half(catalog, _hold[i])[axis];
         var outside = sign * (from[axis] - plane) + half;
         var inside = sign * (to[axis] - plane) + half;
+        if (design.Parts != null)
+        {
+            var box = design.CargoSolids[rack];
+            var inverse = Quaternion.Conjugate(box.Orientation);
+            outside = sign * Vector3.Transform(from - box.Center, inverse)[axis] - box.Half[axis] + half;
+            inside = sign * Vector3.Transform(to - box.Center, inverse)[axis] - box.Half[axis] + half;
+        }
         _motion[i] = new Motion
         {
             Start = _now,
@@ -421,14 +434,14 @@ internal sealed class CargoMotion(CargoMotionLook look)
     private void Drawn(int o, HullDesign design, CargoCatalog catalog, out Vector3 offset, out Quaternion turn)
     {
         offset = CargoSlots.Valid(design, catalog, _old[o]) ? CargoSlots.Centre(design, catalog, _old[o]) : Vector3.Zero;
-        turn = Quaternion.Identity;
+        turn = CargoSlots.Valid(design, catalog, _old[o]) ? PartRack.Turn(design, _old[o].Rack) : Quaternion.Identity;
         ref readonly var m = ref _oldMotion[o];
         if (!m.Moves) return;
         var t = Progress(m);
         if (t >= 1) return;
         var e = Ease(t);
         offset = Vector3.Lerp(m.From, offset, e);
-        turn = Quaternion.Slerp(m.Turn, Quaternion.Identity, e);
+        turn = Quaternion.Slerp(m.Turn, turn, e);
     }
 
     private float Progress(in Motion m) => m.Duration <= 0 ? 1 : (float)Math.Clamp((_now - m.Start) / m.Duration, 0, 1);

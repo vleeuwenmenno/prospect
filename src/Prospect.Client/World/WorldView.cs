@@ -4121,6 +4121,29 @@ internal sealed partial class WorldView
             RunJettisonCapture(bridge, dt);
             return;
         }
+        if (Editor.CanBuild && Editor.Source is { } ship)
+        {
+            _captureCargoClock += dt;
+            if (_captureJettisonRack < 0)
+                for (var i = 0; i < ship.BlockCount; i++)
+                    if (ship.Types[i].Cargo > 0) { _captureJettisonRack = i; break; }
+            if (_captureCargoSent < CaptureCargoCount && _captureCargoClock > 1 + _captureCargoSent * .6f)
+            {
+                var (size, resource) = CaptureCargoWide ? WideSamples[_captureCargoSent] : _captureCargoSent == 0 ? (2, 0) : _captureCargoSent == 2 ? (1, -1) : (1, 1);
+                bridge.AddContainer(Editor.Token, _captureJettisonRack, size, resource);
+                _captureCargoSent++;
+            }
+            if (_captureCargoClock > 3 && Editor.LiveCargo.Length == CaptureCargoCount)
+            {
+                Editor.Cancel(bridge);
+                _cargoWindowReady = _captureCargoMode == 3;
+                _captureCargoMode = CaptureJettisonSeconds is null ? 0 : 4;
+                SetCommandCapturePose(OwnPosition, 25, -.75f, -.8f);
+                _commandDistance = CaptureCargoDistance ?? (CaptureCargoSpace ? 30f : 12f);
+                ClearSelection();
+            }
+            return;
+        }
         if (!Editor.CanEdit || Editor.Draft is not { } draft) return;
         if (_captureCargoClock == 0)
         {

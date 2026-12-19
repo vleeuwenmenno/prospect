@@ -61,7 +61,7 @@ public sealed record PartDefinition(string Id, string Role, string Variant, stri
     ImmutableArray<PartNode> Nodes, ImmutableArray<PartCollider> Boxes,
     ImmutableDictionary<string, PartFigure> Figures, ImmutableDictionary<string, int> Materials,
     PartLength? Length = null, PartModule? Module = null, string? Fuel = null,
-    ImmutableArray<PartNozzle> Nozzles = default, bool Handed = false, string? Drive = null, bool Charts = false)
+    ImmutableArray<PartNozzle> Nozzles = default, bool Handed = false, string? Drive = null, bool Charts = false, PartRack? Rack = null, TractorSpec? Tractor = null)
 {
     /// <summary>The <c>sensor</c> figure: how far the part senses, in kilometres. A part without one senses nothing.</summary>
     public const string SensorFigure = "sensor";
@@ -148,7 +148,7 @@ public sealed class PartCatalog
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
         RespectNullableAnnotations = true,
         RespectRequiredConstructorParameters = true,
-        Converters = { new JsonStringEnumConverter<PartJoin>(JsonNamingPolicy.CamelCase, false) }
+        Converters = { new JsonStringEnumConverter<BlockFacing>(JsonNamingPolicy.CamelCase, false), new JsonStringEnumConverter<ModuleQuality>(null, false), new JsonStringEnumConverter<PartJoin>(JsonNamingPolicy.CamelCase, false) }
     };
 
     private sealed record FileData(PartLimits Limits, ImmutableDictionary<string, PartSize> Sizes,
@@ -196,11 +196,11 @@ public sealed class PartCatalog
     internal int Index(string id, string size) => _indices.GetValueOrDefault((id, size), -1);
 
     /// <summary>Reads and validates shared content before any design can refer to it.</summary>
-    public static PartCatalog Load(string json)
+    public static PartCatalog Load(string json, CargoCatalog? cargo = null)
     {
         try
         {
-            return new(JsonSerializer.Deserialize<FileData>(json, Json) ?? throw new InvalidDataException("Missing catalogue."));
+            return new(JsonSerializer.Deserialize<FileData>(json, Json) ?? throw new InvalidDataException("Missing catalogue."), cargo);
         }
         catch (Exception e) when (e is JsonException or OverflowException)
         {
@@ -208,8 +208,11 @@ public sealed class PartCatalog
         }
     }
 
-    private PartCatalog(FileData file)
+    public CargoCatalog? Cargo { get; }
+
+    private PartCatalog(FileData file, CargoCatalog? cargo)
     {
+        Cargo = cargo;
         Limits = file.Limits;
         ShieldGrid = file.ShieldGrid ?? PartShieldGrid.Default;
         ShieldGrid.Validate();
@@ -296,7 +299,11 @@ public sealed class PartCatalog
             var part = p.Resolve(steps);
             // Individual masses must fit flight's range. This also leaves room for the full
             // tree's moments and the torque solve in double precision at any admitted extent.
-            if (part.Figure("mass") is < float.Epsilon or > float.MaxValue ||
+            if ((p.Role == "cargoRack") != (p.Rack != null) || (p.Role == "tractorBeam") != (p.Tractor != null)
+                || p.Rack is { } rack && !rack.Valid(part)
+                || p.Tractor is { } beam && (p.Boxes.Length != 1 || !(beam.Range is > 0 and <= 1000 && beam.Acceleration is > 0 and <= 100
+                    && beam.MaxMass is > 0 and <= 100000000 && beam.BasePower is > 0 and <= 10000 && beam.PowerPerTonne is >= 0 and <= 10000))
+                || part.Figure("mass") is < float.Epsilon or > float.MaxValue ||
                 p.Role == "tank" && part.Figure("capacity") is < float.Epsilon or > float.MaxValue / 65536d / 1000d ||
                 drive && (!Rated("thrust") || !Rated("power") ||
                     (fuel == FuelKind.None ? part.Figure("burn") != 0 : !Rated("burn"))) ||

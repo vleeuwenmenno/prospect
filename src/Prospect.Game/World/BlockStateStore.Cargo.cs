@@ -71,7 +71,7 @@ public sealed unsafe partial class BlockStateStore
             var c = hold[i];
             if (!CargoPayloadValid(content, c) || (uint)c.Rack >= (uint)design.BlockCount
                 || design.Types[c.Rack].Cargo <= 0 || !BlockSet.Has(AliveOf(header), c.Rack)) return false;
-            var grid = CargoPacking.Grid(content.Cargo, design.Boxes[c.Rack].Size, design.BlockSize);
+            var grid = CargoPacking.Grid(content.Cargo, design.RackSize(c.Rack), design.RackCell);
             var shape = content.Cargo.Sizes[c.Size].Shape;
             if (c.At.X < 0 || c.At.Y < 0 || c.At.Z < 0 || c.At.X > grid.X - shape.X
                 || c.At.Y > grid.Y - shape.Y || c.At.Z > grid.Z - shape.Z) return false;
@@ -130,7 +130,7 @@ public sealed unsafe partial class BlockStateStore
                 { sizes[count] = s; indices[count++] = i; }
             if (container.Size == s) { sizes[count] = s; indices[count++] = header->CargoCount; }
         }
-        if (!CargoPacking.TryPack(content.Cargo, design.Boxes[container.Rack].Size, design.BlockSize,
+        if (!CargoPacking.TryPack(content.Cargo, design.RackSize(container.Rack), design.RackCell,
             sizes[..count], occupied, placements)) return false;
         containers[header->CargoCount++] = container;
         header->CargoRevision++;

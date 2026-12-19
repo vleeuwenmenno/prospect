@@ -403,7 +403,7 @@ public sealed unsafe partial class BlockStateStore : IDisposable
     /// Fits a fresh state to one branch. The loss log starts with the parent's losses and the total follows the
     /// same subtraction order as individual losses. Only surviving parts contribute to the collision tree.
     /// </summary>
-    internal void SetBranch(BlockStateHandle handle, ReadOnlySpan<SplitPart> parts, int piece, int revision, double total)
+    internal void SetBranch(BlockStateHandle handle, ReadOnlySpan<SplitPart> parts, int piece, int revision, double total, ReadOnlySpan<HoldContainer> hold = default)
     {
         var header = Find(handle);
         var design = Design(handle);
@@ -432,6 +432,9 @@ public sealed unsafe partial class BlockStateStore : IDisposable
             log[revision++] = i;
             total = Math.Max(0, total - parts[i].Health);
         }
+        foreach (ref readonly var container in hold)
+            if (parts[container.Rack].Piece == piece) CargoOf(header)[header->CargoCount++] = container;
+        if (header->CargoCount > 0) header->CargoRevision++;
         header->Revision = (uint)revision;
         header->HitTotal = total;
         design.Sums.Build(SumsOf(header), alive);
@@ -528,7 +531,7 @@ public sealed unsafe partial class BlockStateStore : IDisposable
     public void Figures(HullDesign design, BlockStateHandle handle, out FlightParams flight, out HullStats stats, bool loads = true)
     {
         var header = Find(handle);
-        if (design.Parts is not null) design.PartFigures(AliveOf(header), TanksOf(header), out flight, out stats);
+        if (design.Parts is not null) design.PartFigures(AliveOf(header), TanksOf(header), out flight, out stats, loads ? Cargo(handle) : default);
         else if (loads) design.Figures(SumsOf(header), out flight, out stats, Cargo(handle), Bins(handle));
         else design.Figures(SumsOf(header), out flight, out stats);
     }

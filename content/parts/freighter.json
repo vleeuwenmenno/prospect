@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "parts": [
+    { "type": "cockpit", "size": "S" },
+    { "type": "fuselage", "size": "S", "steps": 2, "parent": 0, "join": { "on": "tail", "using": "nose" } },
+    { "type": "thruster", "size": "S", "parent": 1, "join": { "on": "portFore", "using": "base" } },
+    { "type": "thruster", "size": "S", "parent": 1, "join": { "on": "starboardFore", "using": "base" } },
+    { "type": "tractorBeam", "size": "S", "parent": 1, "join": { "on": "roof", "using": "base" } },
+    { "type": "cargoRack", "size": "S", "steps": 4, "parent": 1, "join": { "on": "tail", "using": "nose" } },
+    { "type": "adapter", "size": "S", "parent": 5, "join": { "on": "tail", "using": "nose" } },
+    { "type": "serviceBay", "size": "M", "parent": 6, "join": { "on": "tail", "using": "nose" } },
+    { "type": "reactor", "size": "M", "parent": 7, "join": { "on": "M1" } },
+    { "type": "thruster", "size": "M", "parent": 7, "join": { "on": "port", "using": "base" } },
+    { "type": "thruster", "size": "M", "parent": 7, "join": { "on": "starboard", "using": "base" } },
+    { "type": "serviceBay", "size": "M", "parent": 7, "join": { "on": "tail", "using": "nose" } },
+    { "type": "gyro", "size": "M", "parent": 11, "join": { "on": "M1" } },
+    { "type": "thruster", "size": "M", "parent": 11, "join": { "on": "port", "using": "base" } },
+    { "type": "thruster", "size": "M", "parent": 11, "join": { "on": "starboard", "using": "base" } },
+    { "type": "serviceBay", "size": "M", "parent": 11, "join": { "on": "tail", "using": "nose" } },
+    { "type": "battery", "size": "S", "parent": 15, "join": { "on": "S1" } },
+    { "type": "shield", "size": "S", "parent": 15, "join": { "on": "S2" } },
+    { "type": "thruster", "size": "M", "parent": 15, "join": { "on": "port", "using": "base" } },
+    { "type": "thruster", "size": "M", "parent": 15, "join": { "on": "starboard", "using": "base" } },
+    { "type": "tank", "size": "M", "steps": 2, "parent": 15, "join": { "on": "tail", "using": "nose" } },
+    { "type": "engine", "size": "M", "parent": 20, "join": { "on": "tail", "using": "nose" } },
+    { "type": "ftl", "size": "S", "parent": 0, "join": { "on": "top", "using": "base" } }
+  ]
+}

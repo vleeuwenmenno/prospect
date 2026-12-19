@@ -54,7 +54,8 @@ internal sealed partial class ShipEditor
     {
         if (Content is not { } content)
             return "No edit is open";
-        return RefusalText(PartAdmission.Check(tree, out _))
+        return RefusalText(PartAdmission.Check(tree, out _, content.Blocks.Limits))
+            ?? (Source is { } current && !CargoTransfer.Fits(content, current, tree, LiveCargo) ? "Unload cargo before removing or shrinking its rack" : null)
             ?? (Source is { } source && PartDesigns.Length(source.Name, tree.Parts.Length) > content.Editor.PartDesignBytes
                 ? "The design is too large to send"
                 : null);
@@ -68,6 +69,7 @@ internal sealed partial class ShipEditor
     {
         PartRefusal.None => null,
         PartRefusal.TooManyParts => "Too many parts for one ship",
+        PartRefusal.TooManyTractors => "Too many tractor beams for one ship",
         PartRefusal.TooManyTanks => "Too many tanks for one ship",
         PartRefusal.TooManyNozzles => "Too many engines and thrusters for one ship",
         PartRefusal.Overlap => "Parts overlap",

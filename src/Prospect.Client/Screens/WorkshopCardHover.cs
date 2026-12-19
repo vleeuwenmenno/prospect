@@ -68,6 +68,15 @@ internal sealed class WorkshopPartSpec
             : $"{Num(Eval(massFig))} t";
         rows.Add(Row("MASS", massText, Theme.Text));
 
+        if (part.Rack is { } rack && catalog.Cargo is { } cargo)
+            rows.Add(Row("HOLD", $"{CargoPacking.Capacity(cargo, rack.Size(resolved), PartRack.Cell)} u", Theme.Good));
+        if (part.Tractor is { } tractor)
+        {
+            rows.Add(Row("TRACTOR", $"{tractor.Quality}  {Num(tractor.Range)} m", Theme.Good));
+            rows.Add(Row("PULL", $"{Num(tractor.Acceleration)} m/s²  {Num(tractor.MaxMass / 1000)} t", Theme.Text));
+            rows.Add(Row("DRAW", $"{Num(tractor.BasePower)} MW + {Num(tractor.PowerPerTonne)} MW/t", Theme.Text));
+        }
+
         // Bounding dimensions of the part's real collision boxes at default length.
         int minX = int.MaxValue, minY = int.MaxValue, minZ = int.MaxValue;
         int maxX = int.MinValue, maxY = int.MinValue, maxZ = int.MinValue;

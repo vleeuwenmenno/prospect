@@ -83,10 +83,8 @@ internal static class ContainerHover
     /// </summary>
     public static FreeContainer StowedPose(HullDesign design, Double3 position, Quaternion orientation, float stretch, in HoldContainer container, CargoCatalog cargo)
     {
-        var shape = cargo.Sizes[container.Size].Shape;
-        var offset = design.BlockOffsets[container.Rack] - design.BlockHalfExtents[container.Rack]
-            + new Vector3(container.At.X + shape.X * .5f, container.At.Y + shape.Y * .5f, container.At.Z + shape.Z * .5f) * cargo.UnitSize;
+        var offset = CargoSlots.Centre(design, cargo, container);
         offset.Z *= stretch;
-        return new FreeContainer { Position = position + Vector3.Transform(offset, orientation), Orientation = orientation, Size = container.Size };
+        return new FreeContainer { Position = position + Vector3.Transform(offset, orientation), Orientation = orientation * PartRack.Turn(design, container.Rack), Size = container.Size };
     }
 }

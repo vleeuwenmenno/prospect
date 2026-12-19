@@ -9,8 +9,8 @@ namespace Prospect.Game.World;
 /// part ship reads here: its figures (<see cref="Figures"/>) and its step (<see cref="Step"/>), both from the parts.
 /// <para>
 /// A tick of a part hull starts from what a block hull's does: its <see cref="HullState"/>, its alive bits and the
-/// kilograms in its tanks. Nothing else is kept between ticks, so the server and a predicting client that hold the
-/// same three get the same tick, and a snapshot is all a client needs to start again from.
+/// kilograms in its tanks and racks. The owner takes its cargo from reliable hold updates and its beam demand
+/// from the loose bodies, as for blocks.
 /// </para>
 /// </summary>
 internal static class PartHull
@@ -59,6 +59,8 @@ internal static class PartHull
                 Id = part.Definition.Id,
                 Name = part.Definition.Role,
                 Core = i == 0,
+                Cargo = part.Definition.Rack?.Capacity(part, catalog.Cargo) ?? 0,
+                Tractor = part.Definition.Tractor,
                 Mass = (float)mass,
                 Hull = (float)(mass * catalog.HullPerTonne),
                 Tank = fuel,
@@ -106,7 +108,7 @@ internal static class PartHull
     /// arguments, in a fixed order, that takes no memory: the server and a predicting client read the same figures
     /// from the same hull, every tick. <paramref name="kilograms"/> may be empty, for full tanks.
     /// </summary>
-    internal static void Figures(HullDesign design, FlightRules rules, ReadOnlySpan<ulong> alive, ReadOnlySpan<double> kilograms, out FlightParams flight, out HullStats stats)
+    internal static void Figures(HullDesign design, FlightRules rules, ReadOnlySpan<ulong> alive, ReadOnlySpan<double> kilograms, out FlightParams flight, out HullStats stats, ReadOnlySpan<HoldContainer> cargo = default)
     {
         var drives = design.Drives!;
         var tanks = drives.Tanks;
@@ -130,7 +132,7 @@ internal static class PartHull
             room[(int)tank.Kind] += tank.Capacity;
         }
 
-        var mass = design.PartSums!.Evaluate(alive, fills);
+        var mass = design.PartSums!.Evaluate(alive, fills).Merge(design.PartSums.Payload(alive, cargo));
 
         double generated = 0, storage = 0, gyro = 0, idle = 0, shield = 0, recharge = 0, draw = 0;
         foreach (ref readonly var module in drives.Modules.AsSpan())
@@ -204,12 +206,14 @@ internal static class PartHull
 
         // A part's hit points when intact, for each part the hull still has, in part order.
         var hull = 0f;
+        var capacityUnits = 0f;
         var parts = 0;
         var points = design.IntactHitPoints;
         for (var i = 0; i < points.Length; i++)
         {
             if (!BlockSet.Has(alive, i)) continue;
             hull += points[i];
+            capacityUnits += design.Types[i].Cargo;
             parts++;
         }
 
@@ -270,6 +274,7 @@ internal static class PartHull
 
         stats = new HullStats
         {
+            CargoHold = capacityUnits,
             HullPoints = hull,
             Mass = tonnes,
             Size = design.PartExtent,
@@ -336,7 +341,7 @@ internal static class PartHull
     /// no wreck of a part ship yet, but a client is told a hull's owner by a server and must not fly on trust.
     /// </remarks>
     internal static void Step(PartFlight ship, ref HullState state, in FlightInput input, ReadOnlySpan<ulong> alive, Span<double> tanks,
-        ref FlightParams flight, out PowerFlow power, out FuelFlow fuel)
+        ref FlightParams flight, out PowerFlow power, out FuelFlow fuel, ReadOnlySpan<HoldContainer> cargo = default)
     {
         var drives = ship.Drives;
         for (var i = 0; i < tanks.Length; i++)
@@ -344,7 +349,7 @@ internal static class PartHull
         state.Orientation = Settle(state.Orientation);
         var before = Pose(state.Orientation);
         ship.Restore(new PartMotion(state.Position, Double(state.Velocity), Double(state.AngularVelocity), before,
-            state.Energy, state.Heat, state.Boosting, state.BoostLocked), alive, tanks);
+            state.Energy, state.Heat, state.Boosting, state.BoostLocked), alive, tanks, cargo);
         ship.Step(input, input.ComputerOff, cold: flight.Cold, wreck: flight.Wreck);
 
         state.Position = ship.Position;
@@ -373,6 +378,7 @@ internal static class PartHull
         var available = (float)ship.Available;
         if (flight.ShieldCapacity <= 0f) state.Shield = 0f;
         FlightModel.Recharge(ref state, flight, HullSim.Dt, ref available, ref power);
+        FlightModel.PayTractors(flight, HullSim.Dt, ref available, ref power);
         state.Energy = Math.Min(available, flight.EnergyStorage);
         fuel = ship.Fuel;
 

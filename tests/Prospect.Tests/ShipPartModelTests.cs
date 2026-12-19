@@ -61,7 +61,13 @@ public sealed class ShipPartModelTests
         var workshop = new PartWorkshop();
         Assert.Equal(shared, Keys(workshop.Catalog));
         var extra = Keys(Catalog).Except(shared).ToArray();
-        Assert.Equal(22, extra.Length);
+        Assert.Equal(18, extra.Length);
+        foreach (var id in new[] { "cargoRack", "tractorBeam" })
+        {
+            Assert.Contains((id, "S"), shared);
+            Assert.Contains((id, "M"), shared);
+            Assert.True(workshop.Look.Cards.ContainsKey(id));
+        }
         Assert.Equal(0, Catalog.HullPerTonne);
         var bytes = File.ReadAllBytes(AppPaths.Content("parts", "hauler.json"));
         Assert.False(PartBytes.TryJson(content.Parts, bytes, out _, out _));

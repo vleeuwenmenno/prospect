@@ -61,6 +61,7 @@ internal sealed partial class PartWorkshop
             case "part-edit-slide": Select(Find("thruster", "starboard")); Tool = WorkshopTool.Slide; break;
             case "part-edit-rotate": Select(Find("thruster", "starboard")); Tool = WorkshopTool.Rotate; break;
             case "part-edit-length": Select(Find("tank")); Tool = WorkshopTool.Length; break;
+            case "part-edit-cargo": Group = Array.FindIndex(Look.Groups, group => group.Roles.Contains("cargoRack")); ScriptedHoverPart = "cargoRack"; break;
             case "part-edit-search": Search = "thr"; break;
             case "part-edit-load": Dialog = WorkshopDialog.Load; break;
             case "part-edit-hover": ScriptedHoverPart = "engine"; break;

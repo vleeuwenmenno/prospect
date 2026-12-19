@@ -81,11 +81,12 @@ internal sealed class PartFlight
 
     /// <summary>Puts the hull where a tick boundary left it. Every later tick then gives the same bits as on the
     /// hull the state was read from.</summary>
-    internal void Restore(in PartMotion motion, ReadOnlySpan<ulong> alive, ReadOnlySpan<double> kilograms)
+    internal void Restore(in PartMotion motion, ReadOnlySpan<ulong> alive, ReadOnlySpan<double> kilograms, ReadOnlySpan<HoldContainer> cargo = default)
     {
         if (alive.Length != _alive.Length || kilograms.Length != _kilograms.Length)
             throw new ArgumentException("The owner set or tank levels do not match this part tree.");
         alive.CopyTo(_alive);
+        _payload = _sums.Payload(alive, cargo);
         kilograms.CopyTo(_kilograms);
         (Position, Velocity, Spin, Orientation) = (motion.Position, motion.Velocity, motion.Spin, motion.Orientation);
         (Energy, Heat, Boosting, Locked) = (motion.Energy, motion.Heat, motion.Boosting, motion.Locked);
@@ -101,6 +102,8 @@ internal sealed class PartFlight
         Refit();
     }
 
+    private PartMass _payload;
+
     private PartMass Refresh()
     {
         for (int i = 0; i < _fills.Length; i++)
@@ -109,7 +112,7 @@ internal sealed class PartFlight
             if (!BlockSet.Has(_alive, tank.Block)) _kilograms[i] = 0;
             _fills[i] = _kilograms[i] / tank.Capacity;
         }
-        return _sums.Refresh(_alive, _fills);
+        return _sums.Refresh(_alive, _fills).Merge(_payload);
     }
 
     private static double Peak(Double3 v) => Math.Max(v.X, Math.Max(v.Y, v.Z));

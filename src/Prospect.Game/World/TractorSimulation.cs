@@ -142,7 +142,7 @@ public sealed partial class TractorSimulation
         if (item.ClaimOwner != 0 && item.ClaimOwner != info.Owner) return false;
         if ((uint)mount >= (uint)design.Mounts.Length || design.Mounts[mount].Type.Tractor is not { } spec
             || Mass(content.Cargo, item) > spec.MaxMass) return false;
-        if (needSight && !TractorReach.Container(design.Boxes, hulls.Blocks(h), design.BlockSize, design.Mounts[mount],
+        if (needSight && !TractorReach.Sees(design, hulls.Blocks(h), mount,
             Local(design, hulls.State(h), item.Position))) return false;
         var count = 0; var id = hulls.HandleAt(h).Packed;
         foreach (var other in containers.Items)
@@ -152,7 +152,7 @@ public sealed partial class TractorSimulation
                 _reserved[count++] = Held(other);
             }
         var rack = TractorReach.ChooseRack(content.Cargo, design.Boxes, design.Mounts, hulls.Blocks(h), design.BlockSize,
-            mount, hulls.BlockStates.Cargo(info.BlockState), _reserved.AsSpan(0, count), item.Size, occupied);
+            mount, hulls.BlockStates.Cargo(info.BlockState), _reserved.AsSpan(0, count), item.Size, occupied, design.Parts is null ? null : design);
         if (rack < 0) return false;
         if (item.TractorRack != rack) item.TractorStage = 0;
         item.TractorRack = rack;
@@ -197,8 +197,7 @@ public sealed partial class TractorSimulation
             var local = Local(design, state, item.Position + item.Velocity * HullSim.Dt);
             // On the final glide the slot may lie behind the hull's own corner as the emitter sees it; what held the
             // container was the rack's open face in view (TryGuide), so only the range is asked of it then.
-            var sight = final ? TractorReach.InRange(design.Boxes, hulls.Blocks(h), design.BlockSize, mount, local, guide.Slack)
-                : TractorReach.Container(design.Boxes, hulls.Blocks(h), design.BlockSize, mount, local, guide.Slack);
+            var sight = TractorReach.Sees(design, hulls.Blocks(h), item.TractorMount, local, guide.Slack, final);
             // A body the beam has lost sight of is pulled back to just outside the emitter, the one place the beam
             // always sees, instead of hanging where it is until the stall lets it go: a body lost behind the hull, or
             // carried out of range, used to drift unsteered for the whole stall time. Losing the range on the final
@@ -206,7 +205,7 @@ public sealed partial class TractorSimulation
             if (!sight && final) { final = false; item.TractorStage = 0; }
             // Staging first; by way of the emitter's exit when the container has no clear line to it, or none at all.
             var viaExit = !final && (!sight
-                || !TractorReach.Clear(design.Boxes, hulls.Blocks(h), design.BlockSize, local, guide.Staging));
+                || !TractorReach.Clear(design, hulls.Blocks(h), local, guide.Staging));
             var target = final ? guide.Slot : viaExit ? guide.Exit : guide.Staging;
             var delta = target - local;
             var distance = delta.Length();
@@ -234,14 +233,17 @@ public sealed partial class TractorSimulation
 
             var tolerance = Math.Max(tuning.ToleranceMetres, relative.Length() * HullSim.Dt);
             item.TractorPowered = true;
-            // Turn onto the hull's axes, as the slot is, and take its spin; a container never settles tumbling.
-            item.Orientation = Quaternion.Normalize(Quaternion.Slerp(item.Orientation, state.Orientation,
+            // A part rack may be turned relative to the hull.
+            var turn = PartRack.Turn(design, item.TractorRack);
+            var targetTurn = design.Parts is null ? state.Orientation : state.Orientation * turn;
+            item.Orientation = Quaternion.Normalize(Quaternion.Slerp(item.Orientation, targetTurn,
                 Math.Min(1f, tuning.AlignRate * HullSim.Dt)));
-            item.AngularVelocity = state.AngularVelocity;
+            item.AngularVelocity = design.Parts is null ? state.AngularVelocity : Vector3.Transform(state.AngularVelocity, Quaternion.Conjugate(turn));
+            if (design.Parts != null) delta = Vector3.Transform(delta, Quaternion.Conjugate(turn));
             if (distance <= tolerance && !viaExit)
             {
                 if (!final) { item.TractorStage = 1; item.Velocity = frame; continue; }
-                var aligned = Math.Abs(Quaternion.Dot(item.Orientation, state.Orientation)) >= AlignedDot;
+                var aligned = Math.Abs(Quaternion.Dot(item.Orientation, targetTurn)) >= AlignedDot;
                 if (aligned && hulls.BlockStates.TryAddCargo(info.BlockState, content, Held(item), occupied))
                 { containers.Remove(c); field.Refit(h); }
                 continue;
@@ -249,7 +251,7 @@ public sealed partial class TractorSimulation
             // Inside its slot's cell and nearly still counts as home, so the sqrt braking profile need not creep in.
             if (final && relative.Length() <= tuning.SettleSpeed && Math.Abs(delta.X) <= guide.Half.X
                 && Math.Abs(delta.Y) <= guide.Half.Y && Math.Abs(delta.Z) <= guide.Half.Z
-                && Math.Abs(Quaternion.Dot(item.Orientation, state.Orientation)) >= AlignedDot
+                && Math.Abs(Quaternion.Dot(item.Orientation, targetTurn)) >= AlignedDot
                 && hulls.BlockStates.TryAddCargo(info.BlockState, content, Held(item), occupied))
             { containers.Remove(c); field.Refit(h); continue; }
 
@@ -349,9 +351,9 @@ public sealed partial class TractorSimulation
             var mount = design.Mounts[m];
             if (!BlockSet.Has(hulls.Blocks(h), mount.Parent) || mount.Type.Tractor is not { } spec) continue;
             if (mass > spec.MaxMass) { if (why == FetchRefusal.NoTractor) why = FetchRefusal.TooHeavy; continue; }
-            if (!TractorReach.Container(design.Boxes, hulls.Blocks(h), design.BlockSize, mount, DroneFetch.HandoverGrid(design, m, handover))) continue;
+            if (!TractorReach.Sees(design, hulls.Blocks(h), m, DroneFetch.HandoverGrid(design, m, handover))) continue;
             var chosen = TractorReach.ChooseRack(content.Cargo, design.Boxes, design.Mounts, hulls.Blocks(h), design.BlockSize, m,
-                hulls.BlockStates.Cargo(info.BlockState), _reserved.AsSpan(0, count), item.Size, occupied);
+                hulls.BlockStates.Cargo(info.BlockState), _reserved.AsSpan(0, count), item.Size, occupied, design.Parts is null ? null : design);
             if (chosen < 0) { why = FetchRefusal.NoRoom; continue; }
             if (free)
             {
@@ -386,7 +388,7 @@ public sealed partial class TractorSimulation
             var emitter = hulls.State(h).Position + HullRotation.Rotate(design.MountOffsets[m], hulls.State(h).Orientation);
             var reach = spec.Range + design.BlockSize;
             if (item.Position.RelativeTo(emitter).LengthSquared() > reach * reach) continue;
-            if (TractorReach.Container(design.Boxes, hulls.Blocks(h), design.BlockSize, mount, Local(design, hulls.State(h), item.Position))) return true;
+            if (TractorReach.Sees(design, hulls.Blocks(h), m, Local(design, hulls.State(h), item.Position))) return true;
         }
         return false;
     }
@@ -399,7 +401,7 @@ public sealed partial class TractorSimulation
     private static bool Eligible(HullStore hulls, int h) => !hulls.Info(h).Wreck && hulls.State(h).Jump == JumpPhase.None;
     private static HullHandle Handle(uint id) => new((int)(id & 65535), (int)(id >> 16));
     private static HoldContainer Held(in FreeContainer item) => new(item.TractorRack, item.Size, item.Resource, item.Amount, item.Hull, default);
-    private static Vector3 Pivot(HullDesign design) => (design.CenterOfMass + new Vector3(.5f)) * design.BlockSize;
+    private static Vector3 Pivot(HullDesign design) => design.Parts != null ? Vector3.Zero : (design.CenterOfMass + new Vector3(.5f)) * design.BlockSize;
     private static Vector3 Local(HullDesign design, in HullState state, Double3 point) =>
         HullRotation.Rotate(point.RelativeTo(state.Position), Quaternion.Conjugate(state.Orientation)) + Pivot(design);
     private static void Release(ref FreeContainer item) => FreeContainers.ClearTractor(ref item);

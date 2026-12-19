@@ -501,7 +501,7 @@ public sealed class HullField
         var alive = _hulls.BlockStates.Alive(info.BlockState);
         var tanks = _hulls.BlockStates.TankLevels(info.BlockState);
         var entry = index & (FigureEntries - 1);
-        var kept = _figureDesigns is not null && alive.Length <= _figureWords && tanks.Length <= _figureTankRoom;
+        var kept = _hulls.BlockStates.Cargo(info.BlockState).IsEmpty && _figureDesigns is not null && alive.Length <= _figureWords && tanks.Length <= _figureTankRoom;
         var keptAlive = kept ? _figureAlive.AsSpan(entry * _figureWords, alive.Length) : default;
         var keptTanks = kept ? _figureTanks.AsSpan(entry * _figureTankRoom, tanks.Length) : default;
         if (kept && ReferenceEquals(_figureDesigns![entry], design) && _figureWrecks[entry] == info.Wreck && alive.SequenceEqual(keptAlive)
@@ -530,6 +530,7 @@ public sealed class HullField
         return new HullBody
         {
             Parts = parts,
+            Cargo = parts is null ? default : _hulls.BlockStates.Cargo(info.BlockState),
             Figures = parts is null ? default : System.Runtime.InteropServices.MemoryMarshal.CreateSpan(ref _hulls.Flight(index), 1),
             Design = _designs[info.Design],
             Visual = _authoritative ? System.Runtime.InteropServices.MemoryMarshal.CreateSpan(ref info.Visual, 1) : default,

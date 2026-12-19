@@ -4,5 +4,6 @@
   "drone": "drone",
   "workDrone": "work_drone",
   "startingFleet": [],
+  "cargoShip": { "file": "freighter", "name": "Freighter", "class": "ship", "color": [0.46, 0.48, 0.52] },
   "partShip": { "file": "skiff", "name": "Skiff", "class": "ship", "color": [0.46, 0.48, 0.52] }
 }

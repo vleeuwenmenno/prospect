@@ -236,7 +236,7 @@ public sealed class GameContent
     /// Loads the content in a directory laid out as <c>content/</c> is, and works out its
     /// <see cref="Identity"/> from the same files.
     /// </summary>
-    public static GameContent Load(string directory)
+    public static GameContent Load(string directory, bool cargoShip = false)
     {
         AsteroidShape.Prepare();
         RockInteriorSurface.Prepare();
@@ -317,8 +317,8 @@ public sealed class GameContent
 
         // The part catalogue: a part design names its parts by their place in it, and both sides fly a part ship
         // by its figures. The example part ship is a design file like those of ships/, read under the catalogue.
-        var parts = PartCatalog.Load(System.Text.Encoding.UTF8.GetString(Shared("parts", "industrial.json")).TrimStart('\uFEFF'));
-        var partShip = root.TryGetProperty("partShip"u8, out var named) ? PartShipFile.Read(named, parts, directory) : null;
+        var parts = PartCatalog.Load(System.Text.Encoding.UTF8.GetString(Shared("parts", "industrial.json")).TrimStart('\uFEFF'), cargo);
+        var partShip = root.TryGetProperty(cargoShip ? "cargoShip"u8 : "partShip"u8, out var named) ? PartShipFile.Read(named, parts, directory) : null;
 
         // Not shared: the server enforces its own social limits and the wire's bounds are fixed in code, so a
         // client with other numbers shows another party size or chat counter and nothing in the simulation moves.
@@ -426,6 +426,9 @@ public ref struct HullBody
     /// </summary>
     public Span<double> Tanks;
 
+    /// <summary>The hold of a ship of parts, read for its mass through the step.</summary>
+    public ReadOnlySpan<HoldContainer> Cargo;
+
     /// <summary>
     /// The blocks the hull still has: a <see cref="BlockSet"/>. For a body that takes damage it is the set of
     /// <see cref="State"/> itself, so a block that is destroyed is gone from it at once.
@@ -531,7 +534,7 @@ public static class HullSim
         PowerFlow flow;
         FuelFlow fuel;
         if (body.Parts is { } parts)
-            PartHull.Step(parts, ref state, input, body.Alive, body.Tanks, ref body.Figures[0], out flow, out fuel);
+            PartHull.Step(parts, ref state, input, body.Alive, body.Tanks, ref body.Figures[0], out flow, out fuel, body.Cargo);
         else if (body.Tanks.IsEmpty)
             FlightModel.Step(ref state, input, flight, Dt, out flow, out fuel);
         else
