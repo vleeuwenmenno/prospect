@@ -755,7 +755,8 @@ public sealed partial class ServerHost : ITickHandler, ITransportHandler, IDispo
             Galaxy = _content.Galaxy.WithSeed(_galaxySeed);
             _sensorGas = Galaxy.GasClouds is null
                 ? null : new SensorGasCache(Galaxy, _content.Exploration.GasOpticalPenalty == 0
-                    ? Math.Min(_content.Exploration.SensorRadius, Galaxy.SectorSize) : _content.Exploration.SensorRadius);
+                    ? Math.Min(_content.Exploration.SensorRadius, Galaxy.SectorSize)
+                    : SensorGasCache.RangeFor(Galaxy, _content.Exploration, _content.Parts));
 
             // A saved world's asteroids are bounded before they are pushed, never when they are saved.
             _rocks = new RockField(Galaxy, _saveLimits.MaxRocks, _saveLimits.MaxMovedSectors);

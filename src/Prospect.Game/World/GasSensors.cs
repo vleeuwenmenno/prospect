@@ -9,32 +9,46 @@ public static class GasSensors
 {
     /// <summary>Tests a center against range spent on distance and gas. Proximity is always clear.</summary>
     public static bool Covers(Galaxy galaxy, ReadOnlySpan<GasCloudPlacement> clouds, ExplorationRules rules,
+        Double3 sensor, Double3 target, bool equipped = true, long tick = 0) =>
+        Covers(galaxy, clouds, rules, rules.SensorRadius, sensor, target, equipped, tick);
+
+    /// <summary>
+    /// As the other form, for a sensor whose plain reach is <paramref name="radius"/> metres and not the content's
+    /// one figure: a ship of parts senses as far as its parts' own figures say. With the content's radius this is
+    /// the other form to the bit.
+    /// </summary>
+    public static bool Covers(Galaxy galaxy, ReadOnlySpan<GasCloudPlacement> clouds, ExplorationRules rules, double radius,
         Double3 sensor, Double3 target, bool equipped = true, long tick = 0)
     {
         var delta = target - sensor;
         var distance = delta.Length;
         if (distance <= rules.ProximityRadius) return true;
-        var budget = Budget(galaxy, clouds, rules, sensor, tick);
+        var budget = Budget(galaxy, clouds, rules, radius, sensor, tick);
         if (!equipped || !(distance <= budget)) return false;
-        return Cost(galaxy, clouds, rules, sensor, delta * (1 / distance), distance) <= budget;
+        return Cost(galaxy, clouds, rules, radius, sensor, delta * (1 / distance), distance) <= budget;
     }
 
     /// <summary>Reach in a nonzero direction (normalized here). Caller supplies every cloud in base range.</summary>
     public static double Reach(Galaxy galaxy, ReadOnlySpan<GasCloudPlacement> clouds, ExplorationRules rules,
+        Double3 sensor, Double3 direction, long tick = 0) =>
+        Reach(galaxy, clouds, rules, rules.SensorRadius, sensor, direction, tick);
+
+    /// <summary>As the other form, for a sensor whose plain reach is <paramref name="radius"/> metres.</summary>
+    public static double Reach(Galaxy galaxy, ReadOnlySpan<GasCloudPlacement> clouds, ExplorationRules rules, double radius,
         Double3 sensor, Double3 direction, long tick = 0)
     {
         var length = direction.Length;
         if (!(length > 0) || !double.IsFinite(length)) return 0;
         direction *= 1 / length;
         var low = rules.ProximityRadius;
-        var budget = Budget(galaxy, clouds, rules, sensor, tick);
+        var budget = Budget(galaxy, clouds, rules, radius, sensor, tick);
         var high = budget;
-        if (Cost(galaxy, clouds, rules, sensor, direction, high) <= high) return high;
+        if (Cost(galaxy, clouds, rules, radius, sensor, direction, high) <= high) return high;
         // The integral is nonnegative and monotone. Keep the covered side, within 0.3 mm at 5 km.
         for (var i = 0; i < 24; i++)
         {
             var middle = (low + high) * 0.5;
-            if (Cost(galaxy, clouds, rules, sensor, direction, middle) <= budget) low = middle;
+            if (Cost(galaxy, clouds, rules, radius, sensor, direction, middle) <= budget) low = middle;
             else high = middle;
         }
         return low;
@@ -100,11 +114,11 @@ public static class GasSensors
         return status;
     }
 
-    private static double Budget(Galaxy galaxy, ReadOnlySpan<GasCloudPlacement> clouds, ExplorationRules rules, Double3 point, long tick) =>
+    private static double Budget(Galaxy galaxy, ReadOnlySpan<GasCloudPlacement> clouds, ExplorationRules rules, double radius, Double3 point, long tick) =>
         (EnvironmentAt(galaxy, clouds, rules, point, tick) & HullEnvironment.SensorsDisrupted) != 0
-            ? Math.Max(rules.ProximityRadius, rules.SensorRadius * rules.LightningReachShare) : rules.SensorRadius;
+            ? Math.Max(rules.ProximityRadius, radius * rules.LightningReachShare) : radius;
 
-    private static double Cost(Galaxy galaxy, ReadOnlySpan<GasCloudPlacement> clouds, ExplorationRules rules,
+    private static double Cost(Galaxy galaxy, ReadOnlySpan<GasCloudPlacement> clouds, ExplorationRules rules, double radius,
         Double3 origin, Double3 direction, double distance)
     {
         if (galaxy.GasClouds is not { } gas || rules.GasOpticalPenalty == 0) return distance;
@@ -134,13 +148,20 @@ public static class GasSensors
             var integral = (end - start) * (peak - a * (u * u + u * v + v * v) / 3);
             column += Math.Max(0, integral) * gas.ExtinctionOf(cloud, (float)galaxy.SectorSize);
         }
-        return distance + rules.SensorRadius * rules.GasOpticalPenalty * column;
+        return distance + radius * rules.GasOpticalPenalty * column;
     }
 }
 
 /// <summary>Bounded, allocation-free sector cache. Own one per reader; not thread safe.</summary>
 public sealed class SensorGasCache
 {
+    /// <summary>
+    /// The range a cache is made for where sensors reach as far as the content's rule says and a ship of parts as
+    /// far as its catalogue's longest sensor: the longer of the two, and never past the eight sectors a cache holds.
+    /// </summary>
+    public static double RangeFor(Galaxy galaxy, ExplorationRules rules, PartCatalog? parts) =>
+        Math.Min(Math.Max(rules.SensorRadius, parts?.SensorReach ?? 0), galaxy.SectorSize * 8);
+
     private const int Entries = 256;
     private readonly Galaxy _galaxy;
     private readonly int _shell, _capacity;

@@ -51,13 +51,36 @@ public readonly record struct PartLength(int StepMm, int MinSteps, int MaxSteps)
 [method: JsonConstructor]
 public readonly record struct PartNozzle(PartPoint At, PartAngles Angles = default);
 
-/// <summary>One variant at one supported size. Each size has explicit geometry and figures.</summary>
+/// <summary>
+/// One variant at one supported size. Each size has explicit geometry and figures. <paramref name="Drive"/> names
+/// the kind of jump an <c>ftl</c> part makes (<c>hyperspace</c>, <c>wormhole</c> or <c>rift</c>) and no other role
+/// has one. <paramref name="Charts"/> says the part can scan the sector it is in; only a part with a
+/// <c>sensor</c> figure may.
+/// </summary>
 public sealed record PartDefinition(string Id, string Role, string Variant, string Size,
     ImmutableArray<PartNode> Nodes, ImmutableArray<PartCollider> Boxes,
     ImmutableDictionary<string, PartFigure> Figures, ImmutableDictionary<string, int> Materials,
     PartLength? Length = null, PartModule? Module = null, string? Fuel = null,
-    ImmutableArray<PartNozzle> Nozzles = default, bool Handed = false)
+    ImmutableArray<PartNozzle> Nozzles = default, bool Handed = false, string? Drive = null, bool Charts = false)
 {
+    /// <summary>The <c>sensor</c> figure: how far the part senses, in kilometres. A part without one senses nothing.</summary>
+    public const string SensorFigure = "sensor";
+
+    /// <summary>The <c>ftlPower</c> figure: megawatts a drive takes in while it charges.</summary>
+    public const string FtlPowerFigure = "ftlPower";
+
+    /// <summary>The <c>ftlRange</c> figure: how far a drive jumps, in sectors.</summary>
+    public const string FtlRangeFigure = "ftlRange";
+
+    /// <summary>The kind of jump this part makes; none for a part that is no drive.</summary>
+    internal FtlKind Jump => Drive switch
+    {
+        "hyperspace" => FtlKind.Hyperspace,
+        "wormhole" => FtlKind.Wormhole,
+        "rift" => FtlKind.Rift,
+        _ => FtlKind.None,
+    };
+
     internal FuelKind Propellant => Fuel is null
         ? Role == "tank" ? FuelKind.Bipropellant : FuelKind.None
         : Fuels.Parse(Fuel, Id);
@@ -145,6 +168,16 @@ public sealed class PartCatalog
     /// refused as a hull (<see cref="HullDesign.OfParts"/>). A stand-in until parts have hit points of their own.
     /// </summary>
     public double HullPerTonne { get; }
+    /// <summary>
+    /// The longest reach a part's sensor may be given, in kilometres. A server and a client each size what they
+    /// keep of the gas around a sensor by the longest reach in the catalogue (<see cref="SensorReach"/>), and that
+    /// must stay within eight sectors of the smallest size a world may give them (20 km).
+    /// </summary>
+    public const double MaxSensorKilometres = 100;
+
+    /// <summary>The longest reach of any part's sensor in this catalogue, in metres; zero when no part has one.</summary>
+    public double SensorReach { get; }
+
     /// <summary>Supported configurations ordered by type and size identifier.</summary>
     public ReadOnlySpan<PartDefinition> Parts => _parts;
 
@@ -196,6 +229,10 @@ public sealed class PartCatalog
                 throw new InvalidDataException($"Inconsistent or duplicate part {p.Id}.");
             Check(p, file.Ores);
             _parts[i] = p with { Nodes = p.Nodes.OrderBy(n => n.Id, StringComparer.Ordinal).ToImmutableArray() };
+            // A figure is affine in the length, so the longest reach of a part is at one of its two ends.
+            SensorReach = Math.Max(SensorReach, 1000 * Math.Max(
+                p.Resolve(p.Length?.MinSteps ?? 0).Figure(PartDefinition.SensorFigure),
+                p.Resolve(p.Length?.MaxSteps ?? 0).Figure(PartDefinition.SensorFigure)));
         }
     }
 
@@ -227,6 +264,10 @@ public sealed class PartCatalog
             drive && (p.Nozzles.Length > PartDrives.Limit || p.Nozzles.Any(n => !n.Angles.Valid || n.At.End && p.Length == null)))
             throw new InvalidDataException($"Invalid outlets or fuel for {p.Id}.");
         var fuel = p.Propellant;
+        // A drive says which kind of jump it makes, and nothing else may: one kind a ship is asked of this.
+        if ((p.Role == "ftl") != (p.Jump != FtlKind.None) || p.Drive is not null && p.Jump == FtlKind.None ||
+            p.Charts && !p.Figures.ContainsKey(PartDefinition.SensorFigure))
+            throw new InvalidDataException($"Invalid drive or sensor for {p.Id}.");
 
         // All anchors and figures are affine in length, so both endpoints bound every allowed expansion.
         int[] ends = [p.Length?.MinSteps ?? 0, p.Length?.MaxSteps ?? 0];
@@ -253,6 +294,8 @@ public sealed class PartCatalog
                 p.Role == "shield" && (!Rated("shield") || !Rated("shieldRecharge") || !Rated("power")) ||
                 p.Role == "gyro" && (!Rated("torque") || !Rated("power")) ||
                 p.Role == "battery" && !Rated("storage") || p.Role == "reactor" && !Rated("generation") ||
+                p.Role == "ftl" && (!Rated(PartDefinition.FtlPowerFigure) || !Rated(PartDefinition.FtlRangeFigure)) ||
+                p.Figures.ContainsKey(PartDefinition.SensorFigure) && part.Figure(PartDefinition.SensorFigure) is not (>= 0.001 and <= MaxSensorKilometres) ||
                 p.Figures.Any(f => string.IsNullOrWhiteSpace(f.Key) ||
                 !double.IsFinite(part.Figure(f.Key)) || (p.Length is null && f.Value.PerStep != 0)))
                 throw new InvalidDataException($"Invalid figures for {p.Id}.");

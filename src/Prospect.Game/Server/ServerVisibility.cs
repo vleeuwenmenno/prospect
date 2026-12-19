@@ -23,10 +23,23 @@ public sealed partial class ServerHost
         for (var i = 0; i < _hulls.Slots; i++)
         {
             if (!_hulls.IsAliveAt(i) || !_sensorConnections.TryGetValue(_hulls.Info(i).Owner, out var connection)) continue;
-            _sensorRadius[i] = Equipped(i, false) ? _content.Exploration.SensorRadius : _content.Exploration.ProximityRadius;
+            _sensorRadius[i] = SensorRadius(i);
             _sensorNext[i] = connection.SensorHead;
             connection.SensorHead = i;
         }
+    }
+
+    /// <summary>
+    /// How far the hull in a slot senses, in metres. A ship of blocks with a sensor block left senses the content's
+    /// one radius; a ship of parts as far as the longest <c>sensor</c> figure among the parts it still has. A hull
+    /// with neither senses only what is within the proximity radius.
+    /// </summary>
+    private double SensorRadius(int slot)
+    {
+        var design = _content.Designs[_hulls.Info(slot).Design];
+        if (design.Parts is null)
+            return Equipped(slot, false) ? _content.Exploration.SensorRadius : _content.Exploration.ProximityRadius;
+        return Math.Max(PartHull.SensorReach(design, _hulls.Blocks(slot)), _content.Exploration.ProximityRadius);
     }
 
     /// <summary>
@@ -59,7 +72,7 @@ public sealed partial class ServerHost
             var distanceSquared = d.X * d.X + d.Y * d.Y + d.Z * d.Z;
             if (!(distanceSquared <= _sensorRadius[i] * _sensorRadius[i])) continue;
             if (_sensorGas is null || distanceSquared <= _content.Exploration.ProximityRadius * _content.Exploration.ProximityRadius) return true;
-            if (GasSensors.Covers(Galaxy, _sensorGas.At(_hulls.State(i).Position), _content.Exploration,
+            if (GasSensors.Covers(Galaxy, _sensorGas.At(_hulls.State(i).Position), _content.Exploration, _sensorRadius[i],
                 _hulls.State(i).Position, position, _sensorRadius[i] > _content.Exploration.ProximityRadius, _tick)) return true;
         }
         return false;

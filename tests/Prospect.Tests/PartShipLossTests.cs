@@ -44,8 +44,8 @@ public class PartShipLossTests(ITestOutputHelper output)
     }
 
     /// <summary>
-    /// The shipped content with sight enough for a second player to keep a drifting wreck in view: a ship of parts
-    /// has no sensor yet and sees only its proximity radius, 250 m.
+    /// The shipped content with sight enough for a second player to keep a drifting wreck in view whatever gas lies
+    /// between and whatever the ship has lost: everything within 4 km is seen by proximity alone.
     /// </summary>
     private static GameContent FarSight(ContentCopy files)
     {
@@ -239,7 +239,7 @@ public class PartShipLossTests(ITestOutputHelper output)
         using var rig = new PartShipRig(clients: 2, configure: PartShipRig.OpenSpace, content: FarSight(files));
         var hulls = rig.Hulls;
         var design = rig.Design;
-        Assert.Equal(20, design.BlockCount);
+        Assert.Equal(21, design.BlockCount);
 
         // The controls are held across each loss: the client has flown some ticks on with the branch when it hears.
         int Hold(PlayerControls controls, int ticks)
@@ -314,11 +314,11 @@ public class PartShipLossTests(ITestOutputHelper output)
 
         // The tank, under boost: the engine hung on it and leaves alone, dry. Then the last bay, in a turn on the
         // gyro: its thrusters and batteries each leave. Then the middle bay with what the last bay still was.
-        Lose("tank", Tank, [0, 1, 2, 3, 4, 5, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19], [[Engine]],
+        Lose("tank", Tank, [0, 1, 2, 3, 4, 5, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20], [[Engine]],
             new PlayerControls { Forward = 1, Boost = true, Roll = 1 }, new PlayerControls { Forward = -1, Strafe = 1 });
-        Lose("last bay", LastBay, [0, 1, 2, 3, 4, 12, 13, 14, 15, 16, 17, 18, 19], [[8], [9], [10], [11]],
+        Lose("last bay", LastBay, [0, 1, 2, 3, 4, 12, 13, 14, 15, 16, 17, 18, 19, 20], [[8], [9], [10], [11]],
             new PlayerControls { Align = true, Aim = rig.Aim(2.4f, 0.5f), Forward = 1 }, new PlayerControls { Roll = -1, Strafe = 1 });
-        Lose("adapter", Adapter, [0, 1, 18, 19], [[3, 4, 12, 13, 14, 15, 16, 17]],
+        Lose("adapter", Adapter, [0, 1, 18, 19, 20], [[3, 4, 12, 13, 14, 15, 16, 17]],
             new PlayerControls { Roll = 1, Vertical = 1 }, new PlayerControls { Align = true, Aim = rig.Aim(-1.6f, -0.3f) });
         Assert.Equal(6, Wrecks(hulls).Length);
         Assert.Equal(0, rig.Contacts);
@@ -438,9 +438,12 @@ public class PartShipLossTests(ITestOutputHelper output)
         Hit(rig, rig.Slot, Cockpit);
         rig.Step();
         Assert.False(hulls.IsAlive(new HullHandle(rig.Slot, (int)(ship >> 16))), "the ship has ended");
+        // What hung on the cockpit's tail is one wreck; the drive on its back hung on nothing else and is another.
         var wrecks = Wrecks(hulls);
-        var wreck = Assert.Single(wrecks);
+        Assert.Equal(2, wrecks.Length);
+        var wreck = wrecks[0];
         Assert.Equal(Enumerable.Range(1, 19), Parts(hulls, wreck));
+        Assert.Equal([20], Parts(hulls, wrecks[1]));
         Assert.Equal((0u, design, true), (hulls.Info(wreck).Owner, hulls.Info(wreck).Design, hulls.Flight(wreck).Wreck));
         var held = TankHarness.Levels(hulls, wreck).Sum();
         Assert.True(held <= fuel && held > fuel - 5.0, $"the wreck has the fuel: {held:0.000} of {fuel:0.000} kg");
@@ -479,7 +482,10 @@ public class PartShipLossTests(ITestOutputHelper output)
         }
 
         Assert.Equal(velocity, hulls.State(wreck).Velocity);
-        Assert.Equal(spin.Length(), hulls.State(wreck).AngularVelocity.Length(), 3);
+        // Within half a thousandth, as three decimal places mean, without failing where the two fall either side
+        // of a rounding: a body with three different moments turns freely at a rate that wanders a little.
+        Assert.True(MathF.Abs(spin.Length() - hulls.State(wreck).AngularVelocity.Length()) < 5e-4f,
+            $"the wreck's spin went from {spin.Length()} to {hulls.State(wreck).AngularVelocity.Length()} rad/s");
         Assert.Equal(held, TankHarness.Levels(hulls, wreck).Sum());
         watch.AssertAgreed("the wreck of a ship that lost its command part", least: 60);
         output.WriteLine($"the wreck drifts: {watch.Figures}");
@@ -489,21 +495,21 @@ public class PartShipLossTests(ITestOutputHelper output)
         Hit(rig, wreck, Fuselage);
         rig.Step(6);
         wrecks = Wrecks(hulls);
-        Assert.Equal(3, wrecks.Length);
+        Assert.Equal(4, wrecks.Length);
         Assert.Equal(wreck, wrecks[0]);
         Assert.Equal(Enumerable.Range(2, 16), Parts(hulls, wreck));
-        Assert.Equal([[18], [19]], new[] { Parts(hulls, wrecks[1]), Parts(hulls, wrecks[2]) });
+        Assert.Equal([[20], [18], [19]], wrecks[1..].Select(w => Parts(hulls, w)).ToArray());
 
         Hit(rig, wreck, Adapter);
         rig.Step(6);
-        Assert.Equal(3, Wrecks(hulls).Length);
+        Assert.Equal(4, Wrecks(hulls).Length);
         Assert.Equal(Enumerable.Range(3, 15), Parts(hulls, wreck));
         Hit(rig, wreck, FirstBay);
         rig.Step(6);
         wrecks = Wrecks(hulls);
-        Assert.Equal(6, wrecks.Length);
+        Assert.Equal(7, wrecks.Length);
         Assert.Equal(new[] { 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14 }, Parts(hulls, wreck));
-        Assert.Equal([[15], [16], [17]], wrecks[3..].Select(w => Parts(hulls, w)).ToArray());
+        Assert.Equal([[15], [16], [17]], wrecks[4..].Select(w => Parts(hulls, w)).ToArray());
         for (var client = 0; client < 2; client++)
             foreach (var w in wrecks)
                 Assert.Equal(hulls.Blocks(w).ToArray(), rig.Seen(hulls.HandleAt(w).Packed, client)!.Value.Blocks.ToArray());
@@ -535,7 +541,7 @@ public class PartShipLossTests(ITestOutputHelper output)
         rig.Step(3);
         Assert.Equal(255, hulls.Count);
         Assert.Empty(Wrecks(hulls));
-        Assert.Equal(18, BlockSet.Count(hulls.Blocks(rig.Slot)));
+        Assert.Equal(19, BlockSet.Count(hulls.Blocks(rig.Slot)));
         Assert.Equal(hulls.Blocks(rig.Slot).ToArray(), rig.View().Blocks.ToArray());
 
         // Two of the far ships are left as wrecks. The last bay goes and four pieces leave: the two old wrecks give
@@ -557,16 +563,16 @@ public class PartShipLossTests(ITestOutputHelper output)
         Assert.Equal([[10], [11]], wrecks.Select(w => Parts(hulls, w)).ToArray());
         foreach (var id in old)
             Assert.False(hulls.IsAlive(new HullHandle((int)(id & 0xFFFF), (int)(id >> 16))), "the old wrecks gave way");
-        Assert.Equal(new[] { 0, 1, 2, 3, 4, 12, 13, 14, 15, 16, 17, 18, 19 }, Parts(hulls, rig.Slot));
+        Assert.Equal(new[] { 0, 1, 2, 3, 4, 12, 13, 14, 15, 16, 17, 18, 19, 20 }, Parts(hulls, rig.Slot));
 
-        // The command part goes at the ceiling: the ship's one piece takes the oldest wreck's place, and the pilot
-        // the ship's own.
+        // The command part goes at the ceiling: what hung on its tail and the drive on its back are two pieces, which
+        // take the two wrecks' places, and the pilot the ship's own.
         Hit(rig, rig.Slot, Cockpit);
         rig.Step(30);
         Assert.Equal(255, hulls.Count);
         Assert.True(rig.Snap().OwnIsDrone);
         wrecks = Wrecks(hulls);
-        Assert.Equal([[11], [1, 2, 3, 4, 12, 13, 14, 15, 16, 17, 18, 19]], wrecks.Select(w => Parts(hulls, w)).ToArray());
+        Assert.Equal([[1, 2, 3, 4, 12, 13, 14, 15, 16, 17, 18, 19], [20]], wrecks.Select(w => Parts(hulls, w)).ToArray());
         rig.Step(60);
     }
 
@@ -599,7 +605,7 @@ public class PartShipLossTests(ITestOutputHelper output)
         var last = Assert.Single(Wrecks(hulls));
         Assert.Equal([11], Parts(hulls, last));
         Assert.Equal(2, hulls.Count);
-        Assert.Equal(new[] { 0, 1, 2, 3, 4, 12, 13, 14, 15, 16, 17, 18, 19 }, Parts(hulls, slot));
+        Assert.Equal(new[] { 0, 1, 2, 3, 4, 12, 13, 14, 15, 16, 17, 18, 19, 20 }, Parts(hulls, slot));
         Assert.Equal(hulls.Blocks(slot).ToArray(), rig.View().Blocks.ToArray());
         yard.Step(60);
         yard.Close();
@@ -848,7 +854,7 @@ public class PartShipLossTests(ITestOutputHelper output)
             while (probe.Measuring()) rig.Step();
         }
 
-        Assert.Equal(new[] { 0, 1, 2, 3, 15, 16, 17, 18 }, Parts(rig.Hulls, rig.Slot));
+        Assert.Equal(new[] { 0, 1, 2, 3, 15, 16, 17, 18, 20 }, Parts(rig.Hulls, rig.Slot));
         Assert.True(Wrecks(rig.Hulls).Length >= 6);
         Assert.Equal(0, probe.Bytes);
     }

@@ -20,10 +20,22 @@ internal sealed class PartDrives
     internal readonly record struct Module(int Owner, double Torque, double Power, double Generation, double Storage,
         double Shield = 0, double Recharge = 0, double ShieldPower = 0);
 
+    /// <summary>A jump drive: its part, the kind of jump, megawatts it takes in while charging and its reach in sectors.</summary>
+    internal readonly record struct Drive(int Owner, FtlKind Kind, double Power, double Sectors);
+
+    /// <summary>A part that senses: its part, how far in metres, and whether it can chart the sector it is in.</summary>
+    internal readonly record struct Sensor(int Owner, double Reach, bool Charts);
+
     internal readonly PartTree Tree;
     internal readonly Jet[] Jets;
     internal readonly DesignTank[] Tanks;
     internal readonly Module[] Modules;
+
+    /// <summary>The tree's jump drives, in part order. Admission holds them to one kind.</summary>
+    internal readonly Drive[] Ftl;
+
+    /// <summary>The tree's sensing parts, in part order: any part whose catalogue entry has a <c>sensor</c> figure.</summary>
+    internal readonly Sensor[] Sensors;
 
     internal PartDrives(PartTree tree)
     {
@@ -38,12 +50,19 @@ internal sealed class PartDrives
         var jets = new List<Jet>();
         var tanks = new List<DesignTank>();
         var modules = new List<Module>();
+        var ftl = new List<Drive>();
+        var sensors = new List<Sensor>();
         for (int i = 0; i < tree.Parts.Length; i++)
         {
             ref readonly var part = ref tree.Resolved[i];
             var definition = part.Definition;
+            var reach = 1000 * part.Figure(PartDefinition.SensorFigure);
+            if (reach > 0) sensors.Add(new(i, reach, definition.Charts));
             switch (definition.Role)
             {
+                case "ftl":
+                    ftl.Add(new(i, definition.Jump, part.Figure(PartDefinition.FtlPowerFigure), part.Figure(PartDefinition.FtlRangeFigure)));
+                    break;
                 case "tank":
                     tanks.Add(new(i, definition.Propellant, (float)(1000 * part.Figure("capacity"))));
                     break;
@@ -85,5 +104,7 @@ internal sealed class PartDrives
         }
         Tanks = tanks.ToArray();
         Modules = modules.ToArray();
+        Ftl = ftl.ToArray();
+        Sensors = sensors.ToArray();
     }
 }

@@ -27,9 +27,10 @@ public readonly struct ContentIdentity : IEquatable<ContentIdentity>
     /// The version of shared simulation arithmetic, including gas sensor coverage and block figures: <see cref="BoxHullSums"/>, the size rules,
     /// <see cref="FlightRules.Under"/>, the speed limit in <see cref="FlightModel.Step"/>, what a chunk carries (<see cref="MiningRules"/>) and what a design derives from them. Bump it when that arithmetic changes
     /// what comes out while the content files stay as they are, so that two builds which would evaluate the same
-    /// files differently do not pass for the same content.
+    /// files differently do not pass for the same content. 29: a ship of parts reads its jump drive and its sensor's
+    /// reach from its parts (<see cref="PartHull.Figures"/>, <see cref="PartHull.SensorReach"/>).
     /// </summary>
-    public const uint EvaluatorVersion = 28;
+    public const uint EvaluatorVersion = 29;
 
     private readonly ulong _low;
     private readonly ulong _high;

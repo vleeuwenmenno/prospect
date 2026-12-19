@@ -431,7 +431,9 @@ public class PartShipSaveTests(ITestOutputHelper output)
                     hull.EscapeDrone = true;
                     break;
                 case "in transit with no drive":
-                    // A part ship has no jump drive, yet the part step would carry it at the drive's speed.
+                    // The drive on the cockpit's back is lost (nothing hangs on it, so the hull is whole), yet the
+                    // hull is in the tunnel: the step would carry it at the drive's speed on no drive at all.
+                    LosePart(world, ref hull, 20);
                     hull.State.Jump = JumpPhase.Tunnel;
                     hull.State.JumpTunnelSeconds = 10f;
                     hull.State.JumpTunnelElapsed = 1.0;

@@ -19,12 +19,15 @@ public enum PartRefusal : byte
 
     /// <summary>Two parts lie inside each other.</summary>
     Overlap,
+
+    /// <summary>Jump drives of more than one kind: a ship jumps one way, as a ship of blocks does.</summary>
+    MixedDrives,
 }
 
 /// <summary>
 /// The one admission of a tree of parts as a ship in play. <see cref="PartRules.TryCreate"/> says a tree is a tree:
 /// every join, the catalogue's limits, its canonical order. This says the tree may be a hull: no more parts, tanks
-/// and nozzles than the wire and the flight step carry, and no part inside another. Every way a part design is made
+/// and nozzles than the wire and the flight step carry, jump drives of one kind, and no part inside another. Every way a part design is made
 /// passes it (<see cref="HullDesign.OfParts"/>): a file of the content, a server's catalogue as it is downloaded, a
 /// saved world's and a player's upload. The Part workshop asks the same function before it sends anything.
 /// </summary>
@@ -70,11 +73,17 @@ public static class PartAdmission
         }
 
         int tanks = 0, nozzles = 0;
+        var jump = FtlKind.None;
+        var mixed = false;
         for (var i = 0; i < tree.Parts.Length; i++)
         {
             var definition = tree.Resolved[i].Definition;
             if (definition.Role == "tank") tanks++;
             else if (definition.Role is "engine" or "thruster") nozzles += definition.Nozzles.Length;
+            var kind = definition.Jump;
+            if (kind == FtlKind.None) continue;
+            mixed |= jump != FtlKind.None && jump != kind;
+            jump = kind;
         }
 
         if (tanks > MaxTanks)
@@ -87,6 +96,12 @@ public static class PartAdmission
         {
             problem = $"a part ship has at most {MaxNozzles} nozzles";
             return PartRefusal.TooManyNozzles;
+        }
+
+        if (mixed)
+        {
+            problem = "a ship has jump drives of one kind only";
+            return PartRefusal.MixedDrives;
         }
 
         solids = new BoxCollision(HullCollider.Expand(tree), true);
