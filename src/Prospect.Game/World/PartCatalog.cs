@@ -32,6 +32,9 @@ public readonly record struct PartNode(string Id, PartJoin Kind, string Size, Pa
     PartAngles Angles = default, int HalfU = 0, int HalfV = 0, bool OnSurface = false)
 {
     internal string? FacePolicy { get; init; }
+
+    /// <summary>A marked pad on a part whose faces take only plates (a tank is round under its box): it takes only plates too.</summary>
+    internal bool PlatesOnly { get; init; }
     internal Double3? FaceCentre { get; init; }
 
     internal PartPose Frame(int u = 0, int v = 0)
@@ -382,7 +385,8 @@ public sealed class PartCatalog
             Check(p, file.Ores);
             _parts[i] = p with
             {
-                Nodes = p.Nodes.OrderBy(n => n.Id, StringComparer.Ordinal).ToImmutableArray(),
+                Nodes = p.Nodes.OrderBy(n => n.Id, StringComparer.Ordinal)
+                    .Select(n => n with { PlatesOnly = n.Kind == PartJoin.Surface && p.Faces == "plates" }).ToImmutableArray(),
                 FaceIds = Enumerable.Range(0, p.Boxes.Length * 6).Select(f => $"face:{f / 6}:{f % 6}").ToImmutableArray()
             };
             // Options are named by their place in a tree's records, so their order is the identifiers' too.

@@ -39,7 +39,11 @@
       "variant": "industrial",
       "size": "M",
       "rack": {"width": 2500, "height": 3000, "inset": 500, "face": "up"},
-      "nodes": [{"id": "nose", "kind": "stack", "size": "M", "at": {}, "angles": {"y": 180}}, {"id": "tail", "kind": "stack", "size": "M", "at": {"end": true}}],
+      "nodes": [
+        {"id": "belly", "kind": "surface", "size": "M", "at": {"y": -2000, "z": 1000}, "angles": {"x": 90}, "halfU": 1000, "halfV": 500},
+        {"id": "nose", "kind": "stack", "size": "M", "at": {}, "angles": {"y": 180}},
+        {"id": "tail", "kind": "stack", "size": "M", "at": {"end": true}}
+      ],
       "boxes": [{"min": {"x": -2000, "y": -2000, "z": 0}, "max": {"x": 2000, "y": 2000, "end": true}, "massShare": 10000}],
       "figures": {"mass": {"fixed": 2.0, "perStep": 9.0}},
       "materials": {"iron": 7000, "nickel": 2000, "titanium": 1000},
@@ -63,7 +67,11 @@
       "variant": "industrial",
       "size": "S",
       "rack": {"width": 1500, "height": 1500, "inset": 500, "face": "up"},
-      "nodes": [{"id": "nose", "kind": "stack", "size": "S", "at": {}, "angles": {"y": 180}}, {"id": "tail", "kind": "stack", "size": "S", "at": {"end": true}}],
+      "nodes": [
+        {"id": "belly", "kind": "surface", "size": "S", "at": {"y": -1000, "z": 1000}, "angles": {"x": 90}, "halfU": 500, "halfV": 500},
+        {"id": "nose", "kind": "stack", "size": "S", "at": {}, "angles": {"y": 180}},
+        {"id": "tail", "kind": "stack", "size": "S", "at": {"end": true}}
+      ],
       "boxes": [{"min": {"x": -1000, "y": -1000, "z": 0}, "max": {"x": 1000, "y": 1000, "end": true}, "massShare": 10000}],
       "figures": {"mass": {"fixed": 0.5, "perStep": 2.25}},
       "materials": {"iron": 7000, "nickel": 2000, "titanium": 1000},
@@ -102,6 +110,7 @@
       "variant": "industrial",
       "size": "S",
       "nodes": [
+        {"id": "belly", "kind": "surface", "size": "S", "at": {"y": -1000, "z": 1000}, "angles": {"x": 90}, "halfU": 500, "halfV": 500},
         {"id": "nose", "kind": "stack", "size": "S", "at": {}, "angles": {"y": 180}},
         {"id": "tail", "kind": "stack", "size": "S", "at": {"z": 0, "end": true}},
         {
@@ -164,7 +173,9 @@
       "size": "S",
       "nodes": [
         {"id": "nose", "kind": "stack", "size": "S", "at": {}, "angles": {"y": 180}},
-        {"id": "tail", "kind": "stack", "size": "S", "at": {"z": 0, "end": true}}
+        {"id": "tail", "kind": "stack", "size": "S", "at": {"z": 0, "end": true}},
+        {"id": "tailPort", "kind": "stack", "size": "S", "at": {"x": -500, "end": true}},
+        {"id": "tailStarboard", "kind": "stack", "size": "S", "at": {"x": 500, "end": true}}
       ],
       "boxes": [
         {
@@ -232,6 +243,8 @@
       "variant": "industrial",
       "size": "S",
       "nodes": [
+        {"id": "port", "kind": "surface", "size": "S", "at": {"x": -1000, "z": 1000}, "angles": {"y": 270}, "halfU": 600, "halfV": 500},
+        {"id": "starboard", "kind": "surface", "size": "S", "at": {"x": 1000, "z": 1000}, "angles": {"y": 90}, "halfU": 600, "halfV": 500},
         {"id": "nose", "kind": "stack", "size": "S", "at": {}, "angles": {"y": 180}},
         {"id": "tail", "kind": "stack", "size": "S", "at": {"z": 0, "end": true}}
       ],
@@ -314,6 +327,8 @@
       "variant": "industrial",
       "size": "M",
       "nodes": [
+        {"id": "belly", "kind": "surface", "size": "M", "at": {"y": -2000, "z": 1000}, "angles": {"x": 90}, "halfU": 1000, "halfV": 500},
+        {"id": "roof", "kind": "surface", "size": "M", "at": {"y": 2000, "z": 1000}, "angles": {"x": 270}, "halfU": 1000, "halfV": 500},
         {"id": "nose", "kind": "stack", "size": "M", "at": {}, "angles": {"y": 180}},
         {"id": "tail", "kind": "stack", "size": "M", "at": {"z": 0, "end": true}},
         {
@@ -442,6 +457,8 @@
       "variant": "industrial",
       "size": "M",
       "nodes": [
+        {"id": "port", "kind": "surface", "size": "M", "at": {"x": -2000, "z": 1000}, "angles": {"y": 270}, "halfU": 600, "halfV": 1000},
+        {"id": "starboard", "kind": "surface", "size": "M", "at": {"x": 2000, "z": 1000}, "angles": {"y": 90}, "halfU": 600, "halfV": 1000},
         {"id": "nose", "kind": "stack", "size": "M", "at": {}, "angles": {"y": 180}},
         {"id": "tail", "kind": "stack", "size": "M", "at": {"z": 0, "end": true}}
       ],
@@ -653,7 +670,11 @@
       "variant": "industrial",
       "size": "S",
       "hopper": {"face": "up"},
-      "nodes": [{"id": "nose", "kind": "stack", "size": "S", "at": {}, "angles": {"y": 180}}, {"id": "tail", "kind": "stack", "size": "S", "at": {"z": 2000}}],
+      "nodes": [
+        {"id": "belly", "kind": "surface", "size": "S", "at": {"y": -1000, "z": 1000}, "angles": {"x": 90}, "halfU": 500, "halfV": 500},
+        {"id": "nose", "kind": "stack", "size": "S", "at": {}, "angles": {"y": 180}},
+        {"id": "tail", "kind": "stack", "size": "S", "at": {"z": 2000}}
+      ],
       "boxes": [{"min": {"x": -1000, "y": -1000, "z": 0}, "max": {"x": 1000, "y": 1000, "z": 2000}, "massShare": 10000}],
       "figures": {"mass": {"fixed": 6}},
       "materials": {"iron": 7000, "nickel": 2000, "titanium": 1000}
@@ -665,7 +686,11 @@
       "variant": "industrial",
       "size": "M",
       "hopper": {"face": "up"},
-      "nodes": [{"id": "nose", "kind": "stack", "size": "M", "at": {}, "angles": {"y": 180}}, {"id": "tail", "kind": "stack", "size": "M", "at": {"z": 4000}}],
+      "nodes": [
+        {"id": "belly", "kind": "surface", "size": "M", "at": {"y": -2000, "z": 2000}, "angles": {"x": 90}, "halfU": 1000, "halfV": 500},
+        {"id": "nose", "kind": "stack", "size": "M", "at": {}, "angles": {"y": 180}},
+        {"id": "tail", "kind": "stack", "size": "M", "at": {"z": 4000}}
+      ],
       "boxes": [{"min": {"x": -2000, "y": -2000, "z": 0}, "max": {"x": 2000, "y": 2000, "z": 4000}, "massShare": 10000}],
       "figures": {"mass": {"fixed": 24}},
       "materials": {"iron": 7000, "nickel": 2000, "titanium": 1000}
@@ -676,7 +701,11 @@
       "faces": "all",
       "variant": "industrial",
       "size": "S",
-      "nodes": [{"id": "nose", "kind": "stack", "size": "S", "at": {}, "angles": {"y": 180}}, {"id": "tail", "kind": "stack", "size": "S", "at": {"end": true}}],
+      "nodes": [
+        {"id": "belly", "kind": "surface", "size": "S", "at": {"y": -1000, "z": 1000}, "angles": {"x": 90}, "halfU": 500, "halfV": 500},
+        {"id": "nose", "kind": "stack", "size": "S", "at": {}, "angles": {"y": 180}},
+        {"id": "tail", "kind": "stack", "size": "S", "at": {"end": true}}
+      ],
       "boxes": [{"min": {"x": -1000, "y": -1000, "z": 0}, "max": {"x": 1000, "y": 1000, "end": true}, "massShare": 10000}],
       "figures": {"mass": {"fixed": 0.5, "perStep": 4}, "ore": {"perStep": 9.6}},
       "materials": {"iron": 7000, "nickel": 2000, "titanium": 1000},
@@ -688,7 +717,11 @@
       "faces": "all",
       "variant": "industrial",
       "size": "M",
-      "nodes": [{"id": "nose", "kind": "stack", "size": "M", "at": {}, "angles": {"y": 180}}, {"id": "tail", "kind": "stack", "size": "M", "at": {"end": true}}],
+      "nodes": [
+        {"id": "belly", "kind": "surface", "size": "M", "at": {"y": -2000, "z": 1000}, "angles": {"x": 90}, "halfU": 1000, "halfV": 500},
+        {"id": "nose", "kind": "stack", "size": "M", "at": {}, "angles": {"y": 180}},
+        {"id": "tail", "kind": "stack", "size": "M", "at": {"end": true}}
+      ],
       "boxes": [{"min": {"x": -2000, "y": -2000, "z": 0}, "max": {"x": 2000, "y": 2000, "end": true}, "massShare": 10000}],
       "figures": {"mass": {"fixed": 2.0, "perStep": 16}, "ore": {"perStep": 38.4}},
       "materials": {"iron": 7000, "nickel": 2000, "titanium": 1000},
@@ -825,6 +858,112 @@
       "boxes": [{"min": {"x": -760, "y": -760, "z": 0}, "max": {"x": 760, "y": 760, "z": 2700}, "massShare": 10000}],
       "figures": {"mass": {"fixed": 8}, "sensor": {"fixed": 12}},
       "materials": {"iron": 4000, "copper": 3000, "nickel": 1500, "titanium": 1000, "silver": 500}
+    },
+    {
+      "id": "seatPlate",
+      "role": "seatPlate",
+      "plate": true,
+      "faces": "all",
+      "variant": "industrial",
+      "size": "S",
+      "nodes": [
+        {"id": "base", "kind": "stack", "size": "S", "at": {}, "angles": {"y": 180}, "onSurface": true},
+        {"id": "top", "kind": "surface", "size": "S", "at": {"z": 200}, "angles": {"x": 0}, "halfU": 450, "halfV": 450}
+      ],
+      "boxes": [
+        {"min": {"x": -600, "y": -600, "z": 0}, "max": {"x": 600, "y": 600, "z": 200}, "massShare": 10000}
+      ],
+      "figures": {"mass": {"fixed": 0.15}},
+      "materials": {"iron": 8000, "nickel": 2000}
+    },
+    {
+      "id": "seatPlate",
+      "role": "seatPlate",
+      "plate": true,
+      "faces": "all",
+      "variant": "industrial",
+      "size": "M",
+      "nodes": [
+        {"id": "base", "kind": "stack", "size": "M", "at": {}, "angles": {"y": 180}, "onSurface": true},
+        {"id": "top", "kind": "surface", "size": "M", "at": {"z": 400}, "angles": {"x": 0}, "halfU": 900, "halfV": 900}
+      ],
+      "boxes": [
+        {"min": {"x": -1200, "y": -1200, "z": 0}, "max": {"x": 1200, "y": 1200, "z": 400}, "massShare": 10000}
+      ],
+      "figures": {"mass": {"fixed": 1.2}},
+      "materials": {"iron": 8000, "nickel": 2000}
+    },
+    {
+      "id": "wedgePlate",
+      "role": "wedgePlate",
+      "plate": true,
+      "faces": "all",
+      "variant": "industrial",
+      "size": "S",
+      "nodes": [
+        {"id": "base", "kind": "stack", "size": "S", "at": {}, "angles": {"y": 180}, "onSurface": true},
+        {"id": "top", "kind": "surface", "size": "S", "at": {"z": 288}, "angles": {"x": 15}, "halfU": 450, "halfV": 450}
+      ],
+      "boxes": [
+        {"min": {"x": -600, "y": -400, "z": 0}, "max": {"x": 600, "y": -200, "z": 180}, "massShare": 2500},
+        {"min": {"x": -600, "y": -200, "z": 0}, "max": {"x": 600, "y": 0, "z": 234}, "massShare": 2500},
+        {"min": {"x": -600, "y": 0, "z": 0}, "max": {"x": 600, "y": 200, "z": 288}, "massShare": 2500},
+        {"min": {"x": -600, "y": 200, "z": 0}, "max": {"x": 600, "y": 400, "z": 341}, "massShare": 2500}
+      ],
+      "figures": {"mass": {"fixed": 0.18}},
+      "materials": {"iron": 8000, "nickel": 2000}
+    },
+    {
+      "id": "wedgePlate30",
+      "role": "wedgePlate30",
+      "plate": true,
+      "faces": "all",
+      "variant": "industrial",
+      "size": "S",
+      "nodes": [
+        {"id": "base", "kind": "stack", "size": "S", "at": {}, "angles": {"y": 180}, "onSurface": true},
+        {"id": "top", "kind": "surface", "size": "S", "at": {"z": 411}, "angles": {"x": 30}, "halfU": 450, "halfV": 450}
+      ],
+      "boxes": [
+        {"min": {"x": -600, "y": -400, "z": 0}, "max": {"x": 600, "y": -200, "z": 180}, "massShare": 2500},
+        {"min": {"x": -600, "y": -200, "z": 0}, "max": {"x": 600, "y": 0, "z": 295}, "massShare": 2500},
+        {"min": {"x": -600, "y": 0, "z": 0}, "max": {"x": 600, "y": 200, "z": 411}, "massShare": 2500},
+        {"min": {"x": -600, "y": 200, "z": 0}, "max": {"x": 600, "y": 400, "z": 526}, "massShare": 2500}
+      ],
+      "figures": {"mass": {"fixed": 0.22}},
+      "materials": {"iron": 8000, "nickel": 2000}
+    },
+    {
+      "id": "wedgePlate45",
+      "role": "wedgePlate45",
+      "plate": true,
+      "faces": "all",
+      "variant": "industrial",
+      "size": "S",
+      "nodes": [
+        {"id": "base", "kind": "stack", "size": "S", "at": {}, "angles": {"y": 180}, "onSurface": true},
+        {"id": "top", "kind": "surface", "size": "S", "at": {"z": 580}, "angles": {"x": 45}, "halfU": 450, "halfV": 450}
+      ],
+      "boxes": [
+        {"min": {"x": -600, "y": -400, "z": 0}, "max": {"x": 600, "y": -200, "z": 180}, "massShare": 2500},
+        {"min": {"x": -600, "y": -200, "z": 0}, "max": {"x": 600, "y": 0, "z": 380}, "massShare": 2500},
+        {"min": {"x": -600, "y": 0, "z": 0}, "max": {"x": 600, "y": 200, "z": 580}, "massShare": 2500},
+        {"min": {"x": -600, "y": 200, "z": 0}, "max": {"x": 600, "y": 400, "z": 779}, "massShare": 2500}
+      ],
+      "figures": {"mass": {"fixed": 0.26}},
+      "materials": {"iron": 8000, "nickel": 2000}
+    },
+    {
+      "id": "hardpoint",
+      "role": "hardpoint",
+      "plate": true,
+      "faces": "all",
+      "variant": "industrial",
+      "size": "S",
+      "nodes": [{"id": "base", "kind": "stack", "size": "S", "at": {}, "angles": {"y": 180}, "onSurface": true}, {"id": "out", "kind": "stack", "size": "S", "at": {"z": 500}}],
+      "boxes": [{"min": {"x": -1000, "y": -1000, "z": 0}, "max": {"x": 1000, "y": 1000, "z": 500}, "massShare": 10000}],
+      "figures": {"mass": {"fixed": 0.45}},
+      "materials": {"iron": 8000, "nickel": 2000}
     }
   ]
 }

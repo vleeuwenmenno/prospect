@@ -870,9 +870,9 @@ public class PartShipSaveTests(ITestOutputHelper output)
     /// A saved world on a server that hands out part ships, with one real client on the in-process link, which is
     /// the world's local owner: a first time it is given a part ship, later it finds its own again.
     /// </summary>
-    internal static PartShipRig World(MemoryWorld folder, out Loaded loaded)
+    internal static PartShipRig World(MemoryWorld folder, out Loaded loaded, GameContent? content = null)
     {
-        var open = MemoryWorldStore.Open(folder, SaveCompatibility.Of(Shipped));
+        var open = MemoryWorldStore.Open(folder, SaveCompatibility.Of(content ?? Shipped));
         Assert.Equal(OpenOutcome.Opened, open.Outcome);
         Loaded first = default;
         var rig = new PartShipRig(configure: (clock, players) => new ServerConfig
@@ -881,7 +881,7 @@ public class PartShipSaveTests(ITestOutputHelper output)
             Clock = clock,
             PartShips = true,
             World = new WorldPersistence(open.Store!, open.Snapshot!, open.Generation) { FinalRetryMilliseconds = 1 },
-        }, started: server =>
+        }, content: content, started: server =>
         {
             var hulls = MiningFixtures.Field<HullStore>(server, "_hulls");
             if (hulls.Count > 0)

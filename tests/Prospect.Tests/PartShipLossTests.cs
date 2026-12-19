@@ -53,6 +53,35 @@ public class PartShipLossTests(ITestOutputHelper output)
         return files.Load();
     }
 
+    [Fact]
+    public void TheOutriggerFliesReloadsAndShedsOnlyTheBrokenHardpointsBranch()
+    {
+        using var files = new ContentCopy();
+        var content = files.Replace("ships/fleet.json", "\"file\": \"skiff\"", "\"file\": \"outrigger\"").Load();
+        var folder = SaveRig.NewWorld(content);
+        using (var rig = PartShipSaveTests.World(folder, out _, content))
+        {
+            rig.Fly(new PlayerControls { Forward = 1 }, 120);
+            Assert.True(rig.State.Velocity.Length() > 1, $"velocity {rig.State.Velocity}, fuel {rig.State.Fuel}, energy {rig.State.Energy}");
+            rig.Server.BeginClose();
+            for (var n = 0; n < 20000 && !rig.Server.Close.Completed; n++)
+            {
+                rig.Step();
+                Thread.Sleep(1);
+            }
+            Assert.True(rig.Server.Close.Clean);
+        }
+
+        using var loaded = PartShipSaveTests.World(folder, out _, content);
+        var left = PartShipSaveTests.PartOf(loaded.Design, "hardpoint");
+        var right = PartShipSaveTests.PartOf(loaded.Design, "hardpoint", 1);
+        Hit(loaded, loaded.Slot, left);
+        loaded.Step(6);
+        var wreck = Assert.Single(Wrecks(loaded.Hulls));
+        Assert.Equal(new[] { left + 1, left + 2 }, Parts(loaded.Hulls, wreck));
+        Assert.Contains(right, Parts(loaded.Hulls, loaded.Slot));
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

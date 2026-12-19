@@ -155,12 +155,32 @@ Said 2026-12-19, in brainstorm. The direction is decided; how is under "Open att
 
 ### Open attachment choices
 
-- Which parts get which new nodes.
-- The tilt wedge's angles.
 - How close should a pad attract the pointer? Built: its rectangle plus the existing snap reach.
   Recommended: keep this until tested with the new pads.
 - Which part of a tilted foot must fit? Built: its base projected onto the face after turning.
   Recommended: keep the base test so a barrel may extend past the edge.
+- **Wedge angles.** Built: S plates at 15°, 30° and 45° as separate cards.
+  Recommended: keep all three until pilots have tried aiming from them.
+- **New pads.** Built: tank sides, fuselage roofs and bellies, and the undersides of racks, bins and hoppers.
+  Recommended: keep those spots clear of intakes and openings.
+- **S truss.** Built: two offset S sockets 0.5 m either side of centre on the same tail flange.
+  Recommended: use one at a time. Two straight S sections there would overlap.
+
+### Plates and nodes as built
+
+Search **plate** in Structure. Each plate has its own mass, materials, collision boxes and hull points.
+
+- The flat seat (S or M) gives equipment a level pad on a tank.
+- A wedge gives an inclined pad. Four steps keep its hidden boxes below the mounting plane.
+- The S hardpoint gives a stack joint facing out from the pad. Destroying it releases the surviving branch as one wreck.
+- The S truss gets `tailPort` and `tailStarboard`. The M fuselage gains `roof`. Both fuselages gain `belly`.
+- Tanks gain `port` and `starboard`. Cargo racks, ore bins and ore hoppers gain `belly`, clear of the top opening.
+
+The capture ship `content/parts/outrigger.json` has two hardpoints, a laser on a tank seat and a tractor on a wedge.
+A pad on a part whose faces take only plates (a tank) takes only plates too: a turret there needs a seat first.
+
+JSON examples name their nodes. Adding nodes changes sorted indices in binary records.
+The catalogue changes the network and save identities. Face placement moved the record layout to version 3.
 
 ## Starting set
 

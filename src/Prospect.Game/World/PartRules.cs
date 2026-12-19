@@ -200,6 +200,7 @@ public static class PartRules
         if (join.U < -node.HalfU || join.U > node.HalfU || join.V < -node.HalfV || join.V > node.HalfV)
             return PartEdit.Outside;
         var fit = slot && join.Using != null ? PartEdit.WrongKind : Joins(node, child.Definition, face, layout);
+        if (fit == PartEdit.Done && node.PlatesOnly && !child.Definition.Plate) return PartEdit.NeedsPlate;
         if (fit == PartEdit.Done && node.FacePolicy != null)
         {
             if (node.FacePolicy == "none") return PartEdit.WrongKind;

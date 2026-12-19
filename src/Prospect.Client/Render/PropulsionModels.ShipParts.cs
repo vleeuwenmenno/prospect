@@ -21,6 +21,12 @@ internal static partial class PropulsionModels
         var kit = new ShipKit(vertices, indices, look, size.WidthMm / 2000f);
         switch (definition.Role)
         {
+            case "wedgePlate":
+            case "wedgePlate30":
+            case "wedgePlate45":
+                BuildWedge(kit, part); return true;
+            case "seatPlate": BuildSeat(kit, part); break;
+            case "hardpoint": BuildHardpoint(kit, part); break;
             case "cockpit": BuildCockpit(kit, part); break;
             case "fuselage": BuildFuselage(kit, part); break;
             case "adapter": BuildAdapter(kit, part, sizes); break;
@@ -65,6 +71,62 @@ internal static partial class PropulsionModels
             near = MathF.Min(near, box.Min.Z / 1000f);
         }
         return far;
+    }
+
+    // Each tread touches the inclined mounting plane at its leading edge. An enclosing
+    // rectangular solid would stick through that plane and block the mounted part.
+    private static void BuildWedge(ShipKit k, in ResolvedPart part)
+    {
+        for (int i = 0; i < part.Definition.Boxes.Length; i++)
+        {
+            var box = part.Box(i);
+            var y = (box.Min.Y + box.Max.Y) / 2000f;
+            var top = box.Max.Z / 1000f;
+            var half = (box.Max.Y - box.Min.Y) / 2000f;
+            Case(k, 0, y, .57f, half, 0, .065f, k.Frame, .025f);
+            Case(k, 0, y, .49f, half - .006f, .065f, top - .055f, k.Dark, .025f);
+            Case(k, 0, y, .53f, half - .004f, top - .055f, top - .009f, k.Alt, .03f);
+            for (int side = -1; side <= 1; side += 2)
+            {
+                Case(k, side * .465f, y, .041f, .046f, .061f, top - .054f, k.Accent, .012f);
+                k.Bolt(new(side * .44f, y, top - .009f), Vector3.UnitZ, .012f, k.Frame);
+            }
+            var edge = new Vector3(0, y - half + .025f, top - .009f);
+            var span = .37f * Vector3.UnitX;
+            var band = .07f * Vector3.UnitY;
+            k.Stripes(edge - span, edge + span, edge + span + band, edge - span + band, Vector3.UnitZ, .008f, 6);
+        }
+    }
+
+    private static void BuildSeat(ShipKit k, in ResolvedPart part)
+    {
+        var h = k.H;
+        Case(k, 0, 0, .59f * h, .59f * h, 0, .085f * h, k.Frame, .11f * h);
+        Case(k, 0, 0, .47f * h, .47f * h, .085f * h, Reach(part, out _) - .06f * h, k.Accent, .08f * h);
+        for (int side = -1; side <= 1; side += 2)
+            for (int sign = -1; sign <= 1; sign += 2)
+                k.Bolt(new(side * .49f * h, sign * .46f * h, .085f * h), Vector3.UnitZ, .045f * h, k.Hull);
+    }
+
+    private static void BuildHardpoint(ShipKit k, in ResolvedPart part)
+    {
+        var h = k.H;
+        var end = Reach(part, out _);
+        var back = end - h * k.L.Flange;
+        Case(k, 0, 0, .58f * h, .58f * h, 0, .1f * h, k.Hull, .12f * h);
+        Case(k, 0, 0, .41f * h, .41f * h, .1f * h, back, k.Dark, .12f * h);
+        for (int i = 0; i < 4; i++)
+        {
+            var normal = Cardinal(i);
+            var axis = Cardinal(i + 1);
+            for (int side = -1; side <= 1; side += 2)
+            {
+                var offset = side * .29f * h * axis;
+                k.Bar(offset + normal * (.48f * h) + Vector3.UnitZ * (.075f * h),
+                    offset + normal * (.82f * h) + Vector3.UnitZ * back, axis, .055f * h, .07f * h, k.Accent);
+            }
+        }
+        k.Flange(back, end, end, true);
     }
 
     // Box-section stringers and equipment cases. Their long axis runs down the ship.
@@ -267,6 +329,15 @@ internal static partial class PropulsionModels
         var brace = h * k.L.Brace;
         var r = h * k.L.FrameAt;
         Couplers(k, length, true);
+        // The offset sockets share the tail flange. Keep their locating collars below its mating plane.
+        for (int i = 0; i < part.Definition.Nodes.Length; i++)
+        {
+            var node = part.Node(i);
+            if (node.Kind != PartJoin.Stack || node.At.X == 0) continue;
+            var x = node.At.X / 1000f;
+            Case(k, x, 0, .16f * h, .16f * h, length - .5f * f, length - .09f * f, k.Accent, .06f * h);
+            Case(k, x, 0, .12f * h, .12f * h, length - .13f * f, length - .06f * f, k.Dark, .046f * h);
+        }
         for (int i = 0; i < 4; i++)
         {
             var n = Cardinal(i);

@@ -21,6 +21,7 @@ internal sealed class ShipPartLook
     public static readonly ImmutableArray<string> Roles = [
         "reactor", "battery", "gyro", "shield", "ftl",
         "engine", "tank", "thruster", "serviceBay", "tailCap",
+        "seatPlate", "wedgePlate", "wedgePlate30", "wedgePlate45", "hardpoint",
         "cockpit", "fuselage", "adapter", "truss", "oreBin",
         "cargoRack", "droneBay", "oreHopper", "tractorBeam", "miningLaser",
         "gasScanner", "asteroidScanner", "asteroidLocator", "advancedLocator", "sensorMast"

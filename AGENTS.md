@@ -1703,6 +1703,9 @@ The industrial parts of `docs/roadmap/ships-rework.md` as code-built models. P1 
 - Data: catalogue `content/parts/industrial.json` (shared content since part ships fly: `GameContent.Parts`, in the
   network identity; `PartShowcase.LoadCatalog` hands out that one instance once `PartShowcase.Share` has it), example ship
   `content/parts/prospector.json` and module example `content/parts/modules.json`, look `content/visuals/ship_parts.json` (`ShipPartLook`, validated; linear colours).
+- Plates use a surface foot. A seat or wedge offers `top`, a hardpoint offers `out` for an S stack.
+  Keep each wedge box below the tilted plane or the workshop refuses a flush mount.
+  Check with `--part-ship content/parts/outrigger.json --part-camera 13,140,-31` or `--open part-edit-search`.
 - Models: `PropulsionModels.BuildShipPart` (`PropulsionModels.ShipParts.cs`, one builder a role; `ShipPartLook.Roles`
   lists them), shared pieces in `PropulsionModels.ShipKit.cs` (outline, `Flange`/`JointFace`, `Plate`,
   `Stripes`, `Pads`). Module builders share `ModuleCradle` in `PropulsionModels.Modules.cs`.

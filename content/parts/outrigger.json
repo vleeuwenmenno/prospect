@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "parts": [
+    {"type": "cockpit", "size": "S"},
+    {"type": "fuselage", "size": "S", "steps": 4, "parent": 0, "join": {"on": "tail", "using": "nose"}},
+    {"type": "hardpoint", "size": "S", "parent": 1, "join": {"on": "portAft", "using": "base"}},
+    {"type": "truss", "size": "S", "parent": 2, "join": {"on": "out", "using": "nose"}, "steps": 2},
+    {"type": "tailCap", "size": "S", "parent": 3, "join": {"on": "tail", "using": "nose"}},
+    {"type": "hardpoint", "size": "S", "parent": 1, "join": {"on": "starboardAft", "using": "base"}},
+    {"type": "truss", "size": "S", "parent": 5, "join": {"on": "out", "using": "nose"}, "steps": 2},
+    {"type": "tailCap", "size": "S", "parent": 6, "join": {"on": "tail", "using": "nose"}},
+    {"type": "wedgePlate30", "size": "S", "parent": 1, "join": {"on": "belly", "using": "base"}},
+    {"type": "tractorBeam", "size": "S", "parent": 8, "join": {"on": "top", "using": "base"}},
+    {"type": "reactor", "size": "S", "parent": 1, "join": {"on": "portFore", "using": "base"}},
+    {"type": "battery", "size": "S", "parent": 1, "join": {"on": "starboardFore", "using": "base"}},
+    {"type": "gyro", "size": "S", "parent": 1, "join": {"on": "roof", "using": "base"}},
+    {"type": "tank", "size": "S", "parent": 1, "join": {"on": "tail", "using": "nose"}, "steps": 3},
+    {"type": "seatPlate", "size": "S", "parent": 13, "join": {"on": "port", "using": "base"}},
+    {"type": "miningLaser", "size": "S", "parent": 14, "join": {"on": "top", "using": "base"}},
+    {"type": "engine", "size": "S", "parent": 13, "join": {"on": "tail", "using": "nose"}}
+  ]
+}

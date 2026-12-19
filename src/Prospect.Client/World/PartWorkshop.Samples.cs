@@ -117,7 +117,7 @@ internal sealed partial class PartWorkshop
             case "part-edit-scanner": Group = Array.FindIndex(Look.Groups, group => group.Roles.Contains("asteroidScanner")); ScriptedHoverPart = "asteroidScanner"; break;
             case "part-edit-locator": Group = Array.FindIndex(Look.Groups, group => group.Roles.Contains("advancedLocator")); ScriptedHoverPart = "advancedLocator"; break;
             case "part-edit-mast": Group = Array.FindIndex(Look.Groups, group => group.Roles.Contains("sensorMast")); ScriptedHoverPart = "sensorMast"; break;
-            case "part-edit-search": Search = "thr"; break;
+            case "part-edit-search": Search = "plate"; break;
             case "part-edit-load": Dialog = WorkshopDialog.Load; break;
             case "part-edit-hover": ScriptedHoverPart = "engine"; break;
             case "part-edit-options": Select(_bay); break;

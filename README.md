@@ -16,7 +16,10 @@ Build a part tree in place, or start from an S or M cockpit under Load.
 Hold a turret, thruster, mast or external module over a flat face. The outline shows the face under the pointer.
 The foot must fit. With SNAP on, a nearby matching pad takes the part at its centre.
 Turn SNAP off to place freely even on a pad. Slide moves the foot along the face.
-Tanks, trusses, engines and tail caps need a seat plate first. The shipped catalogue does not yet include seats.
+Tanks, trusses, engines and tail caps need a plate first, on a face or on one of their striped pads.
+Search **plate** in Structure to fit a flat seat on a tank or tilt equipment by 15°, 30° or 45°.
+A hardpoint starts an S branch on a side pad. Losing it sheds that branch as a wreck.
+Look for striped pads on fuselages, tanks and the underside of cargo racks, ore bins and hoppers.
 Part cards show a preview picture of each part, and resting the pointer on a card opens a hover panel beside the list with a larger view and its figures.
 Save and load designs in the config folder under `designs/parts`. Only the attached ship is saved.
 Opened from the menu it builds designs, not ships, and leaves your flying ship alone.
