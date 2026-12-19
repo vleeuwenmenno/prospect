@@ -175,4 +175,97 @@ public sealed class PartDroneTests(ITestOutputHelper output)
         rig.AssertNeverCorrected("with drones launched, holding and docking");
         Assert.Equal(0, rig.Contacts);
     }
+    // ---------------------------------------------------------------- fetch
+
+    internal static FreeContainers Loose(PartShipRig rig) => MiningFixtures.Field<FreeContainers>(rig.Server, "_containers");
+
+    internal static int Resource(GameContent content, string id)
+    {
+        for (var i = 0; i < content.Galaxy.Resources.Length; i++) if (content.Galaxy.Resources[i].Id == id) return i;
+        throw new InvalidOperationException(id);
+    }
+
+    /// <summary>A full container at <paramref name="offset"/> (the ship's own frame) from the flown hull, at rest with it.</summary>
+    internal static uint Place(PartShipRig rig, GameContent content, Vector3 offset, int size, string resource = "iron", uint claim = 0)
+    {
+        var r = Resource(content, resource);
+        var units = content.Cargo.Sizes[size].Units;
+        var unit = (double)content.Cargo.UnitSize;
+        Assert.True(Loose(rig).Add(content, new FreeContainer
+        {
+            Position = rig.State.Position + Vector3.Transform(offset, rig.State.Orientation),
+            Velocity = rig.State.Velocity,
+            Orientation = Quaternion.Identity,
+            Size = size,
+            Resource = r,
+            Amount = units * unit * unit * unit * content.Cargo.Density(content.Galaxy.Resources[r].Id),
+            Hull = content.Cargo.Sizes[size].Hull,
+            ClaimOwner = claim,
+        }, out var id));
+        return id;
+    }
+
+    internal static int Held(PartShipRig rig) => rig.Hulls.BlockStates.Cargo(rig.Info.BlockState).Length;
+
+    /// <summary>True once every drone out is on a hold order and within two metres of the place it holds.</summary>
+    internal static bool Parked(PartShipRig rig)
+    {
+        var drones = Drones(rig);
+        if (drones.Count == 0) return false;
+        var orders = MiningFixtures.Field<TaskOrder[]>(rig.Server, "_orders");
+        var count = MiningFixtures.Field<int>(rig.Server, "_orderCount");
+        var parked = 0;
+        for (var i = 0; i < count; i++)
+        {
+            if (orders[i].Task != OrderTask.Hold || !drones.Contains(orders[i].Actor.Index)) continue;
+            var home = rig.Hulls.State(orders[i].Base.Index);
+            var place = home.Position + HullRotation.Rotate(orders[i].Point, home.Orientation);
+            if (rig.Hulls.State(orders[i].Actor.Index).Position.RelativeTo(place).LengthSquared() > 4f) return false;
+            parked++;
+        }
+
+        return parked == drones.Count;
+    }
+
+    [Fact]
+    public void DronesFetchAContainerFromBeyondTheBeamAndHandItToThePartShipsOwnTractorWhichStowsIt()
+    {
+        using var rig = Rig();
+        var design = rig.Design;
+        var id = Place(rig, Content, new Vector3(-150, 20, 40), size: 2);
+        var mass = TractorSimulation.Mass(Content.Cargo, Loose(rig).Items[0]);
+        var needed = DroneFetch.Needed(mass, design.Types[design.Bays[0]].Bay!.CarryKg);
+        output.WriteLine($"FETCH {mass:0} kg, {needed} drone(s)");
+        rig.Step();
+        rig.Reset();
+        rig.Clients[0].Input.FetchContainer(rig.Own, id);
+        Until(rig, () => Bays(rig).Reply == DroneReply.Fetching, 2, "the fetch was taken");
+        Assert.Equal(needed, Bays(rig).ReplyCount);
+        Until(rig, () => Drones(rig).Count == needed, 5, "the carriers launched");
+
+        // While the drones carry it the client is told which drone holds which body, and no beam has it.
+        var carried = false;
+        Until(rig, () =>
+        {
+            carried |= rig.Snap().DroneCarryCount > 0;
+            return Loose(rig).Items.Length == 0 || Loose(rig).Items[0].Position.RelativeTo(rig.State.Position).Length() < 30;
+        }, 120, "the container brought close");
+        Assert.True(carried, "the client was told of the carry");
+        Assert.Equal(0u, Loose(rig).Items[0].TractorHull);
+
+        // The hand-over point lies straight out from the beam, which sees it and the rack.
+        var beam = design.Tractors[0];
+        var handover = DroneFetch.Handover(design, beam, Content.Drones.HandoverMetres);
+        Assert.Equal(design.MountOffsets[beam] + PartMining.Outward(design, beam) * Content.Drones.HandoverMetres, handover);
+
+        Until(rig, () => Loose(rig).Items.Length == 0, 90, "the container stowed");
+        Assert.Equal(1, Held(rig));
+        Assert.Equal(Part(design, "cargoRack"), rig.Hulls.BlockStates.Cargo(rig.Info.BlockState)[0].Rack);
+        Until(rig, () => Bays(rig).Reply == DroneReply.Delivered, 2, "the owner was told");
+        Until(rig, () => Parked(rig), 60, "the drones parked at their hold points");
+        Until(rig, () => Bays(rig).Fetching == 0 && rig.View().Cargo.Length == 1, 5, "the client shows the hold");
+        Assert.Equal(needed, Bays(rig).Bays[0].Out);
+        output.WriteLine(rig.Figures);
+        rig.AssertNeverCorrected("through a fetch, the hand-over and the stow");
+    }
 }
