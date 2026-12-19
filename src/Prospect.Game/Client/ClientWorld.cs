@@ -403,11 +403,12 @@ internal sealed partial class ClientWorld : IDisposable
     public bool Dampeners => _dampeners;
 
     /// <summary>
-    /// True while the pilot's switch is off and the flown hull is a ship of parts, the only kind with a flight
-    /// computer: this is what every input record of such a tick says (<see cref="FlightInput.ComputerOff"/>). The
-    /// switch is the pilot's, as the dampeners are: it stays as it was set through the drone and back.
+    /// True while the pilot's switch is off and the flown hull is a ship of parts with a switch
+    /// (<see cref="HullDesign.ComputerSwitch"/>: no drone): this is what every input record of such a tick says
+    /// (<see cref="FlightInput.ComputerOff"/>). The switch is the pilot's, as the dampeners are: it stays as it was
+    /// set through the drone and back.
     /// </summary>
-    public bool ComputerOff => _computerOff && OwnDesign.Parts is not null;
+    public bool ComputerOff => _computerOff && OwnDesign.ComputerSwitch;
 
     /// <summary>
     /// How far the server's answer has recently been from what the client predicted, in metres: the largest
@@ -512,9 +513,9 @@ internal sealed partial class ClientWorld : IDisposable
         if (controls.ToggleDampeners)
             _dampeners = !_dampeners;
 
-        // Only a ship of parts has a flight computer. In any other hull the key does nothing, so the switch is never
-        // thrown where the pilot cannot see what it did.
-        if (controls.ToggleComputer && OwnDesign.Parts is not null)
+        // Only a ship of parts that is no drone has a flight computer switch. In any other hull the key does nothing,
+        // so the switch is never thrown where the pilot cannot see what it did.
+        if (controls.ToggleComputer && OwnDesign.ComputerSwitch)
             _computerOff = !_computerOff;
 
         if (hasOrder)

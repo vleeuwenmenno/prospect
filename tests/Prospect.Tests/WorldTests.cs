@@ -181,11 +181,14 @@ public sealed class HullDesignTests
 
     [Theory]
     [InlineData(0, 2240f, 1200f, 37.5f)]
-    [InlineData(1, 60f, 15f, 5f)]
+    [InlineData(-1, 60f, 15f, 5f)]
     public void ShippedFlightBalanceReachesRuntimeAndEditorStats(int index, float forwardThrust, float lateralThrust, float recharge)
     {
-        var design = Content.Designs[index];
-        var exported = BuildDraft.FromBlueprint(design, Content).Export();
+        // -1 is the drone of blocks, which the test fleet keeps: the shipped drone is a ship of parts, and the block
+        // editor opens no such ship.
+        var content = index < 0 ? FleetContent.Value : Content;
+        var design = content.Designs[index < 0 ? content.DroneDesign : index];
+        var exported = BuildDraft.FromBlueprint(design, content).Export();
         Assert.True(exported.Ok, exported.Problem);
         foreach (var hull in new[] { design, exported.Design! })
         {

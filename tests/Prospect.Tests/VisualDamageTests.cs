@@ -13,9 +13,10 @@ namespace Prospect.Tests;
 
 public sealed class VisualDamageTests
 {
+    // Dents of a block design held in the drone's slot: the test fleet, whose drones are ships of blocks.
     private static GameContent ReplicationContent()
     {
-        using var files = new ContentCopy();
+        using var files = new ContentCopy(fleet: true);
         files.Replace("rules/exploration.json", "5000", "2000000");
         // These replication fixtures deliberately see across the whole jump, independent of gas.
         files.Replace("rules/exploration.json", "\"gasOpticalPenalty\": 1.0", "\"gasOpticalPenalty\": 0.0");
@@ -23,9 +24,10 @@ public sealed class VisualDamageTests
     }
 
     private static readonly GameContent Content = ReplicationContent();
-    private static HullDesign Design(int count = 1, BlockShape shape = BlockShape.Box) => HullDesign.Of(new BoxDesign("Dent fixture", 1,
+    // A fixture held in the drone's slot is a small craft, as every drone must be (GameContent.RoleKinds).
+    private static HullDesign Design(int count = 1, BlockShape shape = BlockShape.Box, HullClass kind = HullClass.Ship) => HullDesign.Of(new BoxDesign("Dent fixture", 1,
         Enumerable.Range(0, count).Select(i => new DesignBox(new(i * 3, 0, 0), new(2, 2, 2), new BlockType
-        { Id = "dent", Name = "Hull", Core = i == 0, Mass = 10, Hull = 100, Shield = 10000 }, shape)).ToArray(), Content.Blocks.Limits, "dent"), Content.Rules);
+        { Id = "dent", Name = "Hull", Core = i == 0, Mass = 10, Hull = 100, Shield = 10000 }, shape)).ToArray(), Content.Blocks.Limits, "dent", kind), Content.Rules);
 
     [Fact]
     public void StrongestCapPruningAndAllFacesAreBounded()
@@ -247,7 +249,7 @@ public sealed class VisualDamageTests
     [Fact]
     public void RealSessionReplicatesBothSidesAndLateJoinSuppressesSparks()
     {
-        var content = ReplicationContent(); var design = Design();
+        var content = ReplicationContent(); var design = Design(kind: HullClass.Fighter);
         content.Designs[content.DroneDesign] = design;
         using var link = new LoopbackLink(); using var lateLink = new LoopbackLink(); using var observerLink = new LoopbackLink();
         var wire = new RefuseVisual(link.Server);
@@ -296,7 +298,7 @@ public sealed class VisualDamageTests
     [Fact]
     public void RockContactReplicatesWithoutDeformingAsteroid()
     {
-        var content = ReplicationContent(); var design = Design(); content.Designs[content.DroneDesign] = design;
+        var content = ReplicationContent(); var design = Design(kind: HullClass.Fighter); content.Designs[content.DroneDesign] = design;
         using var link = new LoopbackLink();
         using var server = new ServerHost(new ServerConfig { MaxPlayers = 1, FirstShip = FirstShipChoice.Pod }, content, link.Server);
         using var client = new ClientSession(link.Client, content, "Rock observer");

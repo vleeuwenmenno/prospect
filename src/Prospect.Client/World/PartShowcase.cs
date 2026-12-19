@@ -144,7 +144,7 @@ internal sealed partial class PartShowcase
         var want = definition.Length is { } l ? Math.Clamp(steps, l.MinSteps, l.MaxSteps) : 0;
         // A resolved part is only made through a design; a one-part design of a command part is enough, and anything else
         // is resolved as a child of the smallest cockpit, then taken out of the tree.
-        PartInstance[] parts = definition.Role is "cockpit" or "droneCore"
+        PartInstance[] parts = definition.Role is "cockpit" or "droneCore" || definition.Craft
             ? [new(definition.Id, definition.Size, want)]
             : [new("cockpit", definition.Size == "S" || definition.Role == "adapter" ? "S" : definition.Size), new(definition.Id, definition.Size, want, 0, Join(definition), options)];
         if (!PartRules.TryCreate(catalog, parts, out var tree, out var error))

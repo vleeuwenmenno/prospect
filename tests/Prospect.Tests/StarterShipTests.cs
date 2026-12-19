@@ -126,8 +126,18 @@ public sealed class StarterShipTests(ITestOutputHelper output)
         rig.Clients[0].Input.RequestControl(0);
         for (var n = 0; n < 200 && !rig.Snap().OwnIsDrone; n++) rig.Step();
         Assert.True(rig.Snap().OwnIsDrone, "the client flies the drone");
-        Assert.Null(rig.Snap().Content.Designs[rig.Snap().Hulls[rig.Snap().OwnHull].Design].Parts);
-        rig.Step(120);
+        // The drone is a ship of one part, the escape drone, and its prediction is the part step's like any part ship.
+        var drone = rig.Snap().Content.Designs[rig.Snap().Hulls[rig.Snap().OwnHull].Design];
+        Assert.Equal(PartDefinition.EscapeDroneRole, Assert.Single(drone.Parts!.Resolved.ToArray()).Definition.Role);
+        rig.Step(30);
+        rig.Reset();
+        rig.Fly(new PlayerControls { Forward = 1 }, 240);
+        rig.Fly(new PlayerControls { Strafe = 1, Vertical = 1, Roll = -1 }, 180);
+        rig.Fly(new PlayerControls { Align = true, Aim = rig.Aim(-0.4f, 0.2f) }, 180);
+        rig.Fly(new PlayerControls { Forward = -1 }, 120);
+        rig.Fly(default, 120);
+        rig.AssertNeverCorrected("the drone of parts flown about");
+        output.WriteLine($"drone flown: {rig.Figures}");
         rig.Clients[0].Input.RequestControl(rig.Own);
         for (var n = 0; n < 200 && (rig.Snap().OwnIsDrone || rig.Snap().OwnHull < 0 || rig.View().Id != rig.Own); n++) rig.Step();
         Assert.Equal(rig.Own, rig.View().Id);

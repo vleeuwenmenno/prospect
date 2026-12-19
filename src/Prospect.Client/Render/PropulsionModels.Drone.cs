@@ -8,21 +8,43 @@ internal static partial class PropulsionModels
     // How far a glowing strip stands off the dark glass under it, as a share of the body's half height.
     private const float DroneGlowLift = 0.02f;
 
-    /// <summary>The measures of a work drone's model, worked out once from the design's block bounds and the look.</summary>
+    /// <summary>
+    /// The box a drone's model is built about, in the hull's frame. For a drone built of parts it is the first hidden
+    /// box of its one part (<see cref="DroneBounds(in ResolvedPart)"/>): the root's frame is the hull's. For a drone of
+    /// blocks it is the box round its blocks.
+    /// </summary>
+    public static (Vector3 Low, Vector3 High) DroneBounds(HullDesign design)
+    {
+        if (design.Parts is { } tree)
+            return DroneBounds(tree.Resolved[0]);
+        var low = new Vector3(float.MaxValue);
+        var high = new Vector3(float.MinValue);
+        for (var b = 0; b < design.BlockOffsets.Length; b++)
+        {
+            low = Vector3.Min(low, design.BlockOffsets[b] - design.BlockHalfExtents[b]);
+            high = Vector3.Max(high, design.BlockOffsets[b] + design.BlockHalfExtents[b]);
+        }
+        return (low, high);
+    }
+
+    /// <summary>The box a craft part's model is built about, in the part's own frame: its first hidden box.</summary>
+    public static (Vector3 Low, Vector3 High) DroneBounds(in ResolvedPart part)
+    {
+        var box = part.Box(0);
+        return (new Vector3(box.Min.X, box.Min.Y, box.Min.Z) / 1000f, new Vector3(box.Max.X, box.Max.Y, box.Max.Z) / 1000f);
+    }
+
+    /// <summary>The measures of a drone's model, worked out once from the box it is built about and the look.</summary>
     private readonly struct DroneFrame
     {
         public readonly Vector3 Centre, Front;
         public readonly float L, W, H, PodOut, PodLength, PodHeight, PodAt, Belly;
 
-        public DroneFrame(HullDesign design, WorkDroneLook look)
+        public DroneFrame(HullDesign design, WorkDroneLook look) : this(DroneBounds(design), look) { }
+
+        public DroneFrame((Vector3 Low, Vector3 High) bounds, WorkDroneLook look)
         {
-            var low = new Vector3(float.MaxValue);
-            var high = new Vector3(float.MinValue);
-            for (var b = 0; b < design.BlockOffsets.Length; b++)
-            {
-                low = Vector3.Min(low, design.BlockOffsets[b] - design.BlockHalfExtents[b]);
-                high = Vector3.Max(high, design.BlockOffsets[b] + design.BlockHalfExtents[b]);
-            }
+            var (low, high) = bounds;
             Centre = 0.5f * (low + high);
             var half = 0.5f * (high - low);
             Front = Facings.Vector(BlockFacing.Front);
@@ -57,6 +79,41 @@ internal static partial class PropulsionModels
     public static void BuildWorkDrone(HullDesign design, PropulsionLook propulsion, WorkDroneLook look, List<MeshVertex> vertices, List<uint> indices, List<ThrustNozzle>? nozzles)
     {
         var f = new DroneFrame(design, look);
+        BuildDrone(f, look, vertices, indices);
+        if (nozzles is not null && design.Parts is null)
+            AddDroneNozzles(f, design, propulsion, nozzles);
+    }
+
+    /// <summary>
+    /// The model of a craft part (<see cref="PartDefinition.Craft"/>), in the part's own frame: the escape drone or a
+    /// work drone, the same model a drone of blocks is drawn as, built about the part's first hidden box. Its jets
+    /// are the part's own nozzles (<see cref="MeshBuilder.PartHull"/>), which the content puts on this model's pods.
+    /// False, adding nothing, when the look has no such drone.
+    /// </summary>
+    private static bool BuildCraft(in ResolvedPart part, List<MeshVertex> vertices, List<uint> indices)
+    {
+        if (CraftLook(part.Definition.Role) is not { } look)
+            return false;
+        BuildDrone(new DroneFrame(DroneBounds(part), look), look, vertices, indices);
+        return true;
+    }
+
+    /// <summary>The look a craft part is drawn by, or null for a role that is no craft or a look without it.</summary>
+    public static WorkDroneLook? CraftLook(string role) => role switch
+    {
+        PartDefinition.EscapeDroneRole => PropulsionLook.Shared.EscapeDrone,
+        PartDefinition.WorkDroneRole => PropulsionLook.Shared.WorkDrone,
+        _ => null,
+    };
+
+    /// <summary>
+    /// The radius of a plume leaving a craft part's jet: the bore a nozzle of a drone of blocks was given on its pod,
+    /// from the same frame as the model.
+    /// </summary>
+    public static float CraftNozzle(in ResolvedPart part, WorkDroneLook look) => 0.2f * new DroneFrame(DroneBounds(part), look).PodHeight;
+
+    private static void BuildDrone(in DroneFrame f, WorkDroneLook look, List<MeshVertex> vertices, List<uint> indices)
+    {
         var g = new Geometry(vertices, indices, new Frame(f.Centre, f.Front, Vector3.UnitX, Vector3.UnitY, 0f));
         var (l, w, h) = (f.L, f.W, f.H);
         var body = Paint(look.Body);
@@ -169,14 +226,18 @@ internal static partial class PropulsionModels
             pod.Cap(strip, Vector2.Zero, f.PodOut + 0.5f * DroneGlowLift * h, 1f, glass);
         }
 
-        // The tractor array's tray under the nose, its underside dark glass under the segments.
-        var tray = new Geometry(vertices, indices, f.Tray());
-        Span<Vector2> trayTop = stackalloc Vector2[8];
-        Span<Vector2> trayFloor = stackalloc Vector2[8];
-        Octagon(trayTop, 0.8f * w, 0.46f * l, 0.2f * w);
-        Octagon(trayFloor, 0.64f * w, 0.38f * l, 0.14f * w);
-        tray.Loft(trayTop, 0f, trayFloor, f.Belly, Vector2.Zero, dark, 1f);
-        tray.Cap(trayFloor, Vector2.Zero, f.Belly, 1f, glass);
+        // The tractor array's tray under the nose, its underside dark glass under the segments. A drone with no
+        // array (the escape drone) has none.
+        if (look.BellySegments > 0)
+        {
+            var tray = new Geometry(vertices, indices, f.Tray());
+            Span<Vector2> trayTop = stackalloc Vector2[8];
+            Span<Vector2> trayFloor = stackalloc Vector2[8];
+            Octagon(trayTop, 0.8f * w, 0.46f * l, 0.2f * w);
+            Octagon(trayFloor, 0.64f * w, 0.38f * l, 0.14f * w);
+            tray.Loft(trayTop, 0f, trayFloor, f.Belly, Vector2.Zero, dark, 1f);
+            tray.Cap(trayFloor, Vector2.Zero, f.Belly, 1f, glass);
+        }
 
         // The marking on both sides, read from outside, between the pod and the shoulder.
         if (look.Marking.Length > 0)
@@ -194,8 +255,11 @@ internal static partial class PropulsionModels
             }
         }
 
-        if (nozzles is null)
-            return;
+    }
+
+    // The nozzles of a drone of blocks' thruster mounts, on the model's pods. A drone built of parts has its own.
+    private static void AddDroneNozzles(in DroneFrame f, HullDesign design, PropulsionLook propulsion, List<ThrustNozzle> nozzles)
+    {
         // Thrusters that push one way share it out between the two pods (alternating), and a pod with more than one
         // of them spreads them evenly across its face, so no two nozzles sit in one place.
         Span<int> count = stackalloc int[Facings.Count];

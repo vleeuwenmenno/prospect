@@ -289,10 +289,14 @@ public sealed class DesignTransferTests
     [InlineData("drone")]
     [InlineData("work drone")]
     [InlineData("starting fleet")]
-    public void AManifestThatGivesAShipOfPartsARoleIsRefusedAsASavedWorldWouldBe(string role)
+    [InlineData("drone of blocks")]
+    [InlineData("work drone of blocks")]
+    public void AManifestThatGivesARoleTheWrongKindIsRefusedAsASavedWorldWouldBe(string role)
     {
-        // What a role is asked (a new ship's template, the drone every owner has, a bay's drone, a first fleet) is
-        // asked of blocks. A server that names a ship of parts for one is refused, whatever its designs are.
+        // Each role is asked of the kind its code was written for (GameContent.RoleKinds): the template of a new ship
+        // of blocks and a first fleet are blocks, the two drones are of the kind this content's are (parts) and small
+        // craft. A server that names another for one is refused, whatever its designs are: here the Skiff, a ship of
+        // parts but no small craft, and the pod, a ship of blocks.
         var content = PartShipRig.Shipped.WithPartShip();
         var cache = new DesignCatalogue(content);
         var part = (byte)(content.Designs.Length - 1);
@@ -331,6 +335,8 @@ public sealed class DesignTransferTests
             "pod" => Manifest(part, drone, workDrone, []),
             "drone" => Manifest(pod, part, workDrone, []),
             "work drone" => Manifest(pod, drone, part, []),
+            "drone of blocks" => Manifest(pod, pod, workDrone, []),
+            "work drone of blocks" => Manifest(pod, drone, pod, []),
             _ => Manifest(pod, drone, workDrone, [pod, part]),
         };
         Assert.Null(Download(refused));
@@ -377,7 +383,7 @@ public sealed class DesignTransferTests
         var names = Enumerable.Range(0, 30).Select(i => "admission" + i).ToArray();
         for (var i = 0; i < names.Length; i++)
             files.Write("ships/" + names[i] + ".json", original.Replace("Command Pod", names[i]));
-        files.Write("ships/fleet.json", JsonSerializer.Serialize(new { designs = names.Append("work_drone").ToArray(), pod = names[0], drone = names[1], workDrone = "work_drone", startingFleet = Array.Empty<string>() }));
+        files.Write("ships/fleet.json", JsonSerializer.Serialize(new { designs = names.Append("drone").Append("work_drone").ToArray(), pod = names[0], drone = "drone", workDrone = "work_drone", startingFleet = Array.Empty<string>() }));
         var serverContent = files.Load();
         using var link = new LoopbackLink();
         using var server = new ServerHost(new ServerConfig(), serverContent, link.Server);
@@ -390,7 +396,7 @@ public sealed class DesignTransferTests
         }
         Assert.True(tick > 600);
         Assert.Equal(SessionState.Active, client.AcquireSnapshot().State);
-        Assert.Equal(31, client.AcquireSnapshot().Content.Designs.Length);
+        Assert.Equal(32, client.AcquireSnapshot().Content.Designs.Length);
         var slow = local.BlockTransfers with { BytesPerTick = 64 };
         Assert.True(slow.TransferTicks > slow.Transfers * (long)slow.MaxBytes / (64 - BlockTransfer.HeaderBytes));
     }

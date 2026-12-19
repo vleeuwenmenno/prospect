@@ -190,7 +190,7 @@ public sealed class ContentIdentityTests
             return;
 
         using var copy = new ContentCopy();
-        string[] shared = ["blocks/cargo.json", "blocks/blocks.json", "rules/settings.json", "rules/exploration.json", "ships/fleet.json", "ships/prospector.json", "ships/drone.json", "ships/work_drone.json", "blocks/drones.json", "galaxy/galaxy.json", "galaxy/interiors.json", "net/blocks.json", "rules/rock_edits.json", "parts/industrial.json"];
+        string[] shared = ["blocks/cargo.json", "blocks/blocks.json", "rules/settings.json", "rules/exploration.json", "ships/fleet.json", "ships/prospector.json", "blocks/drones.json", "galaxy/galaxy.json", "galaxy/interiors.json", "net/blocks.json", "rules/rock_edits.json", "parts/industrial.json"];
         var writers = new List<Task>();
         foreach (var file in shared)
         {
@@ -289,8 +289,9 @@ public sealed class ContentIdentityTests
     // The example part ship: a server sends its design, as it does every design.
     [InlineData("parts/skiff.json", "{ \"type\": \"tank\", \"size\": \"M\", \"steps\": 2,", "{ \"type\": \"tank\", \"size\": \"M\", \"steps\": 3,")]
     [InlineData("ships/fleet.json", "\"name\": \"Skiff\"", "\"name\": \"Sloop\"")]
-    // The fleet list: the order of the designs, which is what a design number means, and what a player starts with.
-    [InlineData("ships/fleet.json", "\"prospector\", \"drone\", \"work_drone\"", "\"drone\", \"prospector\", \"work_drone\"")]
+    // The fleet list: what a role's design is called (a ship of parts travels in the catalogue, as the example's
+    // does), and what a player starts with.
+    [InlineData("ships/fleet.json", "\"name\": \"Work Drone\"", "\"name\": \"Tender\"")]
     [InlineData("ships/fleet.json", "\"startingFleet\": []", "\"startingFleet\": [\"prospector\"]")]
     public void WhatCannotPutTheSimulationOutOfStepIsLeftOut(string file, string old, string replacement)
     {
@@ -312,7 +313,10 @@ public sealed class ContentIdentityTests
         Assert.NotEqual(SaveCompatibility.Of(Content), SaveCompatibility.Of(changed));
         Assert.Equal(250, changed.Parts.HullPerTonne);
         Assert.NotNull(Content.PartShip);
-        Assert.All(Content.Designs, design => Assert.Null(design.Parts));
+        // The two drones are ships of parts the content appends as a server would; every design the list names is of blocks.
+        for (var i = 0; i < Content.Designs.Length; i++)
+            if (i == Content.DroneDesign || i == Content.WorkDroneDesign) Assert.NotNull(Content.Designs[i].Parts);
+            else Assert.Null(Content.Designs[i].Parts);
 
         // The example ship is a ship file like any other: not in either identity. A world keeps the design it was given.
         using var other = new ContentCopy();
@@ -320,10 +324,11 @@ public sealed class ContentIdentityTests
         Assert.Equal(Content.SaveIdentity, retuned.SaveIdentity);
         Assert.False(Content.PartShipBytes().AsSpan().SequenceEqual(retuned.PartShipBytes()));
 
-        // A catalogue that names no hit points is still a catalogue; only a ship of it is refused as a hull.
+        // A catalogue that names no hit points makes no hull of parts, and the shipped drones are such hulls: the
+        // content is refused as it loads, not when the first drone is launched.
         using var bare = new ContentCopy();
-        var without = bare.Replace("parts/industrial.json", "\"hullPerTonne\": 100,", "").Load();
-        Assert.Throws<InvalidDataException>(() => without.WithPartShip());
+        bare.Replace("parts/industrial.json", "\"hullPerTonne\": 100,", "");
+        Assert.Throws<InvalidDataException>(() => bare.Load());
     }
 
     [Fact]
@@ -331,7 +336,7 @@ public sealed class ContentIdentityTests
     {
         // Until designs travel by hash, the designs that matter are the ones a design number can mean.
         using var copy = new ContentCopy();
-        copy.Write("ships/unlisted.json", copy.Read("ships/drone.json"));
+        copy.Write("ships/unlisted.json", copy.Read("ships/prospector.json"));
         Assert.Equal(Content.Identity, copy.Load().Identity);
     }
 

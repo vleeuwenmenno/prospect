@@ -367,6 +367,12 @@ internal sealed class PropulsionLook
 
     /// <summary>How a work drone is drawn; null draws it from its blocks like any hull.</summary>
     public WorkDroneLook? WorkDrone { get; init; }
+
+    /// <summary>
+    /// How the escape drone a pilot is put in is drawn: the work drone's model in its own proportions and paint, with
+    /// no tractor array. Null draws its one part as nothing, as any part without a model.
+    /// </summary>
+    public WorkDroneLook? EscapeDrone { get; init; }
     [System.Text.Json.Serialization.JsonIgnore]
     public CargoCatalog Cargo { get; private set; } = null!;
 
@@ -418,7 +424,8 @@ internal sealed class PropulsionLook
         look.Bay?.Check(path);
         look.Hopper?.Check(path);
         look.Bin?.Check(path);
-        look.WorkDrone?.Check(path);
+        look.WorkDrone?.Check(path, "work drone", tray: true);
+        look.EscapeDrone?.Check(path, "escape drone", tray: false);
         if (look.Tractor is null) throw new InvalidDataException($"{path}: missing tractor appearance");
         look.Tractor.Check();
         look.Laser?.Check(path);

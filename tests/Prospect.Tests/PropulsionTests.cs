@@ -159,7 +159,8 @@ public sealed class PropulsionTests
     [Fact]
     public void TheDampenersTakeADriftUnderTheRestSpeedToNothingWithoutFiringAndBrakeOneAboveIt()
     {
-        var flight = Content.Designs[Content.DroneDesign].Flight;
+        // Block arithmetic (FlightModel.Step): the test fleet's drone of blocks.
+        var flight = FleetContent.Value.Designs[FleetContent.Value.DroneDesign].Flight;
         var state = HullState.Spawn(Double3.Zero, flight);
         state.Velocity = new Vector3(FlightModel.RestSpeed * 0.5f, 0, -FlightModel.RestSpeed * 0.5f);
         FlightModel.Step(ref state, new FlightInput { Dampeners = true }, flight, HullSim.Dt, out var flow);
@@ -322,7 +323,8 @@ public sealed class PropulsionTests
     [Fact]
     public void TheDroneIsElectricHoldsForwardOnItsGeneratorAndRunsItsBatteryDownWithMore()
     {
-        var drone = Content.Designs[Content.DroneDesign];
+        // The drone of blocks, as the test fleet keeps it; the shipped drone of parts is held by EscapeDroneTests.
+        var drone = FleetContent.Value.Designs[FleetContent.Value.DroneDesign];
         var flight = drone.Flight;
         Assert.True(drone.Tanks.IsEmpty);
         Assert.Equal(default, flight.FuelCapacity);

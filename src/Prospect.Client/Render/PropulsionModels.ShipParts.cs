@@ -50,6 +50,9 @@ internal static partial class PropulsionModels
             case "advancedLocator":
             case "sensorMast":
                 BuildInstrument(kit, part); break;
+            case PartDefinition.EscapeDroneRole:
+            case PartDefinition.WorkDroneRole:
+                return BuildCraft(part, vertices, indices);
             default: return false;
         }
         kit.Pads(part);

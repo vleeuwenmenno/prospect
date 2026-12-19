@@ -108,8 +108,8 @@ internal sealed class DesignDownload : IDisposable
         while (_index < _designs.Length && _designs[_index] is not null) _index++;
         if (_index == _designs.Length)
         {
-            // A server that gives a ship of parts a role is refused, as a saved world that does is.
-            if (GameContent.PartRole(_designs, _pod, _drone, _workDrone, _fleet) is not null) { Failed = true; return; }
+            // A server that gives a role a design of another kind than this content's is refused, as a saved world is.
+            if (GameContent.RoleKinds(_designs, _pod, _drone, _workDrone, _fleet, _content) is not null) { Failed = true; return; }
             Result = _content.WithCatalogue(_designs, _pod, _drone, _fleet!, _workDrone);
             return;
         }

@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "parts": [
+    { "type": "escapeDrone", "size": "S" }
+  ]
+}

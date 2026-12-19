@@ -318,8 +318,8 @@ public sealed class PartShipComputerTests(ITestOutputHelper output)
         using var rig = new PartShipRig();
         Throw(rig, off: true);
 
-        // Out into the escape drone, a ship of blocks: the client says the computer is not off, since there is none,
-        // and the key throws nothing there.
+        // Out into the escape drone, a craft of one part flown with its computer on (HullDesign.ComputerSwitch): the
+        // client says the computer is not off, and the key throws nothing there.
         rig.Clients[0].Input.RequestControl(0);
         for (var n = 0; n < 200 && !rig.Snap().OwnIsDrone; n++) rig.Step();
         Assert.True(rig.Snap().OwnIsDrone, "the client flies the drone");

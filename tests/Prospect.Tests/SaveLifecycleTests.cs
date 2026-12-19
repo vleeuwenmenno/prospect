@@ -726,10 +726,12 @@ public sealed class SaveLifecycleTests
     }
 
     [Fact]
-    public void AWorldSavedWithTheOldFleetLoadsUnderTheShippedContentAndKeepsItsShips()
+    public void AWorldSavedWithTheOldFleetIsRefusedUnderTheShippedContentForItsDronesOfBlocks()
     {
         // Ship files are not in the save identity: a world made when a player started with the command pod and two
-        // vessels opens under content that ships one other ship, and its catalogue, hulls and roles are the save's.
+        // vessels has the shipped content's save identity. Its catalogue and roles are the save's, and the roles are
+        // held to the kinds this content's code is written for (GameContent.RoleKinds): its drones are ships of
+        // blocks, the shipped drones ships of parts, so it is refused whole, and its store is let go.
         var folder = SaveRig.NewWorld(Shipped);
         using (var rig = new SaveRig(folder, Shipped))
         {
@@ -741,14 +743,16 @@ public sealed class SaveLifecycleTests
         var current = GameContent.Load();
         Assert.Equal(Shipped.SaveIdentity, current.SaveIdentity);
         Assert.NotEqual(Shipped.Pod.Name, current.Pod.Name);
-        using (var rig = new SaveRig(folder, current))
+        var refusal = Assert.Throws<InvalidDataException>(() => new SaveRig(folder, current).Dispose());
+        Assert.Contains("drone is a ship of blocks", refusal.Message);
+        Assert.False(folder.Leased);
+
+        // Under the content it was made with it still opens, with its ships and roles.
+        using (var rig = new SaveRig(folder, Shipped))
         {
             rig.Join();
             Assert.Equal(3, rig.Hulls.Count);
-            var content = (GameContent)typeof(ServerHost).GetField("_content", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(rig.Server)!;
-            Assert.Equal("Command Pod", content.Pod.Name);
-            Assert.Equal(2, content.StartingFleet.Length);
-            Assert.Equal("Command Pod", content.Designs[rig.Hulls.Info(0).Design].Name);
+            Assert.Equal("Command Pod", rig.Field.Designs[rig.Hulls.Info(0).Design].Name);
             Assert.True(rig.Close().Clean);
         }
     }

@@ -79,6 +79,7 @@ internal sealed partial class ShipEditor
         PartRefusal.MixedDrives => "A ship takes one kind of FTL drive; this one has two",
         PartRefusal.TooManyBays => "Too many drone bays for one ship",
         PartRefusal.MixedLocators => "A ship takes one kind of asteroid locator; this one has both",
+        PartRefusal.CraftPart => "A drone is a craft of one part; it cannot be built into a ship",
         _ => "The ship cannot be built",
     };
 

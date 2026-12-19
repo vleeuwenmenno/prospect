@@ -40,6 +40,12 @@ public enum PartRefusal : byte
 
     /// <summary>Asteroid locators of both kinds: a ship carries basic ones or advanced ones, as a ship of blocks does.</summary>
     MixedLocators,
+
+    /// <summary>
+    /// A craft part (an escape drone or a work drone) in a tree of more than one part: such a part is a craft on its
+    /// own, and a ship that carried one would fly by a drone's reactor, battery and jets.
+    /// </summary>
+    CraftPart,
 }
 
 /// <summary>
@@ -90,6 +96,13 @@ public static class PartAdmission
             return PartRefusal.TooManyParts;
         }
 
+        for (var i = 0; i < tree.Parts.Length && tree.Parts.Length > 1; i++)
+            if (tree.Resolved[i].Definition.Craft)
+            {
+                problem = $"a {tree.Resolved[i].Definition.Role} part is a craft on its own and cannot be part of a ship";
+                return PartRefusal.CraftPart;
+            }
+
         int tanks = 0, nozzles = 0, tractors = 0, lasers = 0, bins = 0, hoppers = 0;
         int bays = 0, basicLocators = 0, advancedLocators = 0;
         var jump = FtlKind.None;
@@ -108,7 +121,7 @@ public static class PartAdmission
             if (definition.Hopper != null) hoppers++;
             if (definition.Role == "oreBin") bins++;
             if (definition.Role == "tank") tanks++;
-            else if (definition.Role is "engine" or "thruster") nozzles += definition.Nozzles.Length;
+            else if (definition.Role is "engine" or "thruster" || definition.Craft) nozzles += definition.Nozzles.Length;
             var kind = definition.Jump;
             if (kind == FtlKind.None) continue;
             mixed |= jump != FtlKind.None && jump != kind;

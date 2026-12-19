@@ -91,24 +91,24 @@ internal sealed class WorkDroneLook
     public float StripLevel(float throttle) => IdleGlow + (ThrustGlow - IdleGlow) * Math.Clamp(throttle, 0f, 1f);
 
     /// <summary>Refuses figures that would leave the box the drone collides as far behind, or that make no shape.</summary>
-    internal void Check(string path)
+    internal void Check(string path, string name = "work drone", bool tray = true)
     {
         static bool Colour(float[] c) => c.Length == 3 && c[0] is >= 0 and <= 1 && c[1] is >= 0 and <= 1 && c[2] is >= 0 and <= 1;
         foreach (var c in Marking)
             if (!StrokeFont.Has(c))
-                throw new InvalidDataException($"{path}: the work drone's marking has a character the stroke font lacks");
+                throw new InvalidDataException($"{path}: the {name}'s marking has a character the stroke font lacks");
         if (!(Length is >= 0.5f and <= 1.6f) || !(Width is >= 0.3f and <= 1f) || !(Height is >= 0.2f and <= 1f)
             || !(Chamfer is > 0 and <= 0.6f) || !(CapLength is >= 0.05f and <= 0.35f) || !(CapScale is >= 0.6f and < 1f)
             || !(PodLength is >= 0.1f and <= 0.5f) || !(PodWidth > 0 && Width + PodWidth <= 1.3f) || !(PodHeight is >= 0.2f and <= 1f)
             // A pod stays behind the nose cap and before the stern cap.
             || !(MathF.Abs(PodAt) + PodLength <= 1f - CapLength)
-            || !(Belly is > 0 and <= 0.6f) || BellySegments is < 1 or > 6
+            || !(Belly is > 0 and <= 0.6f) || (tray ? BellySegments is < 1 or > 6 : BellySegments != 0)
             || !(Eye is >= 0.15f and <= 0.6f) || !(Antenna is >= 0.3f and <= 3f) || !(Mount is >= 0.2f and <= 0.8f)
             || Marking.Length > 8
             || !Colour(Body) || !Colour(Dark) || !Colour(Accent) || !Colour(EyeLight) || !Colour(Light) || !Colour(Glow)
             || !(IdleGlow is >= 0 and <= 8) || !(CarryGlow >= IdleGlow && CarryGlow <= 8) || !(ThrustGlow >= IdleGlow && ThrustGlow <= 8)
             || !(PulseRate is >= 0 and <= 10) || !(PulseDepth is >= 0 and <= 1)
             || !(GlowPixels is >= 0 and <= 64))
-            throw new InvalidDataException($"{path}: the work drone look is out of range");
+            throw new InvalidDataException($"{path}: the {name} look is out of range");
     }
 }

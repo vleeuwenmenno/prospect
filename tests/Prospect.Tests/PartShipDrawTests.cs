@@ -149,8 +149,10 @@ public sealed class PartShipDrawTests(ITestOutputHelper output)
         Assert.Same(Ship.Parts!.Catalog, catalog);
         Assert.Same(Content.Parts, catalog);
         Assert.Equal(Content.Designs.Length, lists.Length);
+        // A ship of blocks has no list; the drones, ships of one part each, have theirs.
         for (var i = 0; i < lists.Length - 1; i++)
-            Assert.Null(lists[i]);
+            if (i == Content.DroneDesign || i == Content.WorkDroneDesign) Assert.Single(lists[i]!);
+            else Assert.Null(lists[i]);
         var draws = lists[^1];
         Assert.NotNull(draws);
         Assert.Equal(Ship.Parts.Parts.Length, draws!.Length);
@@ -165,7 +167,7 @@ public sealed class PartShipDrawTests(ITestOutputHelper output)
         }
 
         // Block ships alone ready no part renderer.
-        var blocks = WorldView.ListPartHulls(GameContent.Load().Designs, out var none, out var nothing);
+        var blocks = WorldView.ListPartHulls(FleetContent.Value.Designs, out var none, out var nothing);
         Assert.Null(none);
         Assert.Equal(0, nothing);
         Assert.All(blocks, Assert.Null);

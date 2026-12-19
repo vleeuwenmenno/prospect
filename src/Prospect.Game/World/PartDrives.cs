@@ -43,6 +43,13 @@ internal sealed class PartDrives
     /// <summary>The tree's module scanners, in part order. Admission holds its locators to one kind.</summary>
     internal readonly Scanner[] Scanners;
 
+    /// <summary>
+    /// Whether the pilot's flight computer switch reaches this ship (<see cref="FlightInput.ComputerOff"/>): every
+    /// ship of parts but a drone. A drone is a craft of one part, flown with its computer on, as the drone of blocks
+    /// it replaced was.
+    /// </summary>
+    internal readonly bool Switch = true;
+
     internal PartDrives(PartTree tree)
     {
         Tree = tree;
@@ -91,6 +98,16 @@ internal sealed class PartDrives
                 case "reactor":
                     modules.Add(new(i, 0, 0, part.Figure("generation"), 0));
                     break;
+                case PartDefinition.EscapeDroneRole:
+                case PartDefinition.WorkDroneRole:
+                    // A craft of one part: what its gyros, reactor, battery and emitter give, in one module, its
+                    // drive if it has one, and its jets as a thruster's (each nozzle at the part's thrust and power).
+                    Switch = false;
+                    modules.Add(new(i, part.Figure("torque"), part.Figure("idlePower"), part.Figure("generation"), part.Figure("storage"),
+                        part.Figure("shield"), part.Figure("shieldRecharge"), part.Figure("shieldPower")));
+                    if (definition.Jump != FtlKind.None)
+                        ftl.Add(new(i, definition.Jump, part.Figure(PartDefinition.FtlPowerFigure), part.Figure(PartDefinition.FtlRangeFigure)));
+                    goto case "thruster";
                 case "engine":
                 case "thruster":
                     if (jets.Count + definition.Nozzles.Length > Limit)

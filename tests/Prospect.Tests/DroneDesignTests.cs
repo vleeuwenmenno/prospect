@@ -4,10 +4,13 @@ using Xunit;
 
 namespace Prospect.Tests;
 
-/// <summary>The escape drone's size and the figures derived from its blocks.</summary>
+/// <summary>
+/// The escape drone of blocks: its size and the figures derived from its blocks. The test fleet keeps it (the shipped
+/// drone is a ship of parts, held to these figures by <see cref="EscapeDroneTests"/>); it goes with the block ships.
+/// </summary>
 public sealed class DroneDesignTests
 {
-    private static readonly GameContent Shipped = GameContent.Load();
+    private static readonly GameContent Shipped = FleetContent.Value;
 
     [Fact]
     public void TheDroneIsHalfItsFormerLinearSizeAndKeepsEveryOtherDerivedFigure()

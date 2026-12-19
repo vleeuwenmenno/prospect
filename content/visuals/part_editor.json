@@ -28,6 +28,8 @@
     "hoverDelaySeconds": 0.25, "hoverPanelWidth": 280, "hoverGap": 8
   },
   "cards": {
+    "escapeDrone": {"title":"Escape drone","description":"The craft a pilot steps out into; never built into a ship","color":"336B75"},
+    "workDrone": {"title":"Work drone","description":"The craft a drone bay launches; never built into a ship","color":"C79E38"},
     "cargoRack": {"title":"Cargo rack","description":"Holds containers through one open face","color":"D19D54"},
     "tractorBeam": {"title":"Tractor beam","description":"Pulls loose containers into visible racks","color":"65BCD4"},
     "miningLaser": {"title":"Mining laser","description":"Cuts rock with its action group","color":"E0704A"},

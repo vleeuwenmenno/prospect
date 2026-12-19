@@ -63,8 +63,8 @@ public static class PartRules
 
             if (i == 0)
             {
-                error = "Root must be an unattached cockpit or drone core.";
-                if (p.Parent != -1 || p.Join != default || definition.Role is not ("cockpit" or "droneCore") ||
+                error = "Root must be an unattached cockpit, drone core or craft part.";
+                if (p.Parent != -1 || p.Join != default || definition.Role is not ("cockpit" or "droneCore") && !definition.Craft ||
                     definition.Module != null) return false;
                 poses[i] = PartPose.Frame(default, default);
             }

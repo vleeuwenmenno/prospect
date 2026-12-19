@@ -83,6 +83,9 @@ internal static class MeshBuilder
         return mesh;
     }
 
+    /// <summary>The plume a jet that burns nothing leaves: the ion parts' (<c>plumes.ion</c> in <c>propulsion.json</c>).</summary>
+    public const string IonPlume = "ion";
+
     /// <summary>
     /// The catalogue entry of a part ship: no geometry, as its parts are drawn each as its own model
     /// (<see cref="ShipPartRenderer"/>), and its nozzles for the plumes, one a nozzle of its engines and thrusters in
@@ -97,6 +100,8 @@ internal static class MeshBuilder
         var mesh = new MeshData { BoundingRadius = design.Flight.Radius };
         var engine = look.Plumes.ContainsKey(parts.EnginePlume) ? look.PlumeIndex(parts.EnginePlume) : -1;
         var thruster = look.Plumes.ContainsKey(parts.ThrusterPlume) ? look.PlumeIndex(parts.ThrusterPlume) : -1;
+        // A jet that burns nothing runs on power alone, as an ion part of blocks does, and leaves the ion plume.
+        var ion = look.Plumes.ContainsKey(IonPlume) ? look.PlumeIndex(IonPlume) : thruster;
         var nozzles = new ThrustNozzle[design.PartNozzles.Length];
         for (var i = 0; i < nozzles.Length; i++)
         {
@@ -112,7 +117,9 @@ internal static class MeshBuilder
 
             float radius;
             var main = part.Definition.Role == "engine";
-            if (main)
+            if (part.Definition.Craft && PropulsionModels.CraftLook(part.Definition.Role) is { } craft)
+                radius = PropulsionModels.CraftNozzle(part, craft);
+            else if (main)
                 radius = 0.5f * nozzle.ClassWidth * parts.BellExit;
             else
             {
@@ -122,7 +129,8 @@ internal static class MeshBuilder
                 radius = part.Box(0).Max.X / 1000f * parts.ThrusterNozzle * (axial ? parts.ThrusterAxialNozzle : 1f);
             }
 
-            nozzles[i] = new ThrustNozzle(nozzle.Part, nozzle.Fuel, facing, nozzle.Exit, radius, radius, main ? engine : thruster, i);
+            nozzles[i] = new ThrustNozzle(nozzle.Part, nozzle.Fuel, facing, nozzle.Exit, radius, radius,
+                main ? engine : nozzle.Fuel == FuelKind.None ? ion : thruster, i);
         }
 
         mesh.Nozzles = nozzles;
