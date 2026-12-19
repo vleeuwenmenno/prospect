@@ -587,6 +587,25 @@ public struct HullStats
 
     /// <summary>The longest jump the selected surviving drive block allows, in metres; zero without a working drive.</summary>
     public float FtlMaxDistance;
+
+    /// <summary>
+    /// Makes this the sheet of a wreck, a hull with no owner, on which nothing works: what
+    /// <see cref="FlightParams.MakeWreck"/> does to the figures a hull flies by, done to the figures a player reads,
+    /// so the two never disagree. A piece that broke off may still hold an emitter, a reactor or a drive; none of
+    /// them is on its sheet. Hull points, mass, size, hold and tank room stay: they are what is left of the hull.
+    /// The one place that says what a wreck's sheet is.
+    /// </summary>
+    public void MakeWreck()
+    {
+        GasScanner = AsteroidScanner = AsteroidLocator = default;
+        ShieldCapacity = ShieldRecharge = 0;
+        Acceleration = Deceleration = LateralAcceleration = 0;
+        MaxSpeed = BoostMaxSpeed = 0;
+        TurnRate = default;
+        PowerRequired = PowerGenerated = EnergyStorage = 0;
+        Ftl = FtlKind.None;
+        FtlEnergy = FtlPower = FtlMaxDistance = 0;
+    }
 }
 
 /// <summary>What kind of thing a hull is. It decides how the hull is shown and, later, what it can do.</summary>

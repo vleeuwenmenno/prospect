@@ -137,6 +137,17 @@ public sealed class PartShipShieldTests(ITestOutputHelper output)
             Assert.Equal(0, rig.Hulls.Info(wreck).Power.Shield);
             var seen = rig.Snap(1).Hulls.Take(rig.Snap(1).HullCount).Single(h => (h.Id & 65535) == wreck);
             Assert.Equal(0, seen.Stats.ShieldCapacity);
+
+            // The whole sheet a client reads is an inert hull's, as the figures the server flies the piece by are:
+            // the emitter in it draws nothing and recharges nothing, and nothing of it pushes, turns or stores.
+            ref readonly var inert = ref rig.Hulls.Flight(wreck);
+            Assert.True(inert.Wreck);
+            Assert.Equal((inert.ShieldRecharge, inert.PowerRequired, inert.PowerGenerated, inert.EnergyStorage),
+                (seen.Stats.ShieldRecharge, seen.Stats.PowerRequired, seen.Stats.PowerGenerated, seen.Stats.EnergyStorage));
+            Assert.Equal((0f, 0f, 0f, 0f), (seen.Stats.ShieldRecharge, seen.Stats.PowerRequired, seen.Stats.PowerGenerated, seen.Stats.EnergyStorage));
+            Assert.Equal((0f, 0f, Vector3.Zero), (seen.Stats.Acceleration, seen.Stats.MaxSpeed, seen.Stats.TurnRate));
+            Assert.Equal(inert.Mass, seen.Stats.Mass, 3);
+            Assert.True(seen.Stats.HullPoints > 0 && seen.Stats.Blocks > 0);
         }
         rig.Reset();
         rig.Fly(new PlayerControls { Forward = 1 }, 90);
@@ -301,6 +312,36 @@ public sealed class PartShipShieldTests(ITestOutputHelper output)
 
             Assert.Equal(without, with);
             Assert.InRange(cut, rays / 8, rays - rays / 8);
+        }
+    }
+
+    [Fact]
+    public void AWrecksSheetIsAnInertHullsWhateverItsPartsOrBlocksCouldDo()
+    {
+        var content = Content.WithPartShip();
+        foreach (var ship in new[] { content.Designs[^1], content.Pod })
+        {
+            var whole = ship.Stats;
+            Assert.True(whole.ShieldCapacity > 0 && whole.PowerRequired > 0 && whole.PowerGenerated > 0 && whole.Acceleration > 0);
+            var flight = ship.Flight;
+            flight.MakeWreck();
+            var sheet = whole;
+            sheet.MakeWreck();
+
+            // Every figure the sheet shares with the figures a wreck is flown by reads the same: nothing.
+            Assert.Equal((flight.ShieldCapacity, flight.ShieldRecharge, flight.PowerRequired, flight.PowerGenerated, flight.EnergyStorage),
+                (sheet.ShieldCapacity, sheet.ShieldRecharge, sheet.PowerRequired, sheet.PowerGenerated, sheet.EnergyStorage));
+            Assert.Equal((0f, 0f, 0f, 0f, 0f), (sheet.ShieldCapacity, sheet.ShieldRecharge, sheet.PowerRequired, sheet.PowerGenerated, sheet.EnergyStorage));
+            Assert.Equal((0f, 0f, 0f, 0f, 0f), (sheet.Acceleration, sheet.Deceleration, sheet.LateralAcceleration, sheet.MaxSpeed, sheet.BoostMaxSpeed));
+            Assert.Equal(Vector3.Zero, sheet.TurnRate);
+            Assert.Equal((FtlKind.None, 0f, 0f, 0f), (sheet.Ftl, sheet.FtlEnergy, sheet.FtlPower, sheet.FtlMaxDistance));
+            Assert.Equal(default, sheet.GasScanner);
+            Assert.Equal(default, sheet.AsteroidScanner);
+            Assert.Equal(default, sheet.AsteroidLocator);
+
+            // What is left of the hull stays on it.
+            Assert.Equal((whole.HullPoints, whole.Mass, whole.Size, whole.Blocks, whole.FuelCapacity, whole.CargoHold),
+                (sheet.HullPoints, sheet.Mass, sheet.Size, sheet.Blocks, sheet.FuelCapacity, sheet.CargoHold));
         }
     }
 }

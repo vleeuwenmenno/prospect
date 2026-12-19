@@ -830,9 +830,6 @@ internal sealed partial class ClientWorld : IDisposable
             views[count] = Interpolate(r, ref remote, renderTick);
             views[count].Blocks = Publish(remote.Blocks, blockWords, ref used);
             views[count].Stats = remote.Stats;
-            // A detached branch can still contain emitters. Its sheet must agree with its inert flight model.
-            if (remote.Owner == 0 && remote.Flight.Wreck && _content.Designs[remote.Design].Parts is not null)
-                views[count].Stats.ShieldCapacity = views[count].Stats.ShieldRecharge = 0;
             views[count++].Revision = _blocks.Revision(remote.Blocks);
         }
 
@@ -1133,7 +1130,7 @@ internal sealed partial class ClientWorld : IDisposable
             if (!_blocks.SetTanks(remote.Blocks, told[..tanks]))
                 continue;
             _blocks.Figures(design, remote.Blocks, out remote.Flight, out remote.Stats, loads: false);
-            if (remote.Owner == 0) remote.Flight.MakeWreck();
+            Inert(ref remote);
 
             // The player's other ships are flown forward under their orders on what the server says they hold.
             if (remote.Owner == _playerId && remote.Count > 0)
@@ -1202,7 +1199,7 @@ internal sealed partial class ClientWorld : IDisposable
         remote.HasHealth = record.HasHealth;
         ReadHealth(remote.Blocks, record);
         remote.Owner = record.Owner;
-        if (remote.Owner == 0) remote.Flight.MakeWreck();
+        Inert(ref remote);
         remote.Newest = (remote.Newest + 1) % SamplesPerHull;
         remote.Count = Math.Min(remote.Count + 1, SamplesPerHull);
         ref var sample = ref _samples[slot * SamplesPerHull + remote.Newest];
@@ -1221,6 +1218,19 @@ internal sealed partial class ClientWorld : IDisposable
         if (record.Owner == _playerId)
             sample.State.Fuel = OwnedFuel(design, remote.Blocks, remote.Flight.FuelCapacity);
         return slot;
+    }
+
+    /// <summary>
+    /// A hull with no owner is a wreck and nothing on it works: the figures it is flown by and the sheet a player
+    /// reads are both made a wreck's here, after every time they were worked out from its blocks, so the two agree.
+    /// A piece that broke off with an emitter in it has no shield on its sheet, and none is drawn round it.
+    /// </summary>
+    private static void Inert(ref Remote remote)
+    {
+        if (remote.Owner != 0)
+            return;
+        remote.Flight.MakeWreck();
+        remote.Stats.MakeWreck();
     }
 
     /// <summary>

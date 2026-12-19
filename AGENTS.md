@@ -1764,6 +1764,10 @@ A ship built of parts is a real hull in a session and in a saved world. The plan
     times": single precision has pairs that swap for ever, and 27 of 3,600 turning ticks ended on one.
     `HullRecord.TryRead` is unchanged. An attitude written outside a step (a scripted fixture) is settled by the
     hull's next step, not before.
+  - A wreck's data sheet is inert too, for ships of blocks and of parts alike: `HullStats.MakeWreck` is the one
+    place that says what it shows (no shield, power, thrust, turning, drive or scanner; hull points, mass, size and
+    tank room stay). A client calls it with `FlightParams.MakeWreck` in `ClientWorld.Inert`, after every time it
+    works a hull's figures out. Never zero a single figure of a wreck's sheet anywhere else.
   - A hull with no owner is a wreck and inert: `FlightParams.MakeWreck` sets `FlightParams.Wreck`, and the part step
     then drifts (`PartFlight.Drift`): no reactor, battery, wheel or jet works, whatever the input asks; it keeps its
     speed, turns freely, cools and burns nothing. A block wreck needs no flag, its figures being zero; a part hull
