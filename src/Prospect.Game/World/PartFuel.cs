@@ -7,12 +7,14 @@ namespace Prospect.Game.World;
 /// </summary>
 /// <remarks>
 /// <para>
-/// "The same part" is the same place in the tree: the same path of attachments from the command part, each step
-/// the node it sits on and its place on that node (<see cref="PartAttachment.On"/>, <see cref="PartAttachment.U"/>,
-/// <see cref="PartAttachment.V"/>). How a part is turned, how long it is and which part it is do not count: a tank
-/// swapped for a larger one on the same node keeps its fuel, up to what the new one holds. A tank slid along its
-/// pad, moved to another node, or hung under a part that was itself moved is another part: its fuel is pumped,
-/// like that of a tank that was taken away.
+/// "The same part" is the same place in the tree under the same parts (<see cref="Match"/>): the same path of
+/// attachments from the command part, each step the node it sits on and its place on that node
+/// (<see cref="PartAttachment.On"/>, <see cref="PartAttachment.U"/>, <see cref="PartAttachment.V"/>), and at each
+/// step the same kind of part (<see cref="PartInstance.Type"/> and <see cref="PartInstance.Size"/>). How a part is
+/// turned, how long it is and what was chosen for its options do not count: a tank made longer keeps its fuel, up
+/// to what it now holds. A tank slid along its pad, moved to another node, swapped for another kind of part, or
+/// hung under a part that was itself moved or swapped is another part: its fuel is pumped, like that of a tank
+/// that was taken away.
 /// </para>
 /// <para>
 /// Plain double arithmetic in tank order, so a server and anyone who previews the edit get the same kilograms. No
@@ -23,10 +25,26 @@ namespace Prospect.Game.World;
 public static class PartFuel
 {
     /// <summary>
-    /// For each part of <paramref name="to"/>, the part of <paramref name="from"/> at the same place in the tree, or
-    /// -1. The command parts are each other's. A tree is in preorder, so a part's parent is matched before it is.
-    /// At most the two part counts multiplied in comparisons: 16,384 at the catalogue's limit.
+    /// For each part of <paramref name="to"/>, the part of <paramref name="from"/> that is the same part, or -1: the
+    /// one rule of what a tank, a rack and a bin keep through an edit.
     /// </summary>
+    /// <remarks>
+    /// <para>
+    /// A part is the same part when its parent is the same part, it sits on the same node at the same place on it
+    /// (<see cref="PartAttachment.On"/>, <see cref="PartAttachment.U"/>, <see cref="PartAttachment.V"/>) and it is
+    /// the same kind of part (<see cref="Kind"/>). The path alone is not enough: a segment put into a chain leaves
+    /// every part behind it at the path the part before it had, and what a bin held would move one bin along.
+    /// With the kind asked at every step, a chain that changed matches nothing behind the change, and what its
+    /// parts held is pumped, spilled or refused by the rules for a part that is gone.
+    /// </para>
+    /// <para>
+    /// The command parts are each other's whatever they are: an edit keeps the command part where it is, and
+    /// nothing can be put in before the root, so another cockpit moves no chain. A tree is in preorder, so a
+    /// part's parent is matched before it is. Where a hostile tree has several parts on one joint, the first of
+    /// the same kind is taken. At most the two part counts multiplied in comparisons: 16,384 at the catalogue's
+    /// limit.
+    /// </para>
+    /// </remarks>
     public static void Match(PartTree from, PartTree to, Span<int> same)
     {
         var old = from.Parts;
@@ -43,12 +61,25 @@ public static class PartFuel
             {
                 ref readonly var other = ref old[k];
                 if (other.Parent != parent || other.Join.U != part.Join.U || other.Join.V != part.Join.V
-                    || !string.Equals(other.Join.On, part.Join.On, StringComparison.Ordinal)) continue;
+                    || !string.Equals(other.Join.On, part.Join.On, StringComparison.Ordinal) || !Kind(other, part)) continue;
                 same[i] = k;
                 break;
             }
         }
     }
+
+    /// <summary>
+    /// Whether two placed parts are the same kind of part: the same definition, by its identifier and size class.
+    /// </summary>
+    /// <remarks>
+    /// The length of a part that stretches does not count: making a tank, a rack or a bin longer is an edit of the
+    /// part where it stands, its nodes keep their names so nothing behind it moves, and what it held is kept up to
+    /// its new room. Nor do its options or how it is turned. Another variant of the same role is another kind: a
+    /// variant has figures, nodes and a fuel of its own, and two trees do not say whether a part was swapped or
+    /// taken out and another put in.
+    /// </remarks>
+    public static bool Kind(in PartInstance a, in PartInstance b)
+        => string.Equals(a.Type, b.Type, StringComparison.Ordinal) && string.Equals(a.Size, b.Size, StringComparison.Ordinal);
 
     /// <summary>
     /// Fills <paramref name="levels"/>, the kilograms in each tank of <paramref name="to"/>, from
