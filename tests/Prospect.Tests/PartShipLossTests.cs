@@ -78,6 +78,36 @@ public class PartShipLossTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void AFullRemoteTableReplacesThePreviousOccupantOfAServerSlot()
+    {
+        using var rig = new PartShipRig(configure: PartShipRig.OpenSpace);
+        var hulls = rig.Hulls;
+        var drone = (byte)rig.Server.Content.DroneDesign;
+        var first = default(HullHandle);
+        for (var i = 0; i < 64; i++)
+        {
+            var hull = hulls.Create(900, drone, rig.Field.Designs[drone], rig.State.Position + new Double3(i % 8 * 15, 50 + i / 8 * 15, 0));
+            if (i == 0) first = hull;
+        }
+
+        rig.Step(60);
+        Assert.NotNull(rig.Seen(first.Packed));
+        var position = hulls.State(first.Index).Position;
+        hulls.Destroy(first);
+        var next = hulls.Create(900, drone, rig.Field.Designs[drone], position);
+        Assert.Equal(first.Index, next.Index);
+        rig.Step(24);
+        Assert.Null(rig.Seen(first.Packed));
+        Assert.NotNull(rig.Seen(next.Packed));
+
+        // Exercise the table's own guard even though the replica also rejects this generation upstream.
+        var world = typeof(ClientSession).GetField("_world", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(rig.Clients[0]);
+        var store = typeof(ClientWorld).GetMethod("StoreRemote", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        var late = new HullRecord { Id = first.Packed, Design = drone };
+        Assert.Equal(-1, store.Invoke(world, [late, rig.Tick, rig.Tick]));
+    }
+
+    [Fact]
     public void ABranchKnockedOffInMidManoeuvreLeavesAsWrecksAndBothSidesFlyOnWithWhatIsLeft()
     {
         using var files = new ContentCopy();

@@ -1147,13 +1147,17 @@ internal sealed partial class ClientWorld : IDisposable
         var slot = -1;
         for (var i = 0; i < _remotes.Length; i++)
         {
-            if (_remotes[i].Used && _remotes[i].Id == record.Id)
+            // Search past unused entries for the same server slot. Its old occupant gives way even at capacity.
+            ref var candidate = ref _remotes[i];
+            if (candidate.Used && (ushort)candidate.Id == (ushort)record.Id)
             {
+                if (HullHandle.Older(record.Id, candidate.Id)) return -1;
+                if (candidate.Id != record.Id) Forget(ref candidate);
                 slot = i;
                 break;
             }
 
-            if (slot < 0 && !_remotes[i].Used)
+            if (slot < 0 && !candidate.Used)
                 slot = i;
         }
 
@@ -1161,24 +1165,9 @@ internal sealed partial class ClientWorld : IDisposable
             return -1;
 
         ref var remote = ref _remotes[slot];
-        var known = remote.Used && remote.Id == record.Id;
+        var known = remote.Used;
         if (!known)
-        {
-            // A hull's number is its slot on the server and how often that slot has been given out. A slot holds one
-            // hull, so a hull in a slot another was heard of in says that one is gone: it is forgotten now, and not
-            // shown on for the two seconds a hull that merely went out of sight is. A ship that ended is so replaced
-            // by the drone its pilot got out in. A record of the older hull that arrives late is not taken back.
-            for (var i = 0; i < _remotes.Length; i++)
-            {
-                if (!_remotes[i].Used || ((_remotes[i].Id ^ record.Id) & 0xFFFF) != 0)
-                    continue;
-                if ((ushort)((record.Id >> 16) - (_remotes[i].Id >> 16)) >= 0x8000)
-                    return -1;
-                Forget(ref _remotes[i]);
-            }
-
             remote = new Remote { Used = true, Id = record.Id, Newest = -1 };
-        }
 
         // A record that arrives late says nothing new, about where the hull is or about what it has left.
         remote.LastSeenTick = clientTick;
