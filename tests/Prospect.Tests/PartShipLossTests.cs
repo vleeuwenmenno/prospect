@@ -54,6 +54,42 @@ public class PartShipLossTests(ITestOutputHelper output)
     }
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void APredictedTankStrikeShedsTheEngineUntilTheServerDecides(bool confirmed)
+    {
+        using var rig = new PartShipRig(configure: PartShipRig.OpenSpace);
+        var hulls = rig.Hulls;
+        hulls.BlockStates.SetHitPoints(rig.Info.BlockState, Tank, 0.01f);
+        var pod = (byte)rig.Server.Content.PodDesign;
+        var target = rig.State.Position + HullRotation.Rotate(rig.Design.BlockOffsets[Tank], rig.State.Orientation);
+        var across = HullRotation.Rotate(Vector3.UnitY, rig.State.Orientation);
+        var rammer = hulls.Create(900, pod, rig.Field.Designs[pod], target + across * 10);
+        hulls.State(rammer.Index).Velocity = across * -18;
+
+        // The client flies both hulls ahead. Wait for its own collision, before the server reaches the impact.
+        var near = rig.Near;
+        for (var n = 0; n < 60 && BlockSet.Has(near.Blocks(0), Tank); n++) rig.Step();
+        Assert.False(BlockSet.Has(near.Blocks(0), Tank), $"contacts {rig.Contacts}, predicted {string.Join(',', Parts(near, 0))}");
+        Assert.Equal(0u, hulls.Revision(rig.Slot));
+        Assert.Equal(0u, rig.View().Revision);
+        Assert.True(BlockSet.Has(rig.View().Blocks.Span, Engine));
+        output.WriteLine($"parts {string.Join(',', Parts(near, 0))}");
+        var shed = !BlockSet.Has(near.Blocks(0), Engine);
+
+        // In the second run the server moves the other hull out of the way before it can strike.
+        if (!confirmed) hulls.State(rammer.Index).Position += across * 200;
+        rig.Reset();
+        rig.Step(12);
+        output.WriteLine($"confirmed {confirmed}, shed {shed}: {rig.Figures}");
+        Assert.True(shed);
+        Assert.Equal(confirmed ? 2u : 0u, hulls.Revision(rig.Slot));
+        Assert.Equal(hulls.Revision(rig.Slot), rig.View().Revision);
+        Assert.Equal(hulls.Blocks(rig.Slot).ToArray(), near.Blocks(0).ToArray());
+        Assert.Equal(hulls.Blocks(rig.Slot).ToArray(), rig.View().Blocks.ToArray());
+    }
+
+    [Theory]
     [InlineData(1)]
     [InlineData(253)]
     public void LosingEveryFuselageAtThePartLimitKeepsTheNewestPieces(int ships)
@@ -152,6 +188,11 @@ public class PartShipLossTests(ITestOutputHelper output)
         var store = typeof(ClientWorld).GetMethod("StoreRemote", BindingFlags.Instance | BindingFlags.NonPublic)!;
         var late = new HullRecord { Id = first.Packed, Design = drone };
         Assert.Equal(-1, store.Invoke(world, [late, rig.Tick, rig.Tick]));
+
+        // The late record neither brought the old hull back nor displaced the one that holds its slot now.
+        rig.Step(2);
+        Assert.Null(rig.Seen(first.Packed));
+        Assert.NotNull(rig.Seen(next.Packed));
     }
 
     [Fact]
@@ -163,6 +204,28 @@ public class PartShipLossTests(ITestOutputHelper output)
         WreckageTests.Tick(rig.Server)();
         Assert.True(rig.Info.EscapeDrone);
         Assert.Equal(new Vector3(12, 10, 6), rig.State.Velocity);
+    }
+
+    /// <summary>
+    /// The cockpit rule is for ships of parts alone: a pilot whose ship of blocks is destroyed still gets out at its
+    /// pivot and at half its speed, whatever it was turning at.
+    /// </summary>
+    [Fact]
+    public void AShipOfBlocksStillLeavesItsDroneAtThePivotAndHalfItsSpeed()
+    {
+        using var rig = new PartShipRig(configure: (clock, clients) =>
+            new ServerConfig { MaxPlayers = clients, Clock = clock, SpawnSector = new SectorCoord(-5, 0, 0) });
+        Assert.Null(rig.Design.Parts);
+        rig.State.Velocity = new Vector3(12, 10, 6);
+        rig.State.AngularVelocity = new Vector3(0.5f, -0.25f, 0.125f);
+        var position = rig.State.Position;
+        var orientation = rig.State.Orientation;
+        for (var block = 0; block < rig.Design.BlockCount; block++) rig.Hulls.BlockStates.Lose(rig.Info.BlockState, block);
+        WreckageTests.Tick(rig.Server)();
+        Assert.True(rig.Info.EscapeDrone);
+        Assert.Equal(position, rig.State.Position);
+        Assert.Equal(orientation, rig.State.Orientation);
+        Assert.Equal(new Vector3(6, 5, 3), rig.State.Velocity);
     }
 
     [Fact]
