@@ -14,9 +14,15 @@ public sealed partial class ServerHost
     // A parent may have been shed, destroyed or replaced by the time we know which pieces survive. Keep its
     // part data once, shared by all its reservations. Once a reservation succeeds there are at most 255 hulls
     // left to visit, and the first free slot of a world with room is always below 255.
-    private readonly record struct Reservation(int Start, int Piece, int Losses, double Total, Vector3 Center, int CargoStart, int CargoCount);
+    private readonly record struct Reservation(int Start, int Piece, int Losses, double Total, Vector3 Center, int CargoStart, int CargoCount,
+        int OreStart, int OreCount);
     private readonly HoldContainer[] _splitCargo = new HoldContainer[byte.MaxValue * BlockStateStore.MaxContainers];
     private int _cargoUsed;
+
+    // What the parent's bins held before anything was shed, once a parent like its hold: a branch keeps the ore of
+    // the bins that leave with it, as a block wreck keeps the ore of the bins in its piece.
+    private readonly OreBin[] _splitOre = new OreBin[byte.MaxValue * OreBins.MaxBins];
+    private int _oreUsed;
     private readonly SplitPart[] _splitParts;
     private readonly Reservation[] _reservations = new Reservation[byte.MaxValue];
     private int _splitUsed;
@@ -30,7 +36,7 @@ public sealed partial class ServerHost
             _wreckSettings.Write(ref writer);
             if (connection.Transport.Send(connection.Peer, NetChannel.Reliable, writer.Written)) connection.WreckSettingsVersion = _wreckSettingsVersion;
         }
-        _cargoUsed = _splitUsed = 0;
+        _cargoUsed = _oreUsed = _splitUsed = 0;
         var slots = _hulls.Slots;
         for (var i = 0; i < slots; i++)
         {
@@ -131,6 +137,7 @@ public sealed partial class ServerHost
             var kept = branches.Kept;
             var start = _splitUsed;
             var cargoStart = _cargoUsed;
+            var oreStart = _oreUsed;
             var states = _hulls.BlockStates;
             var losses = states.Losses(source);
             var health = states.HitPoints(source);
@@ -143,6 +150,9 @@ public sealed partial class ServerHost
                     var hold = states.Cargo(source);
                     hold.CopyTo(_splitCargo.AsSpan(_cargoUsed));
                     _cargoUsed += hold.Length;
+                    var bins = states.Bins(source);
+                    bins.CopyTo(_splitOre.AsSpan(_oreUsed));
+                    _oreUsed += bins.Length;
                     for (var part = 0; part < design.BlockCount; part++)
                         _splitParts[_splitUsed++] = new SplitPart(branches.Pieces[part], part < losses.Length ? losses[part] : 0,
                             health[part], design.TankOf(part) is >= 0 and var tank ? tanks[tank] : 0);
@@ -154,7 +164,8 @@ public sealed partial class ServerHost
                 info.Wreck = true;
                 info.WreckBorn = _tick;
                 ClearActionGroups(slot);
-                _reservations[slot] = new Reservation(start, piece, losses.Length, states.HitTotal(source), parentCenter, cargoStart, _cargoUsed - cargoStart);
+                _reservations[slot] = new Reservation(start, piece, losses.Length, states.HitTotal(source), parentCenter, cargoStart, _cargoUsed - cargoStart,
+                    oreStart, _oreUsed - oreStart);
             }
             if (kept < 0)
             {
@@ -224,7 +235,8 @@ public sealed partial class ServerHost
         var design = _content.Designs[info.Design];
         _hulls.BuildWreck(slot, design);
         _hulls.BlockStates.SetBranch(info.BlockState, _splitParts.AsSpan(reservation.Start, design.BlockCount),
-            reservation.Piece, reservation.Losses, reservation.Total, _splitCargo.AsSpan(reservation.CargoStart, reservation.CargoCount));
+            reservation.Piece, reservation.Losses, reservation.Total, _splitCargo.AsSpan(reservation.CargoStart, reservation.CargoCount),
+            _splitOre.AsSpan(reservation.OreStart, reservation.OreCount));
         StartWreck(slot, _hulls.State(slot), reservation.Center);
     }
 

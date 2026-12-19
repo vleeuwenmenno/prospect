@@ -81,11 +81,19 @@ with a view of the opening. Open Cargo with `U` to release a container. After 10
 A loaded rack must still fit its cargo on the same attachment path after an edit.
 The scripted view `--fly-parts --open cargo --jettison 6` uses the Freighter, a Skiff layout with a 54 u rack and a roof beam.
 
+**Mining on part ships.** In the workshop, fit mining lasers on surfaces, an ore hopper and ore bins between stack
+nodes, and a tractor beam with a view of the hopper's top face. Every laser starts in group 1: press `1`, then hold
+the left mouse button to cut. The beam leads loose chunks into the hopper and the bins fill. Lasers overheat and wait
+for power as a block ship's do; the action group strip shows both. The scripted view `--fly-parts --open ore` flies
+the Miner (`content/parts/miner.json`).
+
 **Limits of part ships**
 
 - The beam head stays fixed and the workshop has no tractor reach preview.
 - Another player's loaded part ship can sit up to half a metre off between snapshots: only its owner is sent the load.
-- Not built: lasers, hoppers, ore bins, drone bays and the gas, asteroid and locator scanners. No sensor part
+- The laser's head stays fixed; the workshop cannot set a laser's group (use the popup in flight).
+- Another player's part ship is flown by its dry mass between snapshots: only its owner is sent its ore.
+- Not built: drone bays and the gas, asteroid and locator scanners. No sensor part
   reaches further than the cockpit's, and only the hyperspace drive exists as a part.
   A part is lost only when its hit points are gone: joints do not tear, and a wreck cannot be joined on again.
 - Not built: keys for pitch and yaw with the computer off. Plumes show only where the ship is pushed along its own

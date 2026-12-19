@@ -615,7 +615,15 @@ internal sealed class App : IDisposable
         Jobs = new JobSystem(options.Workers ?? Math.Clamp(Environment.ProcessorCount - 3, 1, 16), "Job");
 
         _catalogueMeshes = new CatalogueMeshes(Jobs);
-        Content = options.PartFly && options.OpenView is "cargo" or "cargo-window" ? GameContent.Load(AppPaths.Content(), cargoShip: true) : GameContent.Load();
+        // A scripted run that flies a ship of parts takes the example its view is about: the one with a rack for the
+        // cargo views, the one that mines for the laser, ore and action group views, else the plain one.
+        Content = !options.PartFly ? GameContent.Load()
+            : GameContent.Load(AppPaths.Content(), options.OpenView switch
+            {
+                "cargo" or "cargo-window" => GameContent.CargoShipKey,
+                "laser" or "laser-command" or "ore" or "action-groups" or "action-groups-popup" => GameContent.MiningShipKey,
+                _ => GameContent.PartShipKey,
+            });
         // A capture can set the advanced locator's filter from the command line; it is still the client's own
         // preference, so it goes where the popup writes it.
         ApplyLocatorFilterOptions(options);
@@ -2088,12 +2096,12 @@ internal sealed class App : IDisposable
             }
 
             World.LookDegrees = look;
-            World.LookHeight = _options.LookHeight;
+            World.LookHeight = _options.LookHeight ?? PartMiningCamera(8f);
         }
 
         World.ContainerSheetSize = Devices.Muted ? _options.ContainerSheet : null;
         World.OreSheet = Devices.Muted && _options.OreSheet;
-        if (_options.Zoom is { } zoom && Session is not null)
+        if ((_options.Zoom ?? PartMiningCamera(1f)) is { } zoom && Session is not null)
             World.ChaseZoom = zoom;
         World.ScriptedAlignLock = Devices.Muted && Session is not null && _options.AlignLock;
         World.ScriptedComputerOff = Devices.Muted && Session is not null && _options.ComputerOffAt is { } computerOffAt && _sinceSplash >= computerOffAt;
@@ -2392,6 +2400,11 @@ internal sealed class App : IDisposable
     /// framebuffer of another size and rebuilds the swapchain and the render targets, inside the measurement. A
     /// window manager may keep the window as it is (a tiled window under X11); the benchmark counts what happened.
     /// </summary>
+    // A long ship of parts puts the chase camera high above its nose, and the view's centre, which is the aim, then
+    // lies on the rock far outside the lasers' gimbal. The mining fixtures fly the Miner from a lower, nearer camera.
+    private float? PartMiningCamera(float figure) =>
+        _options.PartFly && _options.OpenView is "laser" or "laser-command" or "ore" ? figure : null;
+
     private void ResizeForBenchmark()
     {
         if (_benchmarkResizes == 0)

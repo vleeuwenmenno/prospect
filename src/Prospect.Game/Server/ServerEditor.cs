@@ -786,6 +786,7 @@ public sealed partial class ServerHost
             return;
         }
         var dumped = PartFuel.Transfer(from, _hulls.BlockStates.Tanks(oldInfo.BlockState), to, _hulls.BlockStates.TankLevels(_hulls.Info(next.Index).BlockState));
+        CarryOre(oldInfo.BlockState, from, _hulls.Info(next.Index).BlockState, to);
 
         // The figures of the parts and the fuel the hull has now, and the fuel's sum with them.
         _field.RestoreFigures(next.Index);
@@ -804,7 +805,8 @@ public sealed partial class ServerHost
         info.OrderId = connection.OrderId;
         info.DamageTick = oldInfo.DamageTick;
         info.EscapeDrone = oldInfo.EscapeDrone;
-        info.Cold = oldInfo.Cold;
+        // Heat, a wait for power and the cold a hull is in go with it, as through a ship of blocks' rebuild.
+        CarryLaserHeat(oldInfo, ref info);
         _hulls.Destroy(old);
         if (dumped.Nitrogen > 0 || dumped.Hydrazine > 0 || dumped.Bipropellant > 0)
             Logs.Sim.Info($"{connection.Name} (player {connection.PlayerId}) dumped fuel no tank of the new parts had room for: nitrogen {dumped.Nitrogen:0.#} kg, hydrazine {dumped.Hydrazine:0.#} kg, bipropellant {dumped.Bipropellant:0.#} kg");

@@ -3,7 +3,8 @@ using System.Numerics;
 namespace Prospect.Game.World;
 
 /// <summary>
-/// The guided path of one held container into its rack, in grid-origin metres (the frame of <see cref="TractorReach"/>).
+/// The guided path of one held container into its rack, in grid-origin metres (the frame of <see cref="TractorReach"/>);
+/// on a ship of parts, in the hull's frame about the command pivot.
 /// </summary>
 /// <param name="Slot">Centre of the packed slot the container will take.</param>
 /// <param name="Staging">Outside the rack's open face, in line with the slot along the face normal.</param>
@@ -79,6 +80,20 @@ public static class TractorPath
     public static bool TryGuideIntake(HullDesign design, ReadOnlySpan<ulong> alive, int mount, int hopper, float half, float margin, out TractorGuide guide)
     {
         guide = default;
+        if (design.Parts is not null)
+        {
+            // A hopper part's intake is a face of its turned solid: the same path, worked out along that face's own
+            // normal in the hull's frame, so a hopper rolled onto its side is entered through the side it opens to.
+            if (!TractorReach.PartIntake(design, alive, mount, hopper)) return false;
+            PartMining.Intake(design, hopper, out var face, out var normal, out _, out _);
+            var solid = design.CargoSolids[hopper];
+            var depth = solid.Half[Facings.Axis(design.HopperFace(hopper))];
+            guide = new TractorGuide(face - normal * Math.Min(half, depth), face + normal * (half + margin),
+                design.MountOffsets[mount] + PartMining.Outward(design, mount) * (half * 1.75f + margin), new Vector3(half),
+                solid.Half.Length() * 2);
+            return true;
+        }
+
         var boxes = design.Boxes; var cell = design.BlockSize;
         if (!TractorReach.Intake(boxes, design.Mounts, alive, cell, mount, hopper, out _)) return false;
         var box = boxes[hopper];

@@ -61,6 +61,11 @@ internal static class PartHull
                 Core = i == 0,
                 Cargo = part.Definition.Rack?.Capacity(part, catalog.Cargo) ?? 0,
                 Tractor = part.Definition.Tractor,
+                // A laser, a hopper and a bin answer as a block ship's do: its lasers are listed from these, a tractor
+                // beam asks for a hopper and a bin before it looks at a chunk, and a lost bin is found by its capacity.
+                Laser = part.Definition.Laser?.Spec(),
+                Hopper = part.Definition.Hopper is not null,
+                OreCapacity = (float)(1000 * part.Figure(PartMining.OreFigure)),
                 Mass = (float)mass,
                 Hull = (float)(mass * catalog.HullPerTonne),
                 Tank = fuel,
@@ -108,7 +113,8 @@ internal static class PartHull
     /// arguments, in a fixed order, that takes no memory: the server and a predicting client read the same figures
     /// from the same hull, every tick. <paramref name="kilograms"/> may be empty, for full tanks.
     /// </summary>
-    internal static void Figures(HullDesign design, FlightRules rules, ReadOnlySpan<ulong> alive, ReadOnlySpan<double> kilograms, out FlightParams flight, out HullStats stats, ReadOnlySpan<HoldContainer> cargo = default)
+    internal static void Figures(HullDesign design, FlightRules rules, ReadOnlySpan<ulong> alive, ReadOnlySpan<double> kilograms, out FlightParams flight, out HullStats stats, ReadOnlySpan<HoldContainer> cargo = default,
+        ReadOnlySpan<OreBin> ore = default)
     {
         var drives = design.Drives!;
         var tanks = drives.Tanks;
@@ -132,7 +138,7 @@ internal static class PartHull
             room[(int)tank.Kind] += tank.Capacity;
         }
 
-        var mass = design.PartSums!.Evaluate(alive, fills).Merge(design.PartSums.Payload(alive, cargo));
+        var mass = design.PartSums!.Evaluate(alive, fills).Merge(design.PartSums.Payload(alive, cargo, ore));
 
         double generated = 0, storage = 0, gyro = 0, idle = 0, shield = 0, recharge = 0, draw = 0;
         foreach (ref readonly var module in drives.Modules.AsSpan())
@@ -341,7 +347,8 @@ internal static class PartHull
     /// no wreck of a part ship yet, but a client is told a hull's owner by a server and must not fly on trust.
     /// </remarks>
     internal static void Step(PartFlight ship, ref HullState state, in FlightInput input, ReadOnlySpan<ulong> alive, Span<double> tanks,
-        ref FlightParams flight, out PowerFlow power, out FuelFlow fuel, ReadOnlySpan<HoldContainer> cargo = default)
+        ref FlightParams flight, out PowerFlow power, out FuelFlow fuel, ReadOnlySpan<HoldContainer> cargo = default,
+        ReadOnlySpan<OreBin> ore = default)
     {
         var drives = ship.Drives;
         for (var i = 0; i < tanks.Length; i++)
@@ -349,7 +356,7 @@ internal static class PartHull
         state.Orientation = Settle(state.Orientation);
         var before = Pose(state.Orientation);
         ship.Restore(new PartMotion(state.Position, Double(state.Velocity), Double(state.AngularVelocity), before,
-            state.Energy, state.Heat, state.Boosting, state.BoostLocked), alive, tanks, cargo);
+            state.Energy, state.Heat, state.Boosting, state.BoostLocked), alive, tanks, cargo, ore);
         ship.Step(input, input.ComputerOff, cold: flight.Cold, wreck: flight.Wreck);
 
         state.Position = ship.Position;
@@ -379,6 +386,7 @@ internal static class PartHull
         if (flight.ShieldCapacity <= 0f) state.Shield = 0f;
         FlightModel.Recharge(ref state, flight, HullSim.Dt, ref available, ref power);
         FlightModel.PayTractors(flight, HullSim.Dt, ref available, ref power);
+        FlightModel.PayLasers(flight, HullSim.Dt, ref available, ref power);
         state.Energy = Math.Min(available, flight.EnergyStorage);
         fuel = ship.Fuel;
 

@@ -77,6 +77,25 @@ internal sealed class WorkshopPartSpec
             rows.Add(Row("DRAW", $"{Num(tractor.BasePower)} MW + {Num(tractor.PowerPerTonne)} MW/t", Theme.Text));
         }
 
+        if (part.Laser is { } laser)
+        {
+            rows.Add(Row("LASER", $"{laser.Quality}  {Num(laser.Range)} m", Theme.Good));
+            rows.Add(Row("CUT", $"{Num(laser.CutRadius * 2)} m wide  {Num(laser.CutRate)} m/s", Theme.Text));
+            rows.Add(Row("AIM", $"{Num(laser.GimbalDegrees)}° off its axis", Theme.Text));
+            rows.Add(Row("DRAW", $"{Num(laser.Power)} MW firing", Theme.Text));
+            rows.Add(Row("HEAT", $"{Num(laser.HeatSeconds)} s firing  {Num(laser.CoolSeconds)} s to cool", Theme.Text));
+        }
+
+        if (part.Hopper is { } hopper)
+            rows.Add(Row("INTAKE", $"{IntakeSide(hopper.Face)} face  {Num(IntakeMetres(resolved, hopper.Face, 0))} × {Num(IntakeMetres(resolved, hopper.Face, 1))} m", Theme.Good));
+        if (part.Figures.TryGetValue(PartMining.OreFigure, out var ore))
+        {
+            var oreText = part.Length is not null && ore.PerStep > 0
+                ? $"{Num(Eval(ore))} t (+{Num(ore.PerStep)}/step)"
+                : $"{Num(Eval(ore))} t";
+            rows.Add(Row("ORE", oreText, Theme.Good));
+        }
+
         // Bounding dimensions of the part's real collision boxes at default length.
         int minX = int.MaxValue, minY = int.MaxValue, minZ = int.MaxValue;
         int maxX = int.MinValue, maxY = int.MinValue, maxZ = int.MinValue;
@@ -180,7 +199,7 @@ internal sealed class WorkshopPartSpec
 
         foreach (var entry in part.Figures.OrderBy(f => f.Key, StringComparer.Ordinal))
         {
-            if (entry.Key is "mass" or "thrust" or "burn" or "capacity" or "generation" or "storage" or "torque" or "power" or "shield" or "shieldRecharge")
+            if (entry.Key is "mass" or "thrust" or "burn" or "capacity" or "generation" or "storage" or "torque" or "power" or "shield" or "shieldRecharge" or PartMining.OreFigure)
                 continue;
             var valText = part.Length is not null && entry.Value.PerStep > 0
                 ? $"{Num(Eval(entry.Value))} (+{Num(entry.Value.PerStep)}/step)"
@@ -189,6 +208,28 @@ internal sealed class WorkshopPartSpec
         }
 
         return new WorkshopPartSpec(card.TitleText, card.DescriptionText, sizeLabels, activeSize, rows.ToArray());
+    }
+
+    /// <summary>The side of a hopper its intake is on, as a player names it.</summary>
+    private static string IntakeSide(BlockFacing face) => face switch
+    {
+        BlockFacing.Up => "Top",
+        BlockFacing.Down => "Bottom",
+        BlockFacing.Left => "Port",
+        BlockFacing.Right => "Starboard",
+        BlockFacing.Front => "Fore",
+        _ => "Aft",
+    };
+
+    /// <summary>One side of a hopper's intake face in metres: the first or the second of the box's two axes that lie in it.</summary>
+    private static double IntakeMetres(ResolvedPart part, BlockFacing face, int side)
+    {
+        var box = part.Box(0);
+        var axis = Facings.Axis(face);
+        Span<int> sides = [box.Max.X - box.Min.X, box.Max.Y - box.Min.Y, box.Max.Z - box.Min.Z];
+        var first = axis == 0 ? 1 : 0;
+        var second = axis == 2 ? 1 : 2;
+        return sides[side == 0 ? first : second] / 1000.0;
     }
 
     private static WorkshopStatRow Row(string label, string value, uint tone) =>

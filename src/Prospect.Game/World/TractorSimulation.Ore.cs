@@ -80,9 +80,8 @@ public sealed partial class TractorSimulation
         var hulls = field.Hulls; var info = hulls.Info(h); var design = field.Designs[info.Design];
         if ((uint)mount >= (uint)design.Mounts.Length || design.Mounts[mount].Type.Tractor is not { } spec || item.Mass > spec.MaxMass) return false;
         var alive = hulls.Blocks(h);
-        if (needSight && !TractorReach.Container(design.Boxes, alive, design.BlockSize, design.Mounts[mount],
-            Local(design, hulls.State(h), item.Position))) return false;
-        var hopper = TractorReach.ChooseHopper(design.Boxes, design.Mounts, alive, design.BlockSize, mount, design.Hoppers);
+        if (needSight && !TractorReach.Sees(design, alive, mount, Local(design, hulls.State(h), item.Position))) return false;
+        var hopper = TractorReach.ChooseHopper(design, alive, mount);
         if (hopper < 0 || !HasRoom(chunks, hulls, h, item)) return false;
         if (item.TractorHopper != hopper) item.TractorStage = 0;
         item.TractorHopper = hopper;
@@ -127,12 +126,11 @@ public sealed partial class TractorSimulation
             var mount = design.Mounts[item.TractorMount]; var spec = mount.Type.Tractor!;
             var final = item.TractorStage != 0;
             var local = Local(design, state, item.Position + item.Velocity * HullSim.Dt);
-            var sight = final ? TractorReach.InRange(design.Boxes, alive, design.BlockSize, mount, local, guide.Slack)
-                : TractorReach.Container(design.Boxes, alive, design.BlockSize, mount, local, guide.Slack);
+            var sight = TractorReach.Sees(design, alive, item.TractorMount, local, guide.Slack, final);
             // A chunk the beam has lost is pulled back to the emitter's exit, where the beam sees it again; losing the
             // range on the final leg takes it off that leg and it starts again there.
             if (!sight && final) { final = false; item.TractorStage = 0; }
-            var viaExit = !final && (!sight || !TractorReach.Clear(design.Boxes, alive, design.BlockSize, local, guide.Staging));
+            var viaExit = !final && (!sight || !TractorReach.Clear(design, alive, local, guide.Staging));
             var target = final ? guide.Slot : viaExit ? guide.Exit : guide.Staging;
             var delta = target - local;
             var distance = delta.Length();
@@ -197,8 +195,8 @@ public sealed partial class TractorSimulation
                 var mount = design.Mounts[m];
                 if (!BlockSet.Has(alive, mount.Parent) || mount.Type.Tractor is not { } spec) continue;
                 if (item.Mass > spec.MaxMass) { if (why == FetchRefusal.NoTractor) why = FetchRefusal.TooHeavy; continue; }
-                if (!TractorReach.Container(design.Boxes, alive, design.BlockSize, mount, DroneFetch.HandoverGrid(design, m, handover))
-                    || TractorReach.ChooseHopper(design.Boxes, design.Mounts, alive, design.BlockSize, m, design.Hoppers) < 0) continue;
+                if (!TractorReach.Sees(design, alive, m, DroneFetch.HandoverGrid(design, m, handover))
+                    || TractorReach.ChooseHopper(design, alive, m) < 0) continue;
                 if (!HasRoom(chunks, hulls, h, item)) { why = FetchRefusal.NoRoom; continue; }
                 if (free && Holds(containers, chunks, id, m)) { why = FetchRefusal.Busy; continue; }
                 why = FetchRefusal.None;
@@ -231,8 +229,8 @@ public sealed partial class TractorSimulation
             var reach = spec.Range + design.BlockSize;
             if (item.Position.RelativeTo(emitter).LengthSquared() > reach * reach) continue;
             if (!StopsBefore(content, field, h, m, item.Position, item.Velocity - hulls.State(h).Velocity, item.Mass, approach)) continue;
-            if (TractorReach.Container(design.Boxes, alive, design.BlockSize, mount, Local(design, hulls.State(h), item.Position))
-                && TractorReach.ChooseHopper(design.Boxes, design.Mounts, alive, design.BlockSize, m, design.Hoppers) >= 0) return true;
+            if (TractorReach.Sees(design, alive, m, Local(design, hulls.State(h), item.Position))
+                && TractorReach.ChooseHopper(design, alive, m) >= 0) return true;
         }
 
         return false;

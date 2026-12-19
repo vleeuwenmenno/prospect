@@ -85,6 +85,7 @@ public sealed class PartMassSums
 {
     private readonly PartMass[] _dry;
     private readonly (int Owner, PartMass Full)[] _tanks;
+    private readonly int[] _bins;
     private readonly ulong[] _alive;
     private readonly PartMass[] _nodes;
     private readonly int _leaves;
@@ -100,14 +101,18 @@ public sealed class PartMassSums
         while (_leaves < _alive.Length) _leaves *= 2;
         _nodes = new PartMass[2 * _leaves];
         var tanks = new List<(int, PartMass)>();
+        var bins = new List<int>();
         for (int i = 0; i < _dry.Length; i++)
         {
             ref readonly var part = ref tree.Resolved[i];
             var unit = PartMass.Unit(part, root.Compose(tree.Poses[i]));
             _dry[i] = unit.Scale(part.Figure("mass"));
             if (part.Definition.Role == "tank") tanks.Add((i, unit.Scale(part.Figure("capacity"))));
+            // In tree order, which is the order of the design's bins: a hull's bins are told and kept in it.
+            if (part.Definition.Role == "oreBin") bins.Add(i);
         }
         _tanks = tanks.ToArray();
+        _bins = bins.ToArray();
     }
 
     /// <summary>Number of fills required, in tree order, including lost tanks.</summary>
@@ -166,12 +171,16 @@ public sealed class PartMassSums
     }
 
     // As for blocks, payload shares its rack's distribution. The dry tensor already has its orientation.
-    internal PartMass Payload(ReadOnlySpan<ulong> alive, ReadOnlySpan<HoldContainer> cargo)
+    // What a bin holds is spread through the bin the same way; ore is one record a bin, in the bins' order, or none.
+    internal PartMass Payload(ReadOnlySpan<ulong> alive, ReadOnlySpan<HoldContainer> cargo, ReadOnlySpan<OreBin> ore = default)
     {
         var sum = default(PartMass);
         foreach (ref readonly var c in cargo)
             if (c.Amount > 0 && BlockSet.Has(alive, c.Rack))
                 sum = sum.Merge(_dry[c.Rack].Scale(c.Amount / 1000 / _dry[c.Rack].Mass));
+        for (var b = 0; b < ore.Length && b < _bins.Length; b++)
+            if (ore[b].Kg > 0 && BlockSet.Has(alive, _bins[b]))
+                sum = sum.Merge(_dry[_bins[b]].Scale(ore[b].Kg / 1000 / _dry[_bins[b]].Mass));
         return sum;
     }
 

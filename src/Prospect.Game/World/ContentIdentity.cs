@@ -28,9 +28,10 @@ public readonly struct ContentIdentity : IEquatable<ContentIdentity>
     /// <see cref="FlightRules.Under"/>, the speed limit in <see cref="FlightModel.Step"/>, what a chunk carries (<see cref="MiningRules"/>) and what a design derives from them. Bump it when that arithmetic changes
     /// what comes out while the content files stay as they are, so that two builds which would evaluate the same
     /// files differently do not pass for the same content. 30: a part ship counts its cargo in mass and moments
-    /// and pays its tractor beams after shields.
+    /// and pays its tractor beams after shields. 31: a part ship counts what its ore bins hold in mass and
+    /// moments and pays its mining lasers after its tractor beams.
     /// </summary>
-    public const uint EvaluatorVersion = 30;
+    public const uint EvaluatorVersion = 31;
 
     private readonly ulong _low;
     private readonly ulong _high;

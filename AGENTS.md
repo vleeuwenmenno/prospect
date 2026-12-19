@@ -2089,6 +2089,33 @@ Rules the second reading added. Each has a test in `PartCargoReviewTests`.
 - Only the owner is sent a hold. A near copy of another player's loaded part ship flies by its dry mass, so a
   `NearWatch` test of a loaded ship does not hold. Whether to send the load is open in the rework page.
 
+### Mining on a ship of parts (P8)
+
+- `industrial.json` owns the parts: `miningLaser` (`"laser"`, the block laser's names and bounds, `PartLaser`),
+  `oreHopper` (`"hopper": {"face": "up"}`, `PartHopper`) and `oreBin` (the `ore` figure, tonnes). `PartCatalog.Load`
+  refuses a role without its data or data on another role; `GameContent.Load` refuses a cut radius `rock_edits.json`
+  does not allow. Shared rules are `PartMining` (`Outward`, `Intake`) and `PartOre` (`World/PartMining.cs`).
+- A laser is a mount beside the beams (`HullDesign` part branch: one mount a beam or laser part, tree order, group
+  `ActionGroups.Default`). Its emitter is `MountOffsets`, its axis `PartMining.Outward`. `LaserAim.Local`, `Pivot`
+  (zero for parts), `Clear` (the laser's own part left out) and `OwnSpan` answer both kinds: the server's plan calls them.
+- A hopper's face is `HullDesign.HopperFace`, turned by its solid. `TractorReach.PartIntake` is the rack-opening rule
+  asked of that face (`PartFace`, shared with `PartOpening`); `ChooseHopper(design, ...)` and
+  `TractorPath.TryGuideIntake` take either kind. Never test an intake by the stand-in grid.
+- A bin's capacity is the part's figure in doubles (`DesignBin`), never the stand-in's float. Ore is weighed by
+  `PartMassSums.Payload` (bins in tree order) through `HullBody.Ore`, `PartHull.Figures` and `PartFlight.Restore`.
+  `HullField.ReadFigures` keeps figures only while the hold is empty and no bin holds ore (`HoldsOre`).
+- Lasers are paid by `FlightModel.PayLasers`, after the beams, in both steps. Never bill them anywhere else.
+- Loss: `SplitPartWreckage` copies the parent's bins once (`_splitOre`) and `SetBranch` gives each piece its bins.
+  Edit and repair: `CarryOre` calls `PartOre.Transfer` (same path first, then `OreBins.Add`, then dump and log);
+  `ReplacePartHull` calls `CarryLaserHeat`, as `ReplaceHull` does.
+- Captures: `--fly-parts` with `laser`, `laser-command`, `ore`, `action-groups`, `action-groups-popup` flies the Miner
+  (`GameContent.MiningShipKey`, `content/parts/miner.json`), from `--look-height 8 --zoom 1` unless told otherwise
+  (`App.PartMiningCamera`): the default chase camera's centre lies outside the lasers' gimbal. Use
+  `--rock-scrape-radius 100`. Workshop cards: `--open part-edit-laser|part-edit-hopper|part-edit-bin`.
+- Tests: `PartMiningTests`, `PartMiningReviewTests`. `make bench` runs `--fly-parts --open ore`.
+- Not built: the laser head is not posed (`DrawLaserTurrets` skips part designs), no workshop group setting, other
+  players are not sent a part ship's ore.
+
 ### A part's options (bay covers)
 
 A right click on a placed part in the workshop opens its options. A module bay's cover (open or closed) is the

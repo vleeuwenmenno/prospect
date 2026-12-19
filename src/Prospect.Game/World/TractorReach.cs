@@ -210,29 +210,64 @@ public static class TractorReach
     {
         if ((uint)tractor >= (uint)design.Mounts.Length || (uint)rack >= (uint)design.BlockCount
             || design.Types[rack].Cargo <= 0 || !Live(alive, rack)) return false;
+        var cells = design.RackSize(rack);
+        return PartFace(design, alive, tractor, rack, design.RackFace(rack), new Vector3(cells.X, cells.Y, cells.Z) * (PartRack.Cell * .5f));
+    }
+
+    /// <summary>
+    /// A hopper part's intake is in view by the rule of a rack part's opening (<see cref="PartFace"/>), asked of its
+    /// intake face (<see cref="HullDesign.HopperFace"/>): the whole face of the hopper's solid, as a hopper block's
+    /// intake is the whole face of its box.
+    /// </summary>
+    internal static bool PartIntake(HullDesign design, ReadOnlySpan<ulong> alive, int tractor, int hopper)
+    {
+        if ((uint)tractor >= (uint)design.Mounts.Length || (uint)hopper >= (uint)design.BlockCount
+            || !design.Types[hopper].Hopper || !Live(alive, hopper)) return false;
+        return PartFace(design, alive, tractor, hopper, design.HopperFace(hopper), design.CargoSolids[hopper].Half);
+    }
+
+    /// <summary>
+    /// The one rule for an open face of a part being in view of a beam part: the beam's part is there and is a
+    /// tractor, the emitter is on the face's outer side, and the face's middle, else the point of the opening nearest
+    /// the emitter, lies in front of the beam's own base plane, within range, with a clear line past every other
+    /// live part. <paramref name="opening"/> is the opening's half extents in the part's frame; the face's own axis
+    /// is ignored. The part itself and the beam's are left out on the way: the line starts on one and ends in the other.
+    /// </summary>
+    private static bool PartFace(HullDesign design, ReadOnlySpan<ulong> alive, int tractor, int part, BlockFacing face, Vector3 opening)
+    {
         var mount = design.Mounts[tractor];
-        if (!Live(alive, mount.Parent)) return false;
-        var box = design.CargoSolids[rack];
+        if (mount.Type.Tractor is not { } spec || !Live(alive, mount.Parent)) return false;
+        var box = design.CargoSolids[part];
         var beam = design.CargoSolids[mount.Parent];
         var start = design.MountOffsets[tractor];
         var local = Vector3.Transform(start - box.Center, Quaternion.Conjugate(box.Orientation));
-        var normal = Facings.Vector(design.RackFace(rack));
+        var normal = Facings.Vector(face);
         var middle = normal * box.Half;
-        var cells = design.RackSize(rack);
-        var opening = new Vector3(cells.X, cells.Y, cells.Z) * (PartRack.Cell * .5f);
-        opening[Facings.Axis(design.RackFace(rack))] = 0;
+        opening[Facings.Axis(face)] = 0;
         if (Vector3.Dot(local - middle, normal) < -Epsilon) return false;
         var forward = Vector3.Transform(Vector3.UnitZ, beam.Orientation);
-        var range = mount.Type.Tractor!.Range;
+        var range = spec.Range;
         for (var k = 0; k < 2; k++)
         {
             var target = k == 0 ? middle : Vector3.Clamp(local, middle - opening, middle + opening);
             var aim = box.Center + Vector3.Transform(target, box.Orientation);
             if (Vector3.Dot(aim - beam.Center, forward) < -beam.Half.Z - Epsilon
                 || Vector3.DistanceSquared(start, aim) > range * range) continue;
-            if (Clear(design, alive, start, aim, rack, mount.Parent)) return true;
+            if (Clear(design, alive, start, aim, part, mount.Parent)) return true;
         }
         return false;
+    }
+
+    /// <summary>
+    /// The first live hopper of the design, in design order, whose intake the mount sees, or -1: a block's by
+    /// <see cref="Intake"/>, a part's by <see cref="PartIntake"/>.
+    /// </summary>
+    internal static int ChooseHopper(HullDesign design, ReadOnlySpan<ulong> alive, int tractor)
+    {
+        if (design.Parts is null) return ChooseHopper(design.Boxes, design.Mounts, alive, design.BlockSize, tractor, design.Hoppers);
+        foreach (var hopper in design.Hoppers)
+            if (PartIntake(design, alive, tractor, hopper)) return hopper;
+        return -1;
     }
 
     /// <summary>Chooses the first reachable rack that can repack existing and reserved cargo with the new size.</summary>

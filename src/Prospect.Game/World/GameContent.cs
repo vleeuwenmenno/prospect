@@ -236,7 +236,23 @@ public sealed class GameContent
     /// Loads the content in a directory laid out as <c>content/</c> is, and works out its
     /// <see cref="Identity"/> from the same files.
     /// </summary>
-    public static GameContent Load(string directory, bool cargoShip = false)
+    public static GameContent Load(string directory, bool cargoShip = false) => Load(directory, cargoShip ? CargoShipKey : PartShipKey);
+
+    /// <summary>The <c>fleet.json</c> entry of the example ship of parts a server gives a new owner.</summary>
+    public const string PartShipKey = "partShip";
+
+    /// <summary>The entry of the example that carries a rack and a tractor beam.</summary>
+    public const string CargoShipKey = "cargoShip";
+
+    /// <summary>The entry of the example that mines: lasers, a tractor beam, a hopper and bins.</summary>
+    public const string MiningShipKey = "miningShip";
+
+    /// <summary>
+    /// As the other form, naming which of <c>fleet.json</c>'s example ships of parts is the content's part ship
+    /// (<see cref="PartShipKey"/>, <see cref="CargoShipKey"/> or <see cref="MiningShipKey"/>). Ship files are not in
+    /// the identity, so the choice changes neither it nor what a saved world needs.
+    /// </summary>
+    public static GameContent Load(string directory, string example)
     {
         AsteroidShape.Prepare();
         RockInteriorSurface.Prepare();
@@ -318,7 +334,12 @@ public sealed class GameContent
         // The part catalogue: a part design names its parts by their place in it, and both sides fly a part ship
         // by its figures. The example part ship is a design file like those of ships/, read under the catalogue.
         var parts = PartCatalog.Load(System.Text.Encoding.UTF8.GetString(Shared("parts", "industrial.json")).TrimStart('\uFEFF'), cargo);
-        var partShip = root.TryGetProperty(cargoShip ? "cargoShip"u8 : "partShip"u8, out var named) ? PartShipFile.Read(named, parts, directory) : null;
+        // A laser part cuts by the rules a laser block does: a radius a scrape may have, and a bite no wider than the cut.
+        foreach (var part in parts.Parts)
+            if (part.Laser is { } beam && (beam.CutRadius * 1000 < rockEdits.MinRadiusMm || beam.CutRadius * 1000 > rockEdits.MaxRadiusMm
+                || mining.BiteMetres > beam.CutRadius * 2))
+                throw new InvalidDataException($"{part.Id}: a laser's cut radius must be a scrape radius rock_edits.json allows, and mining.json's bite at most its width.");
+        var partShip = root.TryGetProperty(example, out var named) ? PartShipFile.Read(named, parts, directory) : null;
 
         // Not shared: the server enforces its own social limits and the wire's bounds are fixed in code, so a
         // client with other numbers shows another party size or chat counter and nothing in the simulation moves.
@@ -429,6 +450,9 @@ public ref struct HullBody
     /// <summary>The hold of a ship of parts, read for its mass through the step.</summary>
     public ReadOnlySpan<HoldContainer> Cargo;
 
+    /// <summary>What the bins of a ship of parts hold, read for its mass through the step, as <see cref="Cargo"/> is.</summary>
+    public ReadOnlySpan<OreBin> Ore;
+
     /// <summary>
     /// The blocks the hull still has: a <see cref="BlockSet"/>. For a body that takes damage it is the set of
     /// <see cref="State"/> itself, so a block that is destroyed is gone from it at once.
@@ -534,7 +558,7 @@ public static class HullSim
         PowerFlow flow;
         FuelFlow fuel;
         if (body.Parts is { } parts)
-            PartHull.Step(parts, ref state, input, body.Alive, body.Tanks, ref body.Figures[0], out flow, out fuel, body.Cargo);
+            PartHull.Step(parts, ref state, input, body.Alive, body.Tanks, ref body.Figures[0], out flow, out fuel, body.Cargo, body.Ore);
         else if (body.Tanks.IsEmpty)
             FlightModel.Step(ref state, input, flight, Dt, out flow, out fuel);
         else

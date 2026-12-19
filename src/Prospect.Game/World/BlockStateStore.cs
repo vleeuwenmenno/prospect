@@ -401,9 +401,11 @@ public sealed unsafe partial class BlockStateStore : IDisposable
 
     /// <summary>
     /// Fits a fresh state to one branch. The loss log starts with the parent's losses and the total follows the
-    /// same subtraction order as individual losses. Only surviving parts contribute to the collision tree.
+    /// same subtraction order as individual losses. Only surviving parts contribute to the collision tree. The
+    /// branch keeps the containers of its racks and the ore of its bins.
     /// </summary>
-    internal void SetBranch(BlockStateHandle handle, ReadOnlySpan<SplitPart> parts, int piece, int revision, double total, ReadOnlySpan<HoldContainer> hold = default)
+    internal void SetBranch(BlockStateHandle handle, ReadOnlySpan<SplitPart> parts, int piece, int revision, double total,
+        ReadOnlySpan<HoldContainer> hold = default, ReadOnlySpan<OreBin> ore = default)
     {
         var header = Find(handle);
         var design = Design(handle);
@@ -435,6 +437,19 @@ public sealed unsafe partial class BlockStateStore : IDisposable
         foreach (ref readonly var container in hold)
             if (parts[container.Rack].Piece == piece) CargoOf(header)[header->CargoCount++] = container;
         if (header->CargoCount > 0) header->CargoRevision++;
+
+        // A bin that leaves with the branch takes what it held; ore is the parent's bins, one record a design bin.
+        var bins = BinsOf(header);
+        var shape = design.Bins;
+        var kept = false;
+        for (var b = 0; b < bins.Length && b < ore.Length; b++)
+        {
+            if (parts[shape[b].Block].Piece != piece || ore[b].IsEmpty) continue;
+            bins[b] = ore[b];
+            kept = true;
+        }
+
+        if (kept) header->OreRevision++;
         header->Revision = (uint)revision;
         header->HitTotal = total;
         design.Sums.Build(SumsOf(header), alive);
@@ -531,7 +546,7 @@ public sealed unsafe partial class BlockStateStore : IDisposable
     public void Figures(HullDesign design, BlockStateHandle handle, out FlightParams flight, out HullStats stats, bool loads = true)
     {
         var header = Find(handle);
-        if (design.Parts is not null) design.PartFigures(AliveOf(header), TanksOf(header), out flight, out stats, loads ? Cargo(handle) : default);
+        if (design.Parts is not null) design.PartFigures(AliveOf(header), TanksOf(header), out flight, out stats, loads ? Cargo(handle) : default, loads ? Bins(handle) : default);
         else if (loads) design.Figures(SumsOf(header), out flight, out stats, Cargo(handle), Bins(handle));
         else design.Figures(SumsOf(header), out flight, out stats);
     }

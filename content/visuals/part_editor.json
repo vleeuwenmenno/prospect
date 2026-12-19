@@ -28,6 +28,9 @@
   "cards": {
     "cargoRack": {"title":"Cargo rack","description":"Holds containers through one open face","color":"D19D54"},
     "tractorBeam": {"title":"Tractor beam","description":"Pulls loose containers into visible racks","color":"65BCD4"},
+    "miningLaser": {"title":"Mining laser","description":"Cuts rock; fires in action group 1","color":"E0704A"},
+    "oreHopper": {"title":"Ore hopper","description":"Takes ore chunks in through its top face","color":"B58A4C"},
+    "oreBin": {"title":"Ore bin","description":"Holds raw ore, one kind a bin","color":"A8763E"},
     "cockpit": {"title":"Cockpit","description":"Command nose section","color":"B8A97C"},
     "adapter": {"title":"Adapter","description":"Joins S and M hull sections","color":"9D9A8E"},
     "fuselage": {"title":"Fuselage","description":"Hull section with side pads","color":"9D9A8E"},
@@ -48,6 +51,6 @@
     {"title":"Structure","icon":"cube","tip":"Fuselages, trusses, adapters, tail caps and bays.","roles":["cockpit","fuselage","truss","adapter","tailCap","serviceBay"]},
     {"title":"Propulsion","icon":"nozzle","tip":"Main engines and surface thruster blocks.","roles":["engine","thruster"]},
     {"title":"Fuel","icon":"tank","tip":"Propellant tanks.","roles":["tank"]},
-    {"title":"Systems","icon":"bolt","tip":"Reactors, batteries, gyros, shields, FTL drives and cargo equipment.","roles":["reactor","battery","gyro","shield","ftl","cargoRack","tractorBeam"]}
+    {"title":"Systems","icon":"bolt","tip":"Reactors, batteries, gyros, shields, FTL drives, cargo and mining equipment.","roles":["reactor","battery","gyro","shield","ftl","cargoRack","tractorBeam","miningLaser","oreHopper","oreBin"]}
   ]
 }

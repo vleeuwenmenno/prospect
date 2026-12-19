@@ -28,6 +28,17 @@ public sealed unsafe partial class BlockStateStore
         return total;
     }
 
+    /// <summary>
+    /// Whether any bin holds anything. A ship of parts' figures are kept between ticks only while this is false
+    /// (<see cref="HullField"/>): what the bins hold is part of what it weighs, and nothing else there says so.
+    /// </summary>
+    public bool HoldsOre(BlockStateHandle handle)
+    {
+        foreach (ref readonly var bin in BinsOf(Find(handle)))
+            if (!bin.IsEmpty) return true;
+        return false;
+    }
+
     /// <summary>Kilograms of an ore the hull's live bins still take (<see cref="OreBins.Room"/>).</summary>
     public double OreRoom(BlockStateHandle handle, int resource)
     {
