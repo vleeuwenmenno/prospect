@@ -120,13 +120,13 @@ Agreed 2026-12-19.
 
 Said 2026-12-19, in brainstorm. The direction is decided; how is under "Open attachment choices".
 
-- **Turrets are freely placed.** A laser, a tractor beam or a scanner goes where the player puts it.
+- **Turrets are freely placed.** A laser, a tractor beam or a scanner goes anywhere on a part's outer faces.
+  Snapping to a pad is optional. It also goes on an adapter plate.
 - **Adapter plates.** A plate goes on a part and gives it a place to mount things.
 - **More attachment points.** Parts get more nodes, so a ship can grow from them.
 
 ### Open attachment choices
 
-- Where a turret may sit: anywhere on a part's outer faces, or only on marked pads.
 - What an adapter plate does: a flat seat on a curved part, a tilt, a change of size class, one seat into several.
 - Which parts get which new nodes.
 - Whether a plate or a seat costs mass or hull points.
