@@ -1371,8 +1371,10 @@ Why the version moved:
 
 What a client is sent:
 
-- **The ship's record** in the snapshot of the tick it lost a part: its alive bits without the part and without
-  the branch. Nothing new: health follows a record as it always did.
+- **The server removes the part and its branch in the same tick.** The ship's next record carries that revision
+  and at most 16 losses from the client's last acknowledgement.
+- **The client holds the pose until its blocks match the revision.** A longer gap needs more records or recovery
+  of the alive bits. The first snapshot alone may not suffice.
 - **Each branch as a hull of its own:** the same design, owner zero, only that branch alive. It is seen through
   `MaySeeHull` and counted in the 255 records, as a block wreck is.
 - **A ship that lost its command part** is gone from the snapshot; its pilot's header names the escape drone.

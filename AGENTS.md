@@ -1931,7 +1931,7 @@ player sees and every figure: the rework page, "P4 as built". Wire: `docs/hostin
     The server keeps one copy of the parent's labels, hit points, loss log and fuel. Only reservations that
     survive eviction and sector cleanup get a block state (`BuildBranch`, `BlockStateStore.SetBranch`).
     Never read a reserved slot's block state. Block wrecks still go through `MakeWreck` immediately.
-  - The root lost: every piece is a wreck, then `EndHull` (the pilot's `LoseHull`). The pilot’s LoseHull sets the drone at
+  - The root lost: every piece is a wreck, then `EndHull`. `LoseHull` sets the pilot’s drone at
     the lost cockpit (`design.BlockOffsets[0]`), its own radius further from the old mass centre, going as that
     point went. Total destruction and collision use the same rule. Block ships keep the pivot and half speed.
   - A wreck made under boost has `Boosting` cleared: nothing of a wreck works.
@@ -1942,8 +1942,9 @@ player sees and every figure: the rework page, "P4 as built". Wire: `docs/hostin
   so a hull it saw lose a part flies on without the branch in the same tick the server's does. `BuildNear` and
   `RefitNear` set `ConnectivityRevision`, so a hull just told by the server is not shed again.
   - The client never makes a wreck and never ends a ship: it is told. Published blocks are never changed by it.
-  - A loss only the server saw costs one corrected snapshot, then none (`PartShipLossTests`).
-- **A reused slot.** `ClientWorld.StoreRemote`: a record for a hull not yet known forgets every remembered hull in
+  - A record carries up to 16 losses. Hold the pose until the replica reaches its revision through records or recovery.
+- **A reused slot.** `BlockReplica.Accept` reclaims the previous generation and clears its transfers.
+  The pilot can take the least recently seen entry if the table is full. `ClientWorld.StoreRemote`: a record for a hull not yet known forgets every remembered hull in
   the same server slot (low 16 bits of the id) of an older generation, and a late record of an older generation
   is not taken. `SwitchHull` forgets a remote in the own hull's slot. This is for every hull, of blocks too:
   without it an ended ship stood beside its own wreck for `RemoteExpiryTicks`.
@@ -1951,7 +1952,7 @@ player sees and every figure: the rework page, "P4 as built". Wire: `docs/hostin
   through `Publish` to `ReplacePartHull` with the hull's own design (`PartFuel.Transfer`: a surviving tank keeps
   its level, a lost one is empty). `EditorReason.PartDamaged` is gone. `AddContainer` still answers `PartShip`.
   - Client: `ShipEditor.CanRepairParts` / `RepairParts`, `PartBuildLink.Repair` (refuses with a changed draft),
-    and `ScreenHost.WorkshopBuildButtons` draws Repair in the place of Launch or Apply while `editor.Damaged`.
+    and `ScreenHost.WorkshopBuildButtons` draws Repair in the place of Launch or Apply while `editor.Damaged`. `CanFillParts` waits for repair.
   - A repair is a commit: within `commitSeconds` of the last one it is `TooSoon`; within `quietSeconds` (30)
     of damage the edit does not open (`Quiet`), and damage ends an open one (`Damaged`), as for blocks.
 - **Saved worlds.** No codec change. `RestoreWorld` refuses a part hull that is not `PartBranches.Whole`

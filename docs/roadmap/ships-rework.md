@@ -864,8 +864,8 @@ Measured by `PartShipLossTests`, the split alone, a ship moving and turning:
 - **The client sheds a branch by the same rule.** `HullField.ShedBranches`, called by the server after it reserved the
   wrecks, and by `ClientWorld.StepNear` after its own round, on the copy it predicts with. Never on published blocks.
 - **A wreck, and a ship that ended, it is told.** It makes no hull and ends none on its own.
-- **A loss only the server saw** (a hit the client did not predict) arrives in the snapshot of its tick, part and
-  branch together. Cost with the client three ticks ahead, in mid-manoeuvre:
+- **A loss only the server saw** takes effect on the server that tick. A record carries at most 16 losses.
+  The client waits for the full revision before using the pose. With three ticks of prediction in mid-manoeuvre:
   - tank lost: 1 of 12 snapshots corrected (0.049 m, 1.19 m/s), then 0 of 300;
   - last bay lost: 1 of 12 (0.016 m, 0.84 m/s), then 0 of 300;
   - adapter lost: 1 of 12 (0.0009 m, 0.41 m/s), then 0 of 300.
@@ -875,7 +875,7 @@ Measured by `PartShipLossTests`, the split alone, a ship moving and turning:
 
 ### The pilot after the command part is lost
 
-- The drone starts at the lost cockpit's middle, its own radius further from the rest of the ship.
+- Even on total destruction, the drone starts at the cockpit, one drone radius farther out when there is a direction.
 - It goes as that point of the ship went. So it is clear of the wreck: no contact, tested.
 - A block ship's drone starts at the pivot at half speed. Here that place is inside the wreck. See Open 20.
 
@@ -885,7 +885,7 @@ Measured by `PartShipLossTests`, the split alone, a ship moving and turning:
 - `RepairEdit` replaces the hull by its own design: same number, nothing appended.
 - A surviving tank keeps its kilograms to the bit. A lost tank comes back empty; its fuel is in the wreck.
 - A whole ship answers `NoChange`. A container request still answers `PartShip`. Kinds never cross.
-- The workshop shows **Repair** in place of Launch or Apply, and says the ship is damaged.
+- The workshop shows **Repair** in place of Launch or Apply, and disables **Fill tanks** until repair.
   An edit opens 30 s after the last damage (`quietSeconds`), as for a block ship.
 
 Editor reason `PartDamaged` (30) is gone. That and the shared shedding rule are why the protocol is 84.
