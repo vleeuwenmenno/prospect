@@ -1674,7 +1674,6 @@ public sealed partial class ServerHost : ITickHandler, ITransportHandler, IDispo
         }
 
         ResetControl(connection);
-        Logs.Sim.Info($"{connection.Name} lost a hull and is in a drone");
     }
 
     private void SendRockDeltas(Connection connection, ReadOnlySpan<RockDelta> deltas, bool incremental = false)

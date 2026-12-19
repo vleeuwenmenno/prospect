@@ -553,6 +553,11 @@ public class PartShipLossTests(ITestOutputHelper output)
             tick();
             probe.Stop();
             Assert.Equal(8, Wrecks(hulls).Length);
+            Hit(rig, rig.Slot, Cockpit);
+            probe.Start();
+            tick();
+            probe.Stop();
+            Assert.True(rig.Info.EscapeDrone);
         }
 
         Assert.Equal(0, probe.Bytes);
