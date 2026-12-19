@@ -77,7 +77,7 @@ public sealed class PartDraftSnapTests
         {
             Vector3 at = new(-1, -0.4f, z);
             var snap = Aim(d, at + new Vector3(-8, -4, -4), at, 1);
-            Assert.Equal((PartEdit.Collides, "portAft"), (snap.Result, snap.Join.On));
+            Assert.Equal((PartEdit.Taken, "portAft"), (snap.Result, snap.Join.On));
         }
     }
 

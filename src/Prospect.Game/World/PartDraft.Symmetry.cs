@@ -132,14 +132,14 @@ public sealed partial class PartDraft
             if (i == 0) continue;
             var p = parts[i];
             var parent = source.Resolved[p.Parent];
-            var on = parent.Node(parent.Definition.Index(p.Join.On));
+            var on = parent.Node(parent.Definition.TargetIndex(p.Join.On));
             var pivot = mirror.Pose(source.Poses[p.Parent]);
             var sourceFrame = mirror.Pose(source.Poses[p.Parent].Compose(on.Frame()));
             var joint = mirror.Pose(source.Poses[p.Parent].Compose(on.Frame(p.Join.U, p.Join.V)));
             var desired = mirror.Pose(source.Poses[i]);
             double best = double.PositiveInfinity;
             PartAttachment bestJoin = default;
-            for (int k = 0; k < parent.Definition.Nodes.Length; k++)
+            for (int k = 0; k < parent.Definition.TargetCount; k++)
             {
                 var node = parent.Node(k);
                 if (node.Kind != on.Kind || node.Size != on.Size || !Match(mirror.Mode, node, pivot.Compose(node.Frame()),

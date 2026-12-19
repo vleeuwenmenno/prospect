@@ -11,8 +11,9 @@ public static class PartBytes
     /// The version of a design file and of the tree's canonical records. A saved world names it
     /// (<see cref="DesignBytes.SaveEncoding"/>). Version 2 adds each part's choices for its options
     /// (<see cref="PartOption"/>): four bytes at the end of a record, <c>options</c> in a file.
+    /// Version 3 reserves parent indices after the authored nodes for box faces.
     /// </summary>
-    internal const int Version = 2;
+    internal const int Version = 3;
 
     /// <summary>
     /// The design file version before parts had options. Such a file is still read, every part with its options'
@@ -41,9 +42,12 @@ public static class PartBytes
         {
             var design = JsonSerializer.Deserialize<Design>(json, PartCatalog.Json);
             error = "Missing design or unknown part file version.";
-            if (design is not { Version: Version or FileWithoutOptions } || design.Parts is null) return false;
+            if (design is not { Version: Version or 2 or FileWithoutOptions } || design.Parts is null) return false;
             error = "A part file of version 1 has no options.";
             if (design.Version == FileWithoutOptions && Array.Exists(design.Parts, part => part.Options.Count != 0)) return false;
+            error = "A box face needs design file version 3.";
+            if (design.Version < Version && Array.Exists(design.Parts, part =>
+                part.Join.On?.StartsWith("face:", StringComparison.Ordinal) == true)) return false;
             return PartRules.TryCreate(catalog, design.Parts, out tree, out error);
         }
         catch (JsonException e)
@@ -67,7 +71,7 @@ public static class PartBytes
             var type = tree.Catalog.Index(p.Type, p.Size);
             writer.Write((ushort)type);
             writer.Write(p.Parent < 0 ? None : (ushort)p.Parent);
-            writer.Write(p.Join.On == null ? None : (ushort)tree.Resolved[p.Parent].Definition.Index(p.Join.On));
+            writer.Write(p.Join.On == null ? None : (ushort)tree.Resolved[p.Parent].Definition.TargetIndex(p.Join.On));
             writer.Write(p.Join.Using == null ? None : (ushort)tree.Catalog.Parts[type].Index(p.Join.Using));
             writer.Write((ushort)p.Steps);
             writer.Write((ushort)p.Join.Angles.X);
@@ -107,9 +111,9 @@ public static class PartBytes
             string? node = null;
             if (on != None)
             {
-                var nodes = catalog.Parts[Word(bytes[(Header + Record * parent)..])].Nodes;
-                if (on >= nodes.Length) return false;
-                node = nodes[on].Id;
+                var host = catalog.Parts[Word(bytes[(Header + Record * parent)..])];
+                if (on >= host.TargetCount) return false;
+                node = host.TargetId(on);
             }
             if (face != None && face >= def.Nodes.Length) return false;
             var angles = new PartAngles(Word(r[10..]), Word(r[12..]), Word(r[14..]));

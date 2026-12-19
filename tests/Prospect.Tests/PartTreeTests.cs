@@ -52,7 +52,7 @@ public sealed class PartTreeTests
                 writer.Write(v.Y);
                 writer.Write(v.Z);
             }
-        Assert.Equal("34808B48255F2D0C110F48236F5BD5262E7F34E441BECBFFAE5204F597540607", Convert.ToHexString(hash));
+        Assert.Equal("75D174EA5561C49A4D7AD71F9AED91E298313094712F227B67549028740B9622", Convert.ToHexString(hash));
         Assert.Equal("AAA7015611A66D31CADB8617443FDA111964020E6997AA82992FCED271FA0C3F", Convert.ToHexString(SHA256.HashData(stream.ToArray())));
     }
 
@@ -336,7 +336,7 @@ public sealed class PartTreeTests
     public void HostileJson()
     {
         var valid = Encoding.UTF8.GetString(PartBytes.ToJson(Fixture()));
-        foreach (var bad in new[] { "", "null", "{}", valid[..^1], valid.Replace("\"version\":2", "\"version\":3"),
+        foreach (var bad in new[] { "", "null", "{}", valid[..^1], valid.Replace("\"version\":3", "\"version\":4"),
             valid.Replace("\"z\":17", "\"z\":0.5"), valid.Replace("\"parent\":0", "\"parent\":2"),
             valid.Replace("\"cab\"", "null"), valid.Replace("\"cab\"", "\"cab\",\"type\":\"core\""),
             valid.Replace("\"cab\"", "\"bad\""), valid.Replace("\"tail\"", "\"\\uD800\"") })

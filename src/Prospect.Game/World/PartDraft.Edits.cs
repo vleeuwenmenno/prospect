@@ -61,6 +61,29 @@ public sealed partial class PartDraft
         return result;
     }
 
+    /// <summary>Slide in whole steps from the start of a gesture, stopping at the last step the foot fits.</summary>
+    public PartEdit Slide(bool alongU, int distance, int step)
+    {
+        if (_adjusted == 0 || step <= 0) return PartEdit.Empty;
+        var tree = _before!.Tree;
+        int index = _before.Index(_adjusted);
+        var part = tree.Parts[index];
+        if (part.Parent < 0) return PartEdit.Root;
+        var parent = tree.Resolved[part.Parent];
+        var node = parent.Node(parent.Definition.TargetIndex(part.Join.On));
+        if (node.Kind != PartJoin.Surface) return PartEdit.WrongKind;
+        var join = part.Join;
+        var child = tree.Resolved[index];
+        if (node.FacePolicy != null)
+        {
+            var bounds = PartFaces.Limits(node, join.Angles, child, child.Definition.Index(join.Using));
+            distance = alongU ? Math.Clamp(distance, bounds.MinU - join.U, bounds.MaxU - join.U)
+                : Math.Clamp(distance, bounds.MinV - join.V, bounds.MaxV - join.V);
+        }
+        distance = distance / step * step;
+        return alongU ? Adjust(u: join.U + distance) : Adjust(v: join.V + distance);
+    }
+
     /// <summary>Keep what is shown, as one undo step. Unchanged when the part is back where it was.</summary>
     public PartEdit EndAdjust() => _adjusted == 0 ? PartEdit.Empty : Commit(_current);
 
@@ -85,7 +108,7 @@ public sealed partial class PartDraft
             lead = lead with { Join = old with { Angles = angles ?? old.Angles, U = u ?? old.U, V = v ?? old.V } };
             slides = lead.Join.U != old.U || lead.Join.V != old.V;
             var parent = Tree.Resolved[lead.Parent];
-            var node = parent.Node(parent.Definition.Index(old.On));
+            var node = parent.Node(parent.Definition.TargetIndex(old.On));
             var reason = PartRules.Fit(node, lead.Join, definition.Resolve(lead.Steps), null, false, Tree.Poses[lead.Parent], out pose);
             if (reason != PartEdit.Done) return reason;
             leadFrame = Tree.Poses[lead.Parent].Compose(node.Frame());
@@ -105,7 +128,7 @@ public sealed partial class PartDraft
                 Transform transform = new(link.Mode, Tree.Poses[Ancestor(i, link.Up)],
                     (_current.Links[peer].Ordinal - link.Ordinal + link.Mode.Count) % link.Mode.Count);
                 var parent = Tree.Resolved[p.Parent];
-                var node = parent.Node(parent.Definition.Index(p.Join.On));
+                var node = parent.Node(parent.Definition.TargetIndex(p.Join.On));
                 if (slides)
                 {
                     PartPose? source = p.Parent != lead.Parent || p.Join.On != lead.Join.On ? transform.Pose(leadFrame) : null;
@@ -121,6 +144,8 @@ public sealed partial class PartDraft
                         p.Join.Using, Slack(link.Mode), out var peerAngles, out _);
                     p = p with { Join = p.Join with { Angles = peerAngles } };
                 }
+                if (follows && node.FacePolicy != null)
+                    follows = PartRules.Fit(node, p.Join, part.Resolve(p.Steps), null, false, Tree.Poses[p.Parent], out _) == PartEdit.Done;
                 // To the millimetre where a part stands that does not move along.
                 for (int k = 1; k < Count && follows; k++)
                     follows = !Joint(Tree.Parts[k], p) || _current.Links[k].Group == link.Group;
@@ -220,7 +245,17 @@ public sealed partial class PartDraft
             parts[i] = parts[i] with { Type = type, Options = def.Keep(parts[i].Options) };
             int end = i + Tree.Branch(i).Length;
             for (int j = i + 1; j < end; j += Tree.Branch(j).Length)
-                if (def.Index(parts[j].Join.On) < 0) cut[j] = true;
+            {
+                var join = parts[j].Join;
+                int target = def.TargetIndex(join.On);
+                if (target < 0) cut[j] = true;
+                else if (target >= def.Nodes.Length)
+                {
+                    // A different variant can lose a face even if its box number still exists.
+                    var face = def.Resolve(parts[i].Steps).Node(target);
+                    cut[j] = PartRules.Fit(face, join, Tree.Resolved[j], null, false, Tree.Poses[i], out _) != PartEdit.Done;
+                }
+            }
         }
         var loose = new List<Bundle>(_current.Loose);
         for (int i = 1; i < parts.Length; i++)

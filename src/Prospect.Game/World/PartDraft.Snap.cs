@@ -3,7 +3,7 @@ using System.Numerics;
 namespace Prospect.Game.World;
 
 /// <summary>Nearest hidden box and its outward normal in command space.</summary>
-public readonly record struct PartHit(int Part, int Box, Vector3 Point, Vector3 Normal, float Distance);
+public readonly record struct PartHit(int Part, int Box, Vector3 Point, Vector3 Normal, float Distance, int Side = -1);
 
 /// <summary>
 /// A pair of interfaces, the joint frame and the pose of the held pivot in command space. Without a joint under the
@@ -46,7 +46,7 @@ public sealed partial class PartDraft
             for (int i = 0; i < Depth.Length; i++)
             {
                 var p = tree.Parts[i];
-                count += tree.Resolved[i].Definition.Nodes.Length;
+                count += tree.Resolved[i].Definition.TargetCount;
                 Depth[i] = i == 0 ? 1 : Depth[p.Parent] + 1;
                 if (i == 0) continue;
                 _used.Add((p.Parent, p.Join.On!, p.Join.U, p.Join.V));
@@ -56,7 +56,7 @@ public sealed partial class PartDraft
             Targets = new Target[count];
             int next = 0;
             for (int i = 0; i < Depth.Length; i++)
-                for (int j = 0; j < tree.Resolved[i].Definition.Nodes.Length; j++)
+                for (int j = 0; j < tree.Resolved[i].Definition.TargetCount; j++)
                 {
                     var node = tree.Resolved[i].Node(j);
                     var frame = tree.Poses[i].Compose(node.Frame());
@@ -74,7 +74,7 @@ public sealed partial class PartDraft
             PartSnap result = new(PartEdit.UnknownPart, parent, join, default, default);
             if ((uint)parent >= Depth.Length) return result;
             var part = Tree.Resolved[parent];
-            int index = part.Definition.Index(join.On);
+            int index = part.Definition.TargetIndex(join.On);
             if (index < 0) return result with { Result = PartEdit.UnknownNode };
             var node = part.Node(index);
             var reason = PartRules.Fit(node, join, branch.Resolved[0], Layout[parent],
@@ -112,7 +112,7 @@ public sealed partial class PartDraft
             if (!box.Enter(origin, direction, out float distance, out int side) || !(distance < hit.Distance)) continue;
             var normal = Vector3.Zero;
             normal[side / 2] = box.Local(direction)[side / 2] > 0 ? -1 : 1;
-            hit = new(box.Owner, box.Box, origin + direction * distance, box.Turn(normal), distance);
+            hit = new(box.Owner, box.Box, origin + direction * distance, box.Turn(normal), distance, side);
         }
     }
 
@@ -153,6 +153,9 @@ public sealed partial class PartDraft
         return Plan(lead.Pose != default ? lead : lead with { Joint = _previous.Pose, Pose = _previous.Pose });
     }
 
+    /// <summary>The box face under a held surface part, including when a pad or a refusal wins.</summary>
+    public PartFreeNode PointedFace { get; private set; }
+
     // Each joint takes the freedoms it has: a slot none, a stack the twist, a surface all three.
     private PartAttachment Wanted(in PartNode node, int u, int v)
     {
@@ -182,8 +185,9 @@ public sealed partial class PartDraft
     /// floats with its pivot at the given point. A joint that fits in plain sight wins. One in sight that refuses comes
     /// next and is reported, so the ghost never jumps to a joint behind the hull, which is the last choice.
     /// </summary>
-    public PartSnap Snap(Vector3 origin, Vector3 direction, float reach, Vector3 pivot)
+    public PartSnap Snap(Vector3 origin, Vector3 direction, float reach, Vector3 pivot, bool snapPads = true)
     {
+        PointedFace = default;
         if (_held == null) return new(PartEdit.Empty, -1, default, default, default);
         var floating = Loosely(default(Double3) + pivot);
         if (!(reach > 0) || !float.IsFinite(reach) || !(direction.LengthSquared() > 0)) return Plan(floating);
@@ -192,17 +196,24 @@ public sealed partial class PartDraft
         var site = _current.Site;
         direction = Vector3.Normalize(direction);
         bool picked = Pick(origin, direction, out var hit);
+        if (picked)
+        {
+            var parent = Tree.Resolved[hit.Part];
+            var surface = PartFaces.Node(parent, hit.Box * 6 + hit.Side);
+            branch.Face(surface, _held.Face, out bool meets);
+            if (meets) PointedFace = new(hit.Part, surface, Tree.Poses[hit.Part].Compose(surface.Frame()));
+        }
         float score = float.PositiveInfinity, depth = float.PositiveInfinity;
         int rank = 0;
         foreach (ref readonly var target in site.Targets.AsSpan())
         {
             var node = target.Node;
+            if (node.FacePolicy != null) continue; // Only the face entered by the ray can be a free target.
             // A joint inside a stack is out of sight and of no use: pointing at the hull there is pointing at nothing.
             if (target.Taken && node.Kind == PartJoin.Stack) continue;
             var offset = target.Point - origin;
             float along = Vector3.Dot(offset, direction);
             float aside = (offset - direction * along).Length() / along;
-            int u = 0, v = 0;
             bool into = picked && Into(target, hit), pointed = into;
             if (into)
             {
@@ -216,11 +227,15 @@ public sealed partial class PartDraft
                 if (!picked || hit.Part != target.Parent || Vector3.Dot(hit.Normal, target.Normal) < 0.9999f) continue;
                 var delta = hit.Point - target.Point;
                 if (Math.Abs(Vector3.Dot(delta, target.Normal)) > 0.001f) continue;
-                u = (int)MathF.Round(1000 * Vector3.Dot(delta, target.Frame.X.RelativeTo(default)));
-                v = (int)MathF.Round(1000 * Vector3.Dot(delta, target.Frame.Y.RelativeTo(default)));
-                if (u < -node.HalfU || u > node.HalfU || v < -node.HalfV || v > node.HalfV) continue;
+                int u = (int)MathF.Round(1000 * Vector3.Dot(delta, target.Frame.X.RelativeTo(default)));
+                int v = (int)MathF.Round(1000 * Vector3.Dot(delta, target.Frame.Y.RelativeTo(default)));
+                if (!snapPads || PointedFace.Node.Id == null) continue;
+                float du = Math.Max(0, Math.Abs(u) - node.HalfU), dv = Math.Max(0, Math.Abs(v) - node.HalfV);
+                float radius = reach * hit.Distance * 1000;
+                if (du * du + dv * dv > radius * radius) continue;
                 pointed = true;
-                (along, aside) = (hit.Distance, 0);
+                along = hit.Distance;
+                aside = delta.Length() / along;
             }
             else if (!(along > 0) || !(aside <= reach)) continue;
             float cost = aside + reach * 0.05f * Vector3.Dot(direction, target.Normal);
@@ -228,14 +243,26 @@ public sealed partial class PartDraft
             if (!into && _previous.Result == PartEdit.Done && _previous.Parent == target.Parent && _previous.Join.On == node.Id)
                 cost -= 0.15f * reach;
             bool nearer = cost < score || cost == score && along < depth;
-            if (rank == 4 && !nearer) continue;
+            if (rank == 4 && !nearer && node.Kind != PartJoin.Surface) continue;
 
-            var candidate = site.Check(branch, target.Parent, Wanted(node, u, v));
+            var candidate = site.Check(branch, target.Parent, Wanted(node, 0, 0));
             bool fits = candidate.Result == PartEdit.Done;
             int priority = Alien(candidate.Result) ? 1 : pointed || Seen(target, origin) ? fits ? 4 : 3 : fits ? 2 : 1;
+            if (node.Kind == PartJoin.Surface && !Alien(candidate.Result)) priority = 5;
             if (priority < rank || priority == rank && !nearer) continue;
             if (candidate.Pose == default) candidate = candidate with { Joint = floating.Pose, Pose = floating.Pose };
             (rank, score, depth, best) = (priority, cost, along, candidate);
+        }
+        // A matching pad, bay or visible stack on the hit part wins while snapping. A free placement
+        // never jumps to a different part or to a joint on the back of the hull.
+        if (PointedFace.Node.Id != null && (!snapPads || best.Parent != hit.Part || rank < 3 ||
+            rank == 3 && best.Join.Using != null))
+        {
+            var frame = PointedFace.Frame;
+            var delta = hit.Point - frame.Origin.RelativeTo(default);
+            int u = (int)MathF.Round(1000 * Vector3.Dot(delta, frame.X.RelativeTo(default)));
+            int v = (int)MathF.Round(1000 * Vector3.Dot(delta, frame.Y.RelativeTo(default)));
+            best = site.Check(branch, hit.Part, Wanted(PointedFace.Node, u, v));
         }
         return Plan(best);
     }
@@ -250,7 +277,7 @@ public sealed partial class PartDraft
         foreach (ref readonly var target in _current.Site.Targets.AsSpan())
         {
             bool meets = true;
-            if (target.Taken) continue;
+            if (target.Taken || target.Node.FacePolicy != null) continue;
             _held?.Own.Members[0].Face(target.Node, null, out meets);
             if (!meets) continue;
             if (count < nodes.Length) nodes[count] = new(target.Parent, target.Node, target.Frame);
@@ -267,7 +294,7 @@ public sealed partial class PartDraft
     {
         var part = Tree.Parts[index];
         var parent = Tree.Resolved[part.Parent];
-        var node = parent.Node(parent.Definition.Index(part.Join.On));
+        var node = parent.Node(parent.Definition.TargetIndex(part.Join.On));
         return new(part.Parent, node, Tree.Poses[part.Parent].Compose(node.Frame(part.Join.U, part.Join.V)));
     }
 }
