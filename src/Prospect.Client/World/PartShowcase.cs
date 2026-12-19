@@ -148,7 +148,7 @@ internal sealed partial class PartShowcase
         // A resolved part is only made through a design; a one-part design of a command part is enough, and anything else
         // is resolved as a child of the smallest cockpit, then taken out of the tree.
         PartInstance[] parts = definition.Role is "cockpit" or "droneCore"
-            ? [new(definition.Id, definition.Size, want)]
+            ? [new(definition.Id, definition.Size, want, Options: options)]
             : [new("cockpit", Host(definition)), new(definition.Id, definition.Size, want, 0, Join(definition), options)];
         if (!PartRules.TryCreate(catalog, parts, out var tree, out var error))
             throw new InvalidDataException($"part-sheet: {definition.Id} {definition.Size}: {error}");

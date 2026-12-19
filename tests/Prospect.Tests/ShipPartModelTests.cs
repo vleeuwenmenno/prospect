@@ -187,6 +187,11 @@ public sealed class ShipPartModelTests
         // is too, industrial and sleek.
         Assert.Equal(Catalog.Parts.ToArray().Sum(p => !ShipPartLook.Roles.Contains(p.Role) ? 0 : Shown(p)), built.Count);
         Assert.Equal(2, built.Count(b => PartCovers.Closed(b.Part)));
+        // Every part that offers a skin is on the sheet sleek once, command parts too, and its sleek model is its own.
+        var skinned = Catalog.Parts.ToArray().Count(p => ShipPartLook.Roles.Contains(p.Role) && p.Option(PartOption.Skin) >= 0);
+        Assert.Equal(skinned, built.Count(b => PartCovers.Sleek(b.Part)));
+        foreach (var sleek in built.Where(b => PartCovers.Sleek(b.Part)))
+            Assert.NotEqual(sleek.Indices.Count, built.Single(b => ReferenceEquals(b.Part.Definition, sleek.Part.Definition) && !PartCovers.Sleek(b.Part)).Indices.Count);
         foreach (var (part, vertices, indices) in built)
         {
             Assert.True(indices.Count >= 300, $"{Name(part)} has only {indices.Count / 3} triangles");
