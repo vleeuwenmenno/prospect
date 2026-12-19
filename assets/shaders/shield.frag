@@ -3,6 +3,7 @@
 #include "hull_clip.glsl"
 #include "gas.glsl"
 layout(constant_id = 1) const bool maskOnly = false;
+layout(constant_id = 3) const bool clearSpace = false;
 
 // What the scene held just before the shields were drawn, colour and depth, copied for this pass alone. The shell
 // bends the view through it a little; where the bent lookup would land on something in front of the shield, it
@@ -91,6 +92,12 @@ void main()
     float unstable = look.y;
     float collapse = look.z;
 
+    // A fully online field covers every surviving fragment, regardless of the noise.
+    if (maskOnly && online >= 1.0) {
+        outColor = vec4(0.0, 0.0, 0.0, own != 0 ? 0.4375 : 0.375);
+        return;
+    }
+
     vec3 n = normalize(worldNormal);
     vec3 view = normalize(-worldPosition);
     float facing = abs(dot(n, view));
@@ -165,7 +172,7 @@ void main()
     if (max(max(nearer.x, nearer.y), max(nearer.z, nearer.w)) > gl_FragCoord.z)
         there = here;
     vec3 bent = texture(behind, there).rgb - texture(behind, here).rgb;
-    if(frame.gas.budget.x>0.0 && there!=here) {
+    if(!clearSpace && frame.gas.budget.x>0.0 && there!=here) {
         float at=gasViewDepth(gl_FragCoord.z);
         float angle=2.0*frame.lens.x/frame.lens.w;
         // Ice glints stay where composition draws them, unbent (see gasGlintsOn).

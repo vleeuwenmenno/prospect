@@ -410,7 +410,7 @@ internal sealed unsafe class SceneRenderer : IDisposable
     private readonly GpuBuffer[] _pulseWaveBuffers = new GpuBuffer[FrameRenderer.FramesInFlight];
     private readonly VkDescriptorSet[] _pulseSets = new VkDescriptorSet[FrameRenderer.FramesInFlight];
 
-    // Shields: their own pipeline and per-frame vertex and instance memory, and the scene as it was just before
+    // Shields: shared shell geometry and per-frame instances, and the scene as it was just before
     // they were drawn, colour and depth, copied into images of their own that nothing else reads or writes.
     private readonly DescriptorSetLayoutEx _shieldLayout;
     private readonly VkPipelineLayout _shieldPipelineLayout;
@@ -421,7 +421,7 @@ internal sealed unsafe class SceneRenderer : IDisposable
     private readonly VkDescriptorSet _gasDepthSet;
     private readonly GasNoiseTexture? _gasNoise;
     private readonly GasQueue _gas = new();
-    private readonly VkPipeline _shieldPipeline;
+    private readonly VkPipeline _shieldPipeline, _clearShieldPipeline;
     private readonly VkPipeline _shieldMaskPipeline;
     private ShieldLookConstants _shieldLook;
     private readonly VkDescriptorSet _shieldSet;
@@ -453,8 +453,8 @@ internal sealed unsafe class SceneRenderer : IDisposable
     private readonly RockPatchDraw[] _rockPatches = new RockPatchDraw[RockPatchDraws];
     private int _rockPatchCount;
 
-    private readonly GpuBuffer[] _shieldVertexBuffers = new GpuBuffer[FrameRenderer.FramesInFlight];
-    private readonly GpuBuffer[] _shieldIndexBuffers = new GpuBuffer[FrameRenderer.FramesInFlight];
+    private GpuBuffer _shieldVertexBuffer;
+    private GpuBuffer _shieldIndexBuffer;
     private readonly GpuBuffer[] _shieldInstanceBuffers = new GpuBuffer[FrameRenderer.FramesInFlight];
     private readonly ShieldDraw[] _shieldDraws = new ShieldDraw[ShieldVisuals.MaxShields];
     private int _shieldCount;
@@ -546,6 +546,8 @@ internal sealed unsafe class SceneRenderer : IDisposable
         // and destroying a buffer never made is a no-op.
         try
         {
+            _shieldVertexBuffer = GpuBuffer.CreateMapped(gpu, VkBufferUsageFlags.VertexBufferBit, sizeof(MeshVertex) * ShieldVisuals.MaxVertices * FrameRenderer.FramesInFlight);
+            _shieldIndexBuffer = GpuBuffer.CreateMapped(gpu, VkBufferUsageFlags.IndexBufferBit, sizeof(ushort) * ShieldVisuals.MaxIndices * FrameRenderer.FramesInFlight);
             _vertexBuffer = GpuBuffer.CreateStatic<MeshVertex>(gpu, VkBufferUsageFlags.VertexBufferBit, System.Runtime.InteropServices.CollectionsMarshal.AsSpan(vertices));
             _indexBuffer = GpuBuffer.CreateStatic<uint>(gpu, VkBufferUsageFlags.IndexBufferBit, System.Runtime.InteropServices.CollectionsMarshal.AsSpan(indices));
 
@@ -565,8 +567,6 @@ internal sealed unsafe class SceneRenderer : IDisposable
                 if (i == 0) _rockPatchVertices = GpuBuffer.CreateMapped(gpu, VkBufferUsageFlags.VertexBufferBit, sizeof(MeshVertex) * RockPatchCapacity);
                 _damageVertices[i] = GpuBuffer.CreateMapped(gpu, VkBufferUsageFlags.VertexBufferBit, sizeof(MeshVertex) * DamageVertices);
                 _damageInstances[i] = GpuBuffer.CreateMapped(gpu, VkBufferUsageFlags.VertexBufferBit, sizeof(MeshInstance) * DynamicDraws);
-                _shieldVertexBuffers[i] = GpuBuffer.CreateMapped(gpu, VkBufferUsageFlags.VertexBufferBit, sizeof(MeshVertex) * ShieldVisuals.MaxVertices);
-                _shieldIndexBuffers[i] = GpuBuffer.CreateMapped(gpu, VkBufferUsageFlags.IndexBufferBit, sizeof(ushort) * ShieldVisuals.MaxIndices);
                 _shieldInstanceBuffers[i] = GpuBuffer.CreateMapped(gpu, VkBufferUsageFlags.VertexBufferBit, sizeof(ShieldInstance) * ShieldVisuals.MaxShields);
                 _pulseWaveBuffers[i] = GpuBuffer.CreateMapped(gpu, VkBufferUsageFlags.UniformBufferBit, sizeof(ScanWaveObject) * ScanWaves.Capacity);
             }
@@ -908,6 +908,11 @@ internal sealed unsafe class SceneRenderer : IDisposable
         var maskBlend = new VkPipelineColorBlendStateCreateInfo { AttachmentCount = 1, Attachments = &maskAttachment };
         var shieldInput = VertexInput.For<MeshVertex, ShieldInstance>();
         _shieldPipeline = Pipeline(Module(shaders, "shield.vert"), Module(shaders, "shield.frag"), shieldInput, &cullBack, &depthRead, &shieldBlend, _shieldPipelineLayout, VkRenderPass.NullHandle);
+        // Without a primary cloud, remove both gas marches from the fragment program entirely.
+        var clear = 1u;
+        var clearEntry = new VkSpecializationMapEntry { ConstantID = 3, Offset = (ByteSize32)0, Size = new ByteSize64(sizeof(uint)) };
+        var clearInfo = new VkSpecializationInfo { MapEntryCount = 1, MapEntries = &clearEntry, DataSize = new ByteSize64(sizeof(uint)), Data = &clear };
+        _clearShieldPipeline = Pipeline(Module(shaders, "shield.vert"), Module(shaders, "shield.frag"), shieldInput, &cullBack, &depthRead, &shieldBlend, _shieldPipelineLayout, VkRenderPass.NullHandle, &clearInfo);
         var maskOnly = 1u;
         var maskEntry = new VkSpecializationMapEntry { ConstantID = 1, Offset = (ByteSize32)0, Size = new ByteSize64(sizeof(uint)) };
         var maskInfo = new VkSpecializationInfo { MapEntryCount = 1, MapEntries = &maskEntry, DataSize = new ByteSize64(sizeof(uint)), Data = &maskOnly };
@@ -1078,11 +1083,14 @@ internal sealed unsafe class SceneRenderer : IDisposable
         CreateTargets(extent);
     }
 
-    /// <summary>This frame's shield vertex and instance memory, and where each shell's vertices start.</summary>
-    public Span<MeshVertex> ShieldVertices(int frameIndex) => new((void*)_shieldVertexBuffers[frameIndex].Mapped, ShieldVisuals.MaxVertices);
+    /// <summary>Tracks the readers of the persistent shell ranges across frames and world changes.</summary>
+    public ShieldPages ShieldPages { get; } = new();
 
-    /// <summary>This frame's shield indices, 16 bits each, counted from each shell's first vertex.</summary>
-    public Span<ushort> ShieldIndices(int frameIndex) => new((void*)_shieldIndexBuffers[frameIndex].Mapped, ShieldVisuals.MaxIndices);
+    /// <summary>All resident shield vertices, shared across frames.</summary>
+    public Span<MeshVertex> ShieldVertices => new((void*)_shieldVertexBuffer.Mapped, ShieldVisuals.MaxVertices * FrameRenderer.FramesInFlight);
+
+    /// <summary>Resident shield indices, 16 bits each, counted from each shell's first vertex.</summary>
+    public Span<ushort> ShieldIndices => new((void*)_shieldIndexBuffer.Mapped, ShieldVisuals.MaxIndices * FrameRenderer.FramesInFlight);
 
     public Span<ShieldInstance> ShieldInstances(int frameIndex) => new((void*)_shieldInstanceBuffers[frameIndex].Mapped, ShieldVisuals.MaxShields);
 
@@ -1581,24 +1589,25 @@ internal sealed unsafe class SceneRenderer : IDisposable
 
         Span<int> order = stackalloc int[ShieldVisuals.MaxShields];
         var others = ShieldComposite.Order(_shieldDraws.AsSpan(0, count), order);
+        var light = _gas.HasPrimary ? _shieldPipeline : _clearShieldPipeline;
         var ownCopy = ShieldComposite.NeedsOwnCopy(constants, others < count);
 
         KeepBehindShields(commands, ref color, ref depth);
         BindShields(commands, frameIndex);
         if (!ownCopy)
         {
-            DrawShieldPass(commands, _shieldPipeline, order[..count]);
+            DrawShieldPass(commands, light, order[..count]);
             DrawShieldPass(commands, _shieldMaskPipeline, order[..count]);
             return;
         }
 
         // The pilot's own hyperspace: everything but their own shield first, then the copy the tone mapper tunnels,
         // then their own shield, whose light alone is what the scene gains over that copy.
-        DrawShieldPass(commands, _shieldPipeline, order[..others]);
+        DrawShieldPass(commands, light, order[..others]);
         DrawShieldPass(commands, _shieldMaskPipeline, order[..others]);
         KeepBeforeOwnShield(commands, ref color, ref depth);
         BindShields(commands, frameIndex);
-        DrawShieldPass(commands, _shieldPipeline, order[others..count]);
+        DrawShieldPass(commands, light, order[others..count]);
         DrawShieldPass(commands, _shieldMaskPipeline, order[others..count]);
     }
 
@@ -1819,14 +1828,14 @@ internal sealed unsafe class SceneRenderer : IDisposable
     private void BindShields(CommandBuffer commands, int frameIndex)
     {
         var zero = new ByteSize64(0);
-        Span<VkBuffer> buffers = [_shieldVertexBuffers[frameIndex].Buffer, _shieldInstanceBuffers[frameIndex].Buffer];
+        Span<VkBuffer> buffers = [_shieldVertexBuffer.Buffer, _shieldInstanceBuffers[frameIndex].Buffer];
         Span<ByteSize64> offsets = [zero, zero];
         Span<VkDescriptorSet> sets = [_frameSets[frameIndex], _shieldSet];
         var look = _shieldLook;
         commands.BindDescriptorSets(VkPipelineBindPoint.Graphics, _shieldPipelineLayout, 0, sets, []);
         commands.PushConstants(_shieldPipelineLayout, VkShaderStageFlags.FragmentBit, 0, new ReadOnlySpan<byte>(&look, sizeof(ShieldLookConstants)));
         commands.BindVertexBuffers(0, buffers, offsets);
-        commands.BindIndexBuffer(_shieldIndexBuffers[frameIndex].Buffer, zero, VkIndexType.UInt16);
+        commands.BindIndexBuffer(_shieldIndexBuffer.Buffer, zero, VkIndexType.UInt16);
     }
 
     private void DrawShieldPass(CommandBuffer commands, VkPipeline pipeline, ReadOnlySpan<int> order)
@@ -2022,6 +2031,7 @@ internal sealed unsafe class SceneRenderer : IDisposable
         device.DestroyPipeline(_gasSkyPipeline, null);
         device.DestroyPipeline(_gasScenePipeline, null);
         device.DestroyPipeline(_gasHalfPipeline, null);
+        device.DestroyPipeline(_clearShieldPipeline, null);
         device.DestroyPipeline(_shieldPipeline, null);
         device.DestroyPipeline(_shieldMaskPipeline, null);
         device.DestroyPipeline(_pulsePipeline, null);
@@ -2067,12 +2077,12 @@ internal sealed unsafe class SceneRenderer : IDisposable
             if (i == 0) _rockPatchVertices.Destroy(_gpu);
             _damageVertices[i].Destroy(_gpu);
             _damageInstances[i].Destroy(_gpu);
-            _shieldVertexBuffers[i].Destroy(_gpu);
-            _shieldIndexBuffers[i].Destroy(_gpu);
             _shieldInstanceBuffers[i].Destroy(_gpu);
             _pulseWaveBuffers[i].Destroy(_gpu);
         }
 
+        _shieldVertexBuffer.Destroy(_gpu);
+        _shieldIndexBuffer.Destroy(_gpu);
         var (vertices, indices) = (_vertexBuffer, _indexBuffer);
         vertices.Destroy(_gpu);
         indices.Destroy(_gpu);

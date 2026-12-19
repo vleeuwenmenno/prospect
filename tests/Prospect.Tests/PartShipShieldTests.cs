@@ -16,6 +16,27 @@ public sealed class PartShipShieldTests(ITestOutputHelper output)
     private static readonly GameContent Content = PartShipRig.Shipped;
 
     [Fact]
+    public void AResidentShellIsUploadedOnceAndReplacedOnlyOutsideItsReaders()
+    {
+        var pages = new ShieldPages();
+        pages.Begin(0);
+        var old = pages.Use(0, 1, out var upload);
+        Assert.True(upload);
+        pages.Begin(1);
+        Assert.Equal(old, pages.Use(0, 1, out upload));
+        Assert.False(upload);
+        pages.Begin(0);
+        var next = pages.Use(0, 2, out upload);
+        Assert.True(upload);
+        Assert.NotEqual(old, next);
+        Assert.Equal(next, pages.Use(0, 2, out upload));
+        Assert.False(upload);
+        pages.Begin(1);
+        Assert.Equal(old, pages.Use(0, 3, out upload));
+        Assert.True(upload);
+    }
+
+    [Fact]
     public void TwoEmittersShareOneRestartAndSpendOnlyWhatPropulsionLeft()
     {
         var parts = Content.PartShip!.Tree.Parts.ToArray();
@@ -178,7 +199,7 @@ public sealed class PartShipShieldTests(ITestOutputHelper output)
     {
         var ship = Content.WithPartShip().Designs[^1];
         Assert.Equal(Content.Blocks.Limits.Shield, ship.ShellShape);
-        Assert.Equal(1f / 3, ship.ShellStep);
+        Assert.Equal(1f, ship.ShellStep);
         var shields = new ShieldVisuals(ShieldLook.Load());
         var draws = new ShieldDraw[1];
         var instances = new ShieldInstance[1];
