@@ -666,6 +666,8 @@ What they change, and their risks:
   What "enough to fly" holds beyond thrust and power (a drive, a shield) is open.
 - P10: `fleet.json` and the ship's file only; ship files are in no identity. Risk: every scripted view and
   benchmark flies the starting ship, so each must pass in the part ship first.
+- P11, confirmed 2026-12-19: block ships, old designs and old saved worlds are deleted with no converter.
+  The game is unreleased.
 - P11: the two drones become part designs first. Then block ships, the block editor, their messages and their
   design encoding are deleted: protocol, save codec and evaluator all move, and every older world is refused.
 - P12: protocol and save codec gain a crack stage and dents a part. Needs Open 1 and 2.
