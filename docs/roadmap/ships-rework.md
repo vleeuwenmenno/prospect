@@ -1018,6 +1018,12 @@ From P4: around it.
     block editor (P11).
 25. A client forgets a hull the moment its server slot is used by a newer one. Built for every hull, of blocks
     too. Recommended: keep it; the 120-tick wait still covers a hull that only went out of sight.
+26. A client whose block table is full gives the hull it now flies the entry of the hull it saw least lately.
+    That hull's blocks are then fetched again in full, and its pose waits until they are. Built: so a pilot in a
+    world of 255 hulls is never left flying a ship that ended. Recommended: keep it; a table of 256 entries is full
+    only while entries of hulls gone from view wait to expire (`BlockTransferRules.TransferTicks`).
+27. A pilot who gets out of a ship is no longer written to the server's log: the line took memory in the tick.
+    Recommended: keep it out until the log has a way to write without taking memory.
 
 Working assumptions for stage 3 only
 
