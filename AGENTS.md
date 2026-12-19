@@ -1237,7 +1237,7 @@ scenario run with `Run`, `Start` and `Stop`. `TEST_ENV` in the Makefile keeps co
   fields to the design file.
 - **The starting ship:** every new owner gets one ship, the Starter, a ship of parts (`content/parts/starter.json`,
   `starter` in `fleet.json`), and no starting fleet. Rules and figures: docs/roadmap/ships-rework.md, "P10 as built".
-  - It only flies: 20 S parts, a hyperspace drive, no shield and no role. Never resize or retune a part for it.
+  - It only flies: 22 S parts, a hyperspace drive, one S shield emitter and no role. Never resize or retune a part for it.
   - The server's choice is `ServerConfig.FirstShip` (`FirstShipChoice`: `Starter`, the default; `Example`; `Pod`).
     Every server gives `Starter`; tests and scripted runs may ask for the others. `--part-ships` is gone.
   - It is appended as any part design (`GameContent.WithPartShip(content.Starter)`); a saved world finds it by its
@@ -1280,7 +1280,7 @@ The client opens a real window on the developer's desktop, and they are usually 
   Do not create a headless output: a monitor manager such as hyprmoncfg adopts it and moves the developer's
   workspaces. Without such a rule (GNOME, macOS, Windows), tell the developer windows will appear first.
 - Which ship a run flies: the Starter, unless its view needs a role or blocks ("The starting ship"). The Starter has
-  no shield, rack, laser or block. A capture below written for the Prospector's parts (`--break-shield`,
+  no rack, laser or block; its shield is one S emitter. A capture below written for the Prospector's parts (`--break-shield`,
   `--hurt-fleet`, `--cut-hull`, `--fuel-callout`, `--coast`, a `--thrust` that names its engines or cold gas arrays)
   needs `--fly-blocks`; `--fly-parts` gives the Skiff, which has a shield.
 - `--break-shield <seconds>` (0 to 600) makes the server break the own shield that many seconds into the run, as a

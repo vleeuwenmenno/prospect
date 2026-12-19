@@ -19,7 +19,9 @@
     { "type": "ftl", "size": "S", "parent": 14, "join": { "on": "S1" } },
     { "type": "thruster", "size": "S", "parent": 14, "join": { "on": "port", "using": "base" } },
     { "type": "thruster", "size": "S", "parent": 14, "join": { "on": "starboard", "using": "base" } },
-    { "type": "tank", "size": "S", "steps": 2, "parent": 14, "join": { "on": "tail", "using": "nose" } },
-    { "type": "engine", "size": "S", "parent": 18, "join": { "on": "tail", "using": "nose" } }
+    { "type": "serviceBay", "size": "S", "parent": 14, "join": { "on": "tail", "using": "nose" } },
+    { "type": "shield", "size": "S", "parent": 18, "join": { "on": "S1" } },
+    { "type": "tank", "size": "S", "steps": 2, "parent": 18, "join": { "on": "tail", "using": "nose" } },
+    { "type": "engine", "size": "S", "parent": 20, "join": { "on": "tail", "using": "nose" } }
   ]
 }

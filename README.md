@@ -671,9 +671,9 @@ Milestone 1 (skeleton) is complete. On top of it, the first slice of the world i
   up to two others mixed in (nickel or titanium in iron, silver or gold in copper), only ones its sector has, and
   at least 30 % of every asteroid is rock. Nothing can be mined yet.
 - **The starting ship.** Each player starts in one ship of parts, the Starter (`content/parts/starter.json`), and no
-  other hull. It only flies: 20 small parts (cockpit, fuselage, eight thrusters, reactor, battery, gyro, hyperspace
-  drive, tank, engine), 23.2 t full, 20 m long. It pushes 6.6 m/s² forward, 1.4 back, up and down, 0.7 sideways;
-  10 MW made, 100 MJ battery, 5,200 kg fuel (23 minutes of the engine), an 800 km jump. No shield, lasers, cargo,
+  other hull. It only flies: 22 small parts (cockpit, fuselage, eight thrusters, reactor, battery, gyro, hyperspace
+  drive, shield emitter, tank, engine), 25.0 t full, 22 m long. It pushes 6.1 m/s² forward, 1.3 back, up and down, 0.6 sideways;
+  10 MW made, 100 MJ battery, 5,200 kg fuel (23 minutes of the engine), an 800 km jump, a 1,500 point shield. No lasers, cargo,
   drones or scanners: build a ship that has them from the drone.
 - **The Prospector.** The ship of blocks (`content/ships/prospector.json`), still the block editor's template and
   the block captures' ship (`--fly-blocks`). It carries every part a ship of blocks can take: 45 blocks (boxes and wedges) and 80 mounted parts, 192.6 t,

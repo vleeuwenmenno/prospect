@@ -34,7 +34,7 @@ public sealed class StarterShipTests(ITestOutputHelper output)
     }
 
     /// <summary>The parts a ship that only flies needs, and nothing that gives it a role.</summary>
-    private static readonly string[] Flying = ["cockpit", "fuselage", "thruster", "serviceBay", "reactor", "battery", "gyro", "ftl", "tank", "engine"];
+    private static readonly string[] Flying = ["cockpit", "fuselage", "thruster", "serviceBay", "reactor", "battery", "gyro", "ftl", "shield", "tank", "engine"];
 
     [Fact]
     public void ItIsAShipOfSmallPartsThatOnlyFlies()
@@ -49,7 +49,7 @@ public sealed class StarterShipTests(ITestOutputHelper output)
             Assert.Contains(part.Definition.Role, Flying);
         }
 
-        Assert.Equal(0f, ship.Flight.ShieldCapacity);
+        Assert.Equal(1500f, ship.Flight.ShieldCapacity);
         Assert.Empty(ship.Lasers);
         Assert.Empty(ship.Bays);
         Assert.Equal(0, ship.Bins.Length);

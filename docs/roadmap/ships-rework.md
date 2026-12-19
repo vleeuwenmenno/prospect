@@ -1523,18 +1523,18 @@ Every new owner starts in the Starter, a ship of parts that only flies. How to w
 
 [content/parts/starter.json](../../content/parts/starter.json), `starter` in `fleet.json`. Every part is S, none resized or retuned.
 
-- Cockpit, a two-step fuselage, four service bays (reactor, battery, gyro, hyperspace drive), a two-step tank, an engine.
+- Cockpit, a two-step fuselage, five service bays (reactor, battery, gyro, hyperspace drive, shield emitter), a two-step tank, an engine.
 - Eight thrusters: four on the fuselage, two on the reactor's bay, two on the drive's bay.
-- 20 parts, 22 hidden boxes, 597 bytes, 23.2 t full, 2.9 x 2.0 x 19.8 m.
-- No shield, laser, rack, beam, drone bay, hopper, bin or scanner. The cockpit senses 5 km and charts.
+- 22 parts, 24 hidden boxes, 653 bytes, 25.0 t full, 2.9 x 2.0 x 22.2 m.
+- One S shield emitter: 1,500 points, 3 MW while it recharges (decided 2026-12-20). No laser, rack, beam, drone bay, hopper, bin or scanner. The cockpit senses 5 km and charts.
 
 Figures (`StarterShipTests` prints them as `STARTER` lines):
 
-- Push: 6.56 m/s² forward, 1.38 back, up and down, 0.69 each side. Rated 154 m/s, 307 boosting.
-- Turn: about 18, 16 and 87 degrees a second (pitch, yaw, roll).
+- Push: 6.09 m/s² forward, 1.28 back, up and down, 0.64 each side. Rated 148 m/s, 296 boosting.
+- Turn: about 15, 14 and 84 degrees a second (pitch, yaw, roll).
 - Power: 10 MW made, 1.0 MW idle, 5.2 MW with every jet firing. Battery 100 MJ.
 - Fuel: 5,200 kg bipropellant, 23 minutes of the engine at full.
-- Drive: hyperspace, 800 km, 34.7 MJ a jump, charged at 8 MW in about 4.3 s.
+- Drive: hyperspace, 800 km, 37.4 MJ a jump, charged at 8 MW in about 4.7 s.
 
 ### Who gets it
 
@@ -1569,7 +1569,7 @@ arithmetic changed: protocol 85, save codec 24, `PartBytes.Version` 2 and evalua
 
 ### What is not there
 
-- No shield (Open 28). It brakes at 1.4 m/s², as slowly as the Skiff: it takes about two minutes to stop from its rated speed.
+- It brakes at 1.3 m/s², as slowly as the Skiff: it takes about two minutes to stop from its rated speed.
 - Nothing refuels it: 5,200 kg is all it has (Open 11).
 - No laser or rack: a new player builds a ship that mines from the drone, for free (P3, P8).
 
@@ -1662,7 +1662,7 @@ From P4: around it.
 
 From P10.
 
-28. Does the starter carry a shield? Built: no. A rock it strikes at speed takes parts off.
+28. Decided 2026-12-20: the starter carries one S shield emitter in a fifth service bay. Built.
     Recommended: one S shield emitter in a fifth service bay (about 1,500 points), as the Skiff carries.
     That needs no retune: an emitter draws 3 MW while it recharges, and the reactor spares 3.8 MW with every jet firing.
 29. Block captures keep the Prospector through `--fly-blocks` and a list of block views. Built: so.
