@@ -138,7 +138,9 @@ public static class PartBays
             var old = before.Resolved[part].Definition;
             var now = after.Resolved[to.Bays[b]].Definition;
             if (old.Id != now.Id || old.Size != now.Size) continue;
-            same[b] = Array.IndexOf(from.Bays, part);
+            // By hand: this runs on the tick that applies an edit.
+            for (var n = 0; n < from.Bays.Length; n++)
+                if (from.Bays[n] == part) same[b] = n;
         }
     }
 }
