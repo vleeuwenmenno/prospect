@@ -1805,11 +1805,23 @@ A ship built of parts is a real hull in a session and in a saved world. The plan
   - `PartDrives` reads `shield`, `shieldRecharge` and `power` from industrial.json. `PartHull.Figures` sums
     live emitters. `PartHull.Step` spends `PartFlight.Available` through `FlightModel.Recharge` before storage.
     The power bill is `PowerFlow.Shield`. Never bill an emitter as idle power.
-  - `HullDesign.OfParts` admits the intact shell after the tree checks. `GeometryAdmission` keeps eight recent
-    part shells by solids, shape, budgets and grid. Admission can take hundreds of milliseconds. Keep it off ticks
-    and frames. `PartAdmission.MaxParts` already uses the block limit that sizes `ShieldVisuals.ShellWords`.
-  - `PartShieldSurface` takes the oriented solids and owner bits. Damage uses the same grid at `HullDesign.ShellStep`
-    or coarser on the one damage worker. Contacts still use `HullSim.TouchSolids`, never the mesh.
+  - `HullDesign.OfParts` admits the shield after the tree checks. Admission is a question, never a mesh:
+    `PartShieldSurface.Fit` gives the finest spacing of the catalogue's grid at which the shell fits whatever parts
+    are lost. Only that spacing is kept (`HullDesign.ShellStep`, `ShieldAdmitted`). A server builds no triangle.
+  - The answer is a function of the solids, the shape, the grid and the room alone. Never make it depend on time,
+    load or the machine: every server and client must give an upload the same answer.
+  - `GeometryAdmission` keeps the last 64 answers, refusals too, by solids, shape, room and grid. No lock is held
+    while an answer is worked out: each admission rents a builder of its own. Tens of milliseconds; keep it off
+    ticks and frames. `PartAdmission.MaxParts` already uses the block limit that sizes `ShieldVisuals.ShellWords`.
+  - `Fit` refuses a spacing far too fine by counting lattice lines through the solids (`Crossings`), before the
+    costly pass. It is a proven lower bound of what that pass charges; `PartShellAdmissionTests` holds both to
+    the same answer. Tighten it only with that test.
+  - Whoever draws builds the triangles: `GeometryAdmission.Shell(design)` on the client's mesh worker
+    (`CatalogueMeshes`), once a design. Until then `IntactShell` of a part design is empty and the damage worker
+    builds the whole shell. Read `ShieldAdmitted`, never `IntactShell.IsEmpty`, to ask whether a design was admitted.
+  - `PartShieldSurface` takes the oriented solids and owner bits. Damage is built at exactly `HullDesign.ShellStep`
+    (`Build(..., admitted: true)`: the preflight is not run again) on the one damage worker. A shell that fits is
+    always built: samples are held a millimetre off the surface. Contacts still use `HullSim.TouchSolids`, never the mesh.
   - Check `PartShipShieldTests`, `PartShipSessionTests`, `PartShipSaveTests`. Capture `--open part-fly --zoom 0.5
     --look 70 --look-height 2` with `--break-shield 1`, `--ram 8` or `--cut-part 6,4` separately.
 - **Other part ships' tanks (protocol 82).** After a snapshot's last record comes `SnapshotTanks`: a count, then

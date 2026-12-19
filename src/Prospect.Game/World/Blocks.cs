@@ -908,7 +908,8 @@ public sealed class HullDesign
 
     /// <summary>
     /// The smooth shield shell of the intact hull, kept by admission (<see cref="GeometryAdmission.Measure"/>), in
-    /// the hull's frame and metres; empty for a design that was never admitted. A damaged hull whose own shell would
+    /// the hull's frame and metres; empty for a design that was never admitted, and for a part design nobody has
+    /// built it for (<see cref="GeometryAdmission.Shell"/>: a server never does). A damaged hull whose own shell would
     /// not fit, or is still being built, is drawn with this one: what is left of a hull is inside it.
     /// </summary>
     public ReadOnlyMemory<ShellVertex> IntactShell => _intact.Vertices;
@@ -921,6 +922,12 @@ public sealed class HullDesign
 
     /// <summary>The intact part shell's spacing in metres. A block shell uses its own cell grid.</summary>
     public float ShellStep => _intact.Step;
+
+    /// <summary>
+    /// Whether admission found room for this design's shield. A block design then has its intact shell; a part design
+    /// has its spacing, and its shell only where <see cref="GeometryAdmission.Shell"/> built it for drawing.
+    /// </summary>
+    public bool ShieldAdmitted => Parts is null ? !_intact.Vertices.AsSpan().IsEmpty : _intact.Step > 0;
 
     // One object, swapped whole, so a reader on another thread never sees vertices of one build with indices of another.
     private IntactShellData _intact = new([], [], ShellShape.Default);

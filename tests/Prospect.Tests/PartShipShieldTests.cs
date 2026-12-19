@@ -163,6 +163,7 @@ public sealed class PartShipShieldTests(ITestOutputHelper output)
         files.Write(parts, json.ToJsonString());
         var coarse = files.Load().WithPartShip().Designs[^1];
         Assert.Equal(2f, coarse.ShellStep);
+        Assert.True(GeometryAdmission.Shell(coarse));
         Assert.NotEmpty(coarse.IntactShell.ToArray());
         grid["tiles"] = 1;
         files.Write(parts, json.ToJsonString());
@@ -179,6 +180,8 @@ public sealed class PartShipShieldTests(ITestOutputHelper output)
         var ship = Content.WithPartShip().Designs[^1];
         Assert.Equal(Content.Blocks.Limits.Shield, ship.ShellShape);
         Assert.Equal(1f / 3, ship.ShellStep);
+        // As the client's mesh worker does before a hull of the design is drawn.
+        Assert.True(GeometryAdmission.Shell(ship));
         var shields = new ShieldVisuals(ShieldLook.Load());
         var draws = new ShieldDraw[1];
         var instances = new ShieldInstance[1];

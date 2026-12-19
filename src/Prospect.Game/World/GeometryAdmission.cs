@@ -1,3 +1,5 @@
+using System.Buffers;
+
 namespace Prospect.Game.World;
 
 /// <summary>
@@ -83,7 +85,10 @@ public static class GeometryAdmission
     /// The vertices and indices of the intact hull's smooth shell against <paramref name="maxVertices"/> and
     /// <paramref name="maxIndices"/>. When both fit, the shell is kept with the design, vertices and indices together
     /// (<see cref="HullDesign.IntactShell"/>), so nothing builds it again. Past the compiled room only that it is over
-    /// is known.
+    /// is known. A part design is asked without building its shell: the figures are the most its shell can take
+    /// whatever parts are lost, only its spacing is kept (<see cref="HullDesign.ShellStep"/>), and whoever draws it
+    /// calls <see cref="Shell"/>. The answer depends on the solids, the shape, the grid and the room alone, never on
+    /// the machine or its load.
     /// </summary>
     public static SurfaceUsage Measure(HullDesign design, int maxVertices = MaxVertices, ShellShape? shape = null, int maxIndices = MaxIndices)
     {
@@ -115,29 +120,95 @@ public static class GeometryAdmission
         });
     }
 
-    // One local game admits the same solids from a file, the server's bytes and the download.
-    // Keep a bounded ring of immutable results so a short catalogue can be read back without
-    // rebuilding it. Neither a cache hit nor a block ship's damage worker waits on a large upload.
+    /// <summary>
+    /// Builds the intact shell of an admitted part design and keeps it with the design, for whoever draws it: a
+    /// client, on a worker, before a hull of the design is shown. Admission keeps only the spacing, so a server never
+    /// builds or holds a triangle. Does nothing for a block design, an unadmitted one, or one that has its shell.
+    /// False when the shell could not be built, which the spacing admission chose rules out for the room it chose
+    /// it for. Takes tens of milliseconds: never call it from a frame or a tick.
+    /// </summary>
+    public static bool Shell(HullDesign design)
+    {
+        if (design.Parts is not { } tree || !design.ShieldAdmitted || !design.IntactShell.IsEmpty)
+            return true;
+        var builder = PartShell.Rent();
+        var vertices = ArrayPool<ShellVertex>.Shared.Rent(MaxVertices);
+        var indices = ArrayPool<ushort>.Shared.Rent(MaxIndices);
+        try
+        {
+            var count = builder.Build(design.Colliders.Span, design.FullSet, design.ShellShape, vertices.AsSpan(0, MaxVertices),
+                indices.AsSpan(0, MaxIndices), out var used, design.ShellStep, tree.Catalog.ShieldGrid, admitted: true);
+            if (count <= 0)
+                return false;
+            design.Admit(vertices.AsSpan(0, count).ToArray(), indices.AsSpan(0, used).ToArray(), design.ShellShape, design.ShellStep);
+            return true;
+        }
+        finally
+        {
+            ArrayPool<ShellVertex>.Shared.Return(vertices);
+            ArrayPool<ushort>.Shared.Return(indices);
+            PartShell.Return(builder);
+        }
+    }
+
+    /// <summary>How many part designs' admissions were worked out, not read back from an earlier one of the same solids.</summary>
+    internal static long PartShellsWorked => PartShell.Worked;
+
+    // Admission of a part design is one question: does its shell fit whatever is lost, and at which spacing. The
+    // answer is a function of the solids, the shape, the grid and the room, so it is kept by those and nothing of
+    // the shell is: one local game asks it of the same solids from a file, the server's bytes and the download, and
+    // a client that sends one design again and again, refused or not, costs a comparison. No lock is held while an
+    // answer is worked out: each admission has a builder of its own, so one design never waits for another's.
     private static class PartShell
     {
-        private sealed record Shell(PartShieldGrid Grid, int VertexLimit, int IndexLimit, ShellShape Shape,
-            HullCollider[] Boxes, ShellVertex[] Vertices, ushort[] Indices, float Step);
+        private sealed record Answer(PartShieldGrid Grid, int VertexLimit, int IndexLimit, ShellShape Shape,
+            HullCollider[] Boxes, float Step, int Vertices, int Indices, string? Overflow);
 
-        private static readonly PartShieldSurface Builder = new();
-        private static readonly ShellVertex[] Vertices = new ShellVertex[MaxVertices];
-        private static readonly ushort[] Indices = new ushort[MaxIndices];
-        private static readonly Shell?[] Recent = new Shell[8];
+        // Held only to take or put back a builder and to write an answer: a few instructions, never a build.
+        private static readonly object Gate = new();
+        private static readonly PartShieldSurface?[] Idle = new PartShieldSurface[2];
+        private static readonly Answer?[] Recent = new Answer[64];
         private static int _next;
+        private static long _worked;
 
-        private static Shell? Find(ReadOnlySpan<HullCollider> boxes, PartShieldGrid grid, int vertices, int indices, ShellShape shape)
+        internal static long Worked => Interlocked.Read(ref _worked);
+
+        internal static PartShieldSurface Rent()
+        {
+            lock (Gate)
+            {
+                for (var i = 0; i < Idle.Length; i++)
+                {
+                    if (Idle[i] is not { } builder) continue;
+                    Idle[i] = null;
+                    return builder;
+                }
+            }
+            return new PartShieldSurface();
+        }
+
+        internal static void Return(PartShieldSurface builder)
+        {
+            lock (Gate)
+            {
+                for (var i = 0; i < Idle.Length; i++)
+                {
+                    if (Idle[i] is not null) continue;
+                    Idle[i] = builder;
+                    return;
+                }
+            }
+        }
+
+        private static Answer? Find(ReadOnlySpan<HullCollider> boxes, PartShieldGrid grid, int vertices, int indices, ShellShape shape)
         {
             foreach (ref var slot in Recent.AsSpan())
             {
-                var shell = Volatile.Read(ref slot);
-                if (shell is not null && shell.Shape == shape && shell.VertexLimit == vertices && shell.IndexLimit == indices
-                    && shell.Grid.Tiles == grid.Tiles && shell.Grid.References == grid.References
-                    && shell.Grid.Steps.AsSpan().SequenceEqual(grid.Steps.AsSpan()) && boxes.SequenceEqual(shell.Boxes))
-                    return shell;
+                var answer = Volatile.Read(ref slot);
+                if (answer is not null && answer.Shape == shape && answer.VertexLimit == vertices && answer.IndexLimit == indices
+                    && answer.Grid.Tiles == grid.Tiles && answer.Grid.References == grid.References
+                    && answer.Grid.Steps.AsSpan().SequenceEqual(grid.Steps.AsSpan()) && boxes.SequenceEqual(answer.Boxes))
+                    return answer;
             }
             return null;
         }
@@ -145,29 +216,37 @@ public static class GeometryAdmission
         internal static SurfaceUsage Measure(HullDesign design, PartShieldGrid grid, int vertices, int indices, ShellShape shape)
         {
             var boxes = design.Colliders.Span;
-            var shell = Find(boxes, grid, vertices, indices, shape);
-            if (shell is null)
+            var answer = Find(boxes, grid, vertices, indices, shape);
+            if (answer is null)
             {
-                lock (Builder)
+                var builder = Rent();
+                try
                 {
-                    // A worker ahead of us may have built the same shell while we waited.
-                    shell = Find(boxes, grid, vertices, indices, shape);
-                    if (shell is null)
-                    {
-                        var count = Builder.Build(boxes, design.FullSet, shape, Vertices.AsSpan(0, Math.Clamp(vertices, 0, MaxVertices)),
-                            Indices.AsSpan(0, Math.Clamp(indices, 0, MaxIndices)), out var used, grid: grid);
-                        if (count <= 0)
-                            return new SurfaceUsage(0, vertices, -1, -1, 0) { IndexLimit = indices, Overflow = Builder.Work.Overflow ?? "grid spacing" };
-                        shell = new Shell(grid, vertices, indices, shape, boxes.ToArray(),
-                            Vertices.AsSpan(0, count).ToArray(), Indices.AsSpan(0, used).ToArray(), Builder.Step);
-                        Volatile.Write(ref Recent[_next], shell);
-                        _next = (_next + 1) % Recent.Length;
-                    }
+                    var step = builder.Fit(boxes, shape, vertices, indices, 0, grid);
+                    var work = builder.Work;
+                    answer = new Answer(grid, vertices, indices, shape, boxes.ToArray(), step, work.Vertices, work.Indices,
+                        step > 0 ? null : work.Overflow ?? "grid spacing");
+                }
+                finally
+                {
+                    Return(builder);
+                }
+
+                Interlocked.Increment(ref _worked);
+                // Two workers that asked the same question at once both keep their answer; they are the same.
+                lock (Gate)
+                {
+                    Volatile.Write(ref Recent[_next], answer);
+                    _next = (_next + 1) % Recent.Length;
                 }
             }
 
-            design.Admit(shell.Vertices, shell.Indices, shape, shell.Step);
-            return new SurfaceUsage(shell.Vertices.Length, vertices, -1, -1, 0) { Indices = shell.Indices.Length, IndexLimit = indices };
+            if (answer.Overflow is not null)
+                return new SurfaceUsage(0, vertices, -1, -1, 0) { IndexLimit = indices, Overflow = answer.Overflow };
+            // A design that was admitted before keeps the triangles a client built for it.
+            if (!(design.ShieldAdmitted && design.ShellShape == shape && design.ShellStep == answer.Step))
+                design.Admit([], [], shape, answer.Step);
+            return new SurfaceUsage(answer.Vertices, vertices, -1, -1, 0) { Indices = answer.Indices, IndexLimit = indices };
         }
     }
 

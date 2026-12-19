@@ -929,8 +929,14 @@ A live emitter shields the ship. Try `--open part-fly --break-shield 1`.
 
 **Shell and contacts**
 
-- `HullDesign.OfParts` has the oriented solids and surface limits together. It admits the shell once per design.
-  Workshop tree checks can run without building triangles. The server validates the upload on a worker.
+- `HullDesign.OfParts` has the oriented solids and surface limits together. It admits the shield once per design.
+  Workshop tree checks can run without it. The server validates the upload on a worker.
+- Admission answers one question: the finest grid spacing at which the shell fits whatever parts are lost.
+  It builds no triangle and keeps only the spacing. A dedicated server never holds shield geometry.
+- The answer depends on the solids, the shape, the grid and the room alone, so every machine gives the same one.
+- A client builds the intact triangles once a design, on its mesh worker, before a hull of it is drawn.
+- Admissions never wait for each other. The last 64 answers are kept, refusals too.
+- A spacing far too fine is refused by counting grid lines through the solids, before the costly pass.
 - `PartShieldSurface` closes the boxes with 53 probes and cuts the grid into tetrahedra.
   The limits are 32,768 vertices and 196,608 indices. Coarser levels through 16 m keep thin tips inside.
 - The damage worker reuses unchanged samples and rebuilds triangles and normals.
@@ -944,9 +950,11 @@ A live emitter shields the ship. Try `--open part-fly --break-shield 1`.
 - Two clients saw the break. All 1,496 compared predictions matched through the delay and restart.
   The rock hit cost shield charge and no hull points, with no correction in 360 snapshots.
 - Two servers flew on alike for over 1,000 ticks from each of three saves, charged, broken and restarting.
-- In Release the 128-part tree with 130 solids took 450 ms to decode and admit cold.
-  Its shielded variant took 647 ms with the test suite running. Cached decodes took 4–16 ms.
-  Eight recent shells can be reused when solids, grid, shape and budgets all match.
+- In Release, in a fresh process, the 128-part tree with 130 solids takes 52 ms to decode and admit and the
+  121-part ship 60 ms. They took 321 ms and 267 ms.
+- Later designs of about 100 parts take 47 ms each. They took 68 ms. An answer kept from before takes 4 ms.
+- Four such designs sent at once take 57 ms together. They took 296 ms: each waited for the one before.
+- A server keeps no triangle for a design. It was 702 KiB for the 128-part tree and 379 KiB for the 121-part ship.
 
 ## Decided: the gap
 
@@ -1062,7 +1070,8 @@ Working choices for the owner to confirm
   At 1.25 m the 121-part ship with 95 drives and an emitter kept a continuous outline.
   It rounds over the gaps between drives. Coarser grids remain unverified.
 - Work. Keep the steps, 4,096 four-cell tiles and 24,576 box references per attempt in `industrial.json`.
-- Admission. Refuse intact overflow even without an emitter so every design has a fallback.
+- Admission. Refuse a design whose shell cannot fit at any spacing, even without an emitter, so every design
+  has a shell. "Fits" is the builder's own bound over every set of lost parts, not the intact shell's size.
 - Damage. Keep the intact step as the finest allowed so losing parts does not change the grid.
 
 Other P5 choices to confirm

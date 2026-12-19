@@ -684,8 +684,9 @@ internal sealed class ShieldVisuals
             {
                 if (_hull!.Parts is { } tree)
                 {
+                    // Admission chose the spacing for every set of lost parts, so its preflight is not run again here.
                     Count = _parts.Build(_hull.Colliders.Span, Blocks.AsSpan(0, Words), _hull.ShellShape,
-                        Output.AsSpan(0, Room), Indices, out IndexCount, _hull.ShellStep, tree.Catalog.ShieldGrid);
+                        Output.AsSpan(0, Room), Indices, out IndexCount, _hull.ShellStep, tree.Catalog.ShieldGrid, admitted: true);
                     return;
                 }
 
