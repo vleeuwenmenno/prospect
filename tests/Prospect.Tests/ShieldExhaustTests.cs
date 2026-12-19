@@ -119,6 +119,47 @@ public sealed class ShieldExhaustTests
         Assert.False(ShieldExhaust.Meets(bounds, Vector3.Zero, Vector3.UnitZ, 1));
     }
 
+    [Fact]
+    public void ARayThatMissesABoundRoundSeveralGroupsStillFindsEveryGroupBeyondIt()
+    {
+        // Seventeen groups, each one triangle sixty-four times over, ten metres apart in a row: two bounds of
+        // eight groups and one of the last group alone.
+        const int groups = 17;
+        const int parents = (groups + ShieldVisuals.ExhaustParentGroups - 1) / ShieldVisuals.ExhaustParentGroups;
+        var vertices = new MeshVertex[groups * 3];
+        var indices = new ushort[groups * ShieldVisuals.ExhaustGroupIndices];
+        var bounds = new ExhaustBounds[groups + parents];
+        for (var g = 0; g < groups; g++)
+        {
+            var x = g * 10f;
+            vertices[g * 3] = new MeshVertex { Position = new float3(x - 1, -1, 5), Normal = new float3(0, 0, -1) };
+            vertices[g * 3 + 1] = new MeshVertex { Position = new float3(x + 1, -1, 5), Normal = new float3(0, 0, -1) };
+            vertices[g * 3 + 2] = new MeshVertex { Position = new float3(x, 1, 5), Normal = new float3(0, 0, -1) };
+            for (var i = 0; i < ShieldVisuals.ExhaustGroupIndices; i++)
+                indices[g * ShieldVisuals.ExhaustGroupIndices + i] = (ushort)(g * 3 + i % 3);
+            bounds[g] = new ExhaustBounds(new Vector3(x - 1, -1, 5), new Vector3(x + 1, 1, 5));
+            ref var parent = ref bounds[groups + g / ShieldVisuals.ExhaustParentGroups];
+            parent = g % ShieldVisuals.ExhaustParentGroups == 0 ? bounds[g] : new ExhaustBounds(Vector3.Min(parent.Min, bounds[g].Min), Vector3.Max(parent.Max, bounds[g].Max));
+        }
+
+        ShieldDraw[] shields = [new() { Hull = 2, Center = new Vector3(80, 0, 5), Radius = 200, IndexCount = indices.Length, BoundsCount = groups, ParentOffset = groups, ParentCount = parents }];
+        ShieldInstance[] instances = [new() { Row0 = new float4(1, 0, 0, 0), Row1 = new float4(0, 1, 0, 0), Row2 = new float4(0, 0, 1, 0), Params = new float4(1, 0, 0, 0) }];
+        var output = new float4[ShieldExhaust.VectorsPerShield];
+        for (var g = 0; g < groups; g++)
+        {
+            ExhaustCapsule[] sources = [new(1, new Vector3(g * 10f, -0.5f, 0), Vector3.UnitZ, 8, 0.2f, 1, Vector3.One)];
+            PlumeInstance[] plumes = [Plume() with { AxisLength = new float4(0, 0, 1, 8) }];
+            ShieldExhaust.Apply(sources, plumes, shields, instances, vertices, indices, output, 1, bounds);
+            Assert.Equal(new float4(0, 0, -1, 5), plumes[0].ShieldClip);
+        }
+
+        // Between two triangles a ray meets the bound round them and neither of them.
+        ExhaustCapsule[] between = [new(1, new Vector3(5, 0, 0), Vector3.UnitZ, 8, 0.2f, 1, Vector3.One)];
+        PlumeInstance[] none = [Plume()];
+        ShieldExhaust.Apply(between, none, shields, instances, vertices, indices, output, 1, bounds);
+        Assert.Equal(default, none[0].ShieldClip);
+    }
+
     [Theory]
     [InlineData("engine", 4)]
     [InlineData("hot", 2)]

@@ -566,6 +566,9 @@ A world holds ships built of parts as it holds any hull. Rules: [ships rework](r
   part tree. They go through the one validator at load (`DesignBytes.Decode`, the part rules and limits).
 - **A part hull is a saved hull.** A part's index is its block index, so alive bits, hit points and losses are the
   block fields. Each tank's kilograms are the doubles every hull saves. No byte was added for a part.
+  P5 uses the existing shield charge, cooldown, offline bit, hit and change clock.
+  Load derives capacity from live emitters and admits the intact shell again. Meshes are never saved.
+  The new industrial catalogue changes the save identity, so a pre-P5 world with the old catalogue is refused.
 - **Roles stay block designs.** The pod, the escape drone, the work drone and the starting fleet must be designs of
   blocks: a save that names a part design for one is refused.
 - **The cold flag.** Bit 1 of a hull's flags byte (bit 0 is the escape drone) keeps whether the server's last look

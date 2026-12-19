@@ -37,6 +37,9 @@ internal sealed class PartFlight
     internal Double3 Position, Velocity, Spin;
     internal PartPose Orientation = Frame(default, default);
     internal double Energy, Heat;
+
+    // The hull may spend the tick's surplus on its shield before the battery clips it.
+    internal double Available;
     internal bool Boosting, Locked;
     internal PartMass Mass { get; private set; }
     internal PowerFlow Power;
@@ -172,6 +175,7 @@ internal sealed class PartFlight
         if (boost) demand *= _rules.BoostPowerMultiplier;
         var available = Math.Max(0, Energy + (generated - gyroPower - demand) * Dt);
         var scale = available == 0 && demand > 0 ? Math.Clamp((generated - gyroPower) / demand, 0, 1) : 1;
+        Available = available;
         Energy = Math.Min(available, storage);
         Power = new() { Generated = (float)generated, Idle = (float)gyroPower, Thrust = (float)(scale * demand) };
         Boosting = boost && available > 0;
@@ -195,7 +199,7 @@ internal sealed class PartFlight
     private void Drift(ReadOnlySpan<double> held, bool cold)
     {
         _allocator.Idle();
-        Energy = 0;
+        Available = Energy = 0;
         Power = default;
         Boosting = false;
         SpeedLimit = 0;

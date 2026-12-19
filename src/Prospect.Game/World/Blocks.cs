@@ -587,6 +587,25 @@ public struct HullStats
 
     /// <summary>The longest jump the selected surviving drive block allows, in metres; zero without a working drive.</summary>
     public float FtlMaxDistance;
+
+    /// <summary>
+    /// Makes this the sheet of a wreck, a hull with no owner, on which nothing works: what
+    /// <see cref="FlightParams.MakeWreck"/> does to the figures a hull flies by, done to the figures a player reads,
+    /// so the two never disagree. A piece that broke off may still hold an emitter, a reactor or a drive; none of
+    /// them is on its sheet. Hull points, mass, size, hold and tank room stay: they are what is left of the hull.
+    /// The one place that says what a wreck's sheet is.
+    /// </summary>
+    public void MakeWreck()
+    {
+        GasScanner = AsteroidScanner = AsteroidLocator = default;
+        ShieldCapacity = ShieldRecharge = 0;
+        Acceleration = Deceleration = LateralAcceleration = 0;
+        MaxSpeed = BoostMaxSpeed = 0;
+        TurnRate = default;
+        PowerRequired = PowerGenerated = EnergyStorage = 0;
+        Ftl = FtlKind.None;
+        FtlEnergy = FtlPower = FtlMaxDistance = 0;
+    }
 }
 
 /// <summary>What kind of thing a hull is. It decides how the hull is shown and, later, what it can do.</summary>
@@ -684,7 +703,11 @@ public sealed class HullDesign
         PartDrives drives;
         try { drives = new PartDrives(tree); }
         catch (ArgumentException error) { throw new InvalidDataException($"{source}: {error.Message}", error); }
-        return new HullDesign(PartHull.Carrier(name, kind, color, tree, drives, limits, source), rules, tree, drives, solids);
+        var design = new HullDesign(PartHull.Carrier(name, kind, color, tree, drives, limits, source), rules, tree, drives, solids);
+        // Only the completed design has both the oriented solids and the shared surface budgets.
+        // The workshop's cheap tree checks must never build a shell while drawing a frame.
+        GeometryAdmission.Validate(design, limits);
+        return design;
     }
 
     internal FlightRules CollisionRules => _rules;
@@ -904,7 +927,8 @@ public sealed class HullDesign
 
     /// <summary>
     /// The smooth shield shell of the intact hull, kept by admission (<see cref="GeometryAdmission.Measure"/>), in
-    /// the hull's frame and metres; empty for a design that was never admitted. A damaged hull whose own shell would
+    /// the hull's frame and metres; empty for a design that was never admitted, and for a part design nobody has
+    /// built it for (<see cref="GeometryAdmission.Shell"/>: a server never does). A damaged hull whose own shell would
     /// not fit, or is still being built, is drawn with this one: what is left of a hull is inside it.
     /// </summary>
     public ReadOnlyMemory<ShellVertex> IntactShell => _intact.Vertices;
@@ -915,12 +939,21 @@ public sealed class HullDesign
     /// <summary>The shape <see cref="IntactShell"/> was built with, and every shell of this design is built with.</summary>
     public ShellShape ShellShape => _intact.Shape;
 
+    /// <summary>The intact part shell's spacing in metres. A block shell uses its own cell grid.</summary>
+    public float ShellStep => _intact.Step;
+
+    /// <summary>
+    /// Whether admission found room for this design's shield. A block design then has its intact shell; a part design
+    /// has its spacing, and its shell only where <see cref="GeometryAdmission.Shell"/> built it for drawing.
+    /// </summary>
+    public bool ShieldAdmitted => Parts is null ? !_intact.Vertices.AsSpan().IsEmpty : _intact.Step > 0;
+
     // One object, swapped whole, so a reader on another thread never sees vertices of one build with indices of another.
     private IntactShellData _intact = new([], [], ShellShape.Default);
 
-    private sealed record IntactShellData(ShellVertex[] Vertices, ushort[] Indices, ShellShape Shape);
+    private sealed record IntactShellData(ShellVertex[] Vertices, ushort[] Indices, ShellShape Shape, float Step = 0);
 
-    internal void Admit(ShellVertex[] vertices, ushort[] indices, ShellShape shape) => _intact = new IntactShellData(vertices, indices, shape);
+    internal void Admit(ShellVertex[] vertices, ushort[] indices, ShellShape shape, float step = 0) => _intact = new IntactShellData(vertices, indices, shape, step);
 
     /// <summary>Only box-only unit designs on whole cells may use the rounded cell shell.</summary>
     public bool UsesRoundedUnitShell { get; }

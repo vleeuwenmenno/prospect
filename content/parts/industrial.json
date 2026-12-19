@@ -8,6 +8,11 @@
     "maxJsonBytes": 65536,
     "maxExtentMm": 100000
   },
+  "shieldGrid": {
+    "steps": [0.33333334, 0.5, 0.6666667, 0.8, 1, 1.25, 1.5, 2, 3, 4, 6, 8, 12, 16],
+    "tiles": 4096,
+    "references": 24576
+  },
   "hullPerTonne": 100,
   "ores": ["iron", "copper", "nickel", "titanium", "silver", "gold", "ice"],
   "sizes": {
@@ -475,7 +480,7 @@
       "module": {"external": true},
       "nodes": [{"id": "base", "kind": "stack", "size": "S", "at": {}, "angles": {"y": 180}, "onSurface": true}],
       "boxes": [{"min": {"x": -600, "y": -680, "z": 0}, "max": {"x": 600, "y": 680, "z": 1190}, "massShare": 10000}],
-      "figures": {"mass": {"fixed": 0.7}},
+      "figures": {"mass": {"fixed": 0.7}, "shield": {"fixed": 1500}, "shieldRecharge": {"fixed": 37.5}, "power": {"fixed": 3.0}},
       "materials": {"iron": 4000, "nickel": 2000, "titanium": 1000, "copper": 3000}
     },
     {
@@ -530,7 +535,7 @@
       "module": {"external": true},
       "nodes": [{"id": "base", "kind": "stack", "size": "M", "at": {}, "angles": {"y": 180}, "onSurface": true}],
       "boxes": [{"min": {"x": -1200, "y": -1360, "z": 0}, "max": {"x": 1200, "y": 1360, "z": 2380}, "massShare": 10000}],
-      "figures": {"mass": {"fixed": 2.8}},
+      "figures": {"mass": {"fixed": 2.8}, "shield": {"fixed": 6000}, "shieldRecharge": {"fixed": 150.0}, "power": {"fixed": 12.0}},
       "materials": {"iron": 4000, "nickel": 2000, "titanium": 1000, "copper": 3000}
     },
     {

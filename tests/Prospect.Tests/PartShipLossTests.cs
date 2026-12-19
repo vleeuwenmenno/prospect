@@ -60,6 +60,10 @@ public class PartShipLossTests(ITestOutputHelper output)
     {
         using var rig = new PartShipRig(configure: PartShipRig.OpenSpace);
         var hulls = rig.Hulls;
+        // Let the ram reach the tank throughout prediction and confirmation.
+        rig.State.Shield = 0;
+        rig.State.ShieldOffline = true;
+        rig.State.ShieldCooldown = rig.Design.Flight.ShieldDelay;
         hulls.BlockStates.SetHitPoints(rig.Info.BlockState, Tank, 0.01f);
         var pod = (byte)rig.Server.Content.PodDesign;
         var target = rig.State.Position + HullRotation.Rotate(rig.Design.BlockOffsets[Tank], rig.State.Orientation);
@@ -599,6 +603,89 @@ public class PartShipLossTests(ITestOutputHelper output)
         Assert.Equal(hulls.Blocks(slot).ToArray(), rig.View().Blocks.ToArray());
         yard.Step(60);
         yard.Close();
+    }
+
+    [Theory]
+    [InlineData("charged", false)]
+    [InlineData("broken", false)]
+    [InlineData("restarting", false)]
+    [InlineData("charged", true)]
+    [InlineData("broken", true)]
+    [InlineData("restarting", true)]
+    public void AnEditAndARepairLeaveTheShieldAsItWas(string shield, bool repair)
+    {
+        // A new hull starts with its shield up and full. A hull that replaces another is the same ship: without the
+        // carry, an edit or a repair in the middle of a fight was a full shield for nothing.
+        using var yard = new PartYard();
+        var rig = yard.Rig;
+        var hulls = rig.Hulls;
+        var ship = yard.Own(0);
+        var design = yard.DesignOf(ship);
+        var capacity = design.Flight.ShieldCapacity;
+        Assert.Equal(1500f, capacity);
+        Assert.Equal(capacity, hulls.State(PartYard.Index(ship)).Shield);
+
+        if (repair)
+            Hit(rig, PartYard.Index(ship), 18);
+        yard.Step(96);
+        Assert.Equal((EditorPhase.Open, EditorReason.None), (yard.Open(0).Phase, yard.Editor(0).Reason));
+
+        // A wait long enough that nothing recharges while the server decides, or, restarting, a charge so low that
+        // the restart is still far off when it has.
+        var (charge, offline, cooldown) = shield switch
+        {
+            "charged" => (capacity * 0.4f, false, 30f),
+            "broken" => (0f, true, 30f),
+            _ => (capacity * 0.01f, true, 0f),
+        };
+        ref var before = ref hulls.State(PartYard.Index(ship));
+        (before.Shield, before.ShieldOffline, before.ShieldCooldown) = (charge, offline, cooldown);
+        var from = rig.Tick;
+
+        uint next;
+        if (repair)
+        {
+            var serial = yard.Editor(0).Serial;
+            rig.Clients[0].Input.RepairEdit(yard.Editor(0).Token);
+            Assert.True(yard.Until(() => yard.Editor(0).Serial != serial && (yard.Editor(0).Reason != EditorReason.None || yard.Editor(0).Phase is EditorPhase.Applied or EditorPhase.Closed)), "the server should decide a repair");
+            Assert.True(yard.Editor(0).Phase == EditorPhase.Applied, $"the repair should be applied: {yard.Editor(0).Phase}, {yard.Editor(0).Reason}");
+            next = yard.Editor(0).Hull;
+        }
+        else
+        {
+            // The edit puts a second emitter where the battery was: twice the capacity, and not a point of it free.
+            var parts = design.Parts!.Parts.ToArray();
+            var battery = Array.FindIndex(parts, p => p.Type == "battery");
+            parts[battery] = parts[battery] with { Type = "shield" };
+            var view = yard.Commit(0, PartYard.Bytes(yard.Tree(parts), design));
+            Assert.True(view.Phase == EditorPhase.Applied, $"the edit should be applied: {view.Phase}, {view.Reason}");
+            next = view.Hull;
+        }
+
+        Assert.NotEqual(ship, next);
+        var slot = PartYard.Index(next);
+        ref readonly var after = ref hulls.State(slot);
+        var elapsed = (rig.Tick - from) * HullSim.Dt;
+        Assert.InRange(elapsed, 0f, 3f);
+        Assert.Equal(repair ? capacity : capacity * 2, hulls.Flight(slot).ShieldCapacity);
+        Assert.Equal(offline, after.ShieldOffline);
+        if (shield == "restarting")
+        {
+            // It went on restarting from where it was, at the restart's rate, and is nowhere near done.
+            Assert.InRange(after.Shield, charge, charge + hulls.Flight(slot).ShieldRecharge * (elapsed + HullSim.Dt));
+            Assert.True(after.Shield < hulls.Flight(slot).ShieldCapacity * hulls.Flight(slot).ShieldRestartFraction);
+        }
+        else
+        {
+            Assert.Equal(charge, after.Shield);
+            Assert.InRange(after.ShieldCooldown, cooldown - elapsed - 2 * HullSim.Dt, cooldown);
+        }
+
+        // And the player is told the same.
+        Assert.True(yard.Until(() => rig.Seen(next) is not null), "the player should see the new hull");
+        var seen = rig.Seen(next)!.Value;
+        Assert.Equal(offline, seen.ShieldOffline);
+        Assert.True(seen.Shield < hulls.Flight(slot).ShieldCapacity * 0.5f);
     }
 
     [Fact]

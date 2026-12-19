@@ -1093,7 +1093,8 @@ scenario run with `Run`, `Start` and `Stop`. `TEST_ENV` in the Makefile keeps co
   must be converted from sRGB first, or it comes out pale.
   Shield exhaust reads those same drawn plumes (`ThrustEffects.Capsules`), never recalculates thrust or nozzle geometry.
   `ShieldExhaust` ray-tests the actual cached shell triangles, rejecting own hull ids and bounding spheres first.
-  Cached groups of 64 triangles reject most work; at most 262,144 triangle tests a frame. An incomplete search
+  Cached groups of 64 triangles, and a bound round every eight groups (`ExhaustParentGroups`), reject most work, so a
+  ray past a part ship's fine shell costs what one past a block ship's does; at most 262,144 triangle tests a frame. An incomplete search
   installs neither a clip nor a splash. Queries read CPU caches, never write-combined GPU upload memory.
   First foreign entry supplies one tangent clipping plane to `plume.vert/.frag` (gas, ion beam and sparks) and a
   splash at that exact point. Its radius follows the drawn plume profile there, multiplied by `shieldSpread`;
@@ -1473,11 +1474,24 @@ The client opens a real window on the developer's desktop, and they are usually 
   the intact shell off the tick and keeps it with the design; a design whose intact shell does not fit is refused.
   Damaged shells are built one at a time on a client worker and fall back to the hull's earlier or intact shell;
   nothing builds a shell in a frame or a tick. Some four hundred or more separate parts do not fit.
+- A shell is copied to the renderer once, not once a frame. The renderer keeps one vertex and one index buffer of
+  `ShieldVisuals.Pages` pages (128: a shell a page, for every shell a frame may draw and each frame in flight) and
+  `ShieldPages` keeps the book (`SceneRenderer.BeginShields`, handed to `ShieldVisuals.Begin`): a shell is named by a
+  number no other shell ever had (`Shell.Version`, set by `Store` alone), hulls with the same shell draw from the same
+  page, and a page is written again only when no frame slot reads it. Never copy a shell into a frame's own memory
+  again (0.06 ms a frame for the Skiff's), never write shell vertices anywhere but `Store`, and never hand out a page
+  a frame in flight reads. A shell no page is free for is left out of that frame whole. `ShieldPagesTests` and the
+  page tests in `SmoothShieldTests` hold it.
+- A hull with no shield capacity whose collapse is over has no shell at all (`HullShield.Bare`, decided at the top of
+  `ShieldVisuals.Update`): none is looked up, kept in a slot or built on the worker. That is every wreck, each piece
+  of a ship of parts that came apart among them. Anything new that reads a hull's shell asks `Bare` first: its
+  `Shell` slot says nothing then.
 - A shield's ripple shows the newest hit a snapshot reports; hits between two snapshots of a remote hull (three
   ticks) show as the last of them, and impacts in one tick are one event. A client keeps four ripples per hull.
   `ShieldImpact` maps max(contact energy, absorbed shield charge) through a square root; full strength is
   `shieldImpactEnergyFraction` times capacity (blocks.json). No wire or save field changed.
-  New hits query loaded rocks and nearby hull blocks once (`WorldView.ContactPatch`, `ShieldPatch`); a tangent
+  New hits query loaded rocks and nearby hull blocks once (`WorldView.ContactPatch`, `ShieldPatch`; a struck ship
+  of parts is asked by its oriented solids, lost parts left out: `ShieldPatch.Hull`, the one rule for both kinds); a tangent
   disk lights the touching side and starts the ring. Both flash and ring stay in the plane band; the ring
   spreads tangentially from the disk edge, never through the hull to its back. Missing geometry falls back to the point. This is a local
   tangent approximation, not the full curved contact manifold. Four packed normals/extents extend only the GPU
@@ -1717,10 +1731,10 @@ Scripted captures with `--start local --sector 290,0,100` and `--capture-after 6
   `--part-refused` turns ghosts red. Target defaults to the first compatible node. Size defaults to S.
   Nodes alone assume a held S thruster. For empty bay slots use `prospector.json` and `--part-nodes --part-ghost gyro:S`.
 
-## Part ships in play (P1 to P4)
+## Part ships in play (P1 to P5)
 
 A ship built of parts is a real hull in a session and in a saved world. The plan, what is built and what is not:
-`docs/roadmap/ships-rework.md`, "Into play: stages" and "P1 as built" to "P4 as built". Wire: `docs/hosting.md`,
+`docs/roadmap/ships-rework.md`, "Into play: stages" and "P1 as built" to "P5 as built". Wire: `docs/hosting.md`,
 "Part ships (protocol 82)". Saves: `docs/save-foundation.md`, "Part ships (codec 24)".
 
 - **The design.** `HullDesign.OfParts` makes a `HullDesign` with `Parts` (the `PartTree`) and its drives. It has one
@@ -1751,6 +1765,10 @@ A ship built of parts is a real hull in a session and in a saved world. The plan
     times": single precision has pairs that swap for ever, and 27 of 3,600 turning ticks ended on one.
     `HullRecord.TryRead` is unchanged. An attitude written outside a step (a scripted fixture) is settled by the
     hull's next step, not before.
+  - A wreck's data sheet is inert too, for ships of blocks and of parts alike: `HullStats.MakeWreck` is the one
+    place that says what it shows (no shield, power, thrust, turning, drive or scanner; hull points, mass, size and
+    tank room stay). A client calls it with `FlightParams.MakeWreck` in `ClientWorld.Inert`, after every time it
+    works a hull's figures out. Never zero a single figure of a wreck's sheet anywhere else.
   - A hull with no owner is a wreck and inert: `FlightParams.MakeWreck` sets `FlightParams.Wreck`, and the part step
     then drifts (`PartFlight.Drift`): no reactor, battery, wheel or jet works, whatever the input asks; it keeps its
     speed, turns freely, cools and burns nothing. A block wreck needs no flag, its figures being zero; a part hull
@@ -1773,8 +1791,7 @@ A ship built of parts is a real hull in a session and in a saved world. The plan
 - **Server.** `ServerConfig.PartShips` (`ServerPartShips.cs`): `GameContent.WithPartShip` appends the content's example
   (`partShip` in `fleet.json`, `content/parts/skiff.json`) through `DesignBytes.Decode(parts: true)`, and `SpawnFleet`
   gives each new owner one (`FirstShip`) through `CreateHull` and `SetHull`. `SplitWreckage` takes a part ship
-  apart by its tree ("Loss follows the tree (P4)" below). `DesignCatalogue` and
-  `CatalogueMeshes` skip shield admission for a part design: it has no shield, and `ShieldSurface` reads cells.
+  apart by its tree ("Loss follows the tree (P4)" below). Both catalogues require an admitted intact shell.
   - With a saved world (`WithWorldPartShip`) the ship is found in the world's catalogue by its bytes, or appended
     once. The flag is asked at every start and nothing in a save says it: it only decides what a new owner is given.
   - Kinds never cross: no edit turns a ship of blocks into one of parts or back. "Built by the player (P3)"
@@ -1802,7 +1819,29 @@ A ship built of parts is a real hull in a session and in a saved world. The plan
   `ShipPartDraw`s (`ListPartHulls`) and readies the part renderer under the trees' own catalogue (`PartTree.Catalog`),
   never a copy read again: the renderer finds a model by its definition object and builds it from that catalogue's
   sizes. `WorldView.DrawPartHull` draws the parts a hull still has through `ShipPartRenderer.Draw`.
-  `ShieldVisuals` skips part designs.
+- **Shields (P5).** The S emitter replaces the second Skiff battery (part 11 in bay 5).
+  - `PartDrives` reads `shield`, `shieldRecharge` and `power` from industrial.json. `PartHull.Figures` sums
+    live emitters. `PartHull.Step` spends `PartFlight.Available` through `FlightModel.Recharge` before storage.
+    The power bill is `PowerFlow.Shield`. Never bill an emitter as idle power.
+  - `HullDesign.OfParts` admits the shield after the tree checks. Admission is a question, never a mesh:
+    `PartShieldSurface.Fit` gives the finest spacing of the catalogue's grid at which the shell fits whatever parts
+    are lost. Only that spacing is kept (`HullDesign.ShellStep`, `ShieldAdmitted`). A server builds no triangle.
+  - The answer is a function of the solids, the shape, the grid and the room alone. Never make it depend on time,
+    load or the machine: every server and client must give an upload the same answer.
+  - `GeometryAdmission` keeps the last 64 answers, refusals too, by solids, shape, room and grid. No lock is held
+    while an answer is worked out: each admission rents a builder of its own. Tens of milliseconds; keep it off
+    ticks and frames. `PartAdmission.MaxParts` already uses the block limit that sizes `ShieldVisuals.ShellWords`.
+  - `Fit` refuses a spacing far too fine by counting lattice lines through the solids (`Crossings`), before the
+    costly pass. It is a proven lower bound of what that pass charges; `PartShellAdmissionTests` holds both to
+    the same answer. Tighten it only with that test.
+  - Whoever draws builds the triangles: `GeometryAdmission.Shell(design)` on the client's mesh worker
+    (`CatalogueMeshes`), once a design. Until then `IntactShell` of a part design is empty and the damage worker
+    builds the whole shell. Read `ShieldAdmitted`, never `IntactShell.IsEmpty`, to ask whether a design was admitted.
+  - `PartShieldSurface` takes the oriented solids and owner bits. Damage is built at exactly `HullDesign.ShellStep`
+    (`Build(..., admitted: true)`: the preflight is not run again) on the one damage worker. A shell that fits is
+    always built: samples are held a millimetre off the surface. Contacts still use `HullSim.TouchSolids`, never the mesh.
+  - Check `PartShipShieldTests`, `PartShipSessionTests`, `PartShipSaveTests`. Capture `--open part-fly --zoom 0.5
+    --look 70 --look-height 2` with `--break-shield 1`, `--ram 8` or `--cut-part 6,4` separately.
 - **Other part ships' tanks (protocol 82).** After a snapshot's last record comes `SnapshotTanks`: a count, then
   for each other part ship its record's place, its tank count and the kilograms as doubles.
   - The server writes it in `ServerHost.WriteTanks`, only into the room the records left: a tank never costs a hull

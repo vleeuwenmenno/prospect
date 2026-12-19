@@ -87,6 +87,7 @@ public class PartShipSaveTests(ITestOutputHelper output)
                 BitConverter.SingleToInt32Bits(state.Velocity.X), BitConverter.SingleToInt32Bits(state.Velocity.Y), BitConverter.SingleToInt32Bits(state.Velocity.Z),
                 BitConverter.SingleToInt32Bits(state.AngularVelocity.X), BitConverter.SingleToInt32Bits(state.AngularVelocity.Y), BitConverter.SingleToInt32Bits(state.AngularVelocity.Z),
                 BitConverter.SingleToInt32Bits(state.Orientation.X), BitConverter.SingleToInt32Bits(state.Orientation.Y), BitConverter.SingleToInt32Bits(state.Orientation.Z), BitConverter.SingleToInt32Bits(state.Orientation.W),
+                BitConverter.SingleToInt32Bits(state.Shield), BitConverter.SingleToInt32Bits(state.ShieldCooldown),
                 BitConverter.SingleToInt32Bits(state.Energy), BitConverter.SingleToInt32Bits(state.Heat), BitConverter.SingleToInt32Bits(state.Hull),
             ];
             return new Print(state, hulls.Flight(slot), string.Join(",", motion.Select(bits => bits.ToString("x"))),
@@ -97,8 +98,11 @@ public class PartShipSaveTests(ITestOutputHelper output)
         }
     }
 
-    [Fact]
-    public void ALoadedPartShipFliesOnBitForBitAsTheOneThatWasNeverSaved()
+    [Theory]
+    [InlineData(1500f, 0f)]
+    [InlineData(0f, 4f)]
+    [InlineData(311.25f, 0f)]
+    public void ALoadedPartShipFliesOnBitForBitAsTheOneThatWasNeverSaved(float charge, float delay)
     {
         // The first server is never closed: it saves as it goes and flies on. The second is the world of one of
         // those saves. From that tick on the two hold the same hull, tick for tick, to the last bit: under the
@@ -127,6 +131,16 @@ public class PartShipSaveTests(ITestOutputHelper output)
         var cadence = (int)MathF.Round(first.Server.Content.Rules.ColdCloudCheckSeconds * Prospect.Engine.Time.TickLoop.SimulationHz);
         Assert.True(cadence >= 8, $"a look every {cadence} ticks");
         while ((first.WorldTick + slot) % cadence != 2) first.Tick();
+        ref var ship = ref first.Hulls.State(slot);
+        ship.Shield = charge;
+        ship.ShieldOffline = charge < first.Hulls.Flight(slot).ShieldCapacity;
+        ship.ShieldCooldown = delay;
+
+        // A hit and a change of the shield a few ticks old: what a viewer times a ripple and a collapse by. Both
+        // count on for seconds after the load, so a save that lost either would part the two hulls at once.
+        var struck = new ShieldHit { Serial = 7, Strength = 200, X = 10, Y = -20, Z = 30, AgeTicks = 3 };
+        ship.ShieldHit = struck;
+        ship.ShieldChangeTicks = 5;
         first.Hulls.State(slot).Heat = 0.7f;
         first.Hulls.Info(slot).Cold = true;
 
@@ -149,6 +163,15 @@ public class PartShipSaveTests(ITestOutputHelper output)
         var at = second.WorldTick;
         Assert.True(flown.ContainsKey(at), $"the save is of tick {at}");
         Assert.True(flown[at] == Print.Of(second, 0), $"as loaded:\n{flown[at]}\n{Print.Of(second, 0)}");
+
+        // The record's own comparison holds these two already, as part of the state; they are asked by name as
+        // well, against what was set, so that a comparison that stopped looking at them would not pass unseen.
+        var loaded = second.Hulls.State(0);
+        Assert.Equal(flown[at].State.ShieldHit, loaded.ShieldHit);
+        Assert.Equal(flown[at].State.ShieldChangeTicks, loaded.ShieldChangeTicks);
+        Assert.Equal(struck with { AgeTicks = loaded.ShieldHit.AgeTicks }, loaded.ShieldHit);
+        Assert.InRange(loaded.ShieldHit.AgeTicks, struck.AgeTicks, struck.AgeTicks + 1);
+        Assert.InRange(loaded.ShieldChangeTicks, 5, 6);
         var speed = second.Hulls.State(0).Velocity.Length();
         var spin = second.Hulls.State(0).AngularVelocity.Length();
         Assert.True(speed > 20f && spin > 0.2f, $"the saved hull was moving and turning: {speed:0.0} m/s, {spin:0.00} rad/s");
@@ -176,6 +199,7 @@ public class PartShipSaveTests(ITestOutputHelper output)
             compared++;
         }
 
+        Assert.False(second.Hulls.State(0).ShieldOffline);
         Assert.True(ordered && compared >= 1000, $"{compared} ticks were compared");
         Assert.True(cold is >= 3 and < 20, $"{cold} ticks flown by a cold cloud's rates before the next look");
         var burned = TankHarness.Levels(first.Hulls, slot).Sum();

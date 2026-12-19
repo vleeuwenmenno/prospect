@@ -597,9 +597,6 @@ public static class FlightModel
         // Propulsion has priority over shield recovery; only the remaining energy can restore shield points.
         // Pumps and valves of parts with nothing left to pump draw nothing. Ion parts spend nothing but power, so
         // each direction pays for the throttle it is asked for, the dampeners' braking included.
-        state.ShieldCooldown = Math.Max(0f, state.ShieldCooldown - dt);
-        if (p.ShieldCapacity <= 0f)
-            state.ShieldOffline = false;
         var thrustUse = Math.Max(MathF.Abs(thrust.X), Math.Max(MathF.Abs(thrust.Y), MathF.Abs(thrust.Z)));
         var thrustPower = (nitrogen ? p.ThrustPowerByFuel.Nitrogen : 0f) + (hydrazine ? p.ThrustPowerByFuel.Hydrazine : 0f) + (bipropellant ? p.ThrustPowerByFuel.Bipropellant : 0f);
         var ionDemand = IonAsked(velocity.X, thrust.X, pushRight, pushLeft, input.Dampeners, dt, p.IonPower[BlockFacing.Right], p.IonPower[BlockFacing.Left])
@@ -616,21 +613,7 @@ public static class FlightModel
             thrustScale = thrustDemand > 0f ? Math.Clamp((p.PowerGenerated - p.IdlePower) / thrustDemand, 0f, 1f) : 1f;
         flow.Thrust = thrustDemand * thrustScale;
 
-        if (state.ShieldCooldown <= 0f && p.ShieldRecharge > 0f)
-        {
-            // Stop the expensive phase exactly at the existing restart threshold. No extra phase state is needed.
-            var ceiling = state.ShieldOffline ? p.ShieldCapacity * p.ShieldRestartFraction : p.ShieldCapacity;
-            var restored = Math.Min(Math.Max(0f, ceiling - state.Shield), p.ShieldRecharge * dt);
-            var power = state.ShieldOffline ? p.ShieldRestartPower : p.ShieldPower;
-            var energyPerPoint = power / p.ShieldRecharge;
-            if (energyPerPoint > 0f)
-            {
-                restored = Math.Min(restored, available / energyPerPoint);
-                available = Math.Max(0f, available - restored * energyPerPoint);
-                flow.Shield = restored * energyPerPoint / dt;
-            }
-            state.Shield += restored;
-        }
+        Recharge(ref state, p, dt, ref available, ref flow);
         if (p.TractorPower > 0 && available >= p.TractorPower * dt)
         {
             flow.Tractor = p.TractorPower;
@@ -642,13 +625,6 @@ public static class FlightModel
             available -= p.LaserPower * dt;
         }
         state.Energy = Math.Min(available, p.EnergyStorage);
-
-        // Outside the recharge so that a shield whose capacity shrank under its charge still comes back.
-        if (state.ShieldOffline && state.ShieldCooldown <= 0f && state.Shield >= p.ShieldCapacity * p.ShieldRestartFraction)
-        {
-            state.ShieldOffline = false;
-            state.ShieldChangeTicks = 0;
-        }
 
         // Translation, in the hull's frame so each direction uses the parts that push that way. Forward is -Z.
         // Each axis reports the throttle it used toward its plus and its minus direction, which is what burns fuel.
@@ -774,6 +750,36 @@ public static class FlightModel
         burn[ThrustTable.Index(BlockFacing.Right, fuel)] * right + burn[ThrustTable.Index(BlockFacing.Left, fuel)] * left
         + burn[ThrustTable.Index(BlockFacing.Up, fuel)] * up + burn[ThrustTable.Index(BlockFacing.Down, fuel)] * down
         + burn[ThrustTable.Index(BlockFacing.Back, fuel)] * back + burn[ThrustTable.Index(BlockFacing.Front, fuel)] * front;
+
+    /// <summary>Spends energy left by propulsion on the live emitters, before storage and lower priority loads.</summary>
+    internal static void Recharge(ref HullState state, in FlightParams p, float dt, ref float available, ref PowerFlow flow)
+    {
+        state.ShieldCooldown = Math.Max(0f, state.ShieldCooldown - dt);
+        if (p.ShieldCapacity <= 0f)
+            state.ShieldOffline = false;
+        if (state.ShieldCooldown <= 0f && p.ShieldRecharge > 0f)
+        {
+            // Stop the expensive phase exactly at the existing restart threshold. No extra phase state is needed.
+            var ceiling = state.ShieldOffline ? p.ShieldCapacity * p.ShieldRestartFraction : p.ShieldCapacity;
+            var restored = Math.Min(Math.Max(0f, ceiling - state.Shield), p.ShieldRecharge * dt);
+            var power = state.ShieldOffline ? p.ShieldRestartPower : p.ShieldPower;
+            var energyPerPoint = power / p.ShieldRecharge;
+            if (energyPerPoint > 0f)
+            {
+                restored = Math.Min(restored, available / energyPerPoint);
+                available = Math.Max(0f, available - restored * energyPerPoint);
+                flow.Shield = restored * energyPerPoint / dt;
+            }
+            state.Shield += restored;
+        }
+
+        // Outside the recharge so that a shield whose capacity shrank under its charge still comes back.
+        if (state.ShieldOffline && state.ShieldCooldown <= 0f && state.Shield >= p.ShieldCapacity * p.ShieldRestartFraction)
+        {
+            state.ShieldOffline = false;
+            state.ShieldChangeTicks = 0;
+        }
+    }
 }
 
 public enum OrderKind : byte

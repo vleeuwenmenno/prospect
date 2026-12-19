@@ -56,6 +56,14 @@ internal static class ShieldExhaust
                 var groups = Math.Max(1, shield.BoundsCount);
                 for (var g = 0; g < groups; g++)
                 {
+                    // A bound round several groups: a ray that misses it misses each of them, by the same test with
+                    // a larger box, so leaving them out changes no answer.
+                    if (shield.ParentCount > 0 && g % ShieldVisuals.ExhaustParentGroups == 0 && !Meets(bounds[shield.ParentOffset + g / ShieldVisuals.ExhaustParentGroups], start, direction, nearest))
+                    {
+                        g += ShieldVisuals.ExhaustParentGroups - 1;
+                        continue;
+                    }
+
                     if (shield.BoundsCount > 0 && !Meets(bounds[shield.BoundsOffset + g], start, direction, nearest)) continue;
                     var first = shield.ShellIndex + (shield.BoundsCount > 0 ? g * ShieldVisuals.ExhaustGroupIndices : 0);
                     var end = shield.BoundsCount > 0 ? Math.Min(first + ShieldVisuals.ExhaustGroupIndices, shield.ShellIndex + shield.IndexCount) : shield.ShellIndex + shield.IndexCount;

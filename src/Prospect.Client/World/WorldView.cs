@@ -1443,9 +1443,9 @@ internal sealed partial class WorldView
         var openings = new FtlOpenings();
         var clips = new FtlClips();
         var shieldInstances = _scene.ShieldInstances(frameIndex);
-        var shieldVertices = _scene.ShieldVertices(frameIndex);
-        var shieldIndices = _scene.ShieldIndices(frameIndex);
-        _shields.Begin(_scene.ShieldDraws);
+        var shieldVertices = _scene.ShieldVertices;
+        var shieldIndices = _scene.ShieldIndices;
+        _shields.Begin(_scene.ShieldDraws, _scene.BeginShields(frameIndex));
         // Surface ripples of the scan pulse: rocks and hulls drawn this frame offer themselves as they are added.
         var waving = _scanPulse.Active && !(_jumpStage > 0f && _ownInside);
         _scanWaves.Begin(waving, _scanPulse.Age, waving ? _scanPulse.Origin.RelativeTo(camera) : Vector3.Zero);
@@ -3436,20 +3436,7 @@ internal sealed partial class WorldView
                 var design = _designs[other.Design];
                 var local = Vector3.Transform(world.RelativeTo(other.Position), Quaternion.Conjugate(other.Orientation));
                 if (local.LengthSquared() > (design.Flight.Radius + best) * (design.Flight.Radius + best)) continue;
-                var tested = 0;
-                foreach (var b in BlockSet.Each(other.Blocks.Span))
-                {
-                    if (b >= design.BlockCount || tested++ >= snapshot.Content.Rules.CollisionBoxTests) break;
-                    var delta = local - design.BlockOffsets[b];
-                    var half = design.BlockHalfExtents[b];
-                    var closest = BlockShapes.Closest(design.Boxes[b].Shape, half, delta);
-                    var offset = delta - closest;
-                    var distance = offset.Length();
-                    if (distance >= best) continue;
-                    best = distance;
-                    var normal = Vector3.Transform(ShieldPatch.BlockNormal(delta, half, design.Boxes[b].Shape), other.Orientation);
-                    patch = new ShieldPatch(Vector3.Transform(normal, Quaternion.Conjugate(hull.Orientation)), Math.Min(2f * radius, half.Length()), band);
-                }
+                ShieldPatch.Hull(design, other.Blocks.Span, local, other.Orientation, hull.Orientation, radius, band, snapshot.Content.Rules.CollisionBoxTests, ref best, ref patch);
             }
         return patch;
     }

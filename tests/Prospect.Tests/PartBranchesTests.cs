@@ -74,7 +74,8 @@ public class PartBranchesTests(ITestOutputHelper output)
         Assert.Equal([2, 3, 4], new[] { tree.Parts[3].Parent, tree.Parts[4].Parent, tree.Parts[5].Parent });
         Assert.Equal((17, 3), (PartOf(tree, "reactor"), tree.Parts[17].Parent));
         Assert.Equal((14, 4), (PartOf(tree, "gyro"), tree.Parts[14].Parent));
-        Assert.Equal([10, 11], Enumerable.Range(0, 20).Where(i => tree.Resolved[i].Definition.Role == "battery"));
+        Assert.Equal(10, PartOf(tree, "battery"));
+        Assert.Equal(11, PartOf(tree, "shield"));
         Assert.Equal([5, 5], new[] { tree.Parts[10].Parent, tree.Parts[11].Parent });
         Assert.Equal([1, 1], new[] { tree.Parts[18].Parent, tree.Parts[19].Parent });
     }

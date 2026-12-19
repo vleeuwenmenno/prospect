@@ -17,7 +17,8 @@ internal sealed class PartDrives
     internal readonly record struct Jet(int Owner, Double3 Position, Double3 Push, Double3 Turn,
         double Thrust, FuelKind Fuel, double Burn, double Power);
 
-    internal readonly record struct Module(int Owner, double Torque, double Power, double Generation, double Storage);
+    internal readonly record struct Module(int Owner, double Torque, double Power, double Generation, double Storage,
+        double Shield = 0, double Recharge = 0, double ShieldPower = 0);
 
     internal readonly PartTree Tree;
     internal readonly Jet[] Jets;
@@ -45,6 +46,9 @@ internal sealed class PartDrives
             {
                 case "tank":
                     tanks.Add(new(i, definition.Propellant, (float)(1000 * part.Figure("capacity"))));
+                    break;
+                case "shield":
+                    modules.Add(new(i, 0, 0, 0, 0, part.Figure("shield"), part.Figure("shieldRecharge"), part.Figure("power")));
                     break;
                 case "gyro":
                     modules.Add(new(i, part.Figure("torque"), part.Figure("power"), 0, 0));

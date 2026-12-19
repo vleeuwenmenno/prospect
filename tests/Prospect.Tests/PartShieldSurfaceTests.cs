@@ -184,6 +184,29 @@ public sealed class PartShieldSurfaceTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void ASampleExactlyOnTheSurfaceIsKeptOffItSoAShellThatFitsIsAlwaysBuilt()
+    {
+        // One box whose face stands the guard's own distance from the grid point (1, 0, 0) at one metre spacing: that
+        // sample would be zero to the bit, and the cut points of the edges that end there would all fall on it, in
+        // triangles without area the builder refuses. Admission asks only whether a shell fits and builds none, so a
+        // shell that fits must never be refused when it is built: samples are held a millimetre off the surface.
+        const float guard = 0.87f * 1 + 0.008f;
+        var half = 1 - guard;
+        Assert.Equal(guard, 1 - half);
+        HullCollider[] boxes = [Box(0, Vector3.Zero, new Vector3(half, 0.5f, 0.5f))];
+        Assert.Equal(1f, _builder.Fit(boxes, ShellShape.Default, _vertices.Length, _indices.Length, 1));
+        int n = _builder.Build(boxes, [1], ShellShape.Default, _vertices, _indices, out int m, 1, admitted: true);
+        Assert.True(n > 0, _builder.Work.Overflow);
+        var shell = new Shell(_vertices[..n], _indices[..m]);
+        Assert.Contains(shell.Vertices, v => Vector3.Distance(v.Position, Vector3.UnitX) < 0.002f);
+        Assert.DoesNotContain(shell.Vertices, v => v.Position == Vector3.UnitX);
+        for (int i = 0; i < m; i += 3)
+            Assert.True(Vector3.Cross(shell[i + 1] - shell[i], shell[i + 2] - shell[i]).LengthSquared() > 0);
+        Assert.Equal(1, shell.Winding(Vector3.Zero), 3);
+        Assert.Equal(0, shell.Winding(new Vector3(3, 0, 0)), 3);
+    }
+
+    [Fact]
     public void CompareBlockAndRotatedCopies()
     {
         var blocks = TestDesigns.Content.Blocks;

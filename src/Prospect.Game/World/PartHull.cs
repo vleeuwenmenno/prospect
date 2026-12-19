@@ -128,7 +128,7 @@ internal static class PartHull
 
         var mass = design.PartSums!.Evaluate(alive, fills);
 
-        double generated = 0, storage = 0, gyro = 0, idle = 0;
+        double generated = 0, storage = 0, gyro = 0, idle = 0, shield = 0, recharge = 0, draw = 0;
         foreach (ref readonly var module in drives.Modules.AsSpan())
         {
             if (!BlockSet.Has(alive, module.Owner)) continue;
@@ -136,6 +136,9 @@ internal static class PartHull
             storage += module.Storage;
             gyro += module.Torque;
             idle += module.Power;
+            shield += module.Shield;
+            recharge += module.Recharge;
+            draw += module.ShieldPower;
         }
 
         // The same sums the allocator starts a tick from, with every fuel counted as held: a rating does not fall
@@ -218,6 +221,10 @@ internal static class PartHull
             CenterOfMass = Single(mass.Center),
             Radius = design.Collision.Radius,
             HullPoints = hull,
+            ShieldCapacity = (float)shield,
+            ShieldRecharge = (float)recharge * rules.ShieldRechargeMultiplier,
+            ShieldPower = (float)draw * rules.ShieldRechargeMultiplier,
+            ShieldRestartPower = (float)draw * rules.ShieldRechargeMultiplier * rules.ShieldRestartPowerMultiplier,
             ShieldDelay = rules.ShieldRechargeDelaySeconds,
             PowerGenerated = (float)generated,
             IdlePower = (float)idle,
@@ -254,6 +261,8 @@ internal static class PartHull
             MaxSpeed = maxSpeed,
             BoostMaxSpeed = maxSpeed * rules.BoostSpeedMultiplier,
             TurnRate = turnRate,
+            ShieldCapacity = flight.ShieldCapacity,
+            ShieldRecharge = flight.ShieldRecharge,
             PowerRequired = flight.PowerRequired,
             PowerGenerated = (float)generated,
             EnergyStorage = (float)storage,
@@ -315,13 +324,17 @@ internal static class PartHull
             state.Orientation = Settle(turned);
         }
 
-        state.Energy = (float)ship.Energy;
         state.Heat = (float)ship.Heat;
         state.Boosting = ship.Boosting;
         state.BoostLocked = ship.Locked;
         ship.Kilograms.CopyTo(tanks);
         state.Fuel = ship.Fuel.Amount;
         power = ship.Power;
+        // A reactor can feed an emitter even with no battery. Spend the surplus before limiting storage.
+        var available = (float)ship.Available;
+        if (flight.ShieldCapacity <= 0f) state.Shield = 0f;
+        FlightModel.Recharge(ref state, flight, HullSim.Dt, ref available, ref power);
+        state.Energy = Math.Min(available, flight.EnergyStorage);
         fuel = ship.Fuel;
 
         // Which way the hull was pushed, as the share of what that direction could give, and what fired.

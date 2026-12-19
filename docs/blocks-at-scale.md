@@ -371,7 +371,9 @@ Protocol 24 and evaluator identity 3 separate the changed simulation from older 
   fit, the hull keeps its earlier shell (same design, a superset of its blocks) or its intact one.
 - Memory: intact shells up to 1.125 MiB each, at most 255 designs: 286.875 MiB worst case on each side, plus the
   43.2 MiB builder and 1.125 MiB admission output; on the client also the 72 MiB shell cache and the worker's
-  1.125 MiB output. The GPU keeps 48 MiB of shield vertices and 24 MiB of indices per frame in flight.
+  1.125 MiB output. The GPU keeps 96 MiB of shield vertices and 48 MiB of indices: 128 pages, a shell a page,
+  one for every shell a frame may draw for each of the two frames in flight (`ShieldPages`). A shell is copied
+  to its page once, not once a frame.
 
 ### Measured (debug and release builds of the tests)
 
