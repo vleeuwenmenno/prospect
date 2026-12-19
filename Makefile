@@ -340,6 +340,8 @@ bench: need-dotnet ## Release benchmark: empty scene, resizing, editor panels, c
 	$(Q)$(RUN_ENV) "$(DOTNET)" $(BIN)/Prospect.Client/release/prospect.dll --bench 25 --size 1920x1080 --fly-parts --open cargo --jettison 5
 	$(call step,Benchmarking drones (launch, hold station, recall and dock))
 	$(Q)$(RUN_ENV) "$(DOTNET)" $(BIN)/Prospect.Client/release/prospect.dll --bench 25 --size 1920x1080 --open drones --drone-recall 12
+	$(call step,Benchmarking drones on a ship of parts)
+	$(Q)$(RUN_ENV) "$(DOTNET)" $(BIN)/Prospect.Client/release/prospect.dll --bench 25 --size 1920x1080 --fly-parts --open drones --drone-recall 12 --sector -5,0,0
 	$(call step,Benchmarking a drone scan (into place, scan, hologram, home))
 	$(Q)$(RUN_ENV) "$(DOTNET)" $(BIN)/Prospect.Client/release/prospect.dll --bench 30 --size 1920x1080 --open drone-scan
 	$(call step,Fitting a copy of the build for a drone fetch)
@@ -406,6 +408,12 @@ bench-scans: need-dotnet ## Release benchmark with each scan type repeating: fai
 	$(Q)$(SCAN_BENCH_RUN) --module locator
 	$(call step,Benchmarking the gas scanner)
 	$(Q)$(SCAN_BENCH_RUN) --module gas --sector 127,-1,-127 --bench-no-fps-target
+	$(call step,Benchmarking the asteroid scanner on a ship of parts)
+	$(Q)$(SCAN_BENCH_RUN) --fly-parts --module asteroid --target-rock
+	$(call step,Benchmarking the asteroid locator on a ship of parts)
+	$(Q)$(SCAN_BENCH_RUN) --fly-parts --module locator
+	$(call step,Benchmarking the gas scanner on a ship of parts)
+	$(Q)$(SCAN_BENCH_RUN) --fly-parts --module gas --sector 127,-1,-127 --bench-no-fps-target
 
 ##@ Quality
 

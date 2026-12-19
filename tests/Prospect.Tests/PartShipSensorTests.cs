@@ -48,7 +48,9 @@ public class PartShipSensorTests(ITestOutputHelper output)
         var ship = Ship;
         Assert.Equal(5000, ship.PartSensorReach(default));
         Assert.Equal(5000, ship.PartSensorReach(Alive(ship)));
-        Assert.Equal(5000, Shipped.Parts.SensorReach);
+
+        // The longest reach any part of the catalogue has is the M sensor mast's: the gas cache is sized for it.
+        Assert.Equal(12000, Shipped.Parts.SensorReach);
         for (var i = 0; i < ship.BlockCount; i++)
             Assert.Equal((i == 0, i == 0), (ship.Types[i].Sensor, ship.Types[i].Charting));
 
@@ -71,14 +73,17 @@ public class PartShipSensorTests(ITestOutputHelper output)
         using var files = Catalogue(part =>
         {
             if (Is(part, "cockpit", "S")) part["figures"]!["sensor"]!["fixed"] = 2.5;
-            if (Is(part, "cockpit", "M")) part["figures"]!["sensor"]!["fixed"] = 12;
+            if (Is(part, "cockpit", "M")) part["figures"]!["sensor"]!["fixed"] = 20;
         });
         var changed = files.Load();
         Assert.Equal(2500, changed.WithPartShip().Designs[^1].PartSensorReach(default));
         Assert.Equal(2500, SensorCoverage.RangeOf(changed.WithPartShip().Designs[^1], default, changed.Exploration, out _));
-        Assert.Equal(12000, changed.Parts.SensorReach);
-        Assert.Equal(12000, SensorGasCache.RangeFor(changed.Galaxy, changed.Exploration, changed.Parts));
-        Assert.Equal(changed.Exploration.SensorRadius, SensorGasCache.RangeFor(Shipped.Galaxy, Shipped.Exploration, Shipped.Parts));
+        Assert.Equal(20000, changed.Parts.SensorReach);
+        Assert.Equal(20000, SensorGasCache.RangeFor(changed.Galaxy, changed.Exploration, changed.Parts));
+
+        // The shipped catalogue's longest is its M mast's 12 km, past the 5 km a ship of blocks senses.
+        Assert.Equal(5000, Shipped.Exploration.SensorRadius);
+        Assert.Equal(12000, SensorGasCache.RangeFor(Shipped.Galaxy, Shipped.Exploration, Shipped.Parts));
         Assert.NotEqual(Shipped.Identity, changed.Identity);
     }
 
@@ -353,7 +358,9 @@ public class PartShipSensorTests(ITestOutputHelper output)
         var at = rig.State.Position;
         var proximity = rig.Server.Content.Exploration.ProximityRadius;
         Assert.Equal(0, rig.Design.PartSensorReach(default));
-        Assert.Equal(0, rig.Server.Content.Parts.SensorReach);
+
+        // The catalogue still has its masts, which this ship does not carry.
+        Assert.Equal(12000, rig.Server.Content.Parts.SensorReach);
         var near = hulls.Create(900, pod, rig.Field.Designs[pod], at + new Double3(0, proximity - 60, 0));
         var far = hulls.Create(900, pod, rig.Field.Designs[pod], at + new Double3(0, -(proximity + 800), 0));
         rig.Step(30);

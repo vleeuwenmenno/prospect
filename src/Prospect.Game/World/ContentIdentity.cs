@@ -29,9 +29,10 @@ public readonly struct ContentIdentity : IEquatable<ContentIdentity>
     /// what comes out while the content files stay as they are, so that two builds which would evaluate the same
     /// files differently do not pass for the same content. 30: a part ship counts its cargo in mass and moments
     /// and pays its tractor beams after shields. 31: a part ship counts what its ore bins hold in mass and
-    /// moments and pays its mining lasers after its tractor beams.
+    /// moments and pays its mining lasers after its tractor beams. 32: a part ship's scanner parts are its module
+    /// equipment and draw their idle power, and its drone bays are bays.
     /// </summary>
-    public const uint EvaluatorVersion = 31;
+    public const uint EvaluatorVersion = 32;
 
     private readonly ulong _low;
     private readonly ulong _high;
