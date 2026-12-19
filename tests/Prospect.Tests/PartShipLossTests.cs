@@ -60,6 +60,10 @@ public class PartShipLossTests(ITestOutputHelper output)
     {
         using var rig = new PartShipRig(configure: PartShipRig.OpenSpace);
         var hulls = rig.Hulls;
+        // Let the ram reach the tank throughout prediction and confirmation.
+        rig.State.Shield = 0;
+        rig.State.ShieldOffline = true;
+        rig.State.ShieldCooldown = rig.Design.Flight.ShieldDelay;
         hulls.BlockStates.SetHitPoints(rig.Info.BlockState, Tank, 0.01f);
         var pod = (byte)rig.Server.Content.PodDesign;
         var target = rig.State.Position + HullRotation.Rotate(rig.Design.BlockOffsets[Tank], rig.State.Orientation);
