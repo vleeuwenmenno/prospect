@@ -23,8 +23,8 @@ internal sealed class PartDrives
     /// <summary>A jump drive: its part, the kind of jump, megawatts it takes in while charging and its reach in sectors.</summary>
     internal readonly record struct Drive(int Owner, FtlKind Kind, double Power, double Sectors);
 
-    /// <summary>A part that senses: its part, how far in metres, and whether it can chart the sector it is in.</summary>
-    internal readonly record struct Sensor(int Owner, double Reach, bool Charts);
+    /// <summary>A part that senses: its part and how far, in metres. Whether it charts is the part's own <c>Charts</c> flag, read where the stand-in block is made.</summary>
+    internal readonly record struct Sensor(int Owner, double Reach);
 
     internal readonly PartTree Tree;
     internal readonly Jet[] Jets;
@@ -57,7 +57,7 @@ internal sealed class PartDrives
             ref readonly var part = ref tree.Resolved[i];
             var definition = part.Definition;
             var reach = 1000 * part.Figure(PartDefinition.SensorFigure);
-            if (reach > 0) sensors.Add(new(i, reach, definition.Charts));
+            if (reach > 0) sensors.Add(new(i, reach));
             switch (definition.Role)
             {
                 case "ftl":

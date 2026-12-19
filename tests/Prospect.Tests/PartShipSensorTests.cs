@@ -87,6 +87,7 @@ public class PartShipSensorTests(ITestOutputHelper output)
     [InlineData("a drive of an unknown kind")]
     [InlineData("a drive with no charging power")]
     [InlineData("a drive with no reach")]
+    [InlineData("a drive whose reach overflows a sector's metres")]
     [InlineData("a part that charts and senses nothing")]
     [InlineData("a sensor past the longest a catalogue may name")]
     [InlineData("a sensor that reaches nowhere")]
@@ -111,6 +112,9 @@ public class PartShipSensorTests(ITestOutputHelper output)
                     break;
                 case "a drive with no reach":
                     if (Is(part, "ftl", "M")) figures["ftlRange"]!["fixed"] = 0;
+                    break;
+                case "a drive whose reach overflows a sector's metres":
+                    if (Is(part, "ftl", "S")) figures["ftlRange"]!["fixed"] = PartCatalog.MaxFtlSectors * 2;
                     break;
                 case "a part that charts and senses nothing":
                     if (Is(part, "reactor", "M")) part["charts"] = true;
@@ -247,7 +251,7 @@ public class PartShipSensorTests(ITestOutputHelper output)
         coverage.Configure(null, Shipped.Exploration, Shipped.Parts);
         coverage.Radius = Shipped.Exploration.SensorRadius;
         coverage.SetReach(1, 2000);
-        Assert.Equal((5000, 2000, 5000), (coverage.RadiusOf(0), coverage.RadiusOf(1), coverage.WidestRadius));
+        Assert.Equal((5000, 2000), (coverage.RadiusOf(0), coverage.RadiusOf(1)));
 
         // What is covered, and the circle each cuts on a plane 1 km above it.
         Assert.True(coverage.Covers(new Double3(4900, 0, 0)));

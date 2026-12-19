@@ -170,10 +170,19 @@ public sealed class PartCatalog
     public double HullPerTonne { get; }
     /// <summary>
     /// The longest reach a part's sensor may be given, in kilometres. A server and a client each size what they
-    /// keep of the gas around a sensor by the longest reach in the catalogue (<see cref="SensorReach"/>), and that
-    /// must stay within eight sectors of the smallest size a world may give them (20 km).
+    /// keep of the gas around a sensor by the longest reach in the catalogue (<see cref="SensorReach"/>). The cache
+    /// refuses a reach over eight sectors (160 km at the smallest size, 20 km), but its memory grows with the cube of
+    /// the sectors it reaches: this figure is a conservative memory cap well inside that limit, not the limit.
     /// </summary>
     public const double MaxSensorKilometres = 100;
+
+    /// <summary>
+    /// The most sectors a drive may reach. A drive's range is a figure in sectors, and a hull's reach in metres is
+    /// that times the world's sector size in single precision (<see cref="PartHull.Figures"/>): this keeps the product
+    /// finite at the widest sector the world can have (<see cref="RockIndex.MaxSectorSize"/>, which also covers the
+    /// 160 km the sector size setting allows).
+    /// </summary>
+    public const double MaxFtlSectors = float.MaxValue / RockIndex.MaxSectorSize;
 
     /// <summary>The longest reach of any part's sensor in this catalogue, in metres; zero when no part has one.</summary>
     public double SensorReach { get; }
@@ -294,7 +303,7 @@ public sealed class PartCatalog
                 p.Role == "shield" && (!Rated("shield") || !Rated("shieldRecharge") || !Rated("power")) ||
                 p.Role == "gyro" && (!Rated("torque") || !Rated("power")) ||
                 p.Role == "battery" && !Rated("storage") || p.Role == "reactor" && !Rated("generation") ||
-                p.Role == "ftl" && (!Rated(PartDefinition.FtlPowerFigure) || !Rated(PartDefinition.FtlRangeFigure)) ||
+                p.Role == "ftl" && (!Rated(PartDefinition.FtlPowerFigure) || part.Figure(PartDefinition.FtlRangeFigure) is not (>= float.Epsilon and <= MaxFtlSectors)) ||
                 p.Figures.ContainsKey(PartDefinition.SensorFigure) && part.Figure(PartDefinition.SensorFigure) is not (>= 0.001 and <= MaxSensorKilometres) ||
                 p.Figures.Any(f => string.IsNullOrWhiteSpace(f.Key) ||
                 !double.IsFinite(part.Figure(f.Key)) || (p.Length is null && f.Value.PerStep != 0)))

@@ -395,11 +395,9 @@ public sealed partial class ServerHost
     {
         if (_chunks.Items.IsEmpty) return;
         Span<Double3> players = stackalloc Double3[byte.MaxValue];
-        var count = 0;
-        foreach (var connection in _connections)
-            if (connection.State == ConnectionState.Active && _hulls.IsAlive(connection.Hull) && count < players.Length)
-                players[count++] = _hulls.State(connection.Hull.Index).Position;
-        _chunks.Cleanup(_content.Mining.ChunkLifetimeTicks, players[..count], _content.Exploration.SensorRadius);
+        Span<double> radii = stackalloc double[byte.MaxValue];
+        var count = GatherPilots(players, radii);
+        _chunks.Cleanup(_content.Mining.ChunkLifetimeTicks, players[..count], radii[..count]);
     }
 
     // Every tick a beam fires, to every connection that may see its hull and knows its design; one empty set after

@@ -38,17 +38,19 @@ public sealed partial class ServerHost
             if (_hulls.Info(i).ConnectivityRevision == revision) continue;
             SplitWreckage(i);
         }
+        Span<Double3> pilots = stackalloc Double3[byte.MaxValue];
+        Span<double> reach = stackalloc double[byte.MaxValue];
+        var pilotCount = GatherPilots(pilots, reach);
         for (var i = 0; i < _hulls.Slots; i++)
         {
             if (!_hulls.IsAliveAt(i) || !_hulls.Info(i).Wreck) continue;
             ref var info = ref _hulls.Info(i);
             var position = _hulls.State(i).Position;
             var near = false;
-            foreach (var connection in _connections)
+            for (var p = 0; p < pilotCount; p++)
             {
-                if (connection.State != ConnectionState.Active || !_hulls.IsAlive(connection.Hull)) continue;
-                var delta = position.RelativeTo(_hulls.State(connection.Hull.Index).Position);
-                if (delta.LengthSquared() <= _content.Exploration.SensorRadius * _content.Exploration.SensorRadius)
+                var delta = position.RelativeTo(pilots[p]);
+                if (delta.LengthSquared() <= reach[p] * reach[p])
                 { near = true; break; }
             }
             if (!near) info.WreckAge++;

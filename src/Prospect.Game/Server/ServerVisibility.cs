@@ -37,9 +37,26 @@ public sealed partial class ServerHost
     private double SensorRadius(int slot)
     {
         var design = _content.Designs[_hulls.Info(slot).Design];
-        if (design.Parts is null)
-            return Equipped(slot, false) ? _content.Exploration.SensorRadius : _content.Exploration.ProximityRadius;
-        return Math.Max(design.PartSensorReach(_hulls.Blocks(slot)), _content.Exploration.ProximityRadius);
+        return design.SensorRadius(_hulls.Blocks(slot), design.Parts is null && Equipped(slot, false), _content.Exploration);
+    }
+
+    /// <summary>
+    /// Where each connected pilot's hull is and how far it senses, for the cleanups that a player nearby pauses
+    /// (loose containers, ore chunks, wrecks). A ship of parts pauses them as far as its own sensor reaches; a ship of
+    /// blocks by the content's one radius, as before. One pass over the connections: nothing is asked of the bodies.
+    /// Returns how many entries were written.
+    /// </summary>
+    private int GatherPilots(Span<Double3> positions, Span<double> radii)
+    {
+        var count = 0;
+        foreach (var connection in _connections)
+        {
+            if (connection.State != ConnectionState.Active || !_hulls.IsAlive(connection.Hull) || count >= positions.Length) continue;
+            var slot = connection.Hull.Index;
+            positions[count] = _hulls.State(slot).Position;
+            radii[count++] = _content.Designs[_hulls.Info(slot).Design].Parts is null ? _content.Exploration.SensorRadius : SensorRadius(slot);
+        }
+        return count;
     }
 
     /// <summary>

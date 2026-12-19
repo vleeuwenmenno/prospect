@@ -182,6 +182,26 @@ public sealed class FreeContainers
         }
     }
 
+    /// <summary>
+    /// As the other form, but each player pauses what lies within a reach of its own (<paramref name="radii"/>, one
+    /// for each of <paramref name="players"/>), as a ship of parts' sensor reaches as far as its parts say.
+    /// </summary>
+    public void Cleanup(long lifetime, ReadOnlySpan<Double3> players, ReadOnlySpan<double> radii)
+    {
+        for (var i = _count - 1; i >= 0; i--)
+        {
+            ref var c = ref _items[i];
+            var near = false;
+            for (var p = 0; p < players.Length && p < radii.Length; p++)
+            {
+                var d = c.Position - players[p];
+                if (d.X * d.X + d.Y * d.Y + d.Z * d.Z <= radii[p] * radii[p]) { near = true; break; }
+            }
+            if (!near) c.Age++;
+            if (lifetime > 0 && c.Age >= lifetime) Remove(i);
+        }
+    }
+
     /// <summary>The collision box uses the same dimensions as the reusable container model.</summary>
     public static Vector3 Half(CargoCatalog cargo, int size)
     {

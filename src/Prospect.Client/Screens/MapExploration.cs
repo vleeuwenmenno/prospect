@@ -105,7 +105,7 @@ internal sealed partial class SensorCoverage
 
     /// <summary>
     /// How far sensor <paramref name="index"/> reaches with nothing in the way, in metres: a ship of parts' own
-    /// figure, and <see cref="Radius"/> for every other sensor.
+    /// figure (never under the proximity radius), and <see cref="Radius"/> for a sensor placed by hand.
     /// </summary>
     public double RadiusOf(int index) => index < _radii.Length && _radii[index] > 0 ? _radii[index] : Radius;
 
@@ -118,17 +118,6 @@ internal sealed partial class SensorCoverage
     {
         if (_radii.Length < Positions.Length) Array.Resize(ref _radii, Positions.Length);
         _radii[index] = metres;
-    }
-
-    /// <summary>The longest plain reach among the sensors collected, in metres; <see cref="Radius"/> with none.</summary>
-    public double WidestRadius
-    {
-        get
-        {
-            var widest = 0.0;
-            for (var i = 0; i < Count; i++) widest = Math.Max(widest, RadiusOf(i));
-            return widest > 0 ? widest : Radius;
-        }
     }
 
     /// <summary>Whether the hull being flown has a charting block left, so a scan could start.</summary>
@@ -172,8 +161,9 @@ internal sealed partial class SensorCoverage
                 _designs[i] = hull.Design;
                 Equipment(designs[hull.Design], hull.Blocks.Span, out _sensor[i], out _charting[i]);
 
-                // A ship of parts senses as far as its parts say; zero stands for the content's radius.
-                _reach[i] = designs[hull.Design].PartSensorReach(hull.Blocks.Span);
+                // The one rule the server reads too: a ship of parts as far as its parts say, never under the
+                // proximity radius; a ship of blocks the content's radius.
+                _reach[i] = designs[hull.Design].SensorRadius(hull.Blocks.Span, _sensor[i], snapshot.Content.Exploration);
             }
 
             if (hull.IsOwn)
@@ -196,9 +186,7 @@ internal sealed partial class SensorCoverage
     public static double RangeOf(HullDesign design, ReadOnlySpan<ulong> alive, ExplorationRules rules, out bool charting)
     {
         Equipment(design, alive, out var sensor, out charting);
-        if (!sensor) return rules.ProximityRadius;
-        var reach = design.PartSensorReach(alive);
-        return reach > 0 ? Math.Max(reach, rules.ProximityRadius) : rules.SensorRadius;
+        return design.SensorRadius(alive, sensor, rules);
     }
 
     /// <summary>Whether a design has a sensor and a charting block among the blocks it still has.</summary>
