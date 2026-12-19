@@ -781,6 +781,7 @@ internal sealed partial class ScreenHost
         StatRow("DRY MASS"u8, Kit.F($"{d.Dry.Mass:0.##} t"), Theme.Text, width);
         StatRow("FULL MASS"u8, Kit.F($"{w.Full:0.##} t"), Theme.Text, width);
         StatRow("FUEL"u8, Kit.F($"{w.Full - d.Dry.Mass:0.##} t"), Theme.Text, width);
+        StatRow("SHIELD"u8, Kit.F($"{w.Shield:0} hp"), Theme.Text, width);
         if (d.LooseCount > 0)
             StatRow("LOOSE"u8, Kit.F($"{d.LooseCount} (excluded)"), Theme.Accent, width);
         Kit.Space(Theme.Space1);

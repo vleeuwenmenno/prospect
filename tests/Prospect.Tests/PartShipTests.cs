@@ -57,7 +57,7 @@ public sealed class PartShipTests(ITestOutputHelper output)
         Assert.True(flight.PowerGenerated > flight.IdlePower && flight.EnergyStorage > 0f);
         Assert.True(flight.FuelCapacity.Bipropellant > 0f);
         Assert.Equal(FtlKind.None, flight.Ftl);
-        Assert.Equal(0f, flight.ShieldCapacity);
+        Assert.Equal(1500f, flight.ShieldCapacity);
         Assert.True(ship.Tanks.Length > 0);
         Assert.Equal(flight.HullPoints, ship.IntactHitPoints.ToArray().Sum(), 1f);
         Assert.Equal(ship.Collision.Radius, flight.Radius);

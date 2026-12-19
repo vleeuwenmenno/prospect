@@ -160,12 +160,18 @@ internal sealed class WorkshopPartSpec
         if (part.Figures.TryGetValue("torque", out var torque))
             rows.Add(Row("TORQUE", $"{Num(Eval(torque))} kN·m", Theme.Accent));
 
+        if (part.Figures.TryGetValue("shield", out var shield))
+            rows.Add(Row("SHIELD", $"{Num(Eval(shield))} hp", Theme.Good));
+
+        if (part.Figures.TryGetValue("shieldRecharge", out var recharge))
+            rows.Add(Row("RECHARGE", $"{Num(Eval(recharge))} hp/s", Theme.Good));
+
         if (part.Figures.TryGetValue("power", out var power) && Eval(power) > 0)
             rows.Add(Row("POWER DRAW", $"{Num(Eval(power))} {(perJet ? "MW/jet" : "MW")}", Theme.Text));
 
         foreach (var entry in part.Figures.OrderBy(f => f.Key, StringComparer.Ordinal))
         {
-            if (entry.Key is "mass" or "thrust" or "burn" or "capacity" or "generation" or "storage" or "torque" or "power")
+            if (entry.Key is "mass" or "thrust" or "burn" or "capacity" or "generation" or "storage" or "torque" or "power" or "shield" or "shieldRecharge")
                 continue;
             var valText = part.Length is not null && entry.Value.PerStep > 0
                 ? $"{Num(Eval(entry.Value))} (+{Num(entry.Value.PerStep)}/step)"

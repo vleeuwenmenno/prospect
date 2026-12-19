@@ -38,7 +38,7 @@ internal sealed partial class PartWorkshop
     private readonly PartMark[] _marks;
     private readonly ShipPartDraw[] _batch;
     private PartTree? _measured;
-    internal double Full;
+    internal double Full, Shield;
     internal KeyValuePair<string, double>[] Ores = [];
     internal byte[][] OreLabels = [];
     private bool _right, _pan;
@@ -81,6 +81,9 @@ internal sealed partial class PartWorkshop
         var fills = new double[sums.TankCount];
         Array.Fill(fills, 1d);
         Full = sums.Refresh(alive, fills).Mass;
+        Shield = 0;
+        foreach (ref readonly var part in _measured.Resolved)
+            if (part.Definition.Role == "shield") Shield += part.Figure("shield");
         Ores = [.. Draft.Ores.OrderByDescending(ore => ore.Value).ThenBy(ore => ore.Key, StringComparer.Ordinal)];
         OreLabels = new byte[Ores.Length][];
         for (int i = 0; i < Ores.Length; i++) OreLabels[i] = System.Text.Encoding.UTF8.GetBytes(Ores[i].Key.ToUpperInvariant());

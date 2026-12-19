@@ -830,6 +830,9 @@ internal sealed partial class ClientWorld : IDisposable
             views[count] = Interpolate(r, ref remote, renderTick);
             views[count].Blocks = Publish(remote.Blocks, blockWords, ref used);
             views[count].Stats = remote.Stats;
+            // A detached branch can still contain emitters. Its sheet must agree with its inert flight model.
+            if (remote.Owner == 0 && remote.Flight.Wreck && _content.Designs[remote.Design].Parts is not null)
+                views[count].Stats.ShieldCapacity = views[count].Stats.ShieldRecharge = 0;
             views[count++].Revision = _blocks.Revision(remote.Blocks);
         }
 

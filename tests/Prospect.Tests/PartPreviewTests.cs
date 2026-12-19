@@ -380,7 +380,7 @@ public sealed class PartPreviewTests
         Assert.True(truss.ContainsKey("LENGTH"));
 
         var shield = RowsOf("shield", "S");
-        Assert.Equal(["MASS", "SIZE", "MOUNT"], shield.Keys.ToArray());
+        Assert.Equal(["MASS", "SIZE", "MOUNT", "SHIELD", "RECHARGE", "POWER DRAW"], shield.Keys.ToArray());
 
         var tank = RowsOf("tank", "M");
         Assert.Contains("+10.4/step", tank["CAPACITY"]);

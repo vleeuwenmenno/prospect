@@ -245,6 +245,7 @@ public sealed class PartCatalog
                 p.Role == "tank" && part.Figure("capacity") is < float.Epsilon or > float.MaxValue / 65536d / 1000d ||
                 drive && (!Rated("thrust") || !Rated("power") ||
                     (fuel == FuelKind.None ? part.Figure("burn") != 0 : !Rated("burn"))) ||
+                p.Role == "shield" && (!Rated("shield") || !Rated("shieldRecharge") || !Rated("power")) ||
                 p.Role == "gyro" && (!Rated("torque") || !Rated("power")) ||
                 p.Role == "battery" && !Rated("storage") || p.Role == "reactor" && !Rated("generation") ||
                 p.Figures.Any(f => string.IsNullOrWhiteSpace(f.Key) ||
