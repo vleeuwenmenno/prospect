@@ -76,10 +76,12 @@ public sealed class ShipPartModelTests
         Assert.Equal(PartRefusal.MixedLocators, PartAdmission.Check(tree!, out _));
     }
 
-    [Fact]
-    public void EveryHaulerJointPassesTheWorkshopOverlapCheck()
+    [Theory]
+    [InlineData("hauler.json")]
+    [InlineData("outrigger.json")]
+    public void EveryJointPassesTheWorkshopOverlapCheck(string file)
     {
-        var bytes = File.ReadAllBytes(AppPaths.Content("parts", "hauler.json"));
+        var bytes = File.ReadAllBytes(AppPaths.Content("parts", file));
         Assert.True(PartBytes.TryJson(Catalog, bytes, out var tree, out var error), error);
         // Prefixes of a canonical tree keep the same parent indices.
         for (int i = 1; i < tree!.Parts.Length; i++)
@@ -157,6 +159,11 @@ public sealed class ShipPartModelTests
     [InlineData("prospector.json", 12)]
     [InlineData("modules.json", 16)]
     [InlineData("hauler.json", 24)]
+    [InlineData("skiff.json", 21)]
+    [InlineData("freighter.json", 23)]
+    [InlineData("miner.json", 32)]
+    [InlineData("surveyor.json", 33)]
+    [InlineData("outrigger.json", 17)]
     public void TheShippedCatalogueAndExampleShipLoad(string file, int count)
     {
         Assert.Contains(Catalog.Parts.ToArray(), p => p.Role == "cockpit");
@@ -233,14 +240,16 @@ public sealed class ShipPartModelTests
         {
             if (!part.Definition.Nodes.Any(n => n.OnSurface) || part.Definition.Role == "thruster") continue;
             Assert.True(indices.Count <= bayIndices, $"{Name(part)} exceeds the largest service bay triangle count");
-            var box = part.Box(0);
             Assert.Equal(0f, vertices.Min(v => v.Position.Z));
             foreach (var vertex in vertices)
             {
                 var p = P(vertex) * 1000f;
-                Assert.InRange(p.X, box.Min.X, box.Max.X);
-                Assert.InRange(p.Y, box.Min.Y, box.Max.Y);
-                Assert.InRange(p.Z, box.Min.Z, box.Max.Z);
+                Assert.Contains(Enumerable.Range(0, part.Definition.Boxes.Length), i =>
+                {
+                    var box = part.Box(i);
+                    return p.X >= box.Min.X && p.X <= box.Max.X && p.Y >= box.Min.Y && p.Y <= box.Max.Y
+                        && p.Z >= box.Min.Z && p.Z <= box.Max.Z;
+                });
             }
             var sheet = PartShowcase.Sheet(Catalog, Look, part.Definition.Size, roleFilter: part.Definition.Role);
             Assert.Same(part.Definition, Assert.Single(sheet.Items).Part.Definition);

@@ -591,6 +591,8 @@ public sealed class PartDraftHeldTests
         Assert.NotEqual(turned.Z, d.GhostPoses()[0].Z);
         Done(d.ResizeHeld(4));
         Assert.NotEqual(turned.Z, d.GhostPoses()[0].Z);
+        Assert.Equal("tailPort", d.CycleFace());
+        Assert.Equal("tailStarboard", d.CycleFace());
         Assert.Equal("nose", d.CycleFace());
         Assert.Equal(turned, d.GhostPoses()[0]);
         Done(d.ReplaceHeld("alt"));

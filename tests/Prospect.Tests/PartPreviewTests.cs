@@ -29,10 +29,39 @@ public sealed class PartPreviewTests
         return (vertices, indices, resolved);
     }
 
+    [Theory]
+    [InlineData("seatPlate", 0)]
+    [InlineData("wedgePlate", 15)]
+    [InlineData("wedgePlate30", 30)]
+    [InlineData("wedgePlate45", 45)]
+    [InlineData("hardpoint", 0)]
+    public void PlateCardsOfferUsableJoints(string id, int tilt)
+    {
+        var structure = Array.FindIndex(Look.Groups, group => group.Title == "Structure");
+        foreach (var size in id == "seatPlate" ? new[] { "S", "M" } : new[] { "S" })
+        {
+            var plate = Assert.Single(Catalog.Parts.ToArray(), p => p.Id == id && p.Size == size);
+            Assert.True(Look.Shows(plate, structure, ""));
+            Assert.True(Look.Shows(plate, 0, "plate"));
+            Assert.True(plate.Nodes[0].OnSurface);
+            Assert.Equal(tilt, plate.Nodes[1].Angles.X);
+            var branch = id == "hardpoint";
+            Assert.Equal(branch ? PartJoin.Stack : PartJoin.Surface, plate.Nodes[1].Kind);
+            Assert.False(plate.Nodes[1].OnSurface);
+            PartInstance[] parts = [
+                new("cockpit", size),
+                new(id, size, 0, 0, new("top", "base")),
+                branch ? new("truss", size, 2, 1, new("out", "nose")) : new("tractorBeam", size, 0, 1, new("top", "base"))
+            ];
+            Assert.True(PartRules.TryCreate(Catalog, parts, out var tree, out var error), error);
+            Assert.False(PartOverlap.First(tree!, out _, out _));
+        }
+    }
+
     [Fact]
     public void RasteriserIsPureAndDeterministic()
     {
-        var ids = new[] { "engine", "thruster", "serviceBay", "reactor", "truss" };
+        var ids = new[] { "engine", "thruster", "serviceBay", "reactor", "truss", "seatPlate", "wedgePlate", "wedgePlate30", "wedgePlate45", "hardpoint" };
         var size = Look.Preview.CardAtlasPixels;
         foreach (var id in ids)
         {

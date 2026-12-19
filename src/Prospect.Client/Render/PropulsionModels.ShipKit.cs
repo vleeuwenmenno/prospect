@@ -293,7 +293,12 @@ internal static partial class PropulsionModels
                 NodeFrame(node, out var at, out var x, out var y, out var z);
                 var hu = node.HalfU / 1000f;
                 var hv = node.HalfV / 1000f;
-                var depth = H - Body + 2f * Lift;
+                var depth = part.Definition.Role == "tank" ? .45f * H : H - Body + 2f * Lift;
+                if (part.Definition.Role == "seatPlate")
+                {
+                    at -= .4f * Lift * z;
+                    depth = .105f * H;
+                }
                 Octagon(rect, hu, hv, 0.18f * MathF.Min(hu, hv));
                 Prism(at - z * depth, at - z * Lift, y, rect, rect, Dark, false, true);
                 Octagon(rect, .955f * hu, .955f * hv, .21f * MathF.Min(hu, hv));
