@@ -2051,7 +2051,8 @@ figure: the rework page, "P6 as built". No wire or save layout changed: protocol
 - **Tests:** `PartShipJumpTests`, `PartShipSensorTests`, the mid-jump theory in `PartShipSaveTests` (saved while
   aligning, charging and in the tunnel; two servers to the bit), `PartShipDrawTests`.
 - **Capture:** `--fly-parts` (scripted runs only, private local game) gives the Skiff for any view, and a view's
-  escorts are then Skiffs too (`SpawnFleet`: copies of the first ship). All with `--sector -5,0,0`:
+  escorts are then Skiffs too (`ServerConfig.ScriptedEscortsAsFirstShip`; with `--open part-fly` alone they stay
+  copies of the pod). All with `--sector -5,0,0`:
   - `--open jump --fly-parts --capture-after 6 --capture-count 60 --capture-every 0.55` (charge to 19 s, tunnel
     to 34 s, then arrival).
   - `--open jump-fleet --fly-parts --look -110 --zoom 3 --capture-after 20 --capture-count 16 --capture-every 0.8`.

@@ -1041,7 +1041,7 @@ Refusals, by the reasons a block ship gets:
 - A part ship in a jump takes its hull's material and stretch (`ShipPartRenderer.Instance`).
   Before, it was a dark shell in its own tunnel and was not drawn out into a jump's opening.
 - The Ship window names the jump range, the sensor range and whether the hull charts, for both kinds of ship.
-- `--fly-parts` (scripted runs) gives the Skiff for any `--open` view. A view's escorts are copies of the first ship.
+- `--fly-parts` (scripted runs) gives the Skiff for any `--open` view. A view's escorts are then Skiffs too.
 
 ### Tested
 

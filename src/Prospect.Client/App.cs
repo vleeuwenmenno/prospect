@@ -940,6 +940,8 @@ internal sealed class App : IDisposable
                 ScriptedRockScrapeRest = Devices.Muted && _options.OpenView == "rock-scrape" ? _options.RockScrapeRest : null,
                 ScriptedExhaustShield = Devices.Muted ? _options.OpenView switch { "exhaust-shield" => 1, "exhaust-shield-cold" => 2, _ => 0 } : 0,
                 ScriptedEscorts = Devices.Muted && !hosted ? ScriptedEscorts(_options) : 0,
+                // With --fly-parts the other owned hulls are ships of parts too, so a fleet order is seen on one.
+                ScriptedEscortsAsFirstShip = Devices.Muted && !hosted && _options.FlyParts,
                 // Ships built of parts in play: a scripted run's own ship is the example part ship.
                 PartShips = !hosted && ScriptedPartShips,
                 ScriptedFleetHurtSeconds = _options.HurtFleetSeconds,
