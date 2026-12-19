@@ -75,9 +75,10 @@ internal sealed class ChartIndex
 
 /// <summary>
 /// Where the player's live sensor coverage is: every owned hull in the snapshot with a sensor block left, as a
-/// sphere of the content's sensor radius. This mirrors what the server counts (an owned, equipped hull) so the map
-/// can draw it; the server alone decides what is seen. Equipment is worked out again only when a hull's design or
-/// lost-block count changes.
+/// sphere of the content's sensor radius, and every owned ship of parts with a sensing part left, as a sphere of
+/// that part's own reach. This mirrors what the server counts (an owned, equipped hull) so the map can draw it; the
+/// server alone decides what is seen. Equipment is worked out again only when a hull's design or lost-block count
+/// changes.
 /// </summary>
 internal sealed partial class SensorCoverage
 {
@@ -86,6 +87,8 @@ internal sealed partial class SensorCoverage
     private byte[] _designs = [];
     private bool[] _sensor = [];
     private bool[] _charting = [];
+    private double[] _reach = [];
+    private double[] _radii = [];
 
     /// <summary>Sensor centres, in world metres; the first <see cref="Count"/> are meaningful.</summary>
     public Double3[] Positions = [];
@@ -96,7 +99,26 @@ internal sealed partial class SensorCoverage
     /// <summary>Whether each sensor is on the hull being flown, parallel to <see cref="Positions"/>.</summary>
     public bool[] Piloted = [];
     public int Count;
+
+    /// <summary>The content's sensor radius: how far a ship of blocks senses, and a sensor placed by hand.</summary>
     public double Radius;
+
+    /// <summary>
+    /// How far sensor <paramref name="index"/> reaches with nothing in the way, in metres: a ship of parts' own
+    /// figure, and <see cref="Radius"/> for every other sensor.
+    /// </summary>
+    public double RadiusOf(int index) => index < _radii.Length && _radii[index] > 0 ? _radii[index] : Radius;
+
+    /// <summary>The longest plain reach among the sensors collected, in metres; <see cref="Radius"/> with none.</summary>
+    public double WidestRadius
+    {
+        get
+        {
+            var widest = 0.0;
+            for (var i = 0; i < Count; i++) widest = Math.Max(widest, RadiusOf(i));
+            return widest > 0 ? widest : Radius;
+        }
+    }
 
     /// <summary>Whether the hull being flown has a charting block left, so a scan could start.</summary>
     public bool OwnCanChart;
@@ -115,13 +137,15 @@ internal sealed partial class SensorCoverage
             _designs = new byte[capacity];
             _sensor = new bool[capacity];
             _charting = new bool[capacity];
+            _reach = new double[capacity];
+            _radii = new double[capacity];
             Positions = new Double3[capacity];
             Ids = new uint[capacity];
             Piloted = new bool[capacity];
             ReserveEntries(capacity);
         }
 
-        Configure(world.Galaxy, snapshot.Content.Exploration);
+        Configure(world.Galaxy, snapshot.Content.Exploration, snapshot.Content.Parts);
 
         Radius = snapshot.Content.Exploration.SensorRadius;
         var designs = snapshot.Content.Designs;
@@ -136,6 +160,9 @@ internal sealed partial class SensorCoverage
                 _revisions[i] = hull.Revision;
                 _designs[i] = hull.Design;
                 Equipment(designs[hull.Design], hull.Blocks.Span, out _sensor[i], out _charting[i]);
+
+                // A ship of parts senses as far as its parts say; zero stands for the content's radius.
+                _reach[i] = designs[hull.Design].PartSensorReach(hull.Blocks.Span);
             }
 
             if (hull.IsOwn)
@@ -144,6 +171,7 @@ internal sealed partial class SensorCoverage
             {
                 Ids[Count] = hull.Id;
                 Piloted[Count] = hull.IsOwn;
+                _radii[Count] = _reach[i];
                 Positions[Count++] = world.HullPosition(hull);
             }
         }
@@ -169,9 +197,9 @@ internal sealed partial class SensorCoverage
     /// <summary>True when a point lies inside any sensor's sphere.</summary>
     public bool Covers(Double3 point)
     {
-        var r2 = Radius * Radius;
         for (var i = 0; i < Count; i++)
         {
+            var r2 = RadiusOf(i) * RadiusOf(i);
             var d = point - Positions[i];
             if (d.X * d.X + d.Y * d.Y + d.Z * d.Z <= r2)
                 return true;
@@ -188,10 +216,10 @@ internal sealed partial class SensorCoverage
     {
         var center = galaxy.CenterOf(sector);
         var half = galaxy.SectorSize * 0.5;
-        var r2 = Radius * Radius;
         var reach = 0;
         for (var i = 0; i < Count; i++)
         {
+            var r2 = RadiusOf(i) * RadiusOf(i);
             var p = Positions[i];
             var dx = Math.Max(Math.Abs(p.X - center.X) - half, 0);
             var dy = Math.Max(Math.Abs(p.Y - center.Y) - half, 0);
@@ -211,7 +239,7 @@ internal sealed partial class SensorCoverage
     public double CrossSection(int index, double planeY)
     {
         var dy = Positions[index].Y - planeY;
-        var r2 = Radius * Radius - dy * dy;
+        var r2 = RadiusOf(index) * RadiusOf(index) - dy * dy;
         return r2 > 0 ? Math.Sqrt(r2) : 0;
     }
 }

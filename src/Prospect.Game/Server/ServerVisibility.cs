@@ -39,7 +39,7 @@ public sealed partial class ServerHost
         var design = _content.Designs[_hulls.Info(slot).Design];
         if (design.Parts is null)
             return Equipped(slot, false) ? _content.Exploration.SensorRadius : _content.Exploration.ProximityRadius;
-        return Math.Max(PartHull.SensorReach(design, _hulls.Blocks(slot)), _content.Exploration.ProximityRadius);
+        return Math.Max(design.PartSensorReach(_hulls.Blocks(slot)), _content.Exploration.ProximityRadius);
     }
 
     /// <summary>

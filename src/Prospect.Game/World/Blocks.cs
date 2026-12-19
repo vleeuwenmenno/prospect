@@ -1136,6 +1136,14 @@ public sealed class HullDesign
     /// full tanks. A part ship's figures are never read off its stand-in blocks' sums: ask
     /// <see cref="BlockStateStore.Figures"/>, which knows which kind of ship a hull is.
     /// </summary>
+    /// <summary>
+    /// How far a ship of parts senses with the parts it still has, in metres: the longest <c>sensor</c> figure among
+    /// them, from the part catalogue. Zero for a ship of blocks, whose sensor blocks sense the content's one radius,
+    /// and for a ship of parts with no sensing part left. An empty <paramref name="alive"/> is the whole ship.
+    /// The server decides what is seen by this; a client draws its coverage by it. Takes no memory.
+    /// </summary>
+    public double PartSensorReach(ReadOnlySpan<ulong> alive) => Parts is null ? 0 : PartHull.SensorReach(this, alive);
+
     internal void PartFigures(ReadOnlySpan<ulong> alive, ReadOnlySpan<double> kilograms, out FlightParams flight, out HullStats stats) =>
         PartHull.Figures(this, _rules, alive, kilograms, out flight, out stats);
 
