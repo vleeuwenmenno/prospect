@@ -135,6 +135,12 @@ Said 2026-12-19, in brainstorm. The direction is decided; how is under "Open att
 - **Plates are parts.** They have mass and hull points like any part, and will cost resources later.
 - **First plates:** flat seat, tilt wedge, hardpoint. One seat into several and a change of size class come later.
 
+### Part sizes: to come back to (said 2026-12-19)
+
+- Some parts should be much smaller. Beginner ships should be pretty small.
+- The sensor part is huge and never needs to be.
+- Not worked on yet: the open stages come first. No part is resized until the owner says which and how far.
+
 ### Open attachment choices
 
 - Which parts get which new nodes.
