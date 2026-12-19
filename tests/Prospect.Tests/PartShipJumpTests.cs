@@ -329,6 +329,24 @@ public class PartShipJumpTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void ABlindJumpsDamageIsSharedOutOverAPartShipsPartsAndLosesNone()
+    {
+        // The rule a ship of blocks has, on the hit points a part's stand-in block holds: every part gives up the
+        // same share and none is lost, so no branch comes off a ship for jumping blind.
+        var ship = PartShipRig.Shipped.WithPartShip().Designs[^1];
+        using var hulls = new HullStore(2);
+        hulls.Create(1, 0, ship, new Double3(1000, -2000, 3000));
+        var handle = hulls.Info(0).BlockState;
+        var before = hulls.BlockStates.HitTotal(handle);
+        var points = hulls.BlockHp(0).ToArray();
+        JumpRules.ApplyDamage(hulls.BlockStates, handle, ship, 0.25f);
+        Assert.Equal(before * 0.75, hulls.BlockStates.HitTotal(handle), before * 1e-4);
+        Assert.Equal(ship.BlockCount, BlockSet.Count(hulls.Blocks(0)));
+        for (var part = 0; part < ship.BlockCount; part++)
+            Assert.Equal(points[part] * 0.75f, hulls.BlockHp(0)[part], points[part] * 1e-4f);
+    }
+
+    [Fact]
     public void TheAttitudeADriveTurnsAShipOntoIsOneTheWireCarriesUnchanged()
     {
         // The drive writes the attitude itself as it fires, nose on the destination, and no part step runs in the

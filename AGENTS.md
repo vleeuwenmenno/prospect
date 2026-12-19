@@ -40,7 +40,7 @@ Use the Makefile, not raw `dotnet` commands.
 | --- | --- |
 | `make setup` | First run on a machine: system packages for the OS (Vulkan; MoltenVK on macOS), the .NET SDK into `~/.dotnet`, restore. `make doctor` checks the toolchain and GPU. |
 | `make check` | Formatting, warnings-as-errors build and all tests. Must pass before work is called done. Takes about two minutes. |
-| `make bench` | Release benchmarks: an empty scene, resizing (`--bench-resize`), then editor cargo, Fuel menu, fuel-on-apply and mirror ghosts (four measured seconds each, after four seconds for scripted edits and workers to settle). Then, on the build as it is (the shipped ship carries tractor beams, racks and a drone bay), 25 s of cargo: jettison, drift, tractor pull and stow (`--open cargo --jettison 5`); it also fails unless the container was seen loose and is back in the hold. Then 25 s of drones: launch, hold station, recall and dock (`--open drones --drone-recall 12`); it also fails unless a drone was seen out and the bay is full again. Then 30 s of a drone scan (`--open drone-scan`); it also fails unless the result arrived. Then 14 s of a rock being scraped thirty passes (`--open rock-scrape`): edits, bricks and patch rebuilds on every thread; it also fails unless all 480 edits came back from the server and the patch was rebuilt and is drawn. Last, again on the shipped build (its two lasers in group 1 face forward), 16 s of a laser cutting a 199 m rock (`--open laser`); it also fails unless a beam was seen, eight scrapes came back and a chunk broke off. Then 20 s of ore collection (`--open ore`): the same cut with the tractor beams leading chunks into the hopper; it also fails unless a beam held a chunk and a bin holds ore. Then 12 s of a ship built of parts under boost (`--open part-fly --thrust forward,boost`): the server's part step, the client's prediction, its parts and plumes drawn; it also fails unless every part was drawn from a built model and the ship moved. Last, the sky: 24 s of rebakes on one worker and 16 s on the machine's own (`--bench-sky drift`), then 28 s through a jump (`--bench-sky jump`); see "The sky" for what they fail on. Fails under 144 fps or on any managed allocation in the frame loop. Run it after touching anything that executes every frame or every tick. |
+| `make bench` | Release benchmarks: an empty scene, resizing (`--bench-resize`), then editor cargo, Fuel menu, fuel-on-apply and mirror ghosts (four measured seconds each, after four seconds for scripted edits and workers to settle). Then, on the build as it is (the shipped ship carries tractor beams, racks and a drone bay), 25 s of cargo: jettison, drift, tractor pull and stow (`--open cargo --jettison 5`); it also fails unless the container was seen loose and is back in the hold. Then 25 s of drones: launch, hold station, recall and dock (`--open drones --drone-recall 12`); it also fails unless a drone was seen out and the bay is full again. Then 30 s of a drone scan (`--open drone-scan`); it also fails unless the result arrived. Then 14 s of a rock being scraped thirty passes (`--open rock-scrape`): edits, bricks and patch rebuilds on every thread; it also fails unless all 480 edits came back from the server and the patch was rebuilt and is drawn. Last, again on the shipped build (its two lasers in group 1 face forward), 16 s of a laser cutting a 199 m rock (`--open laser`); it also fails unless a beam was seen, eight scrapes came back and a chunk broke off. Then 20 s of ore collection (`--open ore`): the same cut with the tractor beams leading chunks into the hopper; it also fails unless a beam held a chunk and a bin holds ore. Then 12 s of a ship built of parts under boost (`--open part-fly --thrust forward,boost`): the server's part step, the client's prediction, its parts and plumes drawn; it also fails unless every part was drawn from a built model and the ship moved. Then 28 s of that ship through a jump (`--bench-sky jump --open jump --fly-parts`): it also fails unless it arrived, drawn from its parts. Last, the sky: 24 s of rebakes on one worker and 16 s on the machine's own (`--bench-sky drift`), then 28 s through a jump (`--bench-sky jump`); see "The sky" for what they fail on. Fails under 144 fps or on any managed allocation in the frame loop. Run it after touching anything that executes every frame or every tick. |
 | `make bench-scans` | Release benchmark with each module scan type repeating (gas, asteroid, locator), on a copy of the build whose scans and cooldowns are short (`tools/prepare_scan_bench.py`; the shipped ship carries every scanner). Fails on any managed allocation on any thread, or under five completed scans. Run it after touching module scans, their server worker or the module interface. |
 | `make bench-gas` | Release benchmark inside gas clouds (ordinary from inside, pilot and command view, huge, lightning, cold, inside a pair). Fails under 144 fps or on any managed allocation. Run it after touching the gas shaders or how gas is drawn. |
 | `make run ARGS="..."` | The client. `make server` is the dedicated server. |
@@ -1731,10 +1731,10 @@ Scripted captures with `--start local --sector 290,0,100` and `--capture-after 6
   `--part-refused` turns ghosts red. Target defaults to the first compatible node. Size defaults to S.
   Nodes alone assume a held S thruster. For empty bay slots use `prospector.json` and `--part-nodes --part-ghost gyro:S`.
 
-## Part ships in play (P1 to P5)
+## Part ships in play (P1 to P6)
 
 A ship built of parts is a real hull in a session and in a saved world. The plan, what is built and what is not:
-`docs/roadmap/ships-rework.md`, "Into play: stages" and "P1 as built" to "P5 as built". Wire: `docs/hosting.md`,
+`docs/roadmap/ships-rework.md`, "Into play: stages" and "P1 as built" to "P6 as built". Wire: `docs/hosting.md`,
 "Part ships (protocol 82)". Saves: `docs/save-foundation.md`, "Part ships (codec 24)".
 
 - **The design.** `HullDesign.OfParts` makes a `HullDesign` with `Parts` (the `PartTree`) and its drives. It has one
@@ -1863,7 +1863,8 @@ A ship built of parts is a real hull in a session and in a saved world. The plan
     before the AUTO-ALIGN tag), named from `WorldView.ComputerKeyName`. The console's dampeners word reads off
     while the computer is off: nothing dampens then.
 - **Not built** is listed in the rework page and README. A new role must not reach a part design by accident: the
-  design lists no mount, laser, tractor, bay, rack, bin or sensor block, and `PartShipSessionTests` asks for each.
+  design lists no mount, laser, tractor, bay, rack, bin or module scanner, and `PartShipSessionTests` asks for each.
+  Its sensing parts and its drive do answer: "Sensors and FTL (P6)" below.
 - **Tests:** `PartShipSaveTests` (round trip to the bit, two servers side by side, twenty-three refusals, a ship
   of blocks in transit without a drive, a real client), `PartShipComputerTests` (the bit, agreement off, on and
   thrown in mid-manoeuvre, a lost thruster, an order, the drone, another player's ship with it off), `PartShipTankWireTests` (entries, a full world of 255
@@ -2013,6 +2014,48 @@ player sees and every figure: the rework page, "P4 as built". Wire: `docs/hostin
   - The command part: the same with `--cut-part 0,6 --thrust-until 5.9 --look 20 --zoom 4 --capture-every 1`.
   - Repair: `--open part-build-edit --cut-part 6,6 --capture-after 45`. The cut ends the scripted edit, and the
     script asks again every 3 s until the 30 s of `quietSeconds` are over: the workshop on the damaged ship, Repair lit.
+
+### Sensors and FTL (P6)
+
+A part ship senses, charts its sector and jumps, by the rules a ship of blocks has. What the player sees and every
+figure: the rework page, "P6 as built". No wire or save layout changed: protocol 84 and codec 24 stay.
+
+- **Data.** `parts/industrial.json`: a part's `sensor` figure (km), `"charts": true`, an `ftl` module's
+  `"drive"` (`hyperspace`, `wormhole`, `rift`), `ftlPower` (MW) and `ftlRange` (sectors). `PartCatalog.Check`
+  refuses a drive with no figures, figures with no drive, a part that charts without sensing and a reach over
+  `PartCatalog.MaxSensorKilometres` (100: the gas cache covers eight sectors of the smallest size).
+- **Read once a design.** `PartDrives.Ftl` and `PartDrives.Sensors` (`Drive`, `Sensor`: the part and its figures).
+  `PartAdmission.Check` refuses two kinds of drive (`PartRefusal.MixedDrives`).
+- **The drive is figures.** `PartHull.Figures` fills `FlightParams.FtlKind`, `FtlMaxDistance`, `FtlPower` and
+  `FtlEnergy` from the live drives each tick, as `BoxHullSums` does for blocks: the first live one says kind and
+  range, every live one adds power, the energy is `ftlEnergyPerTonne` times the mass now. A wreck has none.
+  Everything after that is the block path: `JumpRules.Evaluate`, `HullSim.Jump`, `PowerFlow.Ftl`, the order.
+  Never add a jump rule for a part hull; give it the figure.
+- **The tunnel's attitude.** `HullSim.Jump` writes the attitude at the end of the charge and no part step runs in
+  the tunnel. `HullSim.Step` puts a part hull's through `PartHull.Settle` there: 339 of 2,000 drive attitudes are
+  ones a record's reader would change. Any new place shared code writes a part hull's attitude must settle it.
+- **The sensor is a radius a hull.** `PartHull.SensorReach` (`HullDesign.PartSensorReach(alive)`): the longest
+  reach among live sensing parts, in metres. The stand-in blocks carry `BlockType.Sensor` and `Charting`, so
+  "has a live sensor" and "can chart" are asked as of any hull.
+  - Server: `ServerHost.SensorRadius(slot)` is the one place a hull's radius is worked out (`ServerVisibility.cs`):
+    a block design's is the content's, a part design's its own, neither under the proximity radius.
+    `GasSensors.Covers` / `Reach` take the radius; gas costs a share of it. Never read `rules.SensorRadius` for a
+    hull anywhere else. The gas cache is sized for the longest reach any catalogue part has (`RangeFor`).
+  - Client: `SensorCoverage.RangeOf` (the Ship window's row too), `RadiusOf` and `SetReach` for rings, fog and
+    the map. Never draw a sensor by `rules.SensorRadius` without asking them.
+- **Sector scans** need a live charting part (`Charting`), as a block ship needs its sector scanner. Module scans
+  stay refused (P9).
+- **Drawing.** `ShipPartRenderer.Draw` takes the hull's material and stretch; `Instance` stretches a part about
+  its ship's length, never its own. A jump's effects read the hull, so they need nothing else.
+- **Evaluator 29.** The catalogue is in the network and save identities: worlds saved before P6 are refused.
+- **Tests:** `PartShipJumpTests`, `PartShipSensorTests`, the mid-jump theory in `PartShipSaveTests` (saved while
+  aligning, charging and in the tunnel; two servers to the bit), `PartShipDrawTests`.
+- **Capture:** `--fly-parts` (scripted runs only, private local game) gives the Skiff for any view, and a view's
+  escorts are then Skiffs too (`SpawnFleet`: copies of the first ship). All with `--sector -5,0,0`:
+  - `--open jump --fly-parts --capture-after 6 --capture-count 60 --capture-every 0.55` (charge to 19 s, tunnel
+    to 34 s, then arrival).
+  - `--open jump-fleet --fly-parts --look -110 --zoom 3 --capture-after 20 --capture-count 16 --capture-every 0.8`.
+  - `--open command-fog`, `--open info`, `--open scan`, `--open scan-pilot`, each with `--fly-parts`.
 
 ## Free containers: cargo step 2
 

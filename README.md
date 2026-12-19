@@ -37,8 +37,8 @@ The server places a lone cockpit ahead of the drone and the part workshop opens 
 
 **Ships built of parts fly and are saved, in one place only.** A dedicated server started with `--part-ships` gives
 every new player the example part ship, the Skiff (`content/parts/skiff.json`: a cockpit, a fuselage, three service
-bays with a reactor, a gyro, a battery and a shield emitter, eight thruster blocks of five nozzles each, a tank and a main engine;
-20 parts, 65.2 t full), in place of the Prospector. It is a hull the server owns like any other.
+bays with a reactor, a gyro, a battery and a shield emitter, eight thruster blocks of five nozzles each, a tank, a main engine
+and a hyperspace drive; 21 parts, 66.8 t full), in place of the Prospector. It is a hull the server owns like any other.
 
 - It flies on the ordinary flight keys: thrust pushes where each jet sits, fuel has mass, and the client predicts it
   with the server's own code. It is drawn from its parts, with a plume at each firing jet.
@@ -49,6 +49,15 @@ bays with a reactor, a gyro, a battery and a shield emitter, eight thruster bloc
 - It is saved with its world: place, motion, spin, lost parts, damage and what each tank holds. A world loaded
   again flies on exactly as one that was never saved. Worlds saved by older builds are refused, as after every
   change of the save layout. The new emitter catalogue also changes the save identity.
+
+**Sensor and jump drive**
+
+- Its cockpit senses 5 km, as a block ship's sensor does: what you are sent, the ring and fog of the command view
+  and the map all follow it. The cockpit also charts its sector (`K`), with the usual cooldown.
+- Its drive is a hyperspace drive: 100 MJ at 8 MW, about 12.5 s to charge, 800 km at the default sector size.
+  Plot a jump or order one as for any ship; the range, risk and refusals are the same.
+- A drive lost while charging drops the jump and the charge. With no drive part a ship cannot jump.
+- The Ship window shows jump range, sensor range and whether the hull can scan its sector, for every ship.
 
 **Shield and damage**
 
@@ -64,14 +73,14 @@ bays with a reactor, a gyro, a battery and a shield emitter, eight thruster bloc
 
 **Limits of part ships**
 
-- Not built: a jump drive, a
-  sensor (it sees only as far as a hull with no sensor does), cargo, tractor beams, lasers, drone bays and scanners.
+- Not built: cargo, tractor beams, lasers, drone bays and the gas, asteroid and locator scanners. No sensor part
+  reaches further than the cockpit's, and only the hyperspace drive exists as a part.
   A part is lost only when its hit points are gone: joints do not tear, and a wreck cannot be joined on again.
 - Not built: keys for pitch and yaw with the computer off. Plumes show only where the ship is pushed along its own
   axes, so jets that only turn it show none. The Ship window lists its parts as "Blocks" and its volume as 0.
 - No world remembers that it hands out part ships: a server asks for them with `--part-ships` each time it starts,
   and without it a new player gets the Prospector. Ships already in the world stay what they are.
-- A local game has the Skiff only in a scripted run (`--open part-fly` with `--capture` or `--bench`). A ship of
+- A local game has the Skiff only in a scripted run (`--open part-fly` or `--fly-parts`, with `--capture` or `--bench`). A ship of
   parts of your own you can build in any game, from the drone.
 
 Ships of blocks split into unowned wrecks when block loss disconnects shared faces (a ship of parts splits by its
