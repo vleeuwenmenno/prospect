@@ -151,7 +151,32 @@ Said 2026-12-19, in brainstorm. The direction is decided; how is under "Open att
 
 - Some parts should be much smaller. Beginner ships should be pretty small.
 - The sensor part is huge and never needs to be.
-- Not worked on yet: the open stages come first. No part is resized until the owner says which and how far.
+- Existing S and M parts are not resized until the owner says which and how far.
+
+### Decided: the XS class and a small starter (2026-12-20)
+
+The owner flew the 22 m Starter: "looks huge, like a late game ship", "VERY clunky".
+
+- **A new class, XS**, about half the width of S. Its parts are tiny.
+- **An XS cockpit has the basics built in**: a small reactor, a battery and a gyro. No service bays on a beginner ship.
+- **An XS drive unit**: tank and engine as one short part.
+- **The Starter is rebuilt from XS parts**: about a fifth of its length now, 4 to 5 m, about ten parts.
+- **Mass follows size.** Service bays and separate modules are the upgrade path, on S and M.
+
+### Decided: skins (2026-12-20)
+
+- The owner wants parts "more flush and clean. More like Star Citizen", as a skin.
+- A skin is a look only: the same hidden boxes, nodes, figures and cost. Never a second set of rules.
+- Two skins to begin with: industrial (what exists) and sleek (flush panels, faceted hull, little exposed detail).
+- Built as a part option that shows (`PartOption`, chosen in the right-click panel), so files, the wire and saves keep it.
+- This replaces "the sleek family" as a set of separate variants. A variant still means other figures or nodes.
+
+### Open: XS and skins
+
+- FTL and shield on the XS Starter. Recommended and built first: FTL as one small clip-on module, no shield.
+- Which skin the Starter ships in. Recommended: sleek.
+- One skin a ship, or one a part? Recommended: a part, with "apply to the whole ship" in the panel.
+- Sleek skins for S and M parts: after XS is approved by looking at it.
 
 ### Open attachment choices
 
@@ -212,7 +237,7 @@ Cargo racks, turrets, scanners, drone bays and mining parts return as parts in a
 4. The part editor: nodes, snap, symmetry.
 5. The industrial family and the rebuilt Prospector.
 6. Damage: joints, crack stages, visual bending.
-7. The sleek family.
+7. The sleek skin for every part (see "Decided: skins").
 
 A step is seen working before the next starts, as [the mining rework](mining-rework.md) already demands.
 
