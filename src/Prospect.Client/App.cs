@@ -623,8 +623,10 @@ internal sealed class App : IDisposable
 
         _catalogueMeshes = new CatalogueMeshes(Jobs);
         // A scripted run that flies a ship of parts takes the example its view is about: the one with a rack for the
-        // cargo views, the one that mines for the laser, ore and action group views, else the plain one.
-        Content = !options.PartFly ? options.PartGroups is null ? GameContent.Load() : GameContent.Load(AppPaths.Content(), GameContent.MiningShipKey)
+        // cargo views, the one that mines for the laser, ore and action group views, else the plain one. A run that
+        // builds a ship and gives its lasers groups (--part-groups) builds the one that mines.
+        Content = !options.PartFly
+            ? options.PartGroups is null ? GameContent.Load() : GameContent.Load(AppPaths.Content(), GameContent.MiningShipKey)
             : GameContent.Load(AppPaths.Content(), options.OpenView switch
             {
                 "cargo" or "cargo-window" => GameContent.CargoShipKey,

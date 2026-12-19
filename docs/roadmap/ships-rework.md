@@ -1243,9 +1243,10 @@ An edit keeps fuel, cargo and ore in the part that held them. This is what "the 
 - A segment put into a chain no longer moves each bin's ore, each tank's fuel or each rack's containers one place
   down the chain. Before, the path alone took the next part for the one that stood there.
 - A Miner with a fuselage put in before its hopper keeps each bin's ore: every bin is "another part", and its ore
-  goes back to bins of that ore.
+  goes back into the bins front first. Bins of one ore then fill front first, and their grades mix by mass.
 - Tanks behind a new segment are pumped front first: 1,000, 0 and 3,000 kg become 4,000, 0 and 0. No fuel is lost.
-- A Freighter with a segment before its loaded rack is refused. Before, an empty and a full rack could swap loads.
+- A ship with a segment put in before its racks is refused while a rack is loaded. Before, with the front rack
+  empty, the front rack was given the load of the rack behind it.
 
 ### Limits
 
