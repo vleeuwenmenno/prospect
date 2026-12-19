@@ -670,6 +670,136 @@
       "figures": {"mass": {"fixed": 2.0, "perStep": 16}, "ore": {"perStep": 38.4}},
       "materials": {"iron": 7000, "nickel": 2000, "titanium": 1000},
       "length": {"stepMm": 1000, "minSteps": 2, "maxSteps": 6}
+    },
+    {
+      "id": "droneBay",
+      "role": "droneBay",
+      "variant": "industrial",
+      "size": "S",
+      "bay": {"quality": "Common", "capacity": 4, "launchRate": 2, "rebuildSeconds": 90, "carryKg": 5000, "face": "up"},
+      "nodes": [{"id": "nose", "kind": "stack", "size": "S", "at": {}, "angles": {"y": 180}}, {"id": "tail", "kind": "stack", "size": "S", "at": {"z": 2000}}],
+      "boxes": [{"min": {"x": -1000, "y": -1000, "z": 0}, "max": {"x": 1000, "y": 1000, "z": 2000}, "massShare": 10000}],
+      "figures": {"mass": {"fixed": 5}},
+      "materials": {"iron": 7000, "nickel": 2000, "titanium": 1000}
+    },
+    {
+      "id": "gasScanner",
+      "role": "gasScanner",
+      "variant": "industrial",
+      "size": "S",
+      "scanner": {"quality": "Common", "mark": 1, "range": 1500, "accuracy": 0.2, "scanSeconds": 4, "powerDraw": 6, "cooldownSeconds": 10},
+      "nodes": [{"id": "base", "kind": "stack", "size": "S", "at": {}, "angles": {"y": 180}, "onSurface": true}],
+      "boxes": [{"min": {"x": -380, "y": -380, "z": 0}, "max": {"x": 380, "y": 380, "z": 430}, "massShare": 10000}],
+      "figures": {"mass": {"fixed": 0.4}, "power": {"fixed": 0.1}},
+      "materials": {"iron": 4000, "copper": 3000, "nickel": 1500, "titanium": 1000, "silver": 500}
+    },
+    {
+      "id": "asteroidScanner",
+      "role": "asteroidScanner",
+      "variant": "industrial",
+      "size": "S",
+      "scanner": {"quality": "Common", "mark": 1, "range": 3000, "accuracy": 0.2, "scanSeconds": 5, "powerDraw": 9, "cooldownSeconds": 10},
+      "nodes": [{"id": "base", "kind": "stack", "size": "S", "at": {}, "angles": {"y": 180}, "onSurface": true}],
+      "boxes": [{"min": {"x": -380, "y": -380, "z": 0}, "max": {"x": 380, "y": 380, "z": 500}, "massShare": 10000}],
+      "figures": {"mass": {"fixed": 0.5}, "power": {"fixed": 0.1}},
+      "materials": {"iron": 4000, "copper": 3000, "nickel": 1500, "titanium": 1000, "silver": 500}
+    },
+    {
+      "id": "asteroidLocator",
+      "role": "asteroidLocator",
+      "variant": "industrial",
+      "size": "S",
+      "scanner": {"quality": "Common", "mark": 1, "range": 5000, "accuracy": 0.2, "scanSeconds": 2, "powerDraw": 12, "cooldownSeconds": 15},
+      "nodes": [{"id": "base", "kind": "stack", "size": "S", "at": {}, "angles": {"y": 180}, "onSurface": true}],
+      "boxes": [{"min": {"x": -380, "y": -380, "z": 0}, "max": {"x": 380, "y": 380, "z": 570}, "massShare": 10000}],
+      "figures": {"mass": {"fixed": 0.6}, "power": {"fixed": 0.1}},
+      "materials": {"iron": 4000, "copper": 3000, "nickel": 1500, "titanium": 1000, "silver": 500}
+    },
+    {
+      "id": "advancedLocator",
+      "role": "advancedLocator",
+      "variant": "industrial",
+      "size": "S",
+      "scanner": {"quality": "Common", "mark": 1, "range": 5000, "accuracy": 0.2, "scanSeconds": 2, "powerDraw": 18, "cooldownSeconds": 15, "filter": true},
+      "nodes": [{"id": "base", "kind": "stack", "size": "S", "at": {}, "angles": {"y": 180}, "onSurface": true}],
+      "boxes": [{"min": {"x": -380, "y": -380, "z": 0}, "max": {"x": 380, "y": 380, "z": 660}, "massShare": 10000}],
+      "figures": {"mass": {"fixed": 1.1}, "power": {"fixed": 0.3}},
+      "materials": {"iron": 4000, "copper": 3000, "nickel": 1500, "titanium": 1000, "silver": 500}
+    },
+    {
+      "id": "sensorMast",
+      "role": "sensorMast",
+      "variant": "industrial",
+      "size": "S",
+      "nodes": [{"id": "base", "kind": "stack", "size": "S", "at": {}, "angles": {"y": 180}, "onSurface": true}],
+      "boxes": [{"min": {"x": -380, "y": -380, "z": 0}, "max": {"x": 380, "y": 380, "z": 1350}, "massShare": 10000}],
+      "figures": {"mass": {"fixed": 2}, "sensor": {"fixed": 8}},
+      "materials": {"iron": 4000, "copper": 3000, "nickel": 1500, "titanium": 1000, "silver": 500}
+    },
+    {
+      "id": "droneBay",
+      "role": "droneBay",
+      "variant": "industrial",
+      "size": "M",
+      "bay": {"quality": "Common", "capacity": 8, "launchRate": 4, "rebuildSeconds": 90, "carryKg": 5000, "face": "up"},
+      "nodes": [{"id": "nose", "kind": "stack", "size": "M", "at": {}, "angles": {"y": 180}}, {"id": "tail", "kind": "stack", "size": "M", "at": {"z": 4000}}],
+      "boxes": [{"min": {"x": -2000, "y": -2000, "z": 0}, "max": {"x": 2000, "y": 2000, "z": 4000}, "massShare": 10000}],
+      "figures": {"mass": {"fixed": 20}},
+      "materials": {"iron": 7000, "nickel": 2000, "titanium": 1000}
+    },
+    {
+      "id": "gasScanner",
+      "role": "gasScanner",
+      "variant": "industrial",
+      "size": "M",
+      "scanner": {"quality": "Common", "mark": 1, "range": 1500, "accuracy": 0.2, "scanSeconds": 4, "powerDraw": 6, "cooldownSeconds": 10},
+      "nodes": [{"id": "base", "kind": "stack", "size": "M", "at": {}, "angles": {"y": 180}, "onSurface": true}],
+      "boxes": [{"min": {"x": -760, "y": -760, "z": 0}, "max": {"x": 760, "y": 760, "z": 860}, "massShare": 10000}],
+      "figures": {"mass": {"fixed": 1.6}, "power": {"fixed": 0.1}},
+      "materials": {"iron": 4000, "copper": 3000, "nickel": 1500, "titanium": 1000, "silver": 500}
+    },
+    {
+      "id": "asteroidScanner",
+      "role": "asteroidScanner",
+      "variant": "industrial",
+      "size": "M",
+      "scanner": {"quality": "Common", "mark": 1, "range": 3000, "accuracy": 0.2, "scanSeconds": 5, "powerDraw": 9, "cooldownSeconds": 10},
+      "nodes": [{"id": "base", "kind": "stack", "size": "M", "at": {}, "angles": {"y": 180}, "onSurface": true}],
+      "boxes": [{"min": {"x": -760, "y": -760, "z": 0}, "max": {"x": 760, "y": 760, "z": 1000}, "massShare": 10000}],
+      "figures": {"mass": {"fixed": 2.0}, "power": {"fixed": 0.1}},
+      "materials": {"iron": 4000, "copper": 3000, "nickel": 1500, "titanium": 1000, "silver": 500}
+    },
+    {
+      "id": "asteroidLocator",
+      "role": "asteroidLocator",
+      "variant": "industrial",
+      "size": "M",
+      "scanner": {"quality": "Common", "mark": 1, "range": 5000, "accuracy": 0.2, "scanSeconds": 2, "powerDraw": 12, "cooldownSeconds": 15},
+      "nodes": [{"id": "base", "kind": "stack", "size": "M", "at": {}, "angles": {"y": 180}, "onSurface": true}],
+      "boxes": [{"min": {"x": -760, "y": -760, "z": 0}, "max": {"x": 760, "y": 760, "z": 1140}, "massShare": 10000}],
+      "figures": {"mass": {"fixed": 2.4}, "power": {"fixed": 0.1}},
+      "materials": {"iron": 4000, "copper": 3000, "nickel": 1500, "titanium": 1000, "silver": 500}
+    },
+    {
+      "id": "advancedLocator",
+      "role": "advancedLocator",
+      "variant": "industrial",
+      "size": "M",
+      "scanner": {"quality": "Common", "mark": 1, "range": 5000, "accuracy": 0.2, "scanSeconds": 2, "powerDraw": 18, "cooldownSeconds": 15, "filter": true},
+      "nodes": [{"id": "base", "kind": "stack", "size": "M", "at": {}, "angles": {"y": 180}, "onSurface": true}],
+      "boxes": [{"min": {"x": -760, "y": -760, "z": 0}, "max": {"x": 760, "y": 760, "z": 1320}, "massShare": 10000}],
+      "figures": {"mass": {"fixed": 4.4}, "power": {"fixed": 0.3}},
+      "materials": {"iron": 4000, "copper": 3000, "nickel": 1500, "titanium": 1000, "silver": 500}
+    },
+    {
+      "id": "sensorMast",
+      "role": "sensorMast",
+      "variant": "industrial",
+      "size": "M",
+      "nodes": [{"id": "base", "kind": "stack", "size": "M", "at": {}, "angles": {"y": 180}, "onSurface": true}],
+      "boxes": [{"min": {"x": -760, "y": -760, "z": 0}, "max": {"x": 760, "y": 760, "z": 2700}, "massShare": 10000}],
+      "figures": {"mass": {"fixed": 8}, "sensor": {"fixed": 12}},
+      "materials": {"iron": 4000, "copper": 3000, "nickel": 1500, "titanium": 1000, "silver": 500}
     }
   ]
 }

@@ -31,6 +31,12 @@
     "miningLaser": {"title":"Mining laser","description":"Cuts rock; fires in action group 1","color":"E0704A"},
     "oreHopper": {"title":"Ore hopper","description":"Takes ore chunks in through its top face","color":"B58A4C"},
     "oreBin": {"title":"Ore bin","description":"Holds raw ore, one kind a bin","color":"A8763E"},
+    "droneBay": {"title":"Drone bay","description":"Keeps work drones; they leave and dock through its top hatch","color":"F2BF40"},
+    "gasScanner": {"title":"Gas scanner","description":"Reads what a gas cloud in range is made of","color":"6FC7B4"},
+    "asteroidScanner": {"title":"Asteroid scanner","description":"Reads the ore and mass of a targeted rock","color":"7FB7E6"},
+    "asteroidLocator": {"title":"Asteroid locator","description":"Pulse that marks rocks in range; basic kind","color":"8FA8D9"},
+    "advancedLocator": {"title":"Advanced locator","description":"Pulse filtered by size and ore; not beside a basic one","color":"A99BE0"},
+    "sensorMast": {"title":"Sensor mast","description":"Senses farther than a cockpit; does not chart","color":"9CC0C9"},
     "cockpit": {"title":"Cockpit","description":"Command nose section","color":"B8A97C"},
     "adapter": {"title":"Adapter","description":"Joins S and M hull sections","color":"9D9A8E"},
     "fuselage": {"title":"Fuselage","description":"Hull section with side pads","color":"9D9A8E"},
@@ -51,6 +57,7 @@
     {"title":"Structure","icon":"cube","tip":"Fuselages, trusses, adapters, tail caps and bays.","roles":["cockpit","fuselage","truss","adapter","tailCap","serviceBay"]},
     {"title":"Propulsion","icon":"nozzle","tip":"Main engines and surface thruster blocks.","roles":["engine","thruster"]},
     {"title":"Fuel","icon":"tank","tip":"Propellant tanks.","roles":["tank"]},
-    {"title":"Systems","icon":"bolt","tip":"Reactors, batteries, gyros, shields, FTL drives, cargo and mining equipment.","roles":["reactor","battery","gyro","shield","ftl","cargoRack","tractorBeam","miningLaser","oreHopper","oreBin"]}
+    {"title":"Systems","icon":"bolt","tip":"Reactors, batteries, gyros, shields, FTL drives, cargo, mining and drone bays.","roles":["reactor","battery","gyro","shield","ftl","cargoRack","tractorBeam","miningLaser","oreHopper","oreBin","droneBay"]},
+    {"title":"Sensors","icon":"radar","tip":"Scanners, asteroid locators and sensor masts.","roles":["gasScanner","asteroidScanner","asteroidLocator","advancedLocator","sensorMast"]}
   ]
 }

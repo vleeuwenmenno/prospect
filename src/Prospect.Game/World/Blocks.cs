@@ -936,6 +936,12 @@ public sealed class HullDesign
     /// <summary>The blocks that are drone bays, in block order. At most <see cref="DroneBayRules.MaxBays"/>.</summary>
     public int[] Bays { get; }
 
+    /// <summary>
+    /// A bay's hatch face in its own frame: the block's facing, or the face a bay part names. On a ship of parts that
+    /// frame is the part's turned solid (<see cref="CargoSolids"/>), never the stand-in grid.
+    /// </summary>
+    public BlockFacing BayFace(int bay) => Parts is null ? Boxes[bay].Facing : Parts.Resolved[bay].Definition.Bay!.Face;
+
     private DesignTank[] _tanks;
 
     /// <summary>

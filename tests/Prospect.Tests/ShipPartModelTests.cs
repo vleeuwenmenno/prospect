@@ -14,7 +14,7 @@ namespace Prospect.Tests;
 /// </summary>
 public sealed class ShipPartModelTests
 {
-    private static readonly PartCatalog Catalog = PartShowcase.LoadCaptureCatalog();
+    private static readonly PartCatalog Catalog = PartCatalog.Load(File.ReadAllText(AppPaths.Content("parts", "industrial.json")));
     private static readonly ShipPartLook Look = ShipPartLook.Load(AppPaths.Content("visuals", "ship_parts.json"));
 
     private static Vector3 P(MeshVertex v) => new(v.Position.X, v.Position.Y, v.Position.Z);
@@ -46,11 +46,11 @@ public sealed class ShipPartModelTests
     private static string Name(in ResolvedPart part) => $"{part.Definition.Id} {part.Definition.Size}{(PartCovers.Closed(part) ? " closed" : "")}";
 
     [Fact]
-    public void ShowcasePartsStayOutOfSessionsAndTheWorkshop()
+    public void EveryPartWithAModelIsSharedAndTheShowcaseShipStaysOutOfTheIdentity()
     {
         var content = GameContent.Load();
         using var copy = new ContentCopy();
-        foreach (var file in new[] { "parts/industrial_round2.json", "parts/hauler.json", "visuals/ship_parts.json" })
+        foreach (var file in new[] { "parts/hauler.json", "visuals/ship_parts.json" })
             copy.Write(file, "invalid");
         var without = copy.Load();
         Assert.Equal(content.Identity, without.Identity);
@@ -60,26 +60,20 @@ public sealed class ShipPartModelTests
         Assert.Equal(shared, Keys(without.Parts));
         var workshop = new PartWorkshop();
         Assert.Equal(shared, Keys(workshop.Catalog));
-        var extra = Keys(Catalog).Except(shared).ToArray();
-        Assert.Equal(12, extra.Length);
-        foreach (var id in new[] { "cargoRack", "tractorBeam", "miningLaser", "oreHopper", "oreBin" })
+        // No catalogue beside the shared one: what a sheet draws is what a session flies and the workshop offers.
+        Assert.Equal(shared, Keys(Catalog));
+        Assert.False(File.Exists(AppPaths.Content("parts", "industrial_round2.json")));
+        foreach (var id in new[] { "cargoRack", "tractorBeam", "miningLaser", "oreHopper", "oreBin", "droneBay", "gasScanner", "asteroidScanner", "asteroidLocator", "advancedLocator", "sensorMast" })
         {
             Assert.Contains((id, "S"), shared);
             Assert.Contains((id, "M"), shared);
-            Assert.True(workshop.Look.Cards.ContainsKey(id));
+            Assert.True(workshop.Look.Cards.ContainsKey(id), id);
         }
-        Assert.Equal(0, Catalog.HullPerTonne);
+
+        // The showcase ship is a tree of the shared catalogue, and no hull: it carries both kinds of locator.
         var bytes = File.ReadAllBytes(AppPaths.Content("parts", "hauler.json"));
-        Assert.False(PartBytes.TryJson(content.Parts, bytes, out _, out _));
-        Assert.True(PartBytes.TryJson(Catalog, bytes, out var tree, out var error), error);
-        foreach (var role in extra.Select(key => key.Id).Distinct())
-        {
-            Assert.Contains((role, "S"), extra);
-            Assert.Contains((role, "M"), extra);
-            Assert.False(workshop.Look.Cards.ContainsKey(role));
-            Assert.DoesNotContain(content.Parts.Parts.ToArray(), p => p.Role == role);
-            Assert.Contains(tree!.Resolved.ToArray(), p => p.Definition.Role == role);
-        }
+        Assert.True(PartBytes.TryJson(content.Parts, bytes, out var tree, out var error), error);
+        Assert.Equal(PartRefusal.MixedLocators, PartAdmission.Check(tree!, out _));
     }
 
     [Fact]

@@ -236,8 +236,8 @@ public sealed partial class ServerHost
             if ((uint)order.Bay < (uint)design.Bays.Length)
             {
                 var block = design.Bays[order.Bay];
-                order.Point = DroneBayRules.HoldSlot(DroneBayRules.DefaultHold(design, block, _content.Drones.HoldDistanceMetres),
-                    DroneBayRules.Hatch(design, block), _bayPages[page].Bays[order.Bay].Slot++, _content.Drones.HoldSpacingMetres);
+                order.Point = DroneBayRules.HoldSlot(design, block, DroneBayRules.DefaultHold(design, block, _content.Drones.HoldDistanceMetres),
+                    _bayPages[page].Bays[order.Bay].Slot++, _content.Drones.HoldSpacingMetres);
             }
         }
         order.Task = OrderTask.Hold;

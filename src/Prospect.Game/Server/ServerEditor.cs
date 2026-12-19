@@ -807,6 +807,7 @@ public sealed partial class ServerHost
         info.EscapeDrone = oldInfo.EscapeDrone;
         // Heat, a wait for power and the cold a hull is in go with it, as through a ship of blocks' rebuild.
         CarryLaserHeat(oldInfo, ref info);
+        CarryBays(old, next);
         _hulls.Destroy(old);
         if (dumped.Nitrogen > 0 || dumped.Hydrazine > 0 || dumped.Bipropellant > 0)
             Logs.Sim.Info($"{connection.Name} (player {connection.PlayerId}) dumped fuel no tank of the new parts had room for: nitrogen {dumped.Nitrogen:0.#} kg, hydrazine {dumped.Hydrazine:0.#} kg, bipropellant {dumped.Bipropellant:0.#} kg");

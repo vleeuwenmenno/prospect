@@ -530,7 +530,7 @@ internal sealed class App : IDisposable
     {
         try
         {
-            var catalog = PartShowcase.LoadCaptureCatalog();
+            var catalog = PartShowcase.LoadCatalog();
             var look = ShipPartLook.Current;
             PartShowcase showcase;
             if (_options.PartShip is { } file)

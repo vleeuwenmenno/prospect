@@ -78,6 +78,12 @@ public sealed record PartDefinition(string Id, string Role, string Variant, stri
     /// <summary>An <c>oreHopper</c> part's intake face; no other role has one.</summary>
     public PartHopper? Hopper { get; init; }
 
+    /// <summary>A <c>droneBay</c> part's figures and hatch face; no other role has them.</summary>
+    public PartBay? Bay { get; init; }
+
+    /// <summary>A module scanner part's figures; only the scanner and locator roles have them (<see cref="PartScanner.FamilyOf"/>).</summary>
+    public PartScanner? Scanner { get; init; }
+
     /// <summary>The kind of jump this part makes; none for a part that is no drive.</summary>
     internal FtlKind Jump => Drive switch
     {
@@ -407,6 +413,12 @@ public sealed class PartCatalog
                 || (p.Role == "oreBin") != p.Figures.ContainsKey(PartMining.OreFigure)
                 || p.Role == "oreBin" && (p.Boxes.Length != 1 || part.Figure(PartMining.OreFigure) is not (>= 0.001 and <= PartMining.MaxOreTonnes)))
                 throw new InvalidDataException($"Invalid mining data for {p.Id}.");
+            // A drone bay, a module scanner and a sensor mast are their roles too: a bay is found by its figures, a
+            // scanner's family is its role, and a mast that sensed nothing would be a part that only looks the part.
+            if ((p.Role == "droneBay") != (p.Bay != null) || p.Bay is { } bay && !bay.Valid(p)
+                || (PartScanner.FamilyOf(p.Role) != ModuleFamily.None) != (p.Scanner != null) || p.Scanner is { } scanner && !scanner.Valid(p)
+                || p.Role == "sensorMast" && !p.Figures.ContainsKey(PartDefinition.SensorFigure))
+                throw new InvalidDataException($"Invalid drone bay, scanner or mast data for {p.Id}.");
             if ((p.Role == "cargoRack") != (p.Rack != null) || (p.Role == "tractorBeam") != (p.Tractor != null)
                 || p.Rack is { } rack && !rack.Valid(part)
                 || p.Tractor is { } beam && (p.Boxes.Length != 1 || !(beam.Range is > 0 and <= 1000 && beam.Acceleration is > 0 and <= 100
