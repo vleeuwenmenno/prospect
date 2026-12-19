@@ -1,0 +1,255 @@
+using System.Numerics;
+using Prospect.Game.Persistence;
+using Prospect.Game.Server;
+using Prospect.Game.World;
+using Xunit;
+
+namespace Prospect.Tests;
+
+/// <summary>
+/// What a second reading of stage eight asked of mining on a ship of parts beyond <see cref="PartMiningTests"/>: a
+/// hopper rolled onto its side, a laser moved to another group in flight, and the Miner's ore through a save, to the
+/// bit, with every save that does not fit its bins refused.
+/// </summary>
+public sealed class PartMiningReviewTests(ITestOutputHelper output)
+{
+    private static GameContent Content => PartMiningTests.Content;
+
+    /// <summary>
+    /// The Miner with its hopper rolled a quarter turn, so its intake faces port, and its port aft thruster swapped for
+    /// a tractor beam there: the beam on the cockpit's roof is left where it was.
+    /// </summary>
+    private static GameContent SideHopper(ContentCopy files)
+    {
+        const string Thruster = "{ \"type\": \"thruster\", \"size\": \"S\", \"parent\": 1, \"join\": { \"on\": \"portAft\", \"using\": \"base\" } }";
+        const string Hopper = "{ \"type\": \"oreHopper\", \"size\": \"S\", \"parent\": 1, \"join\": { \"on\": \"tail\", \"using\": \"nose\" } }";
+        var ship = files.Read("parts/miner.json");
+        Assert.Contains(Thruster, ship);
+        Assert.Contains(Hopper, ship);
+        ship = ship.Replace(Thruster, Thruster.Replace("thruster", "tractorBeam"))
+            .Replace(Hopper, Hopper.Replace("\"using\": \"nose\" }", "\"using\": \"nose\", \"angles\": { \"z\": 270 } }"));
+        files.Write("parts/sidehopper.json", ship);
+        files.Replace("ships/fleet.json", "\"file\": \"skiff\"", "\"file\": \"sidehopper\"");
+        return files.Load();
+    }
+
+    [Fact]
+    public void AHopperRolledOntoItsSideTakesChunksInThroughItsSideFromTheBeamThatSeesThatSideOnly()
+    {
+        using var files = new ContentCopy();
+        var content = SideHopper(files);
+        using var rig = new PartShipRig(1, PartShipRig.OpenSpace, content);
+        var design = rig.Design;
+        var hopper = design.Hoppers[0];
+        PartMiningTests_Intake(design, hopper, out var middle, out var normal);
+        output.WriteLine($"the intake faces {normal} at {middle}; beams at {string.Join(", ", design.Tractors.Select(m => design.MountOffsets[m]))}");
+        Assert.True(MathF.Abs(normal.X) > 0.99f, "the intake should face a side");
+
+        // The beam on the flank the intake opens to sees it; the one on the roof is on the wrong side of its plane.
+        var side = Array.Find(design.Tractors, m => MathF.Sign(design.MountOffsets[m].X) == MathF.Sign(normal.X) && MathF.Abs(design.MountOffsets[m].X) > 0.5f);
+        var roof = Array.Find(design.Tractors, m => m != side);
+        Assert.True(TractorReach.PartIntake(design, default, side, hopper));
+        Assert.False(TractorReach.PartIntake(design, default, roof, hopper));
+        Assert.Equal(-1, TractorReach.ChooseHopper(design, default, roof));
+
+        // The path stages outside the side face and glides in along its normal, never along the hull's up.
+        const float Half = 0.28f, Margin = 0.15f;
+        Assert.True(TractorPath.TryGuideIntake(design, default, side, hopper, Half, Margin, out var guide));
+        Assert.True((guide.Staging - (middle + normal * (Half + Margin))).Length() < 1e-4f, $"{guide.Staging}");
+        Assert.True((guide.Slot - (middle - normal * Half)).Length() < 1e-4f, $"{guide.Slot}");
+        Assert.False(TractorPath.TryGuideIntake(design, default, roof, hopper, Half, Margin, out _));
+
+        // A real chunk off the port side is led in through it, and its ore is in a bin.
+        rig.Step(60);
+        var chunks = PartMiningTests.Chunks(rig.Server);
+        var at = rig.State.Position + Vector3.Transform(middle + normal * 8 + new Vector3(0, 0, -1), rig.State.Orientation);
+        Assert.True(chunks.Add(content, new OreChunk { Position = at, Orientation = Quaternion.Identity, Resource = 2, Grade = 0.8f, Mass = 400 }, out _));
+        var sideways = false;
+        for (var t = 0; t < 1800 && !chunks.Items.IsEmpty; t++)
+        {
+            rig.Step();
+            if (chunks.Items.IsEmpty) break;
+            ref readonly var chunk = ref chunks.Items[0];
+            if (chunk.TractorHull == rig.Own) Assert.Equal(side, chunk.TractorMount);
+            if (chunk.TractorStage != 1) continue;
+            var local = Vector3.Transform(chunk.Position.RelativeTo(rig.State.Position), Quaternion.Conjugate(rig.State.Orientation));
+            sideways |= MathF.Abs(Vector3.Dot(local - middle, normal)) < 1.5f && MathF.Abs(local.Y - middle.Y) < 0.5f;
+        }
+
+        Assert.True(chunks.Items.IsEmpty, "the chunk was never taken in");
+        Assert.True(sideways, "the chunk did not glide in through the side");
+        Assert.Equal(400.0, PartMiningTests.Held(rig), 6);
+        Assert.Equal(2, PartMiningTests.Bins(rig)[0].Resource);
+        rig.Step(30);
+        Assert.Equal(PartMiningTests.Bins(rig), rig.View().Ore.ToArray());
+        rig.AssertNeverCorrected("a chunk led in through a side intake");
+    }
+
+    // The intake's middle and outward normal in the hull's frame, from the rule the server uses.
+    private static void PartMiningTests_Intake(HullDesign design, int hopper, out Vector3 middle, out Vector3 normal) =>
+        PartMining.Intake(design, hopper, out middle, out normal, out _, out _);
+
+    [Fact]
+    public void ALaserMovedToAnotherGroupInFlightFiresOnlyWithThatGroupAndThePilotIsToldTheServersAnswer()
+    {
+        using var rig = new PartShipRig(1, content: Content);
+        var design = rig.Design;
+        PartMiningTests.AtRock(rig);
+        Assert.Equal(1, rig.Snap().GroupOf(rig.Own, design, 0));
+        Assert.Equal(1, rig.Snap().GroupOf(rig.Own, design, 1));
+
+        rig.Clients[0].Input.SetActionGroup(rig.Own, 1, 3);
+        rig.Step(30);
+        Assert.Equal(1, rig.Snap().GroupOf(rig.Own, design, 0));
+        Assert.Equal(3, rig.Snap().GroupOf(rig.Own, design, 1));
+
+        PartMiningTests.Fire(rig, 1);
+        rig.Step(30);
+        Assert.Equal(0b01ul, rig.Info.Lasers.Firing);
+        Assert.Equal(1, rig.Snap().LaserBeamCount);
+        PartMiningTests.Fire(rig, 3);
+        rig.Step(30);
+        Assert.Equal(0b10ul, rig.Info.Lasers.Firing);
+        PartMiningTests.Fire(rig, 1, 3);
+        rig.Step(30);
+        Assert.Equal(0b11ul, rig.Info.Lasers.Firing);
+
+        // A part the ship has no laser for is not given a group.
+        rig.Clients[0].Input.SetActionGroup(rig.Own, design.Lasers.Length, 2);
+        rig.Step(30);
+        Assert.Equal(0b11ul, rig.Info.Lasers.Firing);
+        PartMiningTests.Fire(rig);
+        rig.Step(30);
+        rig.AssertNeverCorrected("groups changed in flight");
+    }
+
+    // ---------------------------------------------------------------- saved worlds
+
+    private static SaveRig Open(MemoryWorld folder, Func<WorldSnapshot, WorldSnapshot>? edit = null) =>
+        new(folder, Content, edit, config: new ServerConfig { PartShips = true });
+
+    /// <summary>What the bins of a hull hold, as bits.</summary>
+    private static string Ore(SaveRig rig, int slot) => string.Join(",", rig.Hulls.BlockStates.Bins(rig.Hulls.Info(slot).BlockState).ToArray()
+        .Select(bin => $"{BitConverter.DoubleToInt64Bits(bin.Kg):x}/{bin.Resource}/{BitConverter.SingleToInt32Bits(bin.Grade):x}"));
+
+    /// <summary>Puts ore of two kinds in the Miner's first two bins, one of them to the brim, and lets the hull weigh it.</summary>
+    private static void Load(SaveRig rig, int slot)
+    {
+        var states = rig.Hulls.BlockStates;
+        var handle = rig.Hulls.Info(slot).BlockState;
+        Assert.Equal(19200.0, states.AddOre(handle, 0, 19200, 0.8125f));
+        Assert.Equal(6000.375, states.AddOre(handle, 3, 6000.375, 0.55f));
+        rig.Field.Refit(slot);
+    }
+
+    [Fact]
+    public void ALoadedMinerFliesOnBitForBitWithItsOreAsTheOneThatWasNeverSaved()
+    {
+        var folder = SaveRig.NewWorld(Content);
+        using var first = Open(folder);
+        first.Join();
+        var slot = PartShipSaveTests.Flown(first);
+        var design = first.Field.Designs[first.Hulls.Info(slot).Design];
+        Assert.Equal(3, design.Bins.Length);
+        Assert.Equal(2, design.Lasers.Length);
+        first.Tick(20);
+        Load(first, slot);
+        PartShipSaveTests.Knock(first, slot);
+        first.Tick(40);
+
+        var flown = new Dictionary<long, (PartShipSaveTests.Print Print, string Ore)>();
+        first.Autosave(wait: false);
+        flown[first.WorldTick] = (PartShipSaveTests.Print.Of(first, slot), Ore(first, slot));
+        first.WaitIdle();
+        var saved = folder.Bytes!.ToArray();
+        for (var n = 0; n < 600; n++)
+        {
+            first.Tick();
+            flown[first.WorldTick] = (PartShipSaveTests.Print.Of(first, slot), Ore(first, slot));
+        }
+
+        var world = folder.Decode();
+        Assert.Equal(3, world.Hulls[0].Bins);
+        Assert.Equal(19200.0, world.OreBins[world.Hulls[0].BinStart].Kg);
+
+        using var second = Open(new MemoryWorld { Bytes = saved, Generation = 1 });
+        var at = second.WorldTick;
+        Assert.True(flown.ContainsKey(at), $"the save is of tick {at}");
+        Assert.Equal(flown[at].Ore, Ore(second, 0));
+        Assert.True(flown[at].Print == PartShipSaveTests.Print.Of(second, 0), $"as loaded:\n{flown[at].Print}\n{PartShipSaveTests.Print.Of(second, 0)}");
+
+        // The ore is part of what the hull weighs (the print holds the figures), so a load that lost it, or weighed it
+        // anywhere else, parts the two at once.
+        // A loaded world waits for its owner: the ticks it flies while they come in are compared as well.
+        second.Join();
+        var compared = 0;
+        while (flown.ContainsKey(second.WorldTick + 1))
+        {
+            second.Tick();
+            var (print, ore) = flown[second.WorldTick];
+            Assert.Equal(ore, Ore(second, 0));
+            Assert.True(print == PartShipSaveTests.Print.Of(second, 0), $"tick {second.WorldTick}:\n{print}\n{PartShipSaveTests.Print.Of(second, 0)}");
+            compared++;
+        }
+
+        Assert.True(compared >= 500, $"{compared} ticks were compared");
+        output.WriteLine($"{compared} ticks agree to the bit with {first.Hulls.BlockStates.OreKilograms(first.Hulls.Info(slot).BlockState):0.###} kg of ore aboard");
+    }
+
+    [Theory]
+    [InlineData("over capacity")]
+    [InlineData("an ore the galaxy lacks")]
+    [InlineData("no number")]
+    [InlineData("ore with no grade")]
+    [InlineData("a lost bin")]
+    [InlineData("a bin short")]
+    public void ASavedMinerWhoseBinsHoldWhatTheyCannotIsRefusedWhole(string what)
+    {
+        var folder = SaveRig.NewWorld(Content);
+        int lostBin;
+        using (var rig = Open(folder))
+        {
+            rig.Join();
+            var slot = PartShipSaveTests.Flown(rig);
+            var design = rig.Field.Designs[rig.Hulls.Info(slot).Design];
+            rig.Tick(20);
+            Load(rig, slot);
+
+            // The last bin shot away: the stern that hung on it leaves as a wreck, and the bin holds nothing.
+            lostBin = 2;
+            Assert.True(rig.Hulls.BlockStates.Hit(rig.Hulls.Info(slot).BlockState, design.Bins[lostBin].Block, float.MaxValue));
+            rig.Tick(30);
+            Assert.True(rig.Hulls.BlockStates.Bins(rig.Hulls.Info(slot).BlockState)[lostBin].IsEmpty);
+            Assert.True(rig.Close().Clean);
+        }
+
+        using (Open(folder)) { }
+
+        WorldSnapshot Spoil(WorldSnapshot world)
+        {
+            var index = Array.FindIndex(world.Hulls, hull => hull.Owner != 0);
+            ref var hull = ref world.Hulls[index];
+            Assert.Equal(3, hull.Bins);
+            ref var first = ref world.OreBins[hull.BinStart];
+            Assert.Equal(19200.0, first.Kg);
+            switch (what)
+            {
+                case "over capacity": first.Kg = 19200.5; break;
+                case "an ore the galaxy lacks": first.Resource = Content.Galaxy.Resources.Length; break;
+                case "no number": first.Kg = double.NaN; break;
+                case "ore with no grade": first.Grade = 0; break;
+                case "a lost bin": world.OreBins[hull.BinStart + lostBin] = new OreBin { Kg = 10, Resource = 1, Grade = 0.9f }; break;
+                case "a bin short": hull.Bins--; break;
+                default: throw new InvalidOperationException(what);
+            }
+
+            return world;
+        }
+
+        var refusal = Assert.Throws<InvalidDataException>(() => Open(folder, edit: Spoil));
+        output.WriteLine($"{what}: {refusal.Message}");
+        Assert.Contains("ore", refusal.Message);
+        Assert.False(folder.Leased);
+        using (Open(folder)) { }
+    }
+}

@@ -380,6 +380,9 @@ public sealed class PartMiningTests(ITestOutputHelper output)
         // The other player is told only of the hull they fly themselves.
         Assert.NotEqual(rig.Own, rig.Snap(1).LaserHeatHull);
         Assert.Equal(0f, rig.Snap(1).LaserHeat.Heat[0]);
+
+        // Through the whole cycle the pilot flew the hull the server flew: heat, power and the cut never moved it apart.
+        rig.AssertNeverCorrected("an overheat cycle at rest");
     }
 
     [Fact]
