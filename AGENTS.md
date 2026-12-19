@@ -1398,6 +1398,18 @@ The client opens a real window on the developer's desktop, and they are usually 
   capture's quit closes and saves the world first, as the player's would.
 - Captures time themselves by the wall clock and present without vsync, so they also run while the display is
   asleep.
+- "PREDICT OFF BY" in the performance overlay is a held peak, not the newest correction.
+  - `ClientWorld.PredictionError` takes each snapshot's correction of the flown hull, and otherwise falls 2 % a
+    snapshot: to 0.30 of itself each second. Red is over 0.05 m.
+  - A fixture that sets the hull down elsewhere shows as its whole move, for about ten seconds. The rock placement
+    of `rock-scrape`, `laser`, `laser-command`, `ore` and `drone-scan` (2 s in) moves it 4.8 km in the home sector:
+    1.5 m is still shown seven seconds after the splash, for the Prospector and the Miner alike.
+  - That is not a fault. Judge prediction from a capture 14 s or more in, or from a series: the mining views' `laser`
+    line prints `tick` and `predict off by` with each capture. A tail falls by the same share each second; a fault
+    does not.
+  - Prediction itself is held by session tests, tick by tick (`PartShipRig.AssertNeverCorrected`), never by the overlay.
+- The yellow line across a rock in `laser-command` is the command plane's cut through the surface (`mesh.frag`,
+  `frame.gridPlane`), as in any command view. `--laser-camera` and the `rock-scrape` view leave it out.
 - `--host unlisted|public` hosts the local game for others and opens UDP 27420 on the developer's machine; add
   `--host-port <n>` to stay clear of a server running there, and `--listing off` unless the capture is about
   the list. `--bench` is always a private game.
@@ -2113,6 +2125,9 @@ Rules the second reading added. Each has a test in `PartCargoReviewTests`.
   (`App.PartMiningCamera`): the default chase camera's centre lies outside the lasers' gimbal. Use
   `--rock-scrape-radius 100`. Workshop cards: `--open part-edit-laser|part-edit-hopper|part-edit-bin`.
 - Tests: `PartMiningTests`, `PartMiningReviewTests`. `make bench` runs `--fly-parts --open ore`.
+- Prediction: a Miner that mines at rest is corrected by no snapshot, through chunks landing, an overheat and a flat
+  battery. Under way, the snapshot of the tick a chunk lands turns it by a few thousandths of a degree (the pilot
+  flew its three ticks ahead without that weight) and no other does. A ship of blocks is told its bins the same way.
 - Not built: the laser head is not posed (`DrawLaserTurrets` skips part designs), no workshop group setting, other
   players are not sent a part ship's ore.
 
