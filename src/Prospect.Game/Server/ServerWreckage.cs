@@ -14,7 +14,9 @@ public sealed partial class ServerHost
     // A parent may have been shed, destroyed or replaced by the time we know which pieces survive. Keep its
     // part data once, shared by all its reservations. Once a reservation succeeds there are at most 255 hulls
     // left to visit, and the first free slot of a world with room is always below 255.
-    private readonly record struct Reservation(int Start, int Piece, int Losses, double Total, Vector3 Center);
+    private readonly record struct Reservation(int Start, int Piece, int Losses, double Total, Vector3 Center, int CargoStart, int CargoCount);
+    private readonly HoldContainer[] _splitCargo = new HoldContainer[byte.MaxValue * BlockStateStore.MaxContainers];
+    private int _cargoUsed;
     private readonly SplitPart[] _splitParts;
     private readonly Reservation[] _reservations = new Reservation[byte.MaxValue];
     private int _splitUsed;
@@ -28,7 +30,7 @@ public sealed partial class ServerHost
             _wreckSettings.Write(ref writer);
             if (connection.Transport.Send(connection.Peer, NetChannel.Reliable, writer.Written)) connection.WreckSettingsVersion = _wreckSettingsVersion;
         }
-        _splitUsed = 0;
+        _cargoUsed = _splitUsed = 0;
         var slots = _hulls.Slots;
         for (var i = 0; i < slots; i++)
         {
@@ -128,6 +130,7 @@ public sealed partial class ServerHost
             var parentCenter = _hulls.Flight(index).CenterOfMass;
             var kept = branches.Kept;
             var start = _splitUsed;
+            var cargoStart = _cargoUsed;
             var states = _hulls.BlockStates;
             var losses = states.Losses(source);
             var health = states.HitPoints(source);
@@ -137,6 +140,9 @@ public sealed partial class ServerHost
                 if (piece == kept || !MakeRoomForWreck(index, design.BlockCount)) continue;
                 if (start == _splitUsed)
                 {
+                    var hold = states.Cargo(source);
+                    hold.CopyTo(_splitCargo.AsSpan(_cargoUsed));
+                    _cargoUsed += hold.Length;
                     for (var part = 0; part < design.BlockCount; part++)
                         _splitParts[_splitUsed++] = new SplitPart(branches.Pieces[part], part < losses.Length ? losses[part] : 0,
                             health[part], design.TankOf(part) is >= 0 and var tank ? tanks[tank] : 0);
@@ -148,7 +154,7 @@ public sealed partial class ServerHost
                 info.Wreck = true;
                 info.WreckBorn = _tick;
                 ClearActionGroups(slot);
-                _reservations[slot] = new Reservation(start, piece, losses.Length, states.HitTotal(source), parentCenter);
+                _reservations[slot] = new Reservation(start, piece, losses.Length, states.HitTotal(source), parentCenter, cargoStart, _cargoUsed - cargoStart);
             }
             if (kept < 0)
             {
@@ -218,7 +224,7 @@ public sealed partial class ServerHost
         var design = _content.Designs[info.Design];
         _hulls.BuildWreck(slot, design);
         _hulls.BlockStates.SetBranch(info.BlockState, _splitParts.AsSpan(reservation.Start, design.BlockCount),
-            reservation.Piece, reservation.Losses, reservation.Total);
+            reservation.Piece, reservation.Losses, reservation.Total, _splitCargo.AsSpan(reservation.CargoStart, reservation.CargoCount));
         StartWreck(slot, _hulls.State(slot), reservation.Center);
     }
 

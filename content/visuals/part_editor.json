@@ -19,6 +19,8 @@
     "hoverDelaySeconds": 0.25, "hoverPanelWidth": 280, "hoverGap": 8
   },
   "cards": {
+    "cargoRack": {"title":"Cargo rack","description":"Holds containers through one open face","color":"D19D54"},
+    "tractorBeam": {"title":"Tractor beam","description":"Pulls loose containers into visible racks","color":"65BCD4"},
     "cockpit": {"title":"Cockpit","description":"Command nose section","color":"B8A97C"},
     "adapter": {"title":"Adapter","description":"Joins S and M hull sections","color":"9D9A8E"},
     "fuselage": {"title":"Fuselage","description":"Hull section with side pads","color":"9D9A8E"},
@@ -39,6 +41,6 @@
     {"title":"Structure","icon":"cube","tip":"Fuselages, trusses, adapters, tail caps and bays.","roles":["cockpit","fuselage","truss","adapter","tailCap","serviceBay"]},
     {"title":"Propulsion","icon":"nozzle","tip":"Main engines and surface thruster blocks.","roles":["engine","thruster"]},
     {"title":"Fuel","icon":"tank","tip":"Propellant tanks.","roles":["tank"]},
-    {"title":"Systems","icon":"bolt","tip":"Reactors, batteries, gyros, shields and FTL drives.","roles":["reactor","battery","gyro","shield","ftl"]}
+    {"title":"Systems","icon":"bolt","tip":"Reactors, batteries, gyros, shields, FTL drives and cargo equipment.","roles":["reactor","battery","gyro","shield","ftl","cargoRack","tractorBeam"]}
   ]
 }

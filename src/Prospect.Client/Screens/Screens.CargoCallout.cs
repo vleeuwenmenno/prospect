@@ -53,7 +53,7 @@ internal sealed partial class ScreenHost
         var orientation = world.OwnOrientation;
 
         var bounds = BeginCalloutClip(draw, world, look, out _);
-        DrawBlockOutline(draw, world, position, orientation, centre, half, Kit.Color(accent, look.CargoCalloutOutlineAlpha), Kit.Px(look.CargoCalloutOutlineThickness));
+        DrawBlockOutline(draw, world, position + Vector3.Transform(centre, orientation), orientation * PartRack.Turn(designs[own.Design], container.Rack), Vector3.Zero, half, Kit.Color(accent, look.CargoCalloutOutlineAlpha), Kit.Px(look.CargoCalloutOutlineThickness));
 
         ref var label = ref _cargoCalloutLabel[0];
         label = default;

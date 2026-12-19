@@ -31,7 +31,9 @@ public static class TractorPath
         guide = default;
         var boxes = design.Boxes; var cell = design.BlockSize;
         if ((uint)size >= (uint)cargo.Sizes.Length || stowed.Length >= BlockStateStore.MaxContainers
-            || !TractorReach.Rack(boxes, design.Mounts, alive, cell, mount, rack, out _, out var side)) return false;
+            || (design.Parts != null ? !TractorReach.PartOpening(design, alive, mount, rack)
+                : !TractorReach.Rack(boxes, design.Mounts, alive, cell, mount, rack, out _, out _))) return false;
+        var side = design.RackFace(rack);
         Span<int> sizes = stackalloc int[BlockStateStore.MaxContainers];
         Span<CargoPlacement> placements = stackalloc CargoPlacement[BlockStateStore.MaxContainers];
         var count = 0; var mine = -1;
@@ -40,8 +42,19 @@ public static class TractorPath
             foreach (var c in stowed) if (c.Rack == rack && c.Size == s) sizes[count++] = s;
             if (size == s) { mine = count; sizes[count++] = s; }
         }
-        if (!CargoPacking.TryPack(cargo, boxes[rack].Size, cell, sizes[..count], occupied, placements)) return false;
+        if (!CargoPacking.TryPack(cargo, design.RackSize(rack), design.RackCell, sizes[..count], occupied, placements)) return false;
 
+        if (design.Parts != null)
+        {
+            var owner = design.Mounts[mount].Parent;
+            var radius = FreeContainers.Half(cargo, size);
+            var outward = Vector3.Transform(Vector3.UnitZ, design.CargoSolids[owner].Orientation);
+            guide = new TractorGuide(PartRack.Point(design, cargo, rack, size, placements[mine].At),
+                PartRack.Point(design, cargo, rack, size, placements[mine].At, cargo.Tractor.StagingMarginMetres),
+                design.MountOffsets[mount] + outward * (radius.Length() + cargo.UnitSize * .1f), radius,
+                design.CargoSolids[rack].Half.Length() * 2);
+            return true;
+        }
         var box = boxes[rack]; var shape = cargo.Sizes[size].Shape; var at = placements[mine].At;
         var corner = new Vector3(box.At.X, box.At.Y, box.At.Z) * cell;
         var slot = corner + new Vector3(at.X + shape.X * .5f, at.Y + shape.Y * .5f, at.Z + shape.Z * .5f) * cargo.UnitSize;

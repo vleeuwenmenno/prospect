@@ -13,7 +13,7 @@ namespace Prospect.Game.World;
 /// Protocol 23 supplies the immutable design index mapping separately through the server catalogue.
 ///
 /// It is the first sixteen bytes of a SHA-256 over <see cref="EvaluatorVersion"/> and every content file the
-/// shared simulation reads, in the order <see cref="GameContent.Load(string)"/> reads them. Sixteen bytes are
+/// shared simulation reads, in the order <see cref="GameContent.Load(string, bool)"/> reads them. Sixteen bytes are
 /// plenty for what it guards against, which is an accident and not an attack: a stale checkout, a retuned file,
 /// a mod on one side. It is no proof of anything, since a client that wants to lie can send any bytes it likes,
 /// so more bytes would only make every hello longer.
@@ -27,10 +27,10 @@ public readonly struct ContentIdentity : IEquatable<ContentIdentity>
     /// The version of shared simulation arithmetic, including gas sensor coverage and block figures: <see cref="BoxHullSums"/>, the size rules,
     /// <see cref="FlightRules.Under"/>, the speed limit in <see cref="FlightModel.Step"/>, what a chunk carries (<see cref="MiningRules"/>) and what a design derives from them. Bump it when that arithmetic changes
     /// what comes out while the content files stay as they are, so that two builds which would evaluate the same
-    /// files differently do not pass for the same content. 29: a ship of parts reads its jump drive and its sensor's
-    /// reach from its parts (<see cref="PartHull.Figures"/>, <see cref="PartHull.SensorReach"/>).
+    /// files differently do not pass for the same content. 30: a part ship counts its cargo in mass and moments
+    /// and pays its tractor beams after shields.
     /// </summary>
-    public const uint EvaluatorVersion = 29;
+    public const uint EvaluatorVersion = 30;
 
     private readonly ulong _low;
     private readonly ulong _high;

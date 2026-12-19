@@ -555,10 +555,9 @@ public sealed partial class ServerHost
             return;
         }
 
-        // A ship of parts holds no cargo yet: its racks are a later stage.
         Span<HoldContainer> planned = stackalloc HoldContainer[BlockStateStore.MaxContainers];
         var cargo = _hulls.BlockStates.Cargo(_hulls.Info(connection.EditHull.Index).BlockState);
-        if (result.Design.Parts is null && !CargoTransfer.TryPlan(_content, _content.Designs[current], result.Design, cargo, planned, CargoScratch))
+        if (!CargoTransfer.TryPlan(_content, _content.Designs[current], result.Design, cargo, planned, CargoScratch))
         {
             connection.EditPhase = EditorPhase.Open;
             ReplyEdit(connection, EditorReason.CargoFull);
@@ -765,9 +764,27 @@ public sealed partial class ServerHost
             return;
         }
 
+        var cargo = _hulls.BlockStates.Cargo(oldInfo.BlockState);
+        Span<HoldContainer> planned = stackalloc HoldContainer[cargo.Length];
+        if (!CargoTransfer.TryPlan(_content, from, to, cargo, planned, CargoScratch))
+        {
+            // The hold changed while the design was being published (a beam stowed a container): the edit is the
+            // player's again, as a ship of blocks' is, and is not asked of the hull every tick.
+            connection.EditPhase = EditorPhase.Open;
+            ReplyEdit(connection, EditorReason.CargoFull);
+            return;
+        }
+
         // Read before the new hull is made: creating a hull can move the storage.
         var centre = _hulls.Flight(old.Index).CenterOfMass;
         var next = CreateHull(oldInfo.Owner, design, oldState.Position, fullTanks: false, oldInfo.Entity);
+        if (!_hulls.BlockStates.TrySetCargo(_hulls.Info(next.Index).BlockState, _content, planned))
+        {
+            _hulls.Destroy(next);
+            connection.EditPhase = EditorPhase.Open;
+            ReplyEdit(connection, EditorReason.CargoFull);
+            return;
+        }
         var dumped = PartFuel.Transfer(from, _hulls.BlockStates.Tanks(oldInfo.BlockState), to, _hulls.BlockStates.TankLevels(_hulls.Info(next.Index).BlockState));
 
         // The figures of the parts and the fuel the hull has now, and the fuel's sum with them.

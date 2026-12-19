@@ -614,11 +614,7 @@ public static class FlightModel
         flow.Thrust = thrustDemand * thrustScale;
 
         Recharge(ref state, p, dt, ref available, ref flow);
-        if (p.TractorPower > 0 && available >= p.TractorPower * dt)
-        {
-            flow.Tractor = p.TractorPower;
-            available -= p.TractorPower * dt;
-        }
+        PayTractors(p, dt, ref available, ref flow);
         if (p.LaserPower > 0 && available >= p.LaserPower * dt)
         {
             flow.Laser = p.LaserPower;
@@ -750,6 +746,15 @@ public static class FlightModel
         burn[ThrustTable.Index(BlockFacing.Right, fuel)] * right + burn[ThrustTable.Index(BlockFacing.Left, fuel)] * left
         + burn[ThrustTable.Index(BlockFacing.Up, fuel)] * up + burn[ThrustTable.Index(BlockFacing.Down, fuel)] * down
         + burn[ThrustTable.Index(BlockFacing.Back, fuel)] * back + burn[ThrustTable.Index(BlockFacing.Front, fuel)] * front;
+
+    internal static void PayTractors(in FlightParams p, float dt, ref float available, ref PowerFlow flow)
+    {
+        if (p.TractorPower > 0 && available >= p.TractorPower * dt)
+        {
+            flow.Tractor = p.TractorPower;
+            available -= p.TractorPower * dt;
+        }
+    }
 
     /// <summary>Spends energy left by propulsion on the live emitters, before storage and lower priority loads.</summary>
     internal static void Recharge(ref HullState state, in FlightParams p, float dt, ref float available, ref PowerFlow flow)

@@ -68,10 +68,10 @@ public struct SavedCargoRules
             var unit = (double)Unit;
             var capacity = c.Resource < 0 ? 0 : (1 << c.Size) * unit * unit * unit * Density[c.Resource];
             if (!(c.Amount >= 0 && c.Amount <= capacity) || !(c.Hull > 0 && c.Hull <= Hull[c.Size])) return false;
-            var shape = Size[c.Size]; var box = design.Boxes[c.Rack];
-            var x = Math.Floor(box.Size.X * (double)design.BlockSize / Unit);
-            var y = Math.Floor(box.Size.Y * (double)design.BlockSize / Unit);
-            var z = Math.Floor(box.Size.Z * (double)design.BlockSize / Unit);
+            var shape = Size[c.Size]; var box = design.RackSize(c.Rack);
+            var x = Math.Floor(box.X * (double)design.RackCell / Unit);
+            var y = Math.Floor(box.Y * (double)design.RackCell / Unit);
+            var z = Math.Floor(box.Z * (double)design.RackCell / Unit);
             if (c.At.X < 0 || c.At.Y < 0 || c.At.Z < 0 || c.At.X > x - shape.X || c.At.Y > y - shape.Y || c.At.Z > z - shape.Z) return false;
             for (var j = 0; j < i; j++)
             {

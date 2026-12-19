@@ -608,7 +608,7 @@ internal sealed class App : IDisposable
         Jobs = new JobSystem(options.Workers ?? Math.Clamp(Environment.ProcessorCount - 3, 1, 16), "Job");
 
         _catalogueMeshes = new CatalogueMeshes(Jobs);
-        Content = GameContent.Load();
+        Content = options.PartFly && options.OpenView is "cargo" or "cargo-window" ? GameContent.Load(AppPaths.Content(), cargoShip: true) : GameContent.Load();
         // A capture can set the advanced locator's filter from the command line; it is still the client's own
         // preference, so it goes where the popup writes it.
         ApplyLocatorFilterOptions(options);

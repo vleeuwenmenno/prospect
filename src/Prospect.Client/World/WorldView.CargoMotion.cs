@@ -54,7 +54,7 @@ internal sealed partial class WorldView
             ref readonly var container = ref cargo[i];
             if (!CargoSlots.Valid(design, catalog, container) || !_partModels.TryGetContainer(container.Size, container.Resource, out var mesh)) continue;
             Vector3 offset, light;
-            var turn = Quaternion.Identity;
+            var turn = PartRack.Turn(design, container.Rack);
             if (moving) _cargoMotion.Pose(i, design, catalog, out offset, out turn, out light);
             else
             {
@@ -89,7 +89,7 @@ internal sealed partial class WorldView
     {
         var transform = MeshTransform(at, rotation, Vector3.One, design.Color, material, stretch);
         _scene.AddTriangles(frameIndex, mesh, transform);
-        if (!clamped || !_partModels.TryGetClamp(container.Size, Facings.Opposite(design.Boxes[container.Rack].Facing), out var clamp, out var lights)) return;
+        if (!clamped || !_partModels.TryGetClamp(container.Size, Facings.Opposite(design.RackFace(container.Rack)), out var clamp, out var lights)) return;
         _scene.AddTriangles(frameIndex, clamp, transform);
         _scene.AddTriangles(frameIndex, lights, MeshTransform(at, rotation, Vector3.One, light, MaterialLight, stretch));
     }

@@ -699,7 +699,7 @@ public sealed class HullDesign
     /// </summary>
     internal static HullDesign OfParts(string name, HullClass kind, Vector3 color, PartTree tree, FlightRules rules, DesignLimits limits, string source = "part ship")
     {
-        if (PartAdmission.Check(tree, out var problem, out var solids) != PartRefusal.None) throw new InvalidDataException($"{source}: {problem}");
+        if (PartAdmission.Check(tree, out var problem, out var solids, limits) != PartRefusal.None) throw new InvalidDataException($"{source}: {problem}");
         PartDrives drives;
         try { drives = new PartDrives(tree); }
         catch (ArgumentException error) { throw new InvalidDataException($"{source}: {error.Message}", error); }
@@ -854,6 +854,23 @@ public sealed class HullDesign
             // Admission built the tree of the same solids already.
             Collision = solids ?? new BoxCollision(HullCollider.Expand(parts), oriented: true);
             PartHull.Bounds(Collision.Boxes, BlockOffsets, BlockHalfExtents);
+            _cargoSolids = new HullCollider[blocks.Length];
+            var beams = new List<DesignMount>();
+            foreach (ref readonly var solid in Collision.Boxes.AsSpan())
+            {
+                var owner = solid.Owner;
+                _cargoSolids[owner] = solid;
+                if (Types[owner].Tractor != null) beams.Add(new(owner, BlockFacing.Back, 0, 0, Types[owner]));
+            }
+            _partMounts = beams.ToArray();
+            Tractors = Enumerable.Range(0, beams.Count).ToArray();
+            MountOffsets = new Vector3[beams.Count];
+            MountHalfExtents = new Vector3[beams.Count];
+            foreach (var m in Tractors)
+            {
+                var emitter = CargoSolids[beams[m].Parent];
+                MountOffsets[m] = emitter.Center + Vector3.Transform(Vector3.UnitZ * emitter.Half.Z, emitter.Orientation);
+            }
             var low = new Vector3(float.PositiveInfinity);
             var high = new Vector3(float.NegativeInfinity);
             for (var i = 0; i < BlockOffsets.Length; i++)
@@ -975,7 +992,21 @@ public sealed class HullDesign
     /// The parts mounted on block faces, ordered by parent block. A hull has a mount exactly while it has the
     /// mount's parent: there is no other state for one, on the wire or in a saved world.
     /// </summary>
-    public ReadOnlySpan<DesignMount> Mounts => _boxes.Mounts;
+    private readonly DesignMount[]? _partMounts;
+    public ReadOnlySpan<DesignMount> Mounts => _partMounts is null ? _boxes.Mounts : _partMounts;
+
+    /// <summary>Part-local geometry for cargo. Block ships use the grid.</summary>
+    public ReadOnlySpan<HullCollider> CargoSolids => _cargoSolids;
+    private readonly HullCollider[] _cargoSolids = [];
+
+    /// <summary>Usable rack dimensions in packing cells.</summary>
+    public GridSize RackSize(int rack) => Parts is null ? Boxes[rack].Size : Parts.Resolved[rack].Definition.Rack!.Size(Parts.Resolved[rack]);
+
+    /// <summary>Metres per packing cell. A part rack measures in millimetres.</summary>
+    public float RackCell => Parts is null ? BlockSize : PartRack.Cell;
+
+    /// <summary>The open face in the rack's frame.</summary>
+    public BlockFacing RackFace(int rack) => Parts is null ? Boxes[rack].Facing : Parts.Resolved[rack].Definition.Rack!.Face;
 
     /// <summary>The mounts of one block, as a range of <see cref="Mounts"/>.</summary>
     public void MountsOf(int block, out int start, out int end) => _boxes.MountsOf(block, out start, out end);
@@ -1157,8 +1188,8 @@ public sealed class HullDesign
         return Math.Max(PartSensorReach(alive), rules.ProximityRadius);
     }
 
-    internal void PartFigures(ReadOnlySpan<ulong> alive, ReadOnlySpan<double> kilograms, out FlightParams flight, out HullStats stats) =>
-        PartHull.Figures(this, _rules, alive, kilograms, out flight, out stats);
+    internal void PartFigures(ReadOnlySpan<ulong> alive, ReadOnlySpan<double> kilograms, out FlightParams flight, out HullStats stats, ReadOnlySpan<HoldContainer> cargo = default) =>
+        PartHull.Figures(this, _rules, alive, kilograms, out flight, out stats, cargo);
 
     private void Apply(FlightRules rules)
     {

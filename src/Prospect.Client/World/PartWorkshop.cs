@@ -236,7 +236,8 @@ internal sealed partial class PartWorkshop
         LetGo();
         Draft = _aside ?? new(Example);
         Saved = _asideSaved ?? Example;
-        Rename(_asideName);
+        // The workshop already bounded this name. Restore it without enumerating and rebuilding the string.
+        Name.SetValue(_asideName);
         _aside = null;
         _asideSaved = null;
         Hover = Loose = -1;

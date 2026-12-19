@@ -15,6 +15,7 @@ public static class CargoEjection
     public static int OpenSide(HullDesign design, int rack)
     {
         if ((uint)rack >= (uint)design.Types.Length || design.Types[rack].Cargo <= 0) return -1;
+        if (design.Parts != null) return (int)design.RackFace(rack);
         var face = design.Boxes[rack].Facing;
         foreach (var mount in design.Mounts) if (mount.Parent == rack && mount.Face == face) return -1;
         return (int)face;
@@ -29,6 +30,7 @@ public static class CargoEjection
     {
         var face = OpenSide(design, held.Rack);
         if (face < 0 || (uint)held.Size >= (uint)cargo.Sizes.Length) return false;
+        if (design.Parts != null) return PartRack.ClearExit(design, cargo, alive, held);
         var boxes = design.Boxes;
         var rack = boxes[held.Rack];
         var axis = face >> 1; var positive = (face & 1) == 0;
@@ -64,13 +66,13 @@ public static class CargoEjection
     public static FreeContainer Make(CargoCatalog cargo, HullDesign design, in HoldContainer held,
         in HullState hull, Vector3 centerOfMass, long tick, uint seed, bool destroyed)
     {
-        var face = (int)design.Boxes[held.Rack].Facing;
+        var face = (int)design.RackFace(held.Rack);
         var axis = face / 2;
         var sign = face % 2 == 0 ? 1 : -1;
         var normal = Vector3.Zero; normal[axis] = sign;
         var shape = cargo.Sizes[held.Size].Shape;
         var half = FreeContainers.Half(cargo, held.Size);
-        var offset = design.BlockOffsets[held.Rack] - design.BlockHalfExtents[held.Rack]
+        var offset = design.Parts != null ? PartRack.Point(design, cargo, held.Rack, held.Size, held.At, destroyed ? null : cargo.UnitSize * .1f) : design.BlockOffsets[held.Rack] - design.BlockHalfExtents[held.Rack]
             + new Vector3(held.At.X + shape.X * .5f, held.At.Y + shape.Y * .5f, held.At.Z + shape.Z * .5f) * cargo.UnitSize;
         var kick = normal * cargo.JettisonSpeed;
         if (destroyed)
@@ -80,14 +82,23 @@ public static class CargoEjection
             kick[(axis + 1) % 3] = Signed(ref random) * cargo.EjectionSpeed;
             kick[(axis + 2) % 3] = Signed(ref random) * cargo.EjectionSpeed;
         }
-        else
+        else if (design.Parts is null)
             offset[axis] = Exit(design, held.Rack, half, cargo);
+        var orientation = hull.Orientation;
+        var spin = hull.AngularVelocity;
+        if (design.Parts != null)
+        {
+            var turn = PartRack.Turn(design, held.Rack);
+            kick = Vector3.Transform(kick, turn);
+            orientation *= turn;
+            spin = Vector3.Transform(spin, Quaternion.Conjugate(turn));
+        }
         return new FreeContainer
         {
             Position = hull.Position + HullRotation.Rotate(offset, hull.Orientation),
-            Orientation = hull.Orientation,
+            Orientation = orientation,
             Velocity = hull.Velocity + HullRotation.Rotate(Vector3.Cross(hull.AngularVelocity, offset - centerOfMass) + kick, hull.Orientation),
-            AngularVelocity = hull.AngularVelocity,
+            AngularVelocity = spin,
             Size = held.Size,
             Resource = held.Resource,
             Amount = held.Amount,

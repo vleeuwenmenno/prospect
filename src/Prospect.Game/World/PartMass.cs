@@ -165,6 +165,16 @@ public sealed class PartMassSums
         return total;
     }
 
+    // As for blocks, payload shares its rack's distribution. The dry tensor already has its orientation.
+    internal PartMass Payload(ReadOnlySpan<ulong> alive, ReadOnlySpan<HoldContainer> cargo)
+    {
+        var sum = default(PartMass);
+        foreach (ref readonly var c in cargo)
+            if (c.Amount > 0 && BlockSet.Has(alive, c.Rack))
+                sum = sum.Merge(_dry[c.Rack].Scale(c.Amount / 1000 / _dry[c.Rack].Mass));
+        return sum;
+    }
+
     private void Check(ReadOnlySpan<ulong> alive, ReadOnlySpan<double> fills)
     {
         if (alive.Length != _alive.Length || fills.Length != TankCount)

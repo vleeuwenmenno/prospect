@@ -77,7 +77,7 @@ internal sealed partial class WorldView
 
     private void DrawTractorTurrets(int frameIndex, SessionSnapshot snapshot, in HullView hull, HullDesign design, Double3 camera, Vector3 hullRel, Quaternion orientation, float material, float stretch)
     {
-        if (design.Tractors.Length == 0)
+        if (design.Parts != null || design.Tractors.Length == 0)
             return;
         var look = TractorLook;
         var frame = look.Turret;

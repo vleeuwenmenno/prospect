@@ -4121,45 +4121,57 @@ internal sealed partial class WorldView
             RunJettisonCapture(bridge, dt);
             return;
         }
-        if (!Editor.CanEdit || Editor.Draft is not { } draft) return;
-        if (_captureCargoClock == 0)
+        var parts = Editor.CanBuild;
+        if (parts && Editor.Source is { } ship)
         {
-            _editYaw = -.75f;
-            _editPitch = -.8f;
-            Editor.StopPlacing();
-            for (var i = 0; i < draft.Boxes.Length; i++)
-                if (draft.Boxes[i].Type.Cargo > 0) { Editor.Select(i, false); break; }
+            if (_captureJettisonRack < 0)
+                for (var i = 0; i < ship.BlockCount; i++)
+                    if (ship.Types[i].Cargo > 0) { _captureJettisonRack = i; break; }
+            if (_captureJettisonRack < 0) return;
+        }
+        else
+        {
+            if (!Editor.CanEdit || Editor.Draft is not { } draft) return;
+            if (_captureCargoClock == 0)
+            {
+                _editYaw = -.75f;
+                _editPitch = -.8f;
+                Editor.StopPlacing();
+                for (var i = 0; i < draft.Boxes.Length; i++)
+                    if (draft.Boxes[i].Type.Cargo > 0) { Editor.Select(i, false); break; }
+            }
         }
         _captureCargoClock += dt;
         // Close on the selected rack so a capture shows its deck, clamps and containers at a readable size.
-        if (!_captureFocused && _captureCargoClock > .3f) { FocusEditor(); _captureFocused = true; }
+        if (!parts && !_captureFocused && _captureCargoClock > .3f) { FocusEditor(); _captureFocused = true; }
         var samples = CaptureCargoCount;
         if (_captureCargoSent < samples && _captureCargoClock > 1 + _captureCargoSent * .6f)
         {
             var (size, resource) = CaptureCargoWide ? WideSamples[_captureCargoSent] : _captureCargoSent == 0 ? (2, 0) : _captureCargoSent == 2 ? (1, -1) : (1, 1);
-            if (Editor.RequestContainer(bridge, size, resource)) _captureCargoSent++;
-        }
-        if (_captureCargoMode == 3 && _captureCargoClock > 3 && Editor.DraftCargo.Length == CaptureCargoCount)
-        {
-            Editor.Cancel(bridge);
-            _captureCargoMode = 0;
-            _cargoWindowReady = true;
-            return;
-        }
-        if (_captureCargoMode == 2 && _captureCargoClock > 4 && Editor.DraftCargo.Length == CaptureCargoCount)
-        {
-            // A release goes through the flight path, as the Cargo window's does, so the container is seen leaving the rack.
-            _captureJettisonRack = Editor.SelectedCargoRack;
-            Editor.Cancel(bridge);
-            _captureCargoMode = CaptureJettisonSeconds is null ? 0 : 4;
-            if (LookDegrees is null)
+            if (parts)
             {
-                SetCommandCapturePose(OwnPosition, 25, -.75f, -.8f);
-                // Capture-only close inspection of the real hold.
-                _commandDistance = CaptureCargoDistance ?? (CaptureCargoSpace ? 30f : 12f);
+                bridge.AddContainer(Editor.Token, _captureJettisonRack, size, resource);
+                _captureCargoSent++;
             }
-            ClearSelection();
+            else if (Editor.RequestContainer(bridge, size, resource)) _captureCargoSent++;
         }
+        if ((parts ? Editor.LiveCargo.Length : Editor.DraftCargo.Length) != samples) return;
+        var window = _captureCargoMode == 3;
+        if (_captureCargoMode == 1 || _captureCargoClock <= (window ? 3 : 4)) return;
+
+        // Close the editor before releasing through the same flight path the Cargo window uses.
+        if (!parts && !window) _captureJettisonRack = Editor.SelectedCargoRack;
+        Editor.Cancel(bridge);
+        _cargoWindowReady = window;
+        _captureCargoMode = window || CaptureJettisonSeconds is null ? 0 : 4;
+        if (window && !parts) return;
+        // Keep the selected container in view when the workshop hands back the camera.
+        if (LookDegrees is null)
+        {
+            SetCommandCapturePose(OwnPosition, 25, -.75f, -.8f);
+            _commandDistance = CaptureCargoDistance ?? (CaptureCargoSpace ? 30f : 12f);
+        }
+        ClearSelection();
     }
 
     private int _captureJettisonRack = -1;

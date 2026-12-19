@@ -616,7 +616,7 @@ Each role is a part or a module. Its rule is the one its block has today, fed fr
 
 1. **P5. Shield. Built.** The emitter module and a shell round the hidden boxes. See: the bubble, `--break-shield`.
 2. **P6. Sensors and FTL. Built.** The drive module, sensing, sector scans. See: `--open jump --fly-parts`.
-3. **P7. Cargo.** Racks, tractor beams, containers. See: `--open cargo` in a part ship.
+3. **P7. Cargo. Built.** Racks, tractor beams and containers. See `--fly-parts --open cargo --jettison 6`.
 4. **P8. Mining.** Lasers, action groups, hopper, bins. See: `--open ore` in a part ship.
 5. **P9. Drones and scanners.** Bays, work drones, module scanners. See: `--open drones`, then a scan.
 
@@ -892,7 +892,7 @@ Measured by `PartShipLossTests`, the split alone, a ship moving and turning:
 - `BeginEdit` opens a damaged part ship. A commit on it answers `RepairFirst`. `HullDesign.NeedsRepair` is the one test.
 - `RepairEdit` replaces the hull by its own design: same number, nothing appended.
 - A surviving tank keeps its kilograms to the bit. A lost tank comes back empty; its fuel is in the wreck.
-- A whole ship answers `NoChange`. A container request still answers `PartShip`. Kinds never cross.
+- A whole ship answers `NoChange`. A container request on a ship with no rack answers `PartShip`. Kinds never cross.
 - The workshop shows **Repair** in place of Launch or Apply, and disables **Fill tanks** until repair.
   An edit opens 30 s after the last damage (`quietSeconds`), as for a block ship.
 
@@ -1075,11 +1075,72 @@ Refusals, by the reasons a block ship gets:
 
 - No sensor part with a longer reach, no sector scanner part, no passive sensor. The cockpit does all three jobs.
 - No wormhole or rift drive part. The data allows them; none is shipped or drawn.
-- No module scanners, cargo, lasers or drones on a part ship: P7 to P9.
+- No module scanners, lasers or drones on a part ship until P8 and P9.
 - The drive has no model of its own beyond the `ftl` module's, and no light that follows the charge.
 - That the renderer is handed the hull's jump material is held by captures only, not by a test.
 - A blind jump's damage roll uses the hull's number, which a load may change. Both kinds of ship.
   Not looked into: a jump charged across a save may roll differently from one that was never saved.
+
+## P7 as built
+
+A ship built of parts can carry, release and recover containers. Open Cargo with `U`.
+
+### The parts
+
+- Fit a rack between stack nodes. Its local +Y face opens outwards. Keep that face clear.
+- S weighs 0.5 t plus 2.25 t per step. M weighs 2 t plus 9 t per step.
+- A step is 1 m, from two to six steps. The end flanges take 0.5 m each.
+- S packs 3 by 3 units across, M packs 5 by 6. Each metre between flanges takes two layers of 0.5 m units.
+  Capacity is 18 to 90 u for S and 60 to 300 u for M. The ship still carries at most 255 containers.
+- The surface beam weighs 0.15 t in S and 0.6 t in M. Both parts use the catalogue's 100 hull points per tonne.
+
+### In flight
+
+- The Common beam reaches 40 m, pulls at 4 m/s² and takes up to 100,000 kg.
+  It costs 2 MW plus 0.5 MW per tonne including the loose shell. Shields take power first.
+- The beam must see the loose body and a rack opening. Its origin is the outer end of its own solid.
+  The pull follows the same staging, carry, braking and stow rules as a block ship.
+- Slots turn with the rack. Cargo adds its payload mass and moments across the rack's hidden box.
+  The owner receives the hold. Other pilots see the loose body and beam within sensor coverage.
+- Destroy a rack and its containers fly loose. Break off its branch and they stay in the wreck.
+  Repair and Apply keep loaded racks by attachment path. An edit that cannot keep everything is refused.
+- Protocol 84, codec 24 and part bytes 1 carry the same records. Evaluator 30 counts cargo in flight.
+  Earlier identities are incompatible. Loading restarts pulls from saved loose poses and velocities.
+
+### Prediction
+
+- The pilot predicts with the hold the server sent. Mass and moments are the same on both sides.
+- A loaded ship under thrust, boost and turn is never corrected: 0 of 900 snapshots, six 3.9 t containers aboard.
+- A stow or a release reaches the pilot a tick late. One snapshot corrects it: 0.4 mm at a release under thrust and roll.
+- Other pilots are not sent the load. Their copy flies by the dry mass until the next snapshot.
+  Measured on a tumbling loaded Freighter: up to 0.55 m and 0.27° off.
+
+### Example and checks
+
+- `content/parts/freighter.json` adds a four-step S rack and a roof beam to the Skiff layout.
+  Its 54 u hold sits behind the beam. The Skiff keeps its original 21 parts.
+- `--fly-parts --open cargo --jettison 6` flies the Freighter. `--open cargo-window --fly-parts --cargo-sample` opens the hold.
+  `--open part-edit-cargo` shows the workshop cards. These views need a capture or benchmark.
+  Add `--cut-part 2,9` to the cargo view to shoot the loaded rack away: its containers fly loose.
+- `PartCargoTests` covers the hold, beam, prediction, wrecks, edits and a save during a pull.
+  `make bench` requires a loose container and all three containers back aboard.
+- `PartCargoReviewTests` holds what a second reading found. Thirty-four changed copies of the rules each fail a test.
+  It covers a rolled rack end to end, a lost beam, a wreck's beam, a loaded wreck through a save and bad saved holds.
+
+### What it costs
+
+- A ship with cargo aboard has its figures worked out twice a tick. The kept figures serve empty holds only.
+- The tractor plan looks at 256 container places a tick, as for blocks. Each asks every rack and every solid.
+- Measured: a 76-part ship of 45 beams and 15 full racks beside 12 loose containers takes 1.1 ms a plan.
+  That is a release build; a debug build takes 5.8 ms. Nothing is taken, since every rack is full.
+- A tree is at most 32 parts deep, which is what held that ship to 15 racks in a line.
+
+### What is not there
+
+- The model's head stays fixed. The beam follows the target.
+- No reach preview on a workshop draft. The block editor still has its preview.
+- No part lasers, hoppers, bins, drone bays or module scanners.
+- Other pilots' clients do not know a ship's load. See "Prediction".
 
 ## Decided: the gap
 
@@ -1276,3 +1337,11 @@ Placement and figures:
 - Ignore up to 0.1 mm of overlap, allow a seated module inside its bay and a tilted foot with its centre outside its pad?
 - Count a reactor as power and a main engine as propulsion until flight supplies capability checks?
 - Use a single fuel identifier per engine or tank? Industrial fuel assignments and which modules need bays to run remain open.
+
+### Open cargo choices
+
+- Should larger beams pull harder? Keep Common figures in both sizes until there is a reason to scale them.
+- Should the Skiff carry cargo by default? Keep the Freighter separate to preserve the Skiff's mass and handling.
+- Should a longer rack gain more room at the ends? Keep the fixed flange clearance so every added metre is usable.
+- What is "the same rack" across an edit? Built: the same path of attachments from the command part, as for fuel (Open 8).
+- Should other pilots be sent a part ship's load? Built: no. It would be a section beside the tanks' and a new protocol.

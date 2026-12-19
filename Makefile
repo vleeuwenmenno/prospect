@@ -335,6 +335,8 @@ bench: need-dotnet ## Release benchmark: empty scene, resizing, editor panels, c
 	done
 	$(call step,Benchmarking cargo (jettison, drift, tractor pull and stow))
 	$(Q)$(RUN_ENV) "$(DOTNET)" $(BIN)/Prospect.Client/release/prospect.dll --bench 25 --size 1920x1080 --open cargo --jettison 5
+	$(call step,Benchmarking cargo on a ship of parts)
+	$(Q)$(RUN_ENV) "$(DOTNET)" $(BIN)/Prospect.Client/release/prospect.dll --bench 25 --size 1920x1080 --fly-parts --open cargo --jettison 5
 	$(call step,Benchmarking drones (launch, hold station, recall and dock))
 	$(Q)$(RUN_ENV) "$(DOTNET)" $(BIN)/Prospect.Client/release/prospect.dll --bench 25 --size 1920x1080 --open drones --drone-recall 12
 	$(call step,Benchmarking a drone scan (into place, scan, hologram, home))

@@ -71,9 +71,16 @@ and a hyperspace drive; 21 parts, 66.8 t full), in place of the Prospector. It i
 - Other players are sent its design and see it. You can step out into the escape drone, order it to a point and step
   back in.
 
+**Cargo on part ships.** In the workshop, fit a cargo rack between stack nodes and a tractor beam on a surface
+with a view of the opening. Open Cargo with `U` to release a container. After 10 seconds a powered beam can recover it.
+A loaded rack must still fit its cargo on the same attachment path after an edit.
+The scripted view `--fly-parts --open cargo --jettison 6` uses the Freighter, a Skiff layout with a 54 u rack and a roof beam.
+
 **Limits of part ships**
 
-- Not built: cargo, tractor beams, lasers, drone bays and the gas, asteroid and locator scanners. No sensor part
+- The beam head stays fixed and the workshop has no tractor reach preview.
+- Another player's loaded part ship can sit up to half a metre off between snapshots: only its owner is sent the load.
+- Not built: lasers, hoppers, ore bins, drone bays and the gas, asteroid and locator scanners. No sensor part
   reaches further than the cockpit's, and only the hyperspace drive exists as a part.
   A part is lost only when its hit points are gone: joints do not tear, and a wreck cannot be joined on again.
 - Not built: keys for pitch and yaw with the computer off. Plumes show only where the ship is pushed along its own

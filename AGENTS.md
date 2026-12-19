@@ -1731,10 +1731,10 @@ Scripted captures with `--start local --sector 290,0,100` and `--capture-after 6
   `--part-refused` turns ghosts red. Target defaults to the first compatible node. Size defaults to S.
   Nodes alone assume a held S thruster. For empty bay slots use `prospector.json` and `--part-nodes --part-ghost gyro:S`.
 
-## Part ships in play (P1 to P6)
+## Part ships in play (P1 to P7)
 
 A ship built of parts is a real hull in a session and in a saved world. The plan, what is built and what is not:
-`docs/roadmap/ships-rework.md`, "Into play: stages" and "P1 as built" to "P6 as built". Wire: `docs/hosting.md`,
+`docs/roadmap/ships-rework.md`, "Into play: stages" and "P1 as built" to "P7 as built". Wire: `docs/hosting.md`,
 "Part ships (protocol 82)". Saves: `docs/save-foundation.md`, "Part ships (codec 24)".
 
 - **The design.** `HullDesign.OfParts` makes a `HullDesign` with `Parts` (the `PartTree`) and its drives. It has one
@@ -1863,7 +1863,7 @@ A ship built of parts is a real hull in a session and in a saved world. The plan
     before the AUTO-ALIGN tag), named from `WorldView.ComputerKeyName`. The console's dampeners word reads off
     while the computer is off: nothing dampens then.
 - **Not built** is listed in the rework page and README. A new role must not reach a part design by accident: the
-  design lists no mount, laser, tractor, bay, rack, bin or module scanner, and `PartShipSessionTests` asks for each.
+  design lists no laser, drone bay, hopper, bin or module scanner, and `PartShipSessionTests` asks for each.
   Its sensing parts and its drive do answer: "Sensors and FTL (P6)" below.
 - **Tests:** `PartShipSaveTests` (round trip to the bit, two servers side by side, twenty-three refusals, a ship
   of blocks in transit without a drive, a real client), `PartShipComputerTests` (the bit, agreement off, on and
@@ -1909,7 +1909,7 @@ built by players (protocol 83)". What the player sees and every figure: the rewo
   Change all three places with `docs/hosting.md`.
 - **Server** (`ServerEditor.cs`, `ServerNewShip.cs`). `EditorRequestKind.NewPartShip` (8) makes the lone command
   part through `CreateHull`, by the block path's checks (`CheckNewShip`). `BeginEdit` opens a part hull, damaged
-  or not; `AddContainer` on one answers `PartShip`. Repair is in "Loss follows the tree (P4)" below.
+  or not; `AddContainer` on one with no rack answers `PartShip`. Repair is in "Loss follows the tree (P4)" below.
   - `CommitEdit` finds a hash the catalogue has first, then holds the announced size to `partDesignBytes` for a
     part hull before it takes a buffer. `ReceiveEditorData` holds it to `PartDesigns.MaxBytes(catalog, name)` once
     the name's length byte is in.
@@ -1992,7 +1992,7 @@ player sees and every figure: the rework page, "P4 as built". Wire: `docs/hostin
     ended ship stood beside its own wreck for `RemoteExpiryTicks`, and in a full world its pilot flew it on.
 - **Repair.** `BeginEdit` opens a damaged part hull; `CommitEdit` on it answers `RepairFirst`; `RepairEdit` goes
   through `Publish` to `ReplacePartHull` with the hull's own design (`PartFuel.Transfer`: a surviving tank keeps
-  its level, a lost one is empty). `EditorReason.PartDamaged` is gone. `AddContainer` still answers `PartShip`.
+  its level, a lost one is empty). `EditorReason.PartDamaged` is gone. `AddContainer` answers `PartShip` only for a ship with no rack (P7).
   - Client: `ShipEditor.CanRepairParts` / `RepairParts`, `PartBuildLink.Repair` (refuses with a changed draft),
     and `ScreenHost.WorkshopBuildButtons` draws Repair in the place of Launch or Apply while `editor.Damaged`. `CanFillParts` waits for repair.
   - A repair is a commit: within `commitSeconds` of the last one it is `TooSoon`; within `quietSeconds` (30)
@@ -2064,6 +2064,29 @@ figure: the rework page, "P6 as built". No wire or save layout changed: protocol
     to 34 s, then arrival).
   - `--open jump-fleet --fly-parts --look -110 --zoom 3 --capture-after 20 --capture-count 16 --capture-every 0.8`.
   - `--open command-fog`, `--open info`, `--open scan`, `--open scan-pilot`, each with `--fly-parts`.
+
+### Cargo on a ship of parts (P7)
+
+- `industrial.json` owns the racks and beams. `PartRack` gives the clear grid and the slot pose.
+  Never use the stand-in grid for sight or packing. Use `HullDesign.RackSize`, `RackCell`, `RackFace` and the turned solids.
+- `CargoPacking`, `CargoEjection`, `TractorReach`, `TractorPath` and `TractorSimulation` serve both designs.
+  `FlightModel.PayTractors` spends after shield recharge. The fixed emitter is `MountOffsets` on a part hull.
+- `PartMassSums.Payload` feeds both figures and the step. Never reuse empty figures for a loaded rack.
+  `CargoTransfer` uses `PartFuel.Match`. `SetBranch` keeps only the reserved branch's cargo. Only damage ejects.
+- `PartCargoTests`, `PartCargoReviewTests`, `make bench`, `--fly-parts --open cargo --jettison 6`,
+  `--fly-parts --open cargo-window --cargo-sample`, `--open part-edit-cargo`. Cargo captures use the Freighter.
+  Its rack is part 2: `--cut-part 2,9` with the cargo view shoots it away loaded. Keep the Skiff unchanged.
+
+Rules the second reading added. Each has a test in `PartCargoReviewTests`.
+
+- A refusal in `ReplacePartHull` sets `EditPhase` to `Open` first, as `ReplaceHull` does. A hold can grow while a
+  design is published; left publishing, the hull was asked again every tick and the edit never opened.
+- `HullField.ReadFigures` keeps figures only for a hull with an empty hold. Never key that cache on
+  `CargoRevision`: `BlockStateStore.CopyFrom` copies revisions, so a client's own field would take old figures.
+- A rack is the same rack across an edit by its path of attachments (`PartFuel.Match`), never by its number.
+- A slot, a pull and a release are worked out in the rack's frame. A rack may be rolled onto its side: test one.
+- Only the owner is sent a hold. A near copy of another player's loaded part ship flies by its dry mass, so a
+  `NearWatch` test of a loaded ship does not hold. Whether to send the load is open in the rework page.
 
 ## Free containers: cargo step 2
 

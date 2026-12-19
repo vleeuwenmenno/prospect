@@ -22,6 +22,9 @@ public enum PartRefusal : byte
 
     /// <summary>Jump drives of more than one kind: a ship jumps one way, as a ship of blocks does.</summary>
     MixedDrives,
+
+    /// <summary>The loose cargo record cannot name every tractor.</summary>
+    TooManyTractors,
 }
 
 /// <summary>
@@ -55,13 +58,13 @@ public static class PartAdmission
     /// hidden box asks the tree of boxes once, so at most <c>maxBoxes</c> squared pair tests whatever is sent.
     /// Allocates the tree of boxes; never call it from a tick or a frame.
     /// </summary>
-    public static PartRefusal Check(PartTree tree, out string problem) => Check(tree, out problem, out _);
+    public static PartRefusal Check(PartTree tree, out string problem, DesignLimits? limits = null) => Check(tree, out problem, out _, limits);
 
     /// <summary>
     /// As the other form, handing back the tree of boxes the overlap test built when it got that far, so the design
     /// made of an admitted tree takes it as its collision tree instead of building a second.
     /// </summary>
-    internal static PartRefusal Check(PartTree tree, out string problem, out BoxCollision? solids)
+    internal static PartRefusal Check(PartTree tree, out string problem, out BoxCollision? solids, DesignLimits? blockLimits = null)
     {
         solids = null;
         var limits = tree.Catalog.Limits;
@@ -72,12 +75,13 @@ public static class PartAdmission
             return PartRefusal.TooManyParts;
         }
 
-        int tanks = 0, nozzles = 0;
+        int tanks = 0, nozzles = 0, tractors = 0;
         var jump = FtlKind.None;
         var mixed = false;
         for (var i = 0; i < tree.Parts.Length; i++)
         {
             var definition = tree.Resolved[i].Definition;
+            if (definition.Tractor != null) tractors++;
             if (definition.Role == "tank") tanks++;
             else if (definition.Role is "engine" or "thruster") nozzles += definition.Nozzles.Length;
             var kind = definition.Jump;
@@ -96,6 +100,13 @@ public static class PartAdmission
         {
             problem = $"a part ship has at most {MaxNozzles} nozzles";
             return PartRefusal.TooManyNozzles;
+        }
+
+        // A rack is named by the part index, already bounded by MaxParts. A beam is a mount on the wire.
+        if (blockLimits != null && tractors > blockLimits.MaxMounts)
+        {
+            problem = $"a part ship has at most {blockLimits.MaxMounts} tractor beams";
+            return PartRefusal.TooManyTractors;
         }
 
         if (mixed)

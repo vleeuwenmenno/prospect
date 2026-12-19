@@ -22,6 +22,52 @@
   },
   "parts": [
     {
+      "id": "tractorBeam",
+      "role": "tractorBeam",
+      "variant": "industrial",
+      "size": "M",
+      "tractor": {"quality": "Common", "range": 40, "acceleration": 4, "maxMass": 100000, "basePower": 2, "powerPerTonne": 0.5},
+      "nodes": [{"id": "base", "kind": "stack", "size": "M", "at": {}, "angles": {"y": 180}, "onSurface": true}],
+      "boxes": [{"min": {"x": -760, "y": -760, "z": 0}, "max": {"x": 760, "y": 760, "z": 1400}, "massShare": 10000}],
+      "figures": {"mass": {"fixed": 0.6}},
+      "materials": {"iron": 4000, "copper": 3000, "nickel": 1500, "titanium": 1000, "silver": 500}
+    },
+    {
+      "id": "cargoRack",
+      "role": "cargoRack",
+      "variant": "industrial",
+      "size": "M",
+      "rack": {"width": 2500, "height": 3000, "inset": 500, "face": "up"},
+      "nodes": [{"id": "nose", "kind": "stack", "size": "M", "at": {}, "angles": {"y": 180}}, {"id": "tail", "kind": "stack", "size": "M", "at": {"end": true}}],
+      "boxes": [{"min": {"x": -2000, "y": -2000, "z": 0}, "max": {"x": 2000, "y": 2000, "end": true}, "massShare": 10000}],
+      "figures": {"mass": {"fixed": 2.0, "perStep": 9.0}},
+      "materials": {"iron": 7000, "nickel": 2000, "titanium": 1000},
+      "length": {"stepMm": 1000, "minSteps": 2, "maxSteps": 6}
+    },
+    {
+      "id": "tractorBeam",
+      "role": "tractorBeam",
+      "variant": "industrial",
+      "size": "S",
+      "tractor": {"quality": "Common", "range": 40, "acceleration": 4, "maxMass": 100000, "basePower": 2, "powerPerTonne": 0.5},
+      "nodes": [{"id": "base", "kind": "stack", "size": "S", "at": {}, "angles": {"y": 180}, "onSurface": true}],
+      "boxes": [{"min": {"x": -380, "y": -380, "z": 0}, "max": {"x": 380, "y": 380, "z": 700}, "massShare": 10000}],
+      "figures": {"mass": {"fixed": 0.15}},
+      "materials": {"iron": 4000, "copper": 3000, "nickel": 1500, "titanium": 1000, "silver": 500}
+    },
+    {
+      "id": "cargoRack",
+      "role": "cargoRack",
+      "variant": "industrial",
+      "size": "S",
+      "rack": {"width": 1500, "height": 1500, "inset": 500, "face": "up"},
+      "nodes": [{"id": "nose", "kind": "stack", "size": "S", "at": {}, "angles": {"y": 180}}, {"id": "tail", "kind": "stack", "size": "S", "at": {"end": true}}],
+      "boxes": [{"min": {"x": -1000, "y": -1000, "z": 0}, "max": {"x": 1000, "y": 1000, "end": true}, "massShare": 10000}],
+      "figures": {"mass": {"fixed": 0.5, "perStep": 2.25}},
+      "materials": {"iron": 7000, "nickel": 2000, "titanium": 1000},
+      "length": {"stepMm": 1000, "minSteps": 2, "maxSteps": 6}
+    },
+    {
       "id": "cockpit",
       "role": "cockpit",
       "variant": "industrial",
@@ -71,6 +117,10 @@
           "angles": {"y": 90},
           "halfU": 400,
           "halfV": 500
+        },
+        {
+          "id": "roof", "kind": "surface", "size": "S", "at": {"y": 1000, "z": -600, "end": true},
+          "angles": {"x": 270}, "halfU": 450, "halfV": 500
         },
         {
           "id": "portAft",
