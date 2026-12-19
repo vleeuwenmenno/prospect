@@ -87,14 +87,24 @@ the left mouse button to cut. The beam leads loose chunks into the hopper and th
 for power as a block ship's do; the action group strip shows both. The scripted view `--fly-parts --open ore` flies
 the Miner (`content/parts/miner.json`).
 
+**Drones and scanners on part ships.** In the workshop, fit a drone bay between stack nodes (its top face is the
+hatch: keep the 3 m above it clear) and the scanners on surfaces: gas scanner, asteroid scanner, and an asteroid
+locator or an advanced one, never both. `.` launches the drones, `,` recalls them, `/` sends them for a loose
+container, which they hand to a tractor beam, and `;` starts a drone scan of the targeted rock. `C`, `X` and `Y` are
+the module scans, as on a ship of blocks. A sensor mast reaches 8 km (S) or 12 km (M) where the cockpit reaches 5 km.
+The scripted view `--fly-parts --open drones` flies the Surveyor (`content/parts/surveyor.json`).
+
 **Limits of part ships**
 
 - The beam head stays fixed and the workshop has no tractor reach preview.
 - Another player's loaded part ship can sit up to half a metre off between snapshots: only its owner is sent the load.
 - The laser's head stays fixed; the workshop cannot set a laser's group (use the popup in flight).
 - Another player's part ship is flown by its dry mass between snapshots: only its owner is sent its ore.
-- Not built: drone bays and the gas, asteroid and locator scanners. No sensor part
-  reaches further than the cockpit's, and only the hyperspace drive exists as a part.
+- An S drone bay keeps four drones, enough to scan a rock of about 20 m; a larger rock needs more bays or an M bay.
+  The workshop shows no hatch clearance, scan range or sensor reach: a blocked hatch is found at launch.
+- A bay moved or swapped in the workshop is a new bay and starts full; its drones that were out are lost.
+- Not built: a sector scanner part and a passive sensor part (the cockpit charts). Only the hyperspace drive
+  exists as a part. The work drone and the escape drone are ships of blocks.
   A part is lost only when its hit points are gone: joints do not tear, and a wreck cannot be joined on again.
 - Not built: keys for pitch and yaw with the computer off. Plumes show only where the ship is pushed along its own
   axes, so jets that only turn it show none. The Ship window lists its parts as "Blocks" and its volume as 0.

@@ -560,7 +560,7 @@ Sensing and building:
 ## Into play: stages
 
 How a part ship becomes a hull the server owns. Twelve stages, in the order agreed above.
-Each is seen working before the next starts. P1 to P8 are built; the rest is the plan.
+Each is seen working before the next starts. P1 to P9 are built; the rest is the plan.
 
 What every stage stands on:
 
@@ -622,7 +622,7 @@ Each role is a part or a module. Its rule is the one its block has today, fed fr
 2. **P6. Sensors and FTL. Built.** The drive module, sensing, sector scans. See: `--open jump --fly-parts`.
 3. **P7. Cargo. Built.** Racks, tractor beams and containers. See `--fly-parts --open cargo --jettison 6`.
 4. **P8. Mining. Built.** Lasers, action groups, hopper, bins. See: `--fly-parts --open ore`.
-5. **P9. Drones and scanners.** Bays, work drones, module scanners. See: `--open drones`, then a scan.
+5. **P9. Drones and scanners. Built.** Bays, work drones, module scanners. See: `--fly-parts --open drones`.
 
 What they change, and their risks:
 
@@ -1012,7 +1012,7 @@ A part ship senses, charts its sector and jumps. Try `--open jump --fly-parts`.
 - A part charts when its entry says `"charts": true`. Both cockpits do. A part that charts must sense.
 - Time, cooldown, cancel and the pulse are the block rules, from `exploration.json`. Nothing is new on the wire.
 - A ship with no live charting part answers `NoEquipment`, as a block ship without the sector scanner does.
-- Module scans (gas, asteroid, locator) stay refused until P9.
+- Module scans (gas, asteroid, locator) came with P9: a ship needs the scanner part.
 
 ### The drive
 
@@ -1079,7 +1079,7 @@ Refusals, by the reasons a block ship gets:
 
 - No sensor part with a longer reach, no sector scanner part, no passive sensor. The cockpit does all three jobs.
 - No wormhole or rift drive part. The data allows them; none is shipped or drawn.
-- No module scanners, lasers or drones on a part ship until P8 and P9.
+- Module scanners, lasers and drones came later, in P8 and P9.
 - The drive has no model of its own beyond the `ftl` module's, and no light that follows the charge.
 - That the renderer is handed the hull's jump material is held by captures only, not by a test.
 - A blind jump's damage roll uses the hull's number, which a load may change. Both kinds of ship.
@@ -1143,7 +1143,7 @@ A ship built of parts can carry, release and recover containers. Open Cargo with
 
 - The model's head stays fixed. The beam follows the target.
 - No reach preview on a workshop draft. The block editor still has its preview.
-- No part lasers, hoppers, bins, drone bays or module scanners.
+- Part lasers, hoppers and bins came in P8, drone bays and module scanners in P9.
 - Other pilots' clients do not know a ship's load. See "Prediction".
 
 ## P8 as built
@@ -1205,7 +1205,88 @@ A ship built of parts mines by the block ship's rules. Press `1` for group 1, th
 - The workshop has no action group setting: every laser starts in group 1. A part options panel is on another branch.
 - No gimbal or reach preview in the workshop, and no preview of ore an edit would dump.
 - Other players are not sent a part ship's ore. Their copy of a loaded Miner flies by its dry mass, as for cargo.
-- Drone ore hauling stays switched off. Drone bays and module scanners are P9.
+- Drone ore hauling stays switched off. Drone bays and module scanners came in P9.
+
+## P9 as built
+
+A ship built of parts keeps work drones and scans by the block ship's rules.
+`.` launches, `,` recalls, `/` fetches, `;` is the drone scan; `C`, `X` and `Y` are the module scans.
+
+### The bay and the mast
+
+- **Drone bay**, a stack part. S: 5 t, a 2 m cube, 4 drones, 2 leave at once. M: 20 t, a 4 m cube, 8 drones, 4 at once.
+- Both: a lost drone is rebuilt in 90 s, a drone carries 5 t. The S bay carries the block bay's figures.
+- Its local +Y face is the hatch (`"bay": {"face": "up"}`), turned as the part is.
+- **Sensor mast**, a surface part. S: 2 t, 8 km. M: 8 t, 12 km. The cockpit's own reach stays 5 km.
+- A mast only senses. It does not chart: the cockpit still does (`"charts": true`).
+
+### The scanners
+
+- Four surface parts, S and M: gas scanner, asteroid scanner, asteroid locator, advanced locator.
+- Each S part carries its block scanner's figures. An M part scans the same and weighs four times as much.
+- Gas: 1.5 km, 4 s at 6 MW, 10 s cooldown. Asteroid: 3 km, 5 s at 9 MW, 10 s cooldown.
+- Locator: 5 km, 2 s at 12 MW, 15 s cooldown. Advanced: the same at 18 MW, and its pulse carries the filter.
+- Standing by, a scanner draws 0.1 MW (the advanced locator 0.3 MW), as idle power.
+
+Figures live in `parts/industrial.json` (`"bay"`, `"scanner"`, the `sensor` and `power` figures).
+The capture-only round-two file is gone: every part is in the one catalogue.
+
+### Drones in flight
+
+- Hatch, launch, hold, staging and dock points are the block rule, asked of the bay's turned solid
+  (`PartBays.Hatch`, through `DroneBayRules`). A bay rolled onto its side launches and docks through that side.
+- A hatch is clear when no other live part's solid stands in the box 3 m out from it (`PartBays.HatchClear`).
+  A part that only touches that box does not block it; a part that reaches over the hatch does, until it is lost.
+- Drones go round the ship by its own size (`HullDesign.RadiusAbout`): the farthest corner of the box round its
+  parts, from the mass centre. The flight radius is measured from the nose: 35.5 m on the Surveyor, against 21.7 m.
+- A fetch ends at the point straight out of a beam part's outer face (`DroneFetch.Handover`). The beam stows.
+- Auto pickup, the cap of 12 drones a player, the DRONES chip, its popup, the drone scan and its hologram are the
+  block ship's code, unchanged.
+
+### Scans in flight
+
+- A family's equipment is its best live scanner: quality, then mark, then the first in tree order (`PartHull.Figures`).
+- Scans, cooldowns, power, results and the filter are the block path. Nothing was written for a part ship.
+- A ship takes locators of one kind (`PartRefusal.MixedLocators`), as a ship of blocks does.
+- A live mast gives the hull its reach: rings, fog, the map and what the server shows it (P6's one radius).
+
+### Loss, edit, save
+
+- A lost bay empties. Its drones out stay out. A lost scanner ends its scan; the next best of its family takes over.
+- A branch that breaks off is a wreck: no bay and no scanner works. A ship that loses its command part loses its drones.
+- A bay is the same bay across Apply and repair when it is the same part, by type and size, at the same path of
+  attachments (`PartBays.Match`, which calls `PartFuel.Match` and then compares the part). It keeps its drones in,
+  out and being rebuilt. A new bay starts full. Drones out of a bay that is gone are given another bay with room.
+- Saved as a block ship's bays: codec 24 unchanged. A drone scan is never saved; drones out are docked by the save.
+- A lost bay is saved empty, and its drones out are docked in the ship's other bays as far as those have room.
+  Before, a world saved in that moment was refused when loaded. That was so for ships of blocks too.
+
+### Versions
+
+- Protocol 85, codec 24 and part bytes 2 unchanged: bays and scans travel and save as the stand-ins' records.
+- Evaluator 32: a part ship's scanners are its module equipment and draw idle power, and its bays are bays.
+- The catalogue changed, so the network and save identities change: worlds saved before P9 are refused.
+
+### Example and checks
+
+- `content/parts/surveyor.json`, the Surveyor: 33 parts, 38.6 m, 72.8 t dry and 93.6 t with full tanks.
+  An S bay behind the fore fuselage, hatch up; an S rack (54 u) and an S beam; a gas scanner, an asteroid scanner, an
+  advanced locator and an S mast (8 km). 40 MW generated, 29.1 MW with everything running.
+- `--fly-parts` with `drones`, `drone-scan`, `modules`, `gas`, `module-command`, `locator-popup` or any `--module`
+  flies the Surveyor. `--open modules` is the editor's Sensors list: on a part ship that is the workshop.
+- Workshop cards: `--open part-edit-drone-bay`, `part-edit-scanner`, `part-edit-locator`, `part-edit-mast`.
+- `make bench` runs the drones view on the Surveyor. It fails unless a drone was seen out and the bay is full again.
+  `make bench-scans` repeats each module scan on the Surveyor too.
+- `PartDroneTests`, `PartScannerTests`, `PartDroneReviewTests`: launch to dock with no correction, a fetch, a
+  rolled bay, a blocked hatch, a drone scan, loss and wrecks, edits, saves flown on to the bit, every refusal, no memory.
+
+### What is not there
+
+- One S bay scans only small rocks: a drone scan takes 4 drones at a 20 m rock and 6 at an 80 m one.
+- The workshop shows no hatch clearance, scan range or sensor reach. A blocked hatch is only found at launch.
+- No sector scanner part and no passive sensor part. The cockpit charts.
+- The work drone and the escape drone are ships of blocks (P11). Drone ore hauling stays switched off.
+- Scanner models do not move. The laser's head is still fixed (P8).
 
 ## Options as built
 
@@ -1430,7 +1511,7 @@ Working choices of P6 for the owner to confirm. Each is data or one line to chan
   Then losing the cockpit leaves the drive as a wreck of its own. Other way: in the middle bay beside an S gyro.
   Recommended: keep it until bays are reworked. A drive needing a bay in play is the older open question on modules.
 - **Who charts.** Built: the cockpit (`"charts": true`). A block ship needs a sector scanner block.
-  Recommended: keep until P9 brings scanner parts, then decide whether the cockpit keeps it.
+  P9 brought module scanners and the mast, but no sector scanner part. Recommended: decide before P10.
 - **Drive figures.** Built: S 8 MW, M 32 MW, both 10 sectors, as the block drives reach. Recommended: keep.
   Should a larger drive reach further, or only charge faster?
 - **Jump cost follows mass with fuel.** Built: the block rule. A ship with empty tanks jumps cheaper.
@@ -1488,3 +1569,20 @@ Placement and figures:
   A segment put into a chain (a fuselage between the fuselage and the hopper) moves each bin's ore, and each tank's
   fuel, one place down the chain. Built: that rule. Recommended: also match the part's type, so a changed chain
   spills instead.
+
+### Open drone and scanner choices
+
+- Should an M scanner reach further or scan faster than an S one? Built: the same figures, as beams and lasers.
+- The mast's reach, 8 km and 12 km, is a first figure. Recommended: tune it in play, with the map and the fog.
+- A bay moved along the tree, or swapped for another kind, is a new bay and starts full: an edit can refill a ship.
+  That is the block rule ("a new bay starts full"). Recommended: a new bay on a ship that already flew starts empty.
+- Take a bay out and the bay that now sits on its node counts as that bay, if it is the same part.
+- `PartFuel.Match` pairs by the chain of attachment points only; `PartBays.Match` adds the part's type itself.
+  When `PartFuel.Match` compares types too, that second check is spare. Recommended: keep it until both are merged.
+
+More, smaller:
+
+- One S bay cannot scan a rock over about 20 m. Should the Surveyor carry an M bay, or two? Built: one S bay.
+- A drone arrives within 3 m of its place and holds within 2 m, so one may rest outside its slack. The block rule, unchanged.
+- The gas cache is sized for the longest reach in the catalogue, now 12 km, where it was 5 km. That is memory.
+- Only the owner is told a ship's bays, as for blocks. Another player sees the drones, not the bay's count.
