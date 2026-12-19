@@ -761,6 +761,9 @@ public sealed class PartMiningTests(ITestOutputHelper output)
         { "miningLaser", "laser.range", "1001" },
         { "miningLaser", "laser.cutRadius", "0" },
         { "miningLaser", "laser.cutRadius", "2.5" },
+        // Inside a laser's own bounds, but narrower than a scrape may be and than the bite.
+        { "miningLaser", "laser.cutRadius", "0.1" },
+        { "miningLaser", "laser.cutRadius", "0.2" },
         { "miningLaser", "laser.cutRate", "0" },
         { "miningLaser", "laser.power", "0" },
         { "miningLaser", "laser.gimbalDegrees", "90" },

@@ -8,8 +8,9 @@ namespace Prospect.Tests;
 
 /// <summary>
 /// What a second reading of stage eight asked of mining on a ship of parts beyond <see cref="PartMiningTests"/>: a
-/// hopper rolled onto its side, a laser moved to another group in flight, and the Miner's ore through a save, to the
-/// bit, with every save that does not fit its bins refused.
+/// hopper rolled onto its side, a laser moved to another group in flight, the Miner's ore through a save, to the bit,
+/// with every save that does not fit its bins refused, and the rules a mutation run found no test for (the hopper's
+/// face from the catalogue, a lost bin's weight, an edit that renumbers the bins, the bite against a laser's cut).
 /// </summary>
 public sealed class PartMiningReviewTests(ITestOutputHelper output)
 {
@@ -251,5 +252,82 @@ public sealed class PartMiningReviewTests(ITestOutputHelper output)
         Assert.Contains("ore", refusal.Message);
         Assert.False(folder.Leased);
         using (Open(folder)) { }
+    }
+
+    [Fact]
+    public void AHoppersIntakeIsTheFaceItsCatalogueEntryNamesTurnedWithThePart()
+    {
+        // The shipped hoppers all open upward, so a design that ignored the catalogue's face would pass every other
+        // test. A catalogue whose hopper opens forward gives an intake facing the way the part's front is turned.
+        var content = PartMiningTests.Variant(parts =>
+        {
+            foreach (var size in new[] { "S", "M" })
+                PartMiningTests.Entry(parts, "oreHopper", size)["hopper"]!["face"] = "front";
+        });
+        var turned = PartMiningTests.Miner(content);
+        var hopper = turned.Hoppers[0];
+        Assert.Equal(BlockFacing.Front, turned.HopperFace(hopper));
+        Assert.Equal(BlockFacing.Up, PartMiningTests.Miner().HopperFace(PartMiningTests.Miner().Hoppers[0]));
+        PartMiningTests_Intake(turned, hopper, out _, out var normal);
+        var expected = Vector3.Transform(Facings.Vector(BlockFacing.Front), turned.CargoSolids[hopper].Orientation);
+        Assert.True((normal - expected).Length() < 1e-5f, $"{normal} against {expected}");
+    }
+
+    [Fact]
+    public void ABinThatIsLostWeighsNothingEvenWhenARecordStillNamesOreInIt()
+    {
+        // The store empties a bin it loses, but the weighing must not lean on that: a record handed to the sums with
+        // ore in a bin the ship no longer has adds nothing.
+        var design = PartMiningTests.Miner();
+        var sums = design.PartSums!;
+        var alive = design.FullSet.ToArray();
+        OreBin[] ore = [new() { Kg = 9000, Resource = 0, Grade = 0.8f }, new() { Kg = 9000, Resource = 0, Grade = 0.8f }, OreBin.Empty];
+        var whole = sums.Payload(alive, [], ore);
+        Assert.Equal(18.0, whole.Mass, 9);
+        BlockSet.Remove(alive, design.Bins[1].Block);
+        Assert.Equal(9.0, sums.Payload(alive, [], ore).Mass, 9);
+        BlockSet.Remove(alive, design.Bins[0].Block);
+        Assert.Equal(0.0, sums.Payload(alive, [], ore).Mass);
+    }
+
+    [Fact]
+    public void AnEditThatRenumbersTheBinsCarriesEachBinsOreByItsPathNeverByItsNumber()
+    {
+        // A forked ship: a bin on the truss's starboard end, then two more behind it. A bin added on the port end
+        // comes first in the tree's order, so every bin that was there gets a new number. Matched by number, or by
+        // the stand-in grid (laid out by number), each bin would take its neighbour's ore; by path each keeps its own
+        // and the new bin is empty.
+        using var yard = new PartYard(edit: files => files.Replace("ships/fleet.json", "\"file\": \"skiff\"", "\"file\": \"miner\""));
+        var rig = yard.Rig;
+        PartInstance cockpit = new("cockpit", "S"), adapter = new("adapter", "S", 0, 0, new("tail", "nose")), truss = new("truss", "M", 2, 1, new("tail", "nose"));
+        PartInstance Bin(int parent) => new("oreBin", "S", 2, parent, new("tail", "nose"));
+        PartInstance Side(int parent, string node) => new("oreBin", "S", 2, parent, new(node, "nose"));
+        yard.Open(0);
+        var forked = PartYard.Index(yard.Apply(0, yard.Tree(cockpit, adapter, truss, Side(2, "tailStarboard"), Bin(3), Bin(4)), yard.DesignOf(yard.Own(0))));
+        OreBin[] held = [new() { Kg = 5000, Resource = 0, Grade = 0.8f }, new() { Kg = 7000, Resource = 1, Grade = 0.6f }, new() { Kg = 9000, Resource = 2, Grade = 0.9f }];
+        Assert.True(rig.Hulls.BlockStates.TrySetOre(rig.Hulls.Info(forked).BlockState, held, yard.Content.Galaxy.Resources.Length));
+        rig.Field.Refit(forked);
+
+        yard.Step(80);
+        yard.Open(0);
+        var before = yard.DesignOf(yard.Own(0));
+        var changed = PartYard.Index(yard.Apply(0, yard.Tree(cockpit, adapter, truss, Side(2, "tailPort"), Side(2, "tailStarboard"), Bin(4), Bin(5)), before));
+        var after = yard.DesignOf(yard.Own(0));
+        Assert.Equal(before.Bins.ToArray().Select(b => b.Block + 1).ToArray(), after.Bins.ToArray()[1..].Select(b => b.Block).ToArray());
+        Assert.Equal([OreBin.Empty, .. held], PartMiningTests.Bins(rig, changed));
+        Assert.True(yard.Until(() => rig.View().Ore.Length == 4));
+        Assert.Equal([OreBin.Empty, .. held], rig.View().Ore.ToArray());
+    }
+
+    [Fact]
+    public void ALaserPartWhoseCutIsNarrowerThanTheBiteIsRefusedThoughItsRadiusIsAScrapesRadius()
+    {
+        // With the shipped rules the smallest scrape is already as wide as the 0.5 m bite, so the bite's own rule is
+        // only seen with a wider bite: at 1.5 m a 0.5 m radius, which a scrape may have, cuts too narrow a groove.
+        static void Wider(ContentCopy files) => files.Replace("rules/mining.json", "\"biteMetres\": 0.5", "\"biteMetres\": 1.5");
+        PartMiningTests.Variant(parts => PartMiningTests.Entry(parts, "miningLaser", "S")["laser"]!["cutRadius"] = 0.75, Wider);
+        var failure = Record.Exception(() => PartMiningTests.Variant(parts => PartMiningTests.Entry(parts, "miningLaser", "S")["laser"]!["cutRadius"] = 0.5, Wider));
+        Assert.IsType<InvalidDataException>(failure);
+        Assert.Contains("bite", failure.Message);
     }
 }
