@@ -181,7 +181,9 @@ public sealed class PartDroneTests(ITestOutputHelper output)
             Assert.Equal(rig.Info.Owner, rig.Hulls.Info(slot).Owner);
         }
 
-        // The client shows them as hulls of the work drone design.
+        // Each is a ship of one part, the work drone craft, and the client shows them as hulls of that design.
+        foreach (var slot in Drones(rig))
+            Assert.Equal(PartDefinition.WorkDroneRole, Assert.Single(rig.Field.Designs[rig.Hulls.Info(slot).Design].Parts!.Resolved.ToArray()).Definition.Role);
         var seen = 0;
         var snapshot = rig.Snap();
         for (var i = 0; i < snapshot.HullCount; i++)
