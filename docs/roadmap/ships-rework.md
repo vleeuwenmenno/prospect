@@ -44,8 +44,8 @@ More:
 
 ## Decided: size classes
 
-- Every joining face has a size class: S, M, L. XL later.
-- Classes are content, not code: S 2 m, M 4 m, L 8 m across for now.
+- Every joining face has a size class: XS, S, M, L. XL later.
+- Classes are content, not code: XS 1 m, S 2 m, M 4 m, L 8 m across for now.
 - The same class joins flush. An adapter part goes between classes.
 - No free scaling. A part that allows it steps up or down a class; its model is rebuilt and its figures follow
   a rule in content.
@@ -173,10 +173,19 @@ The owner flew the 22 m Starter: "looks huge, like a late game ship", "VERY clun
 
 ### Open: XS and skins
 
-- FTL and shield on the XS Starter. Recommended and built first: FTL as one small clip-on module, no shield.
-- Which skin the Starter ships in. Recommended: sleek.
-- One skin a ship, or one a part? Recommended: a part, with "apply to the whole ship" in the panel.
+Built as recommended (see "XS and skins as built"); the owner has not yet looked and said yes:
+
+- FTL and shield on the XS Starter. Built: one small clip-on hyperspace drive, no shield.
+- Which skin the Starter ships in. Built: sleek.
+- One skin a ship, or one a part? Built: a part, with Whole ship in the right-click panel.
+- XS width. Built: 1 m, half of S.
+- The cockpit's built-in reactor, battery and gyro. Built: 2 MW, 12 MJ, 3 kN·m.
+
+Still open:
+
 - Sleek skins for S and M parts: after XS is approved by looking at it.
+- More XS parts (a fuselage, a tank, a bay of its own size). None built: the Starter needs none.
+- An XS shield, and whether a beginner ship should have one.
 
 ### Open attachment choices
 
@@ -1546,20 +1555,21 @@ Every new owner starts in the Starter, a ship of parts that only flies. How to w
 
 ### The ship
 
-[content/parts/starter.json](../../content/parts/starter.json), `starter` in `fleet.json`. Every part is S, none resized or retuned.
+[content/parts/starter.json](../../content/parts/starter.json), `starter` in `fleet.json`. Every part is XS, in the
+sleek skin. Since 2026-12-20; see "XS and skins as built".
 
-- Cockpit, a two-step fuselage, five service bays (reactor, battery, gyro, hyperspace drive, shield emitter), a two-step tank, an engine.
-- Eight thrusters: four on the fuselage, two on the reactor's bay, two on the drive's bay.
-- 22 parts, 24 hidden boxes, 653 bytes, 25.0 t full, 2.9 x 2.0 x 22.2 m.
-- One S shield emitter: 1,500 points, 3 MW while it recharges (decided 2026-12-20). No laser, rack, beam, drone bay, hopper, bin or scanner. The cockpit senses 5 km and charts.
+- Cockpit (reactor, battery and gyro built in), a drive unit on its tail, a clip-on hyperspace drive on the drive unit.
+- Six thrusters: on the cockpit's port, starboard and top, on the drive unit's port, starboard and belly.
+- 9 parts, 11 hidden boxes, 289 bytes, 2.5 t full, 1.5 x 1.5 x 4.2 m.
+- No shield. No laser, rack, beam, drone bay, hopper, bin or scanner. The cockpit senses 5 km and charts.
 
 Figures (`StarterShipTests` prints them as `STARTER` lines):
 
-- Push: 6.09 m/s² forward, 1.28 back, up and down, 0.64 each side. Rated 148 m/s, 296 boosting.
-- Turn: about 15, 14 and 84 degrees a second (pitch, yaw, roll).
-- Power: 10 MW made, 1.0 MW idle, 5.2 MW with every jet firing. Battery 100 MJ.
-- Fuel: 5,200 kg bipropellant, 23 minutes of the engine at full.
-- Drive: hyperspace, 800 km, 37.4 MJ a jump, charged at 8 MW in about 4.7 s.
+- Push: 8.84 m/s² forward, 4.82 back, 4.02 up and down, 3.21 each side. Rated 178 m/s, 357 boosting.
+- Turn: about 55, 59 and 139 degrees a second (pitch, yaw, roll).
+- Power: 2 MW made, 0.1 MW idle, 1.5 MW with every jet firing. Battery 12 MJ.
+- Fuel: 550 kg bipropellant, 17 minutes of the engine at full.
+- Drive: hyperspace, 800 km, 3.7 MJ a jump, charged at 1 MW in about 3.7 s.
 
 ### Who gets it
 
@@ -1585,8 +1595,9 @@ arithmetic changed: protocol 85, save codec 24, `PartBytes.Version` 2 and evalua
 
 ### Tested
 
-- `StarterShipTests`: parts and roles, push and turn on every axis, power for every jet and for the drive, 15
-  minutes of fuel at least, the drive's range and energy, bytes under `partDesignBytes`.
+- `StarterShipTests`: XS parts in the sleek skin and their roles, 8 to 12 parts, 4 to 5 m, no shield, push and turn
+  on every axis, braking at half the forward push at least, power for every jet and for the drive, 15 minutes of fuel
+  at least, the drive's range and energy, bytes under `partDesignBytes`.
 - The same class, through a real server and client: a long manoeuvre never corrected and brought to rest, the
   drone and back, a 30 km jump, a second ship built in the workshop, a world saved and opened with the starter once.
 - `DedicatedWorldTests`: a dedicated server gives the starter and refuses `--part-ships`.
@@ -1594,9 +1605,66 @@ arithmetic changed: protocol 85, save codec 24, `PartBytes.Version` 2 and evalua
 
 ### What is not there
 
-- It brakes at 1.3 m/s², as slowly as the Skiff: it takes about two minutes to stop from its rated speed.
-- Nothing refuels it: 5,200 kg is all it has (Open 11).
+- Nothing refuels it: 550 kg is all it has (Open 11).
 - No laser or rack: a new player builds a ship that mines from the drone, for free (P3, P8).
+
+## XS and skins as built
+
+What the owner asked on 2026-12-20 ("Decided: the XS class and a small starter", "Decided: skins"). How to work on
+it: `AGENTS.md`, "Ship rework part models" and "The starting ship".
+
+### The class
+
+- XS is 1 m across (`industrial.json`, `sizes`), half of S. It has no bay: nothing fits a slot in it.
+- Its joint outline is the class's own, so XS parts meet flush as S parts do. An XS adapter steps up to S.
+
+### The parts
+
+All in `industrial.json`. Figures are what the file says; nothing of S or M changed.
+
+- **Cockpit XS**: 1.0 t, 1 x 1 x 1.6 m. Senses 5 km and charts. Built in: a 2 MW reactor, a 12 MJ battery and a
+  3 kN·m gyro drawing 0.1 MW. Pads: top, port, starboard.
+- **Drive unit XS** (`driveUnit`): 0.45 t dry, 550 kg bipropellant, one 10 kN main engine burning 0.25 kg/s,
+  0.3 MW. 1 x 1 x 2.6 m. Pads: top, belly, port, starboard. It is a tank and a jet in one: `PartDefinition.Tank`
+  and `Jet` say so, never the role.
+- **Thruster XS**: 0.04 t, five nozzles, 2 kN, 0.05 kg/s, 0.04 MW. 0.3 x 0.3 x 0.23 m, on a surface.
+- **FTL drive XS**: 0.25 t, hyperspace, 10 sectors, 1 MW to charge. 0.4 x 0.7 x 0.24 m. Clipped onto a surface:
+  no bay of any class fits it, so it is always external.
+- **Adapter XS**: 0.35 t, XS nose to S tail. One skin.
+
+### Figures any part may carry
+
+- `generation` (MW), `storage` (MJ) and `torque` (kN·m, drawing the part's `power`) are read from any part
+  (`PartDefinition.PowerFigures`, `PartDrives`). A reactor, battery or gyro module has them as before.
+- A jet's `power` is its own draw, so a jet may not carry torque. `PartCatalog` refuses it.
+- The same figures come out for every existing part: `ContentIdentity.EvaluatorVersion` did not move.
+
+### Skins
+
+- `PartOption.Skin`: choices `industrial`, then `sleek`. Declared on the four XS parts with a model of their own.
+- It shows (`PartOption.Shows`), so a skin is a model of its own; it never changes a box, node, figure or cost.
+- Definitions of one id and other sizes may differ in skin alone (`PartOption.Same`): S and M declare none.
+- Sleek: flush faceted panels lofted through octagonal sections, thin seams, a few light strips, a recessed bell,
+  dark thruster ports. No trusses, pipes or rails. Figures are `sleek` in `ship_parts.json` (`SleekLook`).
+- The right-click panel shows Skin, and under it Whole ship: every part that offers a skin takes this part's, in
+  one undo step (`PartDraft.SetOptionEverywhere`).
+
+### Versions
+
+- Protocol, save codec, `PartBytes.Version` and evaluator did not move: no layout or arithmetic changed.
+- `industrial.json` changed, so the content identity did: older worlds and older clients are refused.
+
+### Tested
+
+- `ShipPartModelTests`: both skins of every XS part under the model rules; the XS joint face.
+- `PartOptionTests`: the skin is declared where it should be, Whole ship is one undo step and look only, the
+  cockpit's built-in figures.
+- `StarterShipTests`, and `WorkshopWholeShipGivesEveryPartTheSkinOfThePartClicked` in `FrameOrderTests`.
+
+### What is not there
+
+- Sleek for S and M parts. XS fuselage, tank, bay, shield and role parts.
+- The industrial XS thruster and FTL pod are plain: they were built to pass the rules, not judged by the owner.
 
 ## Decided: the gap
 

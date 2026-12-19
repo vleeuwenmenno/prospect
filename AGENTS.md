@@ -1236,8 +1236,10 @@ scenario run with `Run`, `Start` and `Stop`. `TEST_ENV` in the Makefile keeps co
 - **A new hull design:** add it to `content/ships/fleet.json`. Stats are derived from blocks; do not add stat
   fields to the design file.
 - **The starting ship:** every new owner gets one ship, the Starter, a ship of parts (`content/parts/starter.json`,
-  `starter` in `fleet.json`), and no starting fleet. Rules and figures: docs/roadmap/ships-rework.md, "P10 as built".
-  - It only flies: 22 S parts, a hyperspace drive, one S shield emitter and no role. Never resize or retune a part for it.
+  `starter` in `fleet.json`), and no starting fleet. Rules and figures: docs/roadmap/ships-rework.md, "P10 as built"
+  and "XS and skins as built".
+  - It only flies: 9 XS parts in the sleek skin (cockpit with reactor, battery and gyro built in, drive unit, a
+    clip-on hyperspace drive, six thrusters), no shield and no role. Never resize or retune a part for it.
   - The server's choice is `ServerConfig.FirstShip` (`FirstShipChoice`: `Starter`, the default; `Example`; `Pod`).
     Every server gives `Starter`; tests and scripted runs may ask for the others. `--part-ships` is gone.
   - It is appended as any part design (`GameContent.WithPartShip(content.Starter)`); a saved world finds it by its
@@ -1727,6 +1729,16 @@ The industrial parts of `docs/roadmap/ships-rework.md` as code-built models. P1 
 - Plates use a surface foot. A seat or wedge offers `top`, a hardpoint offers `out` for an S stack.
   Keep each wedge box below the tilted plane or the workshop refuses a flush mount.
   Check with `--part-ship content/parts/outrigger.json --part-camera 13,140,-31` or `--open part-edit-search`.
+- XS (1 m) is the smallest class: cockpit, drive unit, thruster, clip-on FTL and an adapter to S. No bay fits it.
+  `PartDefinition.Tank`, `Jet` and `MainEngine` are the one tests of what holds fuel and what pushes (a drive unit is
+  both); never ask the role. `generation`, `storage` and `torque` are read from any part (`PartDefinition.PowerFigures`,
+  `PartDrives`); a jet may not carry torque.
+- Skins (`PartOption.Skin`: industrial, sleek) are look only. Only the XS parts declare one; sizes of one id may differ
+  in skin alone (`PartOption.Same`). `BuildShipPart` hands a sleek part to `BuildSleekPart`
+  (`PropulsionModels.Sleek.cs`: `SleekHull` lofts octagonal sections with seams, `SleekJoint`, `SleekPads`), figures
+  `sleek` in `ship_parts.json` (`SleekLook`). A role with no sleek builder falls back to its industrial model. Read a
+  part's skin through `PartCovers.Sleek`. The industrial XS drive unit and FTL pod are `BuildDriveUnit` and
+  `BuildFtlPod` (an `ftl` module no bay fits: `InABay`). The sheet shows each skinned part twice.
 - Models: `PropulsionModels.BuildShipPart` (`PropulsionModels.ShipParts.cs`, one builder a role; `ShipPartLook.Roles`
   lists them), shared pieces in `PropulsionModels.ShipKit.cs` (outline, `Flange`/`JointFace`, `Plate`,
   `Stripes`, `Pads`). Module builders share `ModuleCradle` in `PropulsionModels.Modules.cs`.
@@ -1753,6 +1765,7 @@ Scripted captures with `--start local --sector 290,0,100` and `--capture-after 6
 
 - `--part-sheet` gives each class five columns, modules first, procedural parts at three steps.
   Use `--part-class S --part-camera 26,-4,-53` or `--part-class M --part-camera 50,-4,-53`.
+  `--part-class XS --part-camera 9,-4,-53` shows both skins of every XS part side by side.
 - For a close-up, use `--part-sheet --part-class S --part-role reactor --part-camera 2.81,-30,-27`.
   The other module roles are `battery`, `gyro`, `shield` and `ftl`.
 - `--part-ship content/parts/modules.json` draws the example from `PartTree.Poses`.
@@ -2231,7 +2244,8 @@ Rules the second reading added. Each has a test in `PartCargoReviewTests`.
 ### A part's options (bay covers, laser groups)
 
 A right click on a placed part in the workshop opens its options. A module bay's cover (open or closed) is the
-first, a mining laser's action group the second. Rules and figures: the rework page, "Options as built". Wire: `docs/hosting.md`, "A part's options (protocol 85)".
+first, a mining laser's action group the second, an XS part's skin the third (see "Ship rework part models"; its
+Whole ship button is `PartWorkshop.ChooseEverywhere`, one `PartDraft.SetOptionEverywhere`, one undo step). Rules and figures: the rework page, "Options as built". Wire: `docs/hosting.md`, "A part's options (protocol 85)".
 
 - **Data.** A definition declares `options` (`PartOption`: id, choices, the first the default; at most
   `PartOption.Limit` 4, two to `MaxChoices` 16 choices). `PartCatalog` orders them by id and refuses sizes that

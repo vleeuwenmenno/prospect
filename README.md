@@ -13,6 +13,8 @@ or that local game opened to other players. There is one simulation and one code
 
 **Part workshop** is available from the menu in a private local game.
 Build a part tree in place, or start from an S or M cockpit under Load.
+Parts come in three classes: XS (1 m across), S (2 m) and M (4 m). XS parts come in two skins, industrial and sleek: right-click
+a part to choose, or press Whole ship to give every part that skin. A skin is the look only. S and M parts have one skin.
 Hold a turret, thruster, mast or external module over a flat face. The outline shows the face under the pointer.
 The foot must fit. With SNAP on, a nearby matching pad takes the part at its centre.
 Turn SNAP off to place freely even on a pad. Slide moves the foot along the face.
@@ -671,10 +673,10 @@ Milestone 1 (skeleton) is complete. On top of it, the first slice of the world i
   up to two others mixed in (nickel or titanium in iron, silver or gold in copper), only ones its sector has, and
   at least 30 % of every asteroid is rock. Nothing can be mined yet.
 - **The starting ship.** Each player starts in one ship of parts, the Starter (`content/parts/starter.json`), and no
-  other hull. It only flies: 22 small parts (cockpit, fuselage, eight thrusters, reactor, battery, gyro, hyperspace
-  drive, shield emitter, tank, engine), 25.0 t full, 22 m long. It pushes 6.1 m/s² forward, 1.3 back, up and down, 0.6 sideways;
-  10 MW made, 100 MJ battery, 5,200 kg fuel (23 minutes of the engine), an 800 km jump, a 1,500 point shield. No lasers, cargo,
-  drones or scanners: build a ship that has them from the drone.
+  other hull. It only flies: 9 XS parts in the sleek skin (a cockpit with a small reactor, battery and gyro built in, a
+  drive unit that is tank and engine in one, a clip-on hyperspace drive and six thrusters), 2.5 t full, 4.2 m long. It
+  pushes 8.8 m/s² forward, 4.8 back, 4.0 up and down, 3.2 sideways; 2 MW made, a 12 MJ battery, 550 kg fuel (17 minutes
+  of the engine), an 800 km jump, no shield. No lasers, cargo, drones or scanners: build a ship that has them from the drone.
 - **The Prospector.** The ship of blocks (`content/ships/prospector.json`), still the block editor's template and
   the block captures' ship (`--fly-blocks`). It carries every part a ship of blocks can take: 45 blocks (boxes and wedges) and 80 mounted parts, 192.6 t,
   7 x 4 x 10 m. Rated 205 m/s (409 boosting), turning 68 to 119 degrees a second. Two generators make 12 MW against
