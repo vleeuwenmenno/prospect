@@ -1,5 +1,6 @@
 using System.Numerics;
 using System.Security.Cryptography;
+using Brutal.Numerics;
 using Prospect.Client.Render;
 using Prospect.Client.World;
 using Prospect.Game.Client;
@@ -152,6 +153,27 @@ public sealed class PartShipShieldTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void ChangingGridOrWorkLimitCannotReuseAnEarlierAdmission()
+    {
+        using var files = new ContentCopy();
+        var parts = "parts/industrial.json";
+        var json = System.Text.Json.Nodes.JsonNode.Parse(files.Read(parts))!;
+        var grid = json["shieldGrid"]!;
+        grid["steps"] = new System.Text.Json.Nodes.JsonArray(2);
+        files.Write(parts, json.ToJsonString());
+        var coarse = files.Load().WithPartShip().Designs[^1];
+        Assert.Equal(2f, coarse.ShellStep);
+        Assert.NotEmpty(coarse.IntactShell.ToArray());
+        grid["tiles"] = 1;
+        files.Write(parts, json.ToJsonString());
+        var tight = files.Load();
+        Assert.Contains("tiles", Assert.Throws<InvalidDataException>(() => tight.WithPartShip()).Message);
+        grid["steps"] = new System.Text.Json.Nodes.JsonArray(1, 0.5);
+        files.Write(parts, json.ToJsonString());
+        Assert.Throws<InvalidDataException>(() => files.Load());
+    }
+
+    [Fact]
     public void DamageUsesTheIntactGridAndTheWarmDrawTakesNoMemory()
     {
         var ship = Content.WithPartShip().Designs[^1];
@@ -178,9 +200,30 @@ public sealed class PartShipShieldTests(ITestOutputHelper output)
         views[0].Revision++;
         Draw();
         Assert.InRange(shields.Draws[0].IndexCount, 1, ship.IntactIndices.Length - 1);
+        ExhaustCapsule[] sources = [new(1, new Vector3(0, 0, -6), Vector3.UnitZ, 8, 0.2f, 1, Vector3.One)];
+        PlumeInstance[] plumes = [new()
+        {
+            ExitRadius = new float4(0, 0, 0, 0.2f),
+            AxisLength = new float4(0, 0, 1, 8),
+            EdgeKind = new float4(1, 1, 1, 2),
+            Shape = new float4(1, 0, 0, 0),
+            Flow = new float4(-1, 10, 1, 1),
+        }];
+        var splash = new float4[ShieldExhaust.VectorsPerShield];
+        void Contact() => ShieldExhaust.Apply(sources, plumes, shields.Draws, shields.ExhaustInstances,
+            shields.ExhaustVertices, shields.ExhaustIndices, splash, 1, shields.Bounds);
+        Contact();
+        Assert.Equal(0, splash[0].X);
+        sources[0] = sources[0] with { Hull = 2 };
+        Contact();
+        Assert.Equal(1, splash[0].X);
         var probe = new AllocationProbe();
         for (int i = 0; i < 50; i++)
-            while (probe.Measuring()) Draw();
+            while (probe.Measuring())
+            {
+                Draw();
+                Contact();
+            }
         Assert.Equal(0, probe.Bytes);
     }
 }

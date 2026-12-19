@@ -144,6 +144,7 @@ internal sealed class ShieldVisuals
         public uint Revision;
         public int VertexCount;
         public int IndexCount;
+        public float OuterRadius;
         public long Frame;
     }
 
@@ -432,7 +433,9 @@ internal sealed class ShieldVisuals
         _shellIndices.AsSpan(shield.Shell * ShellIndices, shell.IndexCount).CopyTo(indices[_indexCount..]);
         // The material is the kind (1 a hull, 2 the pilot's own) plus four times one more than the clip slot.
         var own = material - 4f * MathF.Floor((material + 0.5f) * 0.25f) > 1.5f;
-        _draws[_drawCount] = new ShieldDraw { ShellVertex = shield.Shell * ShellVertices, ShellIndex = shield.Shell * ShellIndices, BoundsOffset = shield.Shell * ExhaustGroups, BoundsCount = (shell.IndexCount + ExhaustGroupIndices - 1) / ExhaustGroupIndices, Hull = id, Center = position, Radius = _designs![shell.Design].Flight.Radius * Math.Max(1f, stretch) + 0.6f, FirstVertex = _vertexCount, VertexCount = shell.VertexCount, FirstIndex = _indexCount, IndexCount = shell.IndexCount, Own = own };
+        var radius = _designs![shell.Design].Flight.Radius * Math.Max(1f, stretch) + 0.6f;
+        radius = Math.Max(radius, shell.OuterRadius * Math.Max(1f, stretch));
+        _draws[_drawCount] = new ShieldDraw { ShellVertex = shield.Shell * ShellVertices, ShellIndex = shield.Shell * ShellIndices, BoundsOffset = shield.Shell * ExhaustGroups, BoundsCount = (shell.IndexCount + ExhaustGroupIndices - 1) / ExhaustGroupIndices, Hull = id, Center = position, Radius = radius, FirstVertex = _vertexCount, VertexCount = shell.VertexCount, FirstIndex = _indexCount, IndexCount = shell.IndexCount, Own = own };
         _vertexCount += shell.VertexCount;
         _indexCount += shell.IndexCount;
 
@@ -554,6 +557,9 @@ internal sealed class ShieldVisuals
         blocks.CopyTo(words);
         vertices.CopyTo(MemoryMarshal.Cast<MeshVertex, ShellVertex>(_shellVertices.AsSpan(slot * ShellVertices, ShellVertices)));
         indices.CopyTo(_shellIndices.AsSpan(slot * ShellIndices, ShellIndices));
+        // The guard on a coarse part grid can reach farther than the block margin.
+        // Bound it once so foreign exhaust cannot miss a tip in its sphere test.
+        float outerSquared = 0;
         // Consecutive surface triangles are spatially local. Cache their bounds with the shell, never per frame.
         for (var first = 0; first < indices.Length; first += ExhaustGroupIndices)
         {
@@ -565,6 +571,8 @@ internal sealed class ShieldVisuals
                 lo = Vector3.Min(lo, at);
                 hi = Vector3.Max(hi, at);
             }
+            if (_designs![design].Parts is not null)
+                outerSquared = Math.Max(outerSquared, Vector3.Max(Vector3.Abs(lo), Vector3.Abs(hi)).LengthSquared());
             _exhaustBounds[slot * ExhaustGroups + first / ExhaustGroupIndices] = new ExhaustBounds(lo, hi);
         }
         _shells[slot] = new Shell
@@ -575,6 +583,7 @@ internal sealed class ShieldVisuals
             Frame = _frame,
             VertexCount = vertices.Length,
             IndexCount = indices.Length,
+            OuterRadius = MathF.Sqrt(outerSquared),
         };
     }
 
