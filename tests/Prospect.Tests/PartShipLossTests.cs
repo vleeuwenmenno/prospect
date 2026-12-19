@@ -188,6 +188,11 @@ public class PartShipLossTests(ITestOutputHelper output)
         var store = typeof(ClientWorld).GetMethod("StoreRemote", BindingFlags.Instance | BindingFlags.NonPublic)!;
         var late = new HullRecord { Id = first.Packed, Design = drone };
         Assert.Equal(-1, store.Invoke(world, [late, rig.Tick, rig.Tick]));
+
+        // The late record neither brought the old hull back nor displaced the one that holds its slot now.
+        rig.Step(2);
+        Assert.Null(rig.Seen(first.Packed));
+        Assert.NotNull(rig.Seen(next.Packed));
     }
 
     [Fact]
