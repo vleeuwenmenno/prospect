@@ -4156,27 +4156,22 @@ internal sealed partial class WorldView
             else if (Editor.RequestContainer(bridge, size, resource)) _captureCargoSent++;
         }
         if ((parts ? Editor.LiveCargo.Length : Editor.DraftCargo.Length) != samples) return;
-        if (_captureCargoMode == 3 && _captureCargoClock > 3)
+        var window = _captureCargoMode == 3;
+        if (_captureCargoMode == 1 || _captureCargoClock <= (window ? 3 : 4)) return;
+
+        // Close the editor before releasing through the same flight path the Cargo window uses.
+        if (!parts && !window) _captureJettisonRack = Editor.SelectedCargoRack;
+        Editor.Cancel(bridge);
+        _cargoWindowReady = window;
+        _captureCargoMode = window || CaptureJettisonSeconds is null ? 0 : 4;
+        if (window && !parts) return;
+        // Keep the selected container in view when the workshop hands back the camera.
+        if (LookDegrees is null)
         {
-            Editor.Cancel(bridge);
-            _captureCargoMode = 0;
-            _cargoWindowReady = true;
-            return;
+            SetCommandCapturePose(OwnPosition, 25, -.75f, -.8f);
+            _commandDistance = CaptureCargoDistance ?? (CaptureCargoSpace ? 30f : 12f);
         }
-        if (_captureCargoMode == 2 && _captureCargoClock > 4)
-        {
-            // A release goes through the flight path, as the Cargo window's does, so the container is seen leaving the rack.
-            if (!parts) _captureJettisonRack = Editor.SelectedCargoRack;
-            Editor.Cancel(bridge);
-            _captureCargoMode = CaptureJettisonSeconds is null ? 0 : 4;
-            if (LookDegrees is null)
-            {
-                SetCommandCapturePose(OwnPosition, 25, -.75f, -.8f);
-                // Capture-only close inspection of the real hold.
-                _commandDistance = CaptureCargoDistance ?? (CaptureCargoSpace ? 30f : 12f);
-            }
-            ClearSelection();
-        }
+        ClearSelection();
     }
 
     private int _captureJettisonRack = -1;
