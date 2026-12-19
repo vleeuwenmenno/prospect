@@ -119,6 +119,17 @@ public sealed class PartDroneTests(ITestOutputHelper output)
                 (part.Quality, part.Mark, part.Range, part.Accuracy, part.ScanSeconds, part.PowerDraw, part.CooldownSeconds, part.Filter));
         }
 
+        // What drones go round is the ship itself: a sphere about its mass centre that just holds every part, not
+        // the flight radius, which for a ship of parts is measured from its first part and is nearly its length.
+        var keepOut = design.RadiusAbout(design.Flight.CenterOfMass);
+        output.WriteLine($"KEEP OUT {keepOut:0.00} m about {design.Flight.CenterOfMass}; flight radius {design.Flight.Radius:0.00} m");
+        Assert.InRange(keepOut, 18f, 23f);
+        Assert.True(design.Flight.Radius > 1.5f * keepOut);
+        for (var i = 0; i < design.BlockCount; i++)
+            Assert.True((Vector3.Abs(design.BlockOffsets[i] - design.Flight.CenterOfMass) + design.BlockHalfExtents[i]).Length() <= keepOut + 1e-3f);
+        var pod = Content.Pod;
+        Assert.Equal(pod.Flight.Radius, pod.RadiusAbout(new Vector3(3, -2, 9)));
+
         // The mast senses farther than the cockpit, and only the cockpit charts.
         Assert.Equal(8000.0, design.PartSensorReach(design.FullSet));
         var mast = Part(design, "sensorMast");
@@ -207,7 +218,10 @@ public sealed class PartDroneTests(ITestOutputHelper output)
 
     internal static int Held(PartShipRig rig) => rig.Hulls.BlockStates.Cargo(rig.Info.BlockState).Length;
 
-    /// <summary>True once every drone out is on a hold order and within two metres of the place it holds.</summary>
+    /// <summary>
+    /// True once every drone out is on a hold order, at rest and at the place it holds as the autopilot counts
+    /// arriving (<see cref="Autopilot.ArrivalDistance"/>: a drone at rest nearer than that is there).
+    /// </summary>
     internal static bool Parked(PartShipRig rig)
     {
         var drones = Drones(rig);
@@ -220,7 +234,8 @@ public sealed class PartDroneTests(ITestOutputHelper output)
             if (orders[i].Task != OrderTask.Hold || !drones.Contains(orders[i].Actor.Index)) continue;
             var home = rig.Hulls.State(orders[i].Base.Index);
             var place = home.Position + HullRotation.Rotate(orders[i].Point, home.Orientation);
-            if (rig.Hulls.State(orders[i].Actor.Index).Position.RelativeTo(place).LengthSquared() > 4f) return false;
+            if (rig.Hulls.State(orders[i].Actor.Index).Position.RelativeTo(place).Length() > Autopilot.ArrivalDistance) return false;
+            if ((rig.Hulls.State(orders[i].Actor.Index).Velocity - home.Velocity).Length() > 0.05f) return false;
             parked++;
         }
 
@@ -267,5 +282,67 @@ public sealed class PartDroneTests(ITestOutputHelper output)
         Assert.Equal(needed, Bays(rig).Bays[0].Out);
         output.WriteLine(rig.Figures);
         rig.AssertNeverCorrected("through a fetch, the hand-over and the stow");
+    }
+    // ---------------------------------------------------------------- auto pickup, caps, a named point, a jump
+
+    [Fact]
+    public void AutoPickupSendsAPartShipsDronesForLooseContainersOnItsOwnAndItsBeamStowsThem()
+    {
+        using var rig = Rig();
+        rig.Clients[0].Input.SetDroneAutoPickup(rig.Own, true);
+        Until(rig, () => Bays(rig).AutoPickup, 2, "the setting came back from the server");
+        Place(rig, Content, new Vector3(-120, 10, 30), size: 1);
+        Place(rig, Content, new Vector3(140, -20, -10), size: 1, resource: "nickel");
+        Until(rig, () => Bays(rig).Fetching > 0, 5, "a fetch started on its own");
+        Until(rig, () => Loose(rig).Items.Length == 0, 240, "both containers stowed");
+        Assert.Equal(2, Held(rig));
+        Until(rig, () => Parked(rig) && Bays(rig).Fetching == 0, 60, "the drones wait for the next");
+        rig.Clients[0].Input.SetDroneAutoPickup(rig.Own, false);
+        Until(rig, () => !Bays(rig).AutoPickup, 2, "the setting was turned off");
+        Place(rig, Content, new Vector3(0, 150, 0), size: 1);
+        rig.Step(600);
+        Assert.Equal(0, Bays(rig).Fetching);
+        Assert.Single(Loose(rig).Items.ToArray());
+    }
+
+    [Fact]
+    public void ABayLaunchesAtItsRateKeepsToItsCapacityHoldsANamedPointAndAJumpCallsItsDronesHome()
+    {
+        using var rig = Rig();
+        var design = rig.Design;
+        var spec = design.Types[design.Bays[0]].Bay!;
+
+        // More than the bay keeps is asked for: every drone it has goes, two at a time as its rate says.
+        var point = new Vector3(30, 5, -20);
+        rig.Clients[0].Input.LaunchDrones(rig.Own, 9, point);
+        Until(rig, () => Drones(rig).Count == spec.LaunchRate, 5, "the first pair left");
+        Assert.Equal(spec.LaunchRate, Drones(rig).Count);
+        Until(rig, () => Drones(rig).Count == spec.Capacity, 10, "the bay emptied");
+        rig.Step(900);
+        Assert.Equal((0, 4, 0), (Bays(rig).Bays[0].Stocked, Bays(rig).Bays[0].Out, Bays(rig).Bays[0].Pending));
+
+        // They hold round the named point, which is in the ship's own frame: it turns with the ship.
+        foreach (var slot in Drones(rig))
+        {
+            var offset = Vector3.Transform(rig.Hulls.State(slot).Position.RelativeTo(rig.State.Position), Quaternion.Conjugate(rig.State.Orientation));
+            Assert.True((offset - point).Length() < 2 * Content.Drones.HoldSpacingMetres + Content.Drones.HoldSlackMetres, $"a drone holds {(offset - point).Length():0.0} m from the point");
+        }
+
+        // Nothing is rebuilt while every drone lives, and a lost one is rebuilt in the bay's own time.
+        Assert.Equal(0, Bays(rig).Bays[0].RebuildDone);
+        rig.Hulls.Destroy(rig.Hulls.HandleAt(Drones(rig)[0]));
+        Until(rig, () => Bays(rig).Bays[0].RebuildDone != 0, 2, "the rebuild started");
+        Assert.InRange(Bays(rig).Bays[0].RebuildDone - rig.Tick, spec.RebuildTicks - 130, spec.RebuildTicks);
+        Assert.Equal(3, Bays(rig).Bays[0].Out);
+
+        // The drive charges: the drones are called home and dock before the ship is gone.
+        var destination = rig.State.Position + new Double3(0, 0, -20000);
+        rig.Clients[0].Input.IssueOrder(new HullOrder { Kind = OrderKind.Jump, Target = destination });
+        Until(rig, () => rig.State.Jump != JumpPhase.None, 5, "the jump began");
+        Until(rig, () => Drones(rig).Count == 0, 30, "the drones docked during the charge");
+        Assert.Equal(3, Bays(rig).Bays[0].Stocked);
+        rig.Clients[0].Input.LaunchDrones(rig.Own, 1);
+        Until(rig, () => Bays(rig).Reply == DroneReply.InTransit, 2, "no launch in a jump");
+        Assert.Empty(Drones(rig));
     }
 }

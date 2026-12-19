@@ -711,7 +711,7 @@ public sealed partial class ServerHost
         Double3 waypoint;
         if (hull && _hulls.IsAlive(order.Base)
             && DroneSteering.Around(position, place, WorldPoint(order.Base, _hulls.Flight(order.Base.Index).CenterOfMass),
-                _hulls.Flight(order.Base.Index).Radius + radius + rules.ClearanceMetres, out waypoint))
+                KeepOut(order.Base) + radius + rules.ClearanceMetres, out waypoint))
             goal = DroneSteering.Beyond(position, waypoint);
         else if (bodyRadius > 0 && DroneSteering.Around(position, place, body, bodyRadius + radius, out waypoint))
             goal = waypoint;
@@ -732,6 +732,17 @@ public sealed partial class ServerHost
         if (!aimed) { Fly(drone, goal, slack); return; }
         var wanted = DroneSteering.Wanted(position, goal, frame, push) + apart;
         Fly(drone, DroneSteering.Target(position, _hulls.State(drone.Index).Velocity, wanted, push), slack);
+    }
+
+    /// <summary>
+    /// The radius of the sphere about a hull's mass centre that drones and what they carry go round
+    /// (<see cref="HullDesign.RadiusAbout"/>): a ship of blocks' flight radius, a ship of parts' own size.
+    /// </summary>
+    private float KeepOut(HullHandle hull)
+    {
+        ref readonly var flight = ref _hulls.Flight(hull.Index);
+        var design = _content.Designs[_hulls.Info(hull.Index).Design];
+        return design.Parts is null ? flight.Radius : design.RadiusAbout(flight.CenterOfMass);
     }
 
     /// <summary>Below this speed, in metres a second, a drone's place counts as at rest and it is flown to the place itself.</summary>

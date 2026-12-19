@@ -854,6 +854,14 @@ public sealed class HullDesign
             // Admission built the tree of the same solids already.
             Collision = solids ?? new BoxCollision(HullCollider.Expand(parts), oriented: true);
             PartHull.Bounds(Collision.Boxes, BlockOffsets, BlockHalfExtents);
+            _low = new Vector3(float.MaxValue);
+            _high = new Vector3(float.MinValue);
+            for (var i = 0; i < blocks.Length; i++)
+            {
+                _low = Vector3.Min(_low, BlockOffsets[i] - BlockHalfExtents[i]);
+                _high = Vector3.Max(_high, BlockOffsets[i] + BlockHalfExtents[i]);
+            }
+
             _cargoSolids = new HullCollider[blocks.Length];
             var beams = new List<DesignMount>();
             foreach (ref readonly var solid in Collision.Boxes.AsSpan())
@@ -1019,6 +1027,18 @@ public sealed class HullDesign
     /// </summary>
     private readonly DesignMount[]? _partMounts;
     public ReadOnlySpan<DesignMount> Mounts => _partMounts is null ? _boxes.Mounts : _partMounts;
+
+    private readonly Vector3 _low, _high;
+
+    /// <summary>
+    /// The radius of a sphere about <paramref name="point"/> (the hull's own frame, metres from its pivot) that holds
+    /// the whole hull: what something keeps clear of to go round it. A ship of blocks is measured about its pivot,
+    /// which is where its mass centre was designed, so this is its flight radius. A ship of parts has its pivot in its
+    /// first part, at one end of a long ship, and its flight radius is nearly its whole length: this is the farthest
+    /// corner of the box round its parts instead, lost parts included.
+    /// </summary>
+    public float RadiusAbout(Vector3 point) =>
+        Parts is null ? Flight.Radius : Vector3.Max(Vector3.Abs(point - _low), Vector3.Abs(_high - point)).Length();
 
     /// <summary>Part-local geometry for cargo. Block ships use the grid.</summary>
     public ReadOnlySpan<HullCollider> CargoSolids => _cargoSolids;
