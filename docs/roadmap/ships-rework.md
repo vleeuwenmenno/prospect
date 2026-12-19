@@ -59,8 +59,8 @@ Reference: Star Citizen's components.
 - A bigger module needs a bigger bay.
 - Some bays hold one module, some hold several.
 - Some modules also run outside a bay, mounted in the open: that looks industrial. Some require a bay.
-- A bay can be closed (decided 2026-12-19): doors or covers over its modules, for a cleaner hull. How is under
-  "Open bay cover choices". Not built.
+- A bay can be closed (decided 2026-12-19): doors or covers over its modules, for a cleaner hull.
+  The player chooses it for each bay in the editor. Not built; the rest is under "Open bay cover choices".
 
 ## Decided: styles
 
@@ -109,6 +109,11 @@ Agreed 2026-12-17.
 - **Camera: as in KSP.** It orbits the ship; the wheel zooms.
 - **Turning a held part: KSP's keys.** WASDQE turn it in steps, Shift turns it in fine steps.
 - **Snapping: as in KSP.** Angle snap is a toggle; node snap and surface attach work as there.
+
+Agreed 2026-12-19.
+
+- **A part's options: right click, as in KSP.** A right click on a part opens its options: toggles and
+  selectors with several choices. A bay's open or closed is the first. Not built.
 
 ## Starting set
 
@@ -1238,15 +1243,13 @@ Working choices of P6 for the owner to confirm. Each is data or one line to chan
 
 ### Open bay cover choices
 
-The owner wants a way to close bays and module doors so a ship looks cleaner. Decided that it exists; not how.
+Decided 2026-12-19: the player chooses open or closed for each bay in the editor ("Decided: bays and modules").
 
-1. **Who closes it.** Recommended: a choice a bay in the workshop (open or closed), kept in the design.
-   The alternative is doors that open by themselves while a module works.
-2. **What it changes.** Recommended: the look only. Hidden boxes, mass, shield shell and collision stay as they are.
-3. **Which parts.** Recommended: module bays first. Drone bays, racks and hoppers get working doors with their own stage.
-4. **Empty slots.** Recommended: a closed bay covers empty slots too; an open one shows them as today.
+1. **What it changes.** Recommended: the look only. Hidden boxes, mass, shield shell and collision stay as they are.
+2. **Which parts.** Recommended: module bays first. Drone bays, racks and hoppers get working doors with their own stage.
+3. **Empty slots.** Recommended: a closed bay covers empty slots too; an open one shows them as today.
 
-Cost if built as recommended: one flag a bay in the tree's records (`PartBytes.Version` moves, older worlds are
+Cost if built as recommended: one option a bay in the tree's records (`PartBytes.Version` moves, older worlds are
 refused) and a cover model a bay class.
 
 ### Open editor choices
