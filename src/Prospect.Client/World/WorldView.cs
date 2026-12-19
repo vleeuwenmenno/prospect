@@ -3254,6 +3254,12 @@ internal sealed partial class WorldView
     {
         var best = double.MaxValue;
         RockRef? found = null;
+        // The ship's own sector first: a neighbour with fewer rocks is ready sooner, and its nearest rock is a sector away.
+        var home = false;
+        foreach (var slot in _slots)
+            home |= slot.State == SectorSlot.Ready && ReferenceEquals(slot.Galaxy, _galaxy) && slot.Coord == _galaxy!.SectorOf(OwnPosition);
+        if (!home)
+            return;
         foreach (var slot in _slots)
         {
             if (slot.State != SectorSlot.Ready || !ReferenceEquals(slot.Galaxy, _galaxy))

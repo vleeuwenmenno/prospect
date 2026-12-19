@@ -2135,7 +2135,8 @@ internal sealed class App : IDisposable
             && (_options.ThrustUntil is not { } until || _sinceSplash < until) ? held : null;
         if (_options.TargetNearest && Session is not null && _sinceSplash > 0.6f && World.TargetHull == 0)
             World.TargetNearestHull();
-        if (_options.TargetRock && Session is not null && _sinceSplash > 0.6f && World.TargetRock is null)
+        // Nearest the hull, so only once there is one: a ship of parts arrives after its design was downloaded.
+        if (_options.TargetRock && Session is not null && _sinceSplash > 0.6f && World.TargetRock is null && snapshot is { OwnHull: >= 0 })
             World.TargetNearestRock();
         // A scripted module request goes through the very path the key takes, so a module that cannot run says so on its
         // chip and the script tries again on the next frame until the gate is open.
