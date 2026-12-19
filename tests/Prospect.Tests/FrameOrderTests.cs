@@ -7231,6 +7231,15 @@ public sealed class FrameOrderTests : IDisposable
         Assert.Equal(count, w.Draft.Count);
         Assert.True(_partLink.ApplyButton.Width > 0);
 
+        // A repair would discard this draft. Refuse it before any request leaves the workshop.
+        Assert.True(PartRules.TryCreate(catalog, skiff!.Parts[..^1], out var shorter, out _));
+        Assert.True(w.Load(shorter!, saved: false));
+        Assert.False(PartBuildLink.Repair(editor, w, Bridge));
+        Assert.Contains("undo your changes", w.Feedback);
+        Assert.True(editor.CanRepairParts);
+        Assert.True(w.Load(skiff!, saved: false));
+        PartFrame();
+
         // A click on it, by the pointer: the server rebuilds the ship by its own design, and the player flies it whole.
         PartClick(_partLink.ApplyButton);
         Assert.True(PlayPartUntil(() => editor.Stage == EditorStage.Closed), $"{_snapshot.Editor.Phase}/{_snapshot.Editor.Reason} {w.Feedback}");
