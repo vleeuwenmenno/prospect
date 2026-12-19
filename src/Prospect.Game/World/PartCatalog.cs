@@ -103,6 +103,28 @@ public sealed record PartDefinition(string Id, string Role, string Variant, stri
         ? Role == "tank" ? FuelKind.Bipropellant : FuelKind.None
         : Fuels.Parse(Fuel, Id);
 
+    /// <summary>
+    /// A drive unit (<c>driveUnit</c>): a tank and an engine in one part. It holds fuel as a tank does and pushes as an
+    /// engine does, and every rule of either asks <see cref="Tank"/> and <see cref="Jet"/>, never the role.
+    /// </summary>
+    public const string DriveUnitRole = "driveUnit";
+
+    /// <summary>Whether the part holds fuel (<c>capacity</c>, tonnes): a tank or a drive unit. The one test of a fuel tank.</summary>
+    public bool Tank => Role is "tank" or DriveUnitRole;
+
+    /// <summary>Whether the part has nozzles that push: an engine, a thruster or a drive unit. The one test of a jet.</summary>
+    public bool Jet => Role is "engine" or "thruster" or DriveUnitRole;
+
+    /// <summary>Whether the part is a main engine, drawn with a bell's plume: an engine or a drive unit.</summary>
+    public bool MainEngine => Role is "engine" or DriveUnitRole;
+
+    /// <summary>
+    /// The power figures a part may carry whatever its role: <c>generation</c> (MW, a reactor's), <c>storage</c> (MJ,
+    /// a battery's) and <c>torque</c> (kN·m, a gyro's, which draws its <c>power</c> figure). A module of that role has
+    /// its own; a command part may have them built in. <see cref="PartDrives"/> reads them from any part alike.
+    /// </summary>
+    public static readonly string[] PowerFigures = ["generation", "storage", "torque"];
+
     internal bool Allows(int steps) => Length is { } l ? steps >= l.MinSteps && steps <= l.MaxSteps : steps == 0;
 
     /// <summary>What the outer box faces accept independently of authored nodes.</summary>
@@ -427,8 +449,8 @@ public sealed class PartCatalog
             size.Fits.Any(f => p.Nodes.Count(n => n.Kind == PartJoin.Slot && n.Size == f.Key) != f.Value)))
             throw new InvalidDataException($"Wrong slot count for {p.Id}.");
 
-        bool drive = p.Role is "engine" or "thruster";
-        if (drive == p.Nozzles.IsDefaultOrEmpty || p.Fuel != null && !drive && p.Role != "tank" ||
+        bool drive = p.Jet;
+        if (drive == p.Nozzles.IsDefaultOrEmpty || p.Fuel != null && !drive && !p.Tank ||
             drive && (p.Nozzles.Length > PartDrives.Limit || p.Nozzles.Any(n => !n.Angles.Valid || n.At.End && p.Length == null)))
             throw new InvalidDataException($"Invalid outlets or fuel for {p.Id}.");
         var fuel = p.Propellant;
@@ -473,12 +495,14 @@ public sealed class PartCatalog
                 || p.Tractor is { } beam && (p.Boxes.Length != 1 || !(beam.Range is > 0 and <= 1000 && beam.Acceleration is > 0 and <= 100
                     && beam.MaxMass is > 0 and <= 100000000 && beam.BasePower is > 0 and <= 10000 && beam.PowerPerTonne is >= 0 and <= 10000))
                 || part.Figure("mass") is < float.Epsilon or > float.MaxValue ||
-                p.Role == "tank" && part.Figure("capacity") is < float.Epsilon or > float.MaxValue / 65536d / 1000d ||
+                p.Tank && part.Figure("capacity") is < float.Epsilon or > float.MaxValue / 65536d / 1000d ||
                 drive && (!Rated("thrust") || !Rated("power") ||
                     (fuel == FuelKind.None ? part.Figure("burn") != 0 : !Rated("burn"))) ||
                 p.Role == "shield" && (!Rated("shield") || !Rated("shieldRecharge") || !Rated("power")) ||
-                p.Role == "gyro" && (!Rated("torque") || !Rated("power")) ||
-                p.Role == "battery" && !Rated("storage") || p.Role == "reactor" && !Rated("generation") ||
+                // A gyro's torque draws its power figure, so a jet, whose power figure is its own draw, has none.
+                (p.Role == "gyro" || p.Figures.ContainsKey("torque")) && (!Rated("torque") || !Rated("power") || drive || p.Scanner != null) ||
+                (p.Role == "battery" || p.Figures.ContainsKey("storage")) && !Rated("storage") ||
+                (p.Role == "reactor" || p.Figures.ContainsKey("generation")) && !Rated("generation") ||
                 p.Role == "ftl" && (!Rated(PartDefinition.FtlPowerFigure) || part.Figure(PartDefinition.FtlRangeFigure) is not (>= float.Epsilon and <= MaxFtlSectors)) ||
                 p.Figures.ContainsKey(PartDefinition.SensorFigure) && part.Figure(PartDefinition.SensorFigure) is not (>= 0.001 and <= MaxSensorKilometres) ||
                 p.Figures.Any(f => string.IsNullOrWhiteSpace(f.Key) ||

@@ -212,6 +212,27 @@ public sealed partial class PartDraft
         return Commit(next);
     }
 
+    /// <summary>
+    /// Choose for one option on every part of the ship that declares it (a skin for the whole ship): one undo step.
+    /// A part without the option stays as it is and is not counted. Unchanged when every such part has the choice.
+    /// </summary>
+    public PartEdit SetOptionEverywhere(string option, string choice)
+    {
+        if (Busy) return PartEdit.Holding;
+        var parts = new List<PartInstance>(Tree.Parts.ToArray());
+        bool any = false;
+        for (int i = 0; i < parts.Count; i++)
+        {
+            if (!Offers(i, option, choice)) continue;
+            any = true;
+            parts[i] = parts[i] with { Options = parts[i].Options.With(option, choice) };
+        }
+        if (!any) return PartEdit.UnknownOption;
+        if (Build(parts, [.. _current.Links], _current.Loose) is not { } next) return PartEdit.Limit;
+        Skipped = 0;
+        return Commit(next);
+    }
+
     /// <summary>What a placed part has for one of its options, or null for an option the part has not.</summary>
     public string? Option(int i, string option) => Has(i) ? Tree.Resolved[i].Chosen(option) : null;
 

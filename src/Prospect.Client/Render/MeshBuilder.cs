@@ -111,7 +111,7 @@ internal static class MeshBuilder
             }
 
             float radius;
-            var main = part.Definition.Role == "engine";
+            var main = part.Definition.MainEngine;
             if (main)
                 radius = 0.5f * nozzle.ClassWidth * parts.BellExit;
             else

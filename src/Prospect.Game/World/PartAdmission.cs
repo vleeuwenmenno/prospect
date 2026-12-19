@@ -107,8 +107,8 @@ public static class PartAdmission
             if (definition.Laser != null) lasers++;
             if (definition.Hopper != null) hoppers++;
             if (definition.Role == "oreBin") bins++;
-            if (definition.Role == "tank") tanks++;
-            else if (definition.Role is "engine" or "thruster") nozzles += definition.Nozzles.Length;
+            if (definition.Tank) tanks++;
+            if (definition.Jet) nozzles += definition.Nozzles.Length;
             var kind = definition.Jump;
             if (kind == FtlKind.None) continue;
             mixed |= jump != FtlKind.None && jump != kind;

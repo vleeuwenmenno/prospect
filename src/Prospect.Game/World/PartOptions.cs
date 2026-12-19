@@ -40,6 +40,20 @@ public sealed record PartOption(string Id, ImmutableArray<string> Choices)
     /// </summary>
     public const string Group = "group";
 
+    /// <summary>
+    /// The option of a part's skin: <see cref="Industrial"/>, the first choice, or <see cref="Sleek"/>. A look only:
+    /// the same hidden boxes, nodes, figures and cost, so a model builder is all that reads it. Declared only by a part
+    /// that has a sleek model, and so it may differ between the sizes of one part (one size may have a sleek model
+    /// and another not), the one option that may.
+    /// </summary>
+    public const string Skin = "skin";
+
+    /// <summary>See <see cref="Skin"/>.</summary>
+    public const string Industrial = "industrial";
+
+    /// <summary>See <see cref="Skin"/>.</summary>
+    public const string Sleek = "sleek";
+
     /// <summary>The choice of <see cref="Group"/> for a part that fires with no group.</summary>
     public const string NoGroup = "none";
 
@@ -70,7 +84,7 @@ public sealed record PartOption(string Id, ImmutableArray<string> Choices)
     /// Whether a choice of this option changes the part's model. Only such options tell two models of one part
     /// apart (<see cref="ResolvedPart.Look"/>); an action group shows nowhere on the part.
     /// </summary>
-    internal static bool Shows(string id) => id == Cover;
+    internal static bool Shows(string id) => id is Cover or Skin;
 
     /// <summary>The place of a choice among this option's, or -1 when it has no such choice.</summary>
     public int Index(string? choice)
@@ -80,12 +94,17 @@ public sealed record PartOption(string Id, ImmutableArray<string> Choices)
         return -1;
     }
 
-    /// <summary>Whether two parts declare the same options with the same choices in the same order.</summary>
+    /// <summary>
+    /// Whether two sizes of a part declare the same options with the same choices in the same order, a
+    /// <see cref="Skin"/> left out: only a size with a sleek model has one.
+    /// </summary>
     internal static bool Same(ImmutableArray<PartOption> a, ImmutableArray<PartOption> b)
     {
-        if (a.Length != b.Length) return false;
-        for (int i = 0; i < a.Length; i++)
-            if (a[i].Id != b[i].Id || !a[i].Choices.AsSpan().SequenceEqual(b[i].Choices.AsSpan())) return false;
+        var x = a.Where(o => o.Id != Skin).ToArray();
+        var y = b.Where(o => o.Id != Skin).ToArray();
+        if (x.Length != y.Length) return false;
+        for (int i = 0; i < x.Length; i++)
+            if (x[i].Id != y[i].Id || !x[i].Choices.AsSpan().SequenceEqual(y[i].Choices.AsSpan())) return false;
         return true;
     }
 
@@ -121,6 +140,8 @@ public sealed record PartOption(string Id, ImmutableArray<string> Choices)
                 Cover => part.Nodes.Any(node => node.Kind == PartJoin.Slot) && option.Choices is [Open, Closed],
                 // A group is for a part that fires, and the place of a choice is the group: one list, in one order.
                 Group => part.Laser is not null && option.Choices.AsSpan().SequenceEqual(GroupChoices.AsSpan()),
+                // A skin is a look: industrial first, so a part that declares it is drawn as before until changed.
+                Skin => option.Choices is [Industrial, Sleek],
                 _ => false
             };
             if (!known) throw new InvalidDataException($"Option {option.Id} is unknown, or {part.Id} cannot have it with these choices.");
@@ -137,6 +158,9 @@ public static class PartCovers
 {
     /// <summary>Whether this part is a bay with its cover closed.</summary>
     public static bool Closed(in ResolvedPart part) => part.Options != 0 && part.Chose(PartOption.Cover, PartOption.Closed);
+
+    /// <summary>Whether this part is drawn in its sleek skin (<see cref="PartOption.Skin"/>).</summary>
+    public static bool Sleek(in ResolvedPart part) => part.Options != 0 && part.Chose(PartOption.Skin, PartOption.Sleek);
 
     /// <summary>
     /// The bay whose closed cover lies over part <paramref name="index"/>, by its place in the same list, or -1 for

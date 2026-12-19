@@ -51,18 +51,29 @@ public sealed class PartOptionTests
 
     /// <summary>
     /// The shipped catalogue gives every service bay a cover, open first, every mining laser an action group, group 1
-    /// first, and nothing else an option: drone bays, racks, hoppers and bins are not module bays.
+    /// first, every XS part but the adapter a skin, industrial first, and nothing else an option: drone bays, racks,
+    /// hoppers and bins are not module bays.
     /// </summary>
     [Fact]
     public void OnlyServiceBaysHaveACoverAndItStartsOpen()
     {
-        int bays = 0, lasers = 0;
+        int bays = 0, lasers = 0, skins = 0;
         foreach (var part in Industrial.Parts)
         {
             if (part.Role == "miningLaser")
             {
                 lasers++;
                 Assert.Equal(PartOption.Group, Assert.Single(part.Options).Id);
+                continue;
+            }
+
+            // A part made in two skins (the XS class) offers that choice and no other.
+            if (part.Size == "XS" && part.Role != "adapter")
+            {
+                skins++;
+                var skin = Assert.Single(part.Options);
+                Assert.Equal(PartOption.Skin, skin.Id);
+                Assert.Equal([PartOption.Industrial, PartOption.Sleek], skin.Choices);
                 continue;
             }
 
@@ -80,6 +91,7 @@ public sealed class PartOptionTests
 
         Assert.Equal(2, bays);
         Assert.Equal(2, lasers);
+        Assert.Equal(4, skins);
     }
 
     /// <summary>

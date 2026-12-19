@@ -22,7 +22,7 @@ internal sealed class ShipPartLook
         "reactor", "battery", "gyro", "shield", "ftl",
         "engine", "tank", "thruster", "serviceBay", "tailCap",
         "seatPlate", "wedgePlate", "wedgePlate30", "wedgePlate45", "hardpoint",
-        "cockpit", "fuselage", "adapter", "truss", "oreBin",
+        "cockpit", "fuselage", "adapter", "truss", "oreBin", "driveUnit",
         "cargoRack", "droneBay", "oreHopper", "tractorBeam", "miningLaser",
         "gasScanner", "asteroidScanner", "asteroidLocator", "advancedLocator", "sensorMast"
     ];
@@ -206,6 +206,9 @@ internal sealed class ShipPartLook
     /// <summary>The cover of a module bay whose cover is closed (<see cref="PropulsionModels.BuildBayCover"/>).</summary>
     public BayCoverLook BayCover { get; set; } = new();
 
+    /// <summary>The sleek skin (<see cref="Prospect.Game.World.PartOption.Skin"/>): flush faceted panels, thin seams, few lights.</summary>
+    public SleekLook Sleek { get; set; } = new();
+
     /// <summary>The shipped file, read once.</summary>
     public static ShipPartLook Current => _current ??= Load(AppPaths.Content("visuals", "ship_parts.json"));
 
@@ -273,6 +276,11 @@ internal sealed class ShipPartLook
             && Within(cover.Band, 0.02f, 0.2f) && cover.Stripes is >= 3 and <= 12 && Within(cover.Hinge, 0.005f, cover.Margin)
             && Within(cover.Latch, 2f * Seam, 0.2f)))
             throw new InvalidDataException("ship_parts.json: a bayCover figure is out of range (the cover stands outside the bay's walls and over its lifting rails, inside the class's width).");
+        var sleek = Sleek;
+        if (sleek is null || !(Colour(sleek.Hull) && Colour(sleek.Panel) && Colour(sleek.Trim) && Colour(sleek.Seam) && Colour(sleek.Accent)
+            && Colour(sleek.Glass) && Colour(sleek.Strip) && Colour(sleek.Drive) && Within(sleek.Inset, 0.01f, 0.06f)
+            && Within(sleek.SeamWidth, 0.005f, 0.05f) && Within(sleek.SeamDepth, 0.002f, sleek.Inset)))
+            throw new InvalidDataException("ship_parts.json: a sleek figure is out of range (a seam stays inside the hull's inset).");
         if (ReactorFins is < 6 or > 12 || BatteryCells is < 2 or > 4 || WheelSpokes is < 3 or > 8
             || ShieldPetals is < 6 or > 12 || DriveCoils is < 2 or > 4)
             throw new InvalidDataException("ship_parts.json: a module detail count is out of range.");
@@ -317,4 +325,44 @@ internal sealed class BayCoverLook
 
     /// <summary>Half the length of a latch across the middle seam.</summary>
     public float Latch { get; set; } = 0.1f;
+}
+
+/// <summary>
+/// The sleek skin, the <c>sleek</c> entry of <c>ship_parts.json</c>: flush faceted panels in two tones, thin recessed
+/// seams, a little trim and few small lights. Lengths are shares of the half width of the part's size class.
+/// </summary>
+internal sealed class SleekLook
+{
+    /// <summary>The main hull panels.</summary>
+    public float[] Hull { get; set; } = [0.55f, 0.56f, 0.58f];
+
+    /// <summary>The second tone: undersides and side panels.</summary>
+    public float[] Panel { get; set; } = [0.12f, 0.13f, 0.15f];
+
+    /// <summary>Mounting plates, intakes and the lip at a joining face.</summary>
+    public float[] Trim { get; set; } = [0.03f, 0.035f, 0.045f];
+
+    /// <summary>The floor of a seam.</summary>
+    public float[] Seam { get; set; } = [0.006f, 0.007f, 0.01f];
+
+    /// <summary>A thin coloured line, used sparingly.</summary>
+    public float[] Accent { get; set; } = [0.9f, 0.3f, 0.03f];
+
+    /// <summary>The canopy's tinted glass.</summary>
+    public float[] Glass { get; set; } = [0.01f, 0.025f, 0.04f];
+
+    /// <summary>The few strip lights.</summary>
+    public float[] Strip { get; set; } = [0.45f, 0.8f, 1f];
+
+    /// <summary>The glow of a jump drive's coils.</summary>
+    public float[] Drive { get; set; } = [0.5f, 0.3f, 1f];
+
+    /// <summary>How far the hull sits inside the class's outline: the lip at a joining face and the pads stand that proud.</summary>
+    public float Inset { get; set; } = 0.03f;
+
+    /// <summary>The width of a seam between two panels.</summary>
+    public float SeamWidth { get; set; } = 0.016f;
+
+    /// <summary>How deep a seam is cut into the hull.</summary>
+    public float SeamDepth { get; set; } = 0.01f;
 }

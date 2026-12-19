@@ -19,6 +19,9 @@ internal static partial class PropulsionModels
         if (!sizes.TryGetValue(definition.Size, out var size))
             return false;
         var kit = new ShipKit(vertices, indices, look, size.WidthMm / 2000f);
+        // A skin is a look only: the sleek one is a builder of its own over the same boxes and nodes.
+        if (PartCovers.Sleek(part))
+            return BuildSleekPart(kit, part);
         switch (definition.Role)
         {
             case "wedgePlate":
@@ -33,6 +36,7 @@ internal static partial class PropulsionModels
             case "truss": BuildTruss(kit, part); break;
             case "tailCap": BuildTailCap(kit, part); break;
             case "engine": BuildMainEngine(kit, part); break;
+            case PartDefinition.DriveUnitRole: BuildDriveUnit(kit, part); break;
             case "thruster": BuildThrusterBlock(kit, part); break;
             case "tank": BuildShipTank(kit, part, look.TankAcross.GetValueOrDefault(definition.Size, 1)); break;
             case "serviceBay": BuildServiceBay(kit, part); break;
@@ -40,6 +44,8 @@ internal static partial class PropulsionModels
             case "battery": BuildBattery(kit); break;
             case "gyro": BuildGyro(kit); break;
             case "shield": BuildShieldEmitter(kit); break;
+            // A drive of a class no bay holds is clipped on outside, a pod drawn to its own low box.
+            case "ftl" when !InABay(definition, sizes): BuildFtlPod(kit, part); break;
             case "ftl": BuildFtlDrive(kit); break;
             case "cargoRack": case "droneBay": case "oreHopper": BuildHold(kit, part); break;
             case "oreBin": BuildOreVault(kit, part); break;
@@ -57,6 +63,14 @@ internal static partial class PropulsionModels
         if (definition.Role == "serviceBay" && PartCovers.Closed(part))
             BuildBayCover(kit, part);
         return true;
+    }
+
+    /// <summary>Whether some bay of the catalogue holds a module of this part's class.</summary>
+    private static bool InABay(PartDefinition definition, IReadOnlyDictionary<string, PartSize> sizes)
+    {
+        foreach (var size in sizes.Values)
+            if (size.Fits.ContainsKey(definition.Size)) return true;
+        return false;
     }
 
     /// <summary>The far end of a part along its axis, in metres: the largest Z of its hidden boxes.</summary>
@@ -424,6 +438,14 @@ internal static partial class PropulsionModels
             k.Pipe(elbow, (n + t) * (.304f * h) + axis * root, .108f * h, k.TankBand, 8, true);
         }
         k.Pipe(axis * (.88f * root), axis * (root + .025f * h), (l.Collar + .052f) * h, k.Frame, l.BellSides, true);
+        Bell(k, root, end);
+    }
+
+    // The bell from its root to its exit, with a stepped ceramic liner, coolant hoops and a glowing slot near the rim.
+    private static void Bell(ShipKit k, float root, float end)
+    {
+        var h = k.H;
+        var l = k.L;
         var throat = h * l.BellExit * l.BellThroat;
         var wall = l.BellWall * h;
         float Radius(float t) => float.Lerp(throat, h * l.BellExit, 1 - MathF.Pow(1 - t, l.BellCurve));

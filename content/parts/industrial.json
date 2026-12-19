@@ -16,11 +16,105 @@
   "hullPerTonne": 100,
   "ores": ["iron", "copper", "nickel", "titanium", "silver", "gold", "ice"],
   "sizes": {
+    "XS": {"widthMm": 1000, "fits": {}},
     "S": {"widthMm": 2000, "fits": {"S": 1}},
     "M": {"widthMm": 4000, "fits": {"M": 1, "S": 2}},
     "L": {"widthMm": 8000, "fits": {"L": 1, "M": 2, "S": 4}}
   },
   "parts": [
+    {
+      "id": "cockpit",
+      "role": "cockpit",
+      "faces": "all",
+      "variant": "industrial",
+      "size": "XS",
+      "options": [{"id": "skin", "choices": ["industrial", "sleek"]}],
+      "nodes": [
+        {"id": "tail", "kind": "stack", "size": "XS", "at": {"z": 0}},
+        {"id": "top", "kind": "surface", "size": "XS", "at": {"y": 500, "z": -425}, "angles": {"x": 270}, "halfU": 225, "halfV": 240},
+        {"id": "port", "kind": "surface", "size": "XS", "at": {"x": -500, "z": -425}, "angles": {"y": 270}, "halfU": 240, "halfV": 180},
+        {"id": "starboard", "kind": "surface", "size": "XS", "at": {"x": 500, "z": -425}, "angles": {"y": 90}, "halfU": 240, "halfV": 180}
+      ],
+      "boxes": [
+        {"min": {"x": -500, "y": -500, "z": -850}, "max": {"x": 500, "y": 500, "z": 0}, "massShare": 6500},
+        {"min": {"x": -400, "y": -500, "z": -1600}, "max": {"x": 400, "y": 225, "z": -850}, "massShare": 3500}
+      ],
+      "figures": {"mass": {"fixed": 1.0}, "sensor": {"fixed": 5}, "generation": {"fixed": 2.0}, "storage": {"fixed": 12}, "torque": {"fixed": 3}, "power": {"fixed": 0.1}},
+      "charts": true,
+      "materials": {"iron": 6000, "nickel": 2000, "titanium": 1000, "copper": 1000}
+    },
+    {
+      "id": "driveUnit",
+      "role": "driveUnit",
+      "variant": "industrial",
+      "size": "XS",
+      "options": [{"id": "skin", "choices": ["industrial", "sleek"]}],
+      "nodes": [
+        {"id": "nose", "kind": "stack", "size": "XS", "at": {}, "angles": {"y": 180}},
+        {"id": "top", "kind": "surface", "size": "XS", "at": {"y": 500, "z": 850}, "angles": {"x": 270}, "halfU": 200, "halfV": 400},
+        {"id": "belly", "kind": "surface", "size": "XS", "at": {"y": -500, "z": 850}, "angles": {"x": 90}, "halfU": 200, "halfV": 400},
+        {"id": "port", "kind": "surface", "size": "XS", "at": {"x": -500, "z": 850}, "angles": {"y": 270}, "halfU": 400, "halfV": 180},
+        {"id": "starboard", "kind": "surface", "size": "XS", "at": {"x": 500, "z": 850}, "angles": {"y": 90}, "halfU": 400, "halfV": 180}
+      ],
+      "boxes": [
+        {"min": {"x": -500, "y": -500, "z": 0}, "max": {"x": 500, "y": 500, "z": 1700}, "massShare": 6000},
+        {"min": {"x": -450, "y": -450, "z": 1700}, "max": {"x": 450, "y": 450, "z": 2600}, "massShare": 4000}
+      ],
+      "fuel": "bipropellant",
+      "nozzles": [{"at": {"z": 2600}}],
+      "figures": {"mass": {"fixed": 0.45}, "capacity": {"fixed": 0.55}, "thrust": {"fixed": 10.0}, "burn": {"fixed": 0.25}, "power": {"fixed": 0.3}},
+      "materials": {"iron": 5000, "nickel": 2500, "titanium": 2000, "copper": 500}
+    },
+    {
+      "id": "thruster",
+      "role": "thruster",
+      "handed": false,
+      "variant": "industrial",
+      "size": "XS",
+      "options": [{"id": "skin", "choices": ["industrial", "sleek"]}],
+      "nodes": [{"id": "base", "kind": "stack", "size": "XS", "at": {}, "angles": {"y": 180}, "onSurface": true}],
+      "boxes": [{"min": {"x": -150, "y": -150, "z": 0}, "max": {"x": 150, "y": 150, "z": 225}, "massShare": 10000}],
+      "fuel": "bipropellant",
+      "nozzles": [
+        {"at": {"x": 150, "z": 126}, "angles": {"y": 90}},
+        {"at": {"y": 150, "z": 126}, "angles": {"x": 270}},
+        {"at": {"x": -150, "z": 126}, "angles": {"y": 270}},
+        {"at": {"y": -150, "z": 126}, "angles": {"x": 90}},
+        {"at": {"z": 225}}
+      ],
+      "figures": {"mass": {"fixed": 0.04}, "thrust": {"fixed": 2.0}, "burn": {"fixed": 0.05}, "power": {"fixed": 0.04}},
+      "materials": {"iron": 4000, "nickel": 3000, "titanium": 2000, "copper": 1000}
+    },
+    {
+      "id": "ftl",
+      "role": "ftl",
+      "variant": "industrial",
+      "size": "XS",
+      "options": [{"id": "skin", "choices": ["industrial", "sleek"]}],
+      "module": {"external": true},
+      "nodes": [{"id": "base", "kind": "stack", "size": "XS", "at": {}, "angles": {"y": 180}, "onSurface": true}],
+      "boxes": [{"min": {"x": -200, "y": -350, "z": 0}, "max": {"x": 200, "y": 350, "z": 240}, "massShare": 10000}],
+      "drive": "hyperspace",
+      "figures": {"mass": {"fixed": 0.25}, "ftlPower": {"fixed": 1.0}, "ftlRange": {"fixed": 10}},
+      "materials": {"iron": 4000, "nickel": 2000, "titanium": 1000, "copper": 3000}
+    },
+    {
+      "id": "adapter",
+      "role": "adapter",
+      "faces": "all",
+      "variant": "industrial",
+      "size": "XS",
+      "nodes": [
+        {"id": "nose", "kind": "stack", "size": "XS", "at": {}, "angles": {"y": 180}},
+        {"id": "tail", "kind": "stack", "size": "S", "at": {"z": 800}}
+      ],
+      "boxes": [
+        {"min": {"x": -500, "y": -500, "z": 0}, "max": {"x": 500, "y": 500, "z": 250}, "massShare": 3000},
+        {"min": {"x": -1000, "y": -1000, "z": 250}, "max": {"x": 1000, "y": 1000, "z": 800}, "massShare": 7000}
+      ],
+      "figures": {"mass": {"fixed": 0.35}},
+      "materials": {"iron": 7000, "nickel": 2000, "titanium": 1000}
+    },
     {
       "id": "tractorBeam",
       "role": "tractorBeam",

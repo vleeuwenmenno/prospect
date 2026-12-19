@@ -65,7 +65,7 @@ public sealed partial class PartDraft
                 var def = part.Definition;
                 foreach (var (ore, share) in def.Materials)
                     ores[ore] = ores.GetValueOrDefault(ore) + part.Figure("mass") * share / 10000;
-                if (def.Role == "tank") fuels.Add(def.Propellant);
+                if (def.Tank) fuels.Add(def.Propellant);
             }
             Ores = new(ores);
             for (int i = 0; i < tree.Parts.Length; i++)
@@ -74,10 +74,10 @@ public sealed partial class PartDraft
                 bool bare = def.Module is { RequiresBayToRun: true } && tree.Parts[i].Join.Using != null;
                 if (bare) warnings.Add(new(PartWarningKind.BareModule, i));
                 if (def.Role == "serviceBay" && site.Layout[i] == null) warnings.Add(new(PartWarningKind.EmptyBay, i));
-                if (def.Role is "engine" or "thruster" && def.Fuel != null && !fuels.Contains(def.Propellant))
+                if (def.Jet && def.Fuel != null && !fuels.Contains(def.Propellant))
                     warnings.Add(new(PartWarningKind.NoTank, i, def.Fuel));
-                engine |= def.Role == "engine";
-                power |= def.Role == "reactor" && !bare;
+                engine |= def.MainEngine;
+                power |= tree.Resolved[i].Figure("generation") > 0 && !bare;
             }
             if (!engine) warnings.Add(new(PartWarningKind.NoEngine));
             if (!power) warnings.Add(new(PartWarningKind.NoPower));
