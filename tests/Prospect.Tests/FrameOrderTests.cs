@@ -195,7 +195,7 @@ public sealed class FrameOrderTests : IDisposable
 
         var content = FleetContent.Value;
         _client = new ClientSession(_link.Client, content, "Pilot");
-        _server = new ServerHost(new ServerConfig { MaxPlayers = 1 }, content, [_link.Server]);
+        _server = new ServerHost(new ServerConfig { MaxPlayers = 1, AllowDebugFill = true }, content, [_link.Server]);
         for (var i = 0; i < 10; i++)
         {
             ((ITickHandler)_server).Tick(_tick);
@@ -7225,6 +7225,9 @@ public sealed class FrameOrderTests : IDisposable
         PartFrame();
         Assert.True(editor.Damaged);
         Assert.True(editor.CanRepairParts);
+        Assert.True(editor.Server.DebugFill);
+        Assert.False(editor.CanFillParts);
+        Assert.False(editor.FillParts(Bridge));
         Assert.Equal(count, w.Draft.Count);
         Assert.True(_partLink.ApplyButton.Width > 0);
 

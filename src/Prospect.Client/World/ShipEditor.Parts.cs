@@ -120,7 +120,7 @@ internal sealed partial class ShipEditor
     /// those of the design it has, never the workshop's draft: a tank that is only in the draft is filled after it
     /// has been applied. To be removed with the block editor's Fill tank button.
     /// </summary>
-    public bool CanFillParts => CanBuild && Server.DebugFill && Source is { Tanks.Length: > 0 };
+    public bool CanFillParts => CanBuild && !Damaged && Server.DebugFill && Source is { Tanks.Length: > 0 };
 
     /// <summary>Debug: asks the server to fill the edited part ship's tanks, as many as one request names.</summary>
     public bool FillParts(PlayerInputBridge bridge)
