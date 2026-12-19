@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Reflection;
 using System.Text.Json.Nodes;
 using Prospect.Client.World;
 using Prospect.Game.Client;
@@ -108,6 +109,60 @@ public sealed class PartDroneReviewTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void ABayWhoseHatchIsOnASideFaceTurnsTheAxesAcrossItWithThePart()
+    {
+        // Rolling a bay about the joint leaves the axis along the ship where it was. A bay that opens through a side
+        // face has that axis across its hatch, so only such a bay, rolled, shows whether both axes across the hatch
+        // turn with the part.
+        var content = PartDroneTests.Variant(parts => PartMiningTests.Entry(parts, "droneBay", "S")["bay"]!["face"] = "right", copy =>
+        {
+            copy.Replace("parts/surveyor.json", Bay + " }", Bay + ", \"angles\": { \"z\": 90 } }");
+            copy.Replace("parts/surveyor.json", Behind + " }", Behind + ", \"angles\": { \"z\": 270 } }");
+        });
+        var design = PartDroneTests.Surveyor(content);
+        var bay = design.Bays[0];
+        PartBays.Hatch(design, bay, out var middle, out var normal, out var u, out var v);
+        output.WriteLine($"HATCH middle {middle} normal {normal} across {u} and {v}");
+        Assert.True(MathF.Abs(normal.Y) > 0.999f, "the side hatch, rolled a quarter turn, should face up or down");
+        Assert.True(MathF.Abs(Vector3.Dot(u, normal)) < 1e-5f && MathF.Abs(Vector3.Dot(v, normal)) < 1e-5f && MathF.Abs(Vector3.Dot(u, v)) < 1e-5f,
+            "both axes across the hatch lie in its face");
+
+        // The drones' places beside it spread across the hatch's plane, each its own.
+        var rules = content.Drones;
+        var hold = DroneBayRules.DefaultHold(design, bay, rules.HoldDistanceMetres);
+        var slots = new HashSet<Vector3>();
+        for (var slot = 0; slot < 8; slot++)
+        {
+            var place = DroneBayRules.HoldSlot(design, bay, hold, slot, rules.HoldSpacingMetres);
+            Assert.True(MathF.Abs(Vector3.Dot(place - hold, normal)) < 1e-4f, $"slot {slot} lies {Vector3.Dot(place - hold, normal):0.00} m off the hatch's plane");
+            Assert.True(slots.Add(place));
+        }
+    }
+
+    [Fact]
+    public void ADroneLeavesABayRolledOntoItsSideMovingOutOfTheHatch()
+    {
+        var content = Changed((Bay + " }", Bay + ", \"angles\": { \"z\": 90 } }"), (Behind + " }", Behind + ", \"angles\": { \"z\": 270 } }"));
+        using var rig = new PartShipRig(1, PartShipRig.OpenSpace, content);
+        var normal = DroneBayRules.Normal(rig.Design, rig.Design.Bays[0]);
+        Assert.True(MathF.Abs(normal.X) > 0.999f, "the hatch should face a side");
+        rig.Reset();
+        rig.Clients[0].Input.LaunchDrones(rig.Own, 1);
+        for (var i = 0; i < 600 && Drones(rig).Count == 0; i++) rig.Step();
+        var drones = Drones(rig);
+        Assert.Single(drones);
+
+        // In the tick it appears, the drone moves away from the ship out of the hatch at the launch speed, not out of
+        // the face the bay would open through if it were not rolled.
+        var away = rig.Hulls.State(drones[0]).Velocity - rig.State.Velocity;
+        var side = Vector3.Transform(normal, rig.State.Orientation);
+        var up = Vector3.Transform(Vector3.UnitY, rig.State.Orientation);
+        output.WriteLine($"LAUNCH {away}: {Vector3.Dot(away, side):0.000} m/s out of the hatch, {Vector3.Dot(away, up):0.000} m/s up");
+        Assert.True(Vector3.Dot(away, side) > 0.75f * content.Drones.LaunchSpeed, "the drone leaves through the hatch");
+        Assert.True(MathF.Abs(Vector3.Dot(away, up)) < 0.25f * content.Drones.LaunchSpeed, "and not through the roof");
+    }
+
+    [Fact]
     public void APartThatReachesOverTheHatchBlocksItUntilThatPartIsLostAndAFlushNeighbourNeverDoes()
     {
         // The locator on the fuselage's roof, slid aft until it overhangs the bay's hatch.
@@ -145,6 +200,46 @@ public sealed class PartDroneReviewTests(ITestOutputHelper output)
         Until(rig, () => Bays(rig).Bays[0].HatchClear, 3, "the client was told the hatch is clear");
         rig.Clients[0].Input.LaunchDrones(rig.Own, 2);
         Until(rig, () => Drones(rig).Count == 2, 10, "two drones came out");
+    }
+
+    [Fact]
+    public void ADroneSentUnderAPartShipGoesRoundItByItsOwnSizeAndNotBySphereAboutItsNose()
+    {
+        // A ship of parts is measured from its command part, its nose: the flight radius is nearly the ship's whole
+        // length. Drones go round the sphere about the mass centre that holds the ship instead.
+        using var rig = PartDroneTests.Rig();
+        var design = rig.Design;
+        var centre = rig.Hulls.Flight(rig.Slot).CenterOfMass;
+        var keepOut = design.RadiusAbout(centre);
+        var nose = rig.Hulls.Flight(rig.Slot).Radius;
+        output.WriteLine($"SIZE {keepOut:0.0} m about the mass centre, {nose:0.0} m from the nose");
+        Assert.True(nose > keepOut + 10, "the example should be measured much further from its nose than about its middle");
+
+        // A place under the keel, outside the ship's own sphere and inside the one about its nose: the drone leaves
+        // the hatch on the roof and must go round the ship to get there, never through it and never far out.
+        var point = centre - new Vector3(0, keepOut + 8, 0);
+        rig.Clients[0].Input.LaunchDrones(rig.Own, 1, point);
+        Until(rig, () => Drones(rig).Count == 1, 5, "the drone left");
+        float Out()
+        {
+            var middle = rig.State.Position + HullRotation.Rotate(centre, rig.State.Orientation);
+            return rig.Hulls.State(Drones(rig)[0]).Position.RelativeTo(middle).Length();
+        }
+
+        var start = Out();
+        float nearest = start, farthest = start;
+        for (var i = 0; i < 60 * 15; i++)
+        {
+            rig.Step();
+            nearest = MathF.Min(nearest, Out());
+            farthest = MathF.Max(farthest, Out());
+        }
+
+        var at = Vector3.Transform(rig.Hulls.State(Drones(rig)[0]).Position.RelativeTo(rig.State.Position), Quaternion.Conjugate(rig.State.Orientation));
+        output.WriteLine($"FROM the mass centre: {start:0.0} m at the hatch, {nearest:0.0} m at the nearest, {farthest:0.0} m at the farthest; it holds {(at - point).Length():0.0} m from the place");
+        Assert.True((at - point).Length() < Content.Drones.HoldSlackMetres + Autopilot.ArrivalDistance, "the drone got to the place under the keel");
+        Assert.True(nearest > start - 0.5f, $"the drone went through the ship, {nearest:0.0} m from its mass centre");
+        Assert.True(farthest < nose, $"a drone went {farthest:0.0} m out, round the sphere about the nose");
     }
 
     // ---------------------------------------------------------------- a drone scan
@@ -361,6 +456,40 @@ public sealed class PartDroneReviewTests(ITestOutputHelper output)
         again.Tick();
         Assert.Empty(Drones(again));
         Assert.Equal((false, 0, 0), (again.Link.Bays.Bays[0].Live, again.Link.Bays.Bays[0].Stocked, again.Link.Bays.Bays[0].Out));
+    }
+
+    [Fact]
+    public void ABayLostInTheTickTheWorldIsSavedIsSavedWithNothingBeingRebuiltAndTheWorldLoads()
+    {
+        // The bay is rebuilding a drone shot down when it is shot away itself in the hull round, and the world is
+        // captured at the end of that same interval, before the drone round has looked at the bays again: the lost bay
+        // must still be saved empty, rebuild included, or the load rule refuses the world.
+        var folder = SaveRig.NewWorld(Content);
+        using (var rig = Open(folder))
+        {
+            rig.Join();
+            rig.Tick(20);
+            var slot = PartShipSaveTests.Flown(rig);
+            var design = rig.Field.Designs[rig.Hulls.Info(slot).Design];
+            Launch(rig, 2);
+            TickUntil(rig, () => Drones(rig).Count == 2, 5, "two drones launched");
+            rig.Hulls.Destroy(Of(rig.Server, 0)[0]);
+            TickUntil(rig, () => rig.Link.Bays.Bays[0].RebuildDone != 0, 2, "the bay rebuilds the drone it lost");
+            Assert.True(rig.Hulls.BlockStates.Hit(rig.Hulls.Info(slot).BlockState, design.Bays[0], float.MaxValue));
+
+            // What the tick does after its hull round: the ship comes apart at the lost bay. A close then captures the
+            // world as that interval left it, with no drone round in between.
+            typeof(ServerHost).GetMethod("TickWreckage", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(rig.Server, null);
+            Assert.True(rig.Link.Bays.Bays[0].RebuildDone != 0, "the client last heard the bay rebuilding");
+            Assert.True(rig.Close().Clean);
+        }
+
+        var saved = folder.Decode();
+        Assert.Equal((0, 0), (saved.BayStocked[0], saved.BayRebuild[0]));
+        using var again = Open(folder);
+        again.Join();
+        again.Tick();
+        Assert.Equal((false, 0, 0L), (again.Link.Bays.Bays[0].Live, again.Link.Bays.Bays[0].Stocked, again.Link.Bays.Bays[0].RebuildDone));
     }
 
     /// <summary>The Surveyor's design file with a second S bay behind its first.</summary>
@@ -736,6 +865,26 @@ public sealed class PartDroneReviewTests(ITestOutputHelper output)
     // ---------------------------------------------------------------- scanners
 
     [Fact]
+    public void AScannerPartDrawsItsStandbyPowerUntilItIsLost()
+    {
+        // As a block ship's scanner mount does: a scanner draws its standby power whether it scans or not.
+        using var rig = new PartShipRig(1, PartShipRig.OpenSpace, Content);
+        var scanner = PartDroneTests.Part(rig.Design, "gasScanner");
+        var standby = (float)rig.Design.Parts!.Resolved[scanner].Figure("power");
+        Assert.True(standby > 0, "the example's gas scanner should draw a standby power");
+        rig.Step(10);
+        var before = rig.Hulls.Flight(rig.Slot).IdlePower;
+        var drawn = rig.Info.Power.Idle;
+        Assert.Equal(before, drawn);
+
+        Assert.True(rig.Hulls.BlockStates.Hit(rig.Info.BlockState, scanner, float.MaxValue));
+        rig.Step(10);
+        output.WriteLine($"IDLE {before:0.000} with the scanner, {rig.Hulls.Flight(rig.Slot).IdlePower:0.000} without; it draws {standby:0.000}");
+        Assert.Equal(before - standby, rig.Hulls.Flight(rig.Slot).IdlePower, 1e-4f);
+        Assert.Equal(rig.Hulls.Flight(rig.Slot).IdlePower, rig.Info.Power.Idle);
+    }
+
+    [Fact]
     public void ALostScannerEndsItsScanAndTheShipHasNoneOfThatFamilyLeft()
     {
         using var rig = new PartShipRig(content: Content);
@@ -835,6 +984,9 @@ public sealed class PartDroneReviewTests(ITestOutputHelper output)
         { "droneBay", "bay.carryKg", "10000001" },
         { "droneBay", "bay.face", "\"inside\"" },
         { "droneBay", "bay.quality", "\"Shiny\"" },
+        // A bay or a scanner is one box: its hatch, the way out of it and its hold slots are worked out from that box.
+        { "droneBay", "boxes", """[{"min":{"x":-1000,"y":-1000,"z":0},"max":{"x":1000,"y":1000,"z":1000},"massShare":5000},{"min":{"x":-1000,"y":-1000,"z":1000},"max":{"x":1000,"y":1000,"z":2000},"massShare":5000}]""" },
+        { "gasScanner", "boxes", """[{"min":{"x":-380,"y":-380,"z":0},"max":{"x":380,"y":380,"z":200},"massShare":5000},{"min":{"x":-380,"y":-380,"z":200},"max":{"x":380,"y":380,"z":430},"massShare":5000}]""" },
         // A role without its data, and the data on a part of another role.
         { "droneBay", "bay", "null" },
         { "tank", "bay", """{"quality":"Common","capacity":4,"launchRate":2,"rebuildSeconds":90,"carryKg":5000,"face":"up"}""" },
