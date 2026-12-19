@@ -195,6 +195,23 @@ public readonly struct ResolvedPart
     /// </summary>
     public uint Options { get; }
 
+    /// <summary>
+    /// <see cref="Options"/> with only the choices that change the part's model (<see cref="PartOption.Shows"/>):
+    /// two placed parts of one definition and length with the same figure here are drawn by one model.
+    /// </summary>
+    public uint Look
+    {
+        get
+        {
+            if (Options == 0) return 0;
+            uint look = 0;
+            var options = Definition.Options;
+            for (int i = 0; i < options.Length; i++)
+                if (PartOption.Shows(options[i].Id)) look |= Options & (0xFFu << (8 * i));
+            return look;
+        }
+    }
+
     /// <summary>The place of what was chosen for the option at this place among the part's.</summary>
     public int Choice(int option) => (int)(Options >> (8 * option)) & 0xFF;
 

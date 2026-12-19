@@ -31,6 +31,47 @@ public sealed record PartOption(string Id, ImmutableArray<string> Choices)
     /// <summary>See <see cref="Cover"/>.</summary>
     public const string Closed = "closed";
 
+    /// <summary>
+    /// The option of the action group a part fires with (<see cref="ActionGroups"/>), for a part that may be in one:
+    /// a mining laser today. Its choices are the groups in key order and then none (<see cref="GroupChoices"/>), so
+    /// the first choice is group 1, the group a placed laser starts in, and a design made before the option fires as
+    /// it did. A part design's mount reports the choice as its <see cref="DesignMount.Group"/>
+    /// (<see cref="GroupOf"/>), which is all the server, the client and the interface read of a design's group.
+    /// </summary>
+    public const string Group = "group";
+
+    /// <summary>The choice of <see cref="Group"/> for a part that fires with no group.</summary>
+    public const string NoGroup = "none";
+
+    /// <summary>
+    /// The choices of <see cref="Group"/>, in the one order a part may declare them: "1" to "10", then
+    /// <see cref="NoGroup"/>. The place of a choice says the group, so no other order is admitted.
+    /// </summary>
+    public static ImmutableArray<string> GroupChoices { get; } =
+        [.. Enumerable.Range(1, ActionGroups.Count).Select(group => group.ToString(System.Globalization.CultureInfo.InvariantCulture)), NoGroup];
+
+    /// <summary>The choice of <see cref="Group"/> that stands for a group: 1 to 10, or 0 for none.</summary>
+    public static string GroupChoice(int group) => GroupChoices[group is >= 1 and <= ActionGroups.Count ? group - 1 : ActionGroups.Count];
+
+    /// <summary>
+    /// The action group a placed part fires with by its design: what was chosen for <see cref="Group"/>, group 1 for a
+    /// part that declares no such option (<see cref="ActionGroups.Default"/> of a part that may be in a group).
+    /// Asked only of a part that may be in one.
+    /// </summary>
+    public static byte GroupOf(in ResolvedPart part)
+    {
+        int option = part.Definition.Option(Group);
+        if (option < 0) return 1;
+        int choice = part.Choice(option);
+        return choice < ActionGroups.Count ? (byte)(choice + 1) : ActionGroups.None;
+    }
+
+    /// <summary>
+    /// Whether a choice of this option changes the part's model. Only such options tell two models of one part
+    /// apart (<see cref="ResolvedPart.Look"/>); an action group shows nowhere on the part.
+    /// </summary>
+    internal static bool Shows(string id) => id == Cover;
+
     /// <summary>The place of a choice among this option's, or -1 when it has no such choice.</summary>
     public int Index(string? choice)
     {
@@ -78,6 +119,8 @@ public sealed record PartOption(string Id, ImmutableArray<string> Choices)
             {
                 // A cover lies over slots, so only a part that has them may be closed, and it starts open.
                 Cover => part.Nodes.Any(node => node.Kind == PartJoin.Slot) && option.Choices is [Open, Closed],
+                // A group is for a part that fires, and the place of a choice is the group: one list, in one order.
+                Group => part.Laser is not null && option.Choices.AsSpan().SequenceEqual(GroupChoices.AsSpan()),
                 _ => false
             };
             if (!known) throw new InvalidDataException($"Option {option.Id} is unknown, or {part.Id} cannot have it with these choices.");

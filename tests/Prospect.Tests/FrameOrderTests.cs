@@ -661,6 +661,81 @@ public sealed class FrameOrderTests : IDisposable
         _drawOver = null;
     }
 
+    /// <summary>
+    /// A mining laser's action group through the real pointer path: a right click on a laser of a mirrored pair opens
+    /// the panel with a choice for every group and for none; a click on 3 puts both lasers in group 3 in one undo
+    /// step, a click on None takes them out of every group, and one undo each brings back what was.
+    /// </summary>
+    [Fact]
+    public void WorkshopRightClickOnAMiningLaserPutsItAndItsMirrorInTheGroupClicked()
+    {
+        UseTips();
+        _workshopMenu = new WorkshopMenuPanel(_tipKit!);
+        var w = _world.OpenWorkshop();
+        _drawOver = () => EscapeWorkshop(w);
+        for (var i = 0; i < 4; i++) Frame();
+        var fuselage = Array.FindIndex(w.Draft.Tree.Parts.ToArray(), p => p.Type == "fuselage");
+        Assert.Equal(PartEdit.Done, w.Draft.Attach(fuselage, new("starboardAft", "base"), "miningLaser", "S", 0, PartSymmetry.Mirror()));
+        var lasers = Enumerable.Range(0, w.Draft.Count).Where(i => w.Draft.Tree.Parts[i].Type == "miningLaser").ToArray();
+        Assert.Equal(2, lasers.Length);
+        Assert.All(lasers, i => Assert.Equal("1", w.Draft.Option(i, PartOption.Group)));
+        for (var i = 0; i < 30; i++) Frame();
+
+        // Whichever of the pair the camera sees.
+        var laser = -1;
+        foreach (var candidate in lasers)
+        {
+            var spot = WorkshopPartAt(w, candidate);
+            Frame(() => Move(spot));
+            Frame();
+            if (w.Hover != candidate) continue;
+            laser = candidate;
+            break;
+        }
+
+        Assert.True(laser >= 0, "neither laser of the pair is under the pointer");
+        WorkshopRightClick(WorkshopPartAt(w, laser));
+        Assert.True(w.Menu.IsOpen);
+        Assert.Equal(laser, w.Menu.Part);
+        for (var choice = 0; choice < PartOption.GroupChoices.Length; choice++)
+            Assert.True(w.Menu.Contains(WorkshopChoice(0, choice)), $"choice {choice} lies outside the panel");
+        Assert.False(_workshopMenu.TryCentre(WorkshopMenuPanel.Control.Choice, 0, PartOption.GroupChoices.Length, out _));
+        Assert.False(_workshopMenu.TryCentre(WorkshopMenuPanel.Control.Choice, 1, 0, out _));
+
+        // The choices are laid out in rows, as the look says: five to a row, so the sixth starts the second row.
+        Assert.Equal(5, w.Look.Options[PartOption.Group].PerRow);
+        Assert.Equal(WorkshopChoice(0, 0).Y, WorkshopChoice(0, 4).Y);
+        Assert.True(WorkshopChoice(0, 5).Y > WorkshopChoice(0, 4).Y);
+        Assert.Equal(WorkshopChoice(0, 0).X, WorkshopChoice(0, 5).X);
+        Assert.True(WorkshopChoice(0, 10).Y > WorkshopChoice(0, 9).Y);
+
+        var depth = w.Draft.UndoDepth;
+        var before = PartBytes.Encode(w.Draft.Tree, out _);
+        WorkshopLeftClick(WorkshopChoice(0, 2));
+        Assert.All(lasers, i => Assert.Equal("3", w.Draft.Option(i, PartOption.Group)));
+        Assert.All(lasers, i => Assert.Equal(3, PartOption.GroupOf(w.Draft.Tree.Resolved[i])));
+        Assert.Equal(depth + 1, w.Draft.UndoDepth);
+        Assert.False(w.Menu.IsOpen);
+        Assert.False(w.Draft.Holding);
+        Assert.Equal(before.Length, PartBytes.Encode(w.Draft.Tree, out _).Length);
+
+        // None, the last choice: neither fires with any group.
+        WorkshopRightClick(WorkshopPartAt(w, laser));
+        Assert.True(w.Menu.IsOpen);
+        WorkshopLeftClick(WorkshopChoice(0, 10));
+        Assert.All(lasers, i => Assert.Equal(PartOption.NoGroup, w.Draft.Option(i, PartOption.Group)));
+        Assert.All(lasers, i => Assert.Equal(ActionGroups.None, PartOption.GroupOf(w.Draft.Tree.Resolved[i])));
+        Assert.Equal(depth + 2, w.Draft.UndoDepth);
+
+        // One undo a choice, for both lasers at once.
+        w.History(false);
+        Assert.All(lasers, i => Assert.Equal("3", w.Draft.Option(i, PartOption.Group)));
+        w.History(false);
+        Assert.Equal(before, PartBytes.Encode(w.Draft.Tree, out _));
+        w.Back();
+        _drawOver = null;
+    }
+
     /// <summary>A part with no option still has a panel: its name, the word that it has none, and the select row.</summary>
     [Fact]
     public void WorkshopRightClickOnAPartWithNoOptionSaysSo()

@@ -861,9 +861,10 @@ public sealed class HullDesign
                 var owner = solid.Owner;
                 _cargoSolids[owner] = solid;
                 // A beam and a laser are each one solid (the catalogue holds them to it), so each is one mount here,
-                // in the order of the parts. A laser starts in the group a placed one starts in: group 1.
+                // in the order of the parts. A laser's group is the one chosen for the part (PartOption.Group), group 1
+                // unless the player chose another; a beam has none.
                 if (Types[owner].Tractor != null || Types[owner].Laser != null)
-                    beams.Add(new(owner, BlockFacing.Back, 0, 0, Types[owner], ActionGroups.Default(Types[owner])));
+                    beams.Add(new(owner, BlockFacing.Back, 0, 0, Types[owner], Types[owner].Laser != null ? PartOption.GroupOf(parts.Resolved[owner]) : ActionGroups.None));
             }
             _partMounts = beams.ToArray();
             tractors.Clear();

@@ -42,6 +42,7 @@ internal sealed partial class ScreenHost
     private int _partBuildStep;
     private float _partBuildAt;
     private bool _partBuildCovers;
+    private int[]? _partBuildGroups;
 
     /// <summary>
     /// The capture hooks for a ship of parts, once the player flies the drone (scripted runs only, an unsaved private
@@ -51,11 +52,13 @@ internal sealed partial class ScreenHost
     /// flies it, asks to edit it again and fills its tanks through the debug request: the workshop on the flown ship,
     /// Apply in place of Launch. <c>part-build-fly</c> then leaves that edit, so the player flies a fuelled ship of their
     /// own making and <c>--thrust</c> moves it. Every step is the player's own call; nothing is put there by the hook.
-    /// With <paramref name="covers"/> (<c>--part-covers</c>) every bay's cover is closed in the draft before Launch.
+    /// With <paramref name="covers"/> (<c>--part-covers</c>) every bay's cover is closed in the draft before Launch;
+    /// with <paramref name="groups"/> (<c>--part-groups</c>) its mining lasers are put in those action groups.
     /// </summary>
-    internal void PreviewPartBuild(string view, SessionSnapshot snapshot, PlayerInputBridge bridge, bool covers = false)
+    internal void PreviewPartBuild(string view, SessionSnapshot snapshot, PlayerInputBridge bridge, bool covers = false, int[]? groups = null)
     {
         _partBuildCovers = covers;
+        _partBuildGroups = groups;
         _newShipName.SetValue(view == "new-part-ship" ? "" : "Kestrel");
         _newShip.BeginRefused(EditorReason.None);
         _newShip.Choose(true);
@@ -92,6 +95,8 @@ internal sealed partial class ScreenHost
                     fresh.Load(example.Tree, saved: false);
                 if (_partBuildCovers)
                     fresh.CloseCovers();
+                if (_partBuildGroups is { } groups)
+                    fresh.SetGroups(groups);
                 PartBuildReady = view == "part-build";
                 Next();
                 break;

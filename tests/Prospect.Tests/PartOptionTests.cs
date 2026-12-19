@@ -50,15 +50,22 @@ public sealed class PartOptionTests
     }
 
     /// <summary>
-    /// The shipped catalogue gives every service bay a cover, open first, and nothing else an option: drone bays,
-    /// racks, hoppers and bins are not module bays.
+    /// The shipped catalogue gives every service bay a cover, open first, every mining laser an action group, group 1
+    /// first, and nothing else an option: drone bays, racks, hoppers and bins are not module bays.
     /// </summary>
     [Fact]
     public void OnlyServiceBaysHaveACoverAndItStartsOpen()
     {
-        var bays = 0;
+        int bays = 0, lasers = 0;
         foreach (var part in Industrial.Parts)
         {
+            if (part.Role == "miningLaser")
+            {
+                lasers++;
+                Assert.Equal(PartOption.Group, Assert.Single(part.Options).Id);
+                continue;
+            }
+
             if (part.Role != "serviceBay")
             {
                 Assert.True(part.Options.IsDefaultOrEmpty, $"{part.Id} {part.Size} has an option");
@@ -72,6 +79,7 @@ public sealed class PartOptionTests
         }
 
         Assert.Equal(2, bays);
+        Assert.Equal(2, lasers);
     }
 
     /// <summary>
@@ -353,7 +361,8 @@ public sealed class PartOptionTests
     }
 
     /// <summary>
-    /// "The same part" across an edit is its path of attachments, so closing a bay moves no fuel and no cargo: every
+    /// "The same part" across an edit is its path of attachments and its kind, never its choices, so closing a bay
+    /// moves no fuel and no cargo: every
     /// part of the closed tree is matched to itself in the open one.
     /// </summary>
     [Fact]

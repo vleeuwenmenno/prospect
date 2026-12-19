@@ -8,6 +8,7 @@ internal sealed partial class PartWorkshop
 {
     private string? _sample;
     private int _bay;
+    private int _menuPart;
     private Vector3 _benchTarget;
     private bool _menuSampled;
 
@@ -31,11 +32,25 @@ internal sealed partial class PartWorkshop
         return closed;
     }
 
+    /// <summary>
+    /// Scripted captures only (<c>--part-groups</c>): puts the draft's parts that have an action group, in the
+    /// tree's order, in these groups (1 to 10, 0 for none), each through the draft's own edit, as the options panel
+    /// does a part at a time. Returns how many it changed.
+    /// </summary>
+    internal int SetGroups(ReadOnlySpan<int> groups)
+    {
+        int next = 0, changed = 0;
+        for (int i = 0; i < Draft.Count && next < groups.Length; i++)
+            if (Draft.Option(i, PartOption.Group) is not null && Draft.SetOption(i, PartOption.Group, PartOption.GroupChoice(groups[next++])) == PartEdit.Done) changed++;
+        return changed;
+    }
+
     internal void Setup(string view, bool covers = false)
     {
         _sample = view;
         if (covers) CloseCovers();
         _bay = Find("serviceBay");
+        _menuPart = _bay;
         switch (view)
         {
             case "part-edit-full":
@@ -84,22 +99,31 @@ internal sealed partial class PartWorkshop
             case "part-edit-load": Dialog = WorkshopDialog.Load; break;
             case "part-edit-hover": ScriptedHoverPart = "engine"; break;
             case "part-edit-options": Select(_bay); break;
+            case "part-edit-groups":
+                // A mirrored pair of mining lasers on the fuselage's aft pads, put in group 3 by one choice: the
+                // draft's own edits, as a player placing them with mirror on and choosing in the panel makes them.
+                if (Draft.Attach(Find("fuselage"), new("starboardAft", "base"), "miningLaser", "S", 0, PartSymmetry.Mirror()) != PartEdit.Done)
+                    throw new InvalidDataException("No free pad for the sample's lasers.");
+                _menuPart = Find("miningLaser", "starboardAft");
+                Draft.SetOption(_menuPart, PartOption.Group, PartOption.GroupChoice(3));
+                Select(_menuPart);
+                break;
         }
     }
 
     private void Sample(float tangent, float2 screen)
     {
         float height = screen.Y;
-        if (_sample == "part-edit-options")
+        if (_sample is "part-edit-options" or "part-edit-groups")
         {
-            // The right click a capture cannot make: the panel is opened where the bay is on screen, once the camera
+            // The right click a capture cannot make: the panel is opened where the part is on screen, once the camera
             // has come to rest on the ship, through the call the click makes.
             if (_menuSampled || Clock < 1.5f) return;
             _menuSampled = true;
-            var to = Centre(_bay) - Camera.Position;
+            var to = Centre(_menuPart) - Camera.Position;
             float depth = Vector3.Dot(to, Camera.Forward), pixels = height / (2 * tangent);
             if (depth <= 0) return;
-            OpenMenu(_bay, new float2(screen.X / 2 + Vector3.Dot(to, Camera.Right) / depth * pixels, screen.Y / 2 - Vector3.Dot(to, Camera.Up) / depth * pixels));
+            OpenMenu(_menuPart, new float2(screen.X / 2 + Vector3.Dot(to, Camera.Right) / depth * pixels, screen.Y / 2 - Vector3.Dot(to, Camera.Up) / depth * pixels));
             return;
         }
 

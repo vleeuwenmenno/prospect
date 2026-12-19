@@ -97,9 +97,9 @@ internal sealed class WorkshopMenuPanel(UiContext ui)
         float pad = R(look.Pad), header = R(look.HeaderHeight), caption = R(look.CaptionHeight), choice = R(look.ChoiceHeight), gap = R(look.Gap), row = R(look.RowHeight);
         var height = header + pad;
         foreach (var option in options)
-            height += Section(option.Choices.Length);
+            height += Section(option.Choices.Length, w.Look.Options[option.Id].Across(look));
         if (variants > 0)
-            height += Section(variants);
+            height += Section(variants, look.ChoicesPerRow);
         if (options.Length == 0 && variants == 0)
             height += caption + pad;
         height += row + pad;
@@ -142,7 +142,7 @@ internal sealed class WorkshopMenuPanel(UiContext ui)
             var words = w.Look.Options[option.Id];
             Kit.ClippedText(draw, ui.SansMedium, Theme.FontCaption, new float2(left + Kit.Px(4), top + Kit.Px(2)), Theme.TextMute, words.TitleText, inner);
             top += caption;
-            var across = Math.Min(option.Choices.Length, look.ChoicesPerRow);
+            var across = Math.Min(option.Choices.Length, words.Across(look));
             var width = MathF.Floor((inner - gap * (across - 1)) / across);
             var current = part.Choice(o);
             ImGui.PushID(o);
@@ -159,7 +159,7 @@ internal sealed class WorkshopMenuPanel(UiContext ui)
             }
 
             ImGui.PopID();
-            top += Section(option.Choices.Length) - caption;
+            top += Section(option.Choices.Length, words.Across(look)) - caption;
         }
 
         if (variants > 0)
@@ -188,7 +188,7 @@ internal sealed class WorkshopMenuPanel(UiContext ui)
             }
 
             ImGui.PopID();
-            top += Section(variants) - caption;
+            top += Section(variants, look.ChoicesPerRow) - caption;
         }
 
         if (options.Length == 0 && variants == 0)
@@ -229,7 +229,7 @@ internal sealed class WorkshopMenuPanel(UiContext ui)
         else if (same)
             w.SelectMenuType();
 
-        // A section: its caption, its choices in rows, and the space under it.
-        float Section(int choices) => caption + Rows(choices, Math.Min(choices, look.ChoicesPerRow)) * (choice + gap) - gap + pad;
+        // A section: its caption, its choices in rows of so many, and the space under it.
+        float Section(int choices, int perRow) => caption + Rows(choices, Math.Min(choices, perRow)) * (choice + gap) - gap + pad;
     }
 }
