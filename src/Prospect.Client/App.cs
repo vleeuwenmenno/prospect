@@ -106,14 +106,13 @@ internal sealed class AppOptions
     /// The ship a scripted run's server gives its owner (<see cref="ServerConfig.FirstShip"/>). A player's game always
     /// starts in the starting ship of parts, and so does a scripted run unless its view needs something the starter
     /// lacks: a view about a role (cargo, mining, drones, module scans) flies the example ship of parts that has it, a
-    /// view about the block editor or a block fixture flies the Prospector, the ship of blocks, until block ships go
-    /// (P11); so does the populated scene that repairs the pilot's dented hull (<see cref="VisualBenchmark"/>
+    /// block fixture flies the Prospector, the ship of blocks; so does the populated scene that repairs the pilot's dented hull (<see cref="VisualBenchmark"/>
     /// <c>repair</c>), dents being a ship of blocks' look. Every other populated scene flies the starter.
     /// <c>--fly-parts</c> asks for the example for any view (the Skiff where no role is needed), and
     /// <c>--fly-blocks</c> for the Prospector. Only scripted runs ask: a game a player starts is never given another.
     /// </summary>
     public FirstShipChoice ScriptedShip =>
-        FlyBlocks || VisualBenchmark is { Activity: "repair" } || (!FlyParts && BlockView) ? FirstShipChoice.Pod
+        FlyBlocks || VisualBenchmark is { Activity: "repair" } ? FirstShipChoice.Pod
         : FlyParts || RoleView || OpenView is "part-fly" or "part-fly-info" or "part-fly-command" or "exhaust-shield" or "exhaust-shield-cold" ? FirstShipChoice.Example
         : FirstShipChoice.Starter;
 
@@ -129,15 +128,6 @@ internal sealed class AppOptions
     /// </summary>
     public bool RoleView => ModuleRun is not null || OpenView is "cargo" or "cargo-window" or "drones" or "drone-scan" or "modules"
         or "gas" or "module-command" or "locator-popup" or "laser" or "laser-command" or "ore" or "action-groups" or "action-groups-popup";
-
-    /// <summary>
-    /// Views about the block editor (the block New ship path among them): they fly the Prospector, the ship of
-    /// blocks, and die with the block editor. Plain <c>edit</c> is not one: it edits the ship flown, which on the
-    /// starter opens the workshop. The debug scrape flies the starter; the exhaust pair flies the Skiff, which has the
-    /// shield the starter lacks.
-    /// </summary>
-    public bool BlockView => OpenView is { } view && (view.StartsWith("edit-", StringComparison.Ordinal)
-        || view is "new-ship" or "new-ship-refused" or "new-ship-editor" or "new-ship-closed");
 
     /// <summary>
     /// A scripted run's ship is the example ship built of parts whatever view it opens (<c>--fly-parts</c>): the
@@ -282,15 +272,6 @@ internal sealed class AppOptions
     /// <summary>The pilot camera's distance as a multiple of the usual, set once in space; for captures.</summary>
     public float? Zoom { get; set; }
 
-    /// <summary>The size the scripted mount ghost of <c>--open edit-mount</c> is held in; null for the part's default. For captures.</summary>
-    public int? MountSize { get; set; }
-
-    /// <summary>
-    /// The snap step a scripted editor view holds its ghost at (<c>--snap</c>), in quarter cells: 4, 2 or 1; null
-    /// leaves the saved one. With <c>--open edit-turn</c> the engine is placed one step over and selected.
-    /// For captures.
-    /// </summary>
-    public int? Snap { get; set; }
     public float ThrustAt { get; set; }
     public float? ThrustUntil { get; set; }
     public string ExhaustKind { get; set; } = "engine";
@@ -603,7 +584,6 @@ internal sealed class App : IDisposable
 
     // A capture of the New ship dialog first leaves the pod in the drone, then opens the dialog once it flies it.
     private string? _newShipView;
-    private bool _editDroneView;
     private bool _tipsSampled;
     private bool _noticesSampled;
     private bool _mapClosed;
@@ -702,8 +682,7 @@ internal sealed class App : IDisposable
 
         // Saved designs sit beside the settings, in the user's config folder. A scripted run has none unless it is
         // given a folder of its own, for the same reason as the worlds.
-        var designsRoot = options.DesignsRoot ?? (scriptedRun ? null : AppPaths.UserConfig("designs"));
-        Designs = new DesignShelf(designsRoot is null ? null : new DesignStore(designsRoot, Content));
+        DesignsRoot = options.DesignsRoot ?? (scriptedRun ? null : AppPaths.UserConfig("designs"));
 
         // Nothing is fetched until a screen asks: making the browser opens no connection.
         Listing = ListingConfig.Resolve(options.Listing);
@@ -821,7 +800,7 @@ internal sealed class App : IDisposable
         for (var i = 0; i < meshes.Length; i++)
             meshes[i] = meshJobs[i]?.Result ?? emptyShipSlot;
         _scene = new SceneRenderer(_gpu, _swapchain, shaders, meshes, _options.GasFixture > 0);
-        World = new WorldView(Devices, Actions, Settings, Jobs, _scene, Content.Designs, Content.Blocks.Limits.MaxMounts);
+        World = new WorldView(Devices, Actions, Settings, Jobs, _scene, Content.Designs);
         if (Devices.Muted && _options.OpenView == "exhaust-rock") World.ExhaustRock = new ExhaustRockCapture(Content, _options.ExhaustKind);
 
         _screens = new ScreenHost(this, _ui);
@@ -914,7 +893,8 @@ internal sealed class App : IDisposable
     public WorldShelf Worlds { get; }
 
     /// <summary>The player's saved ship designs, read and written off the frame, for the editor's Save and Load.</summary>
-    public DesignShelf Designs { get; }
+    /// <summary>The folder saved designs live in, or null for a scripted run given none: the workshop saves nothing then.</summary>
+    public string? DesignsRoot { get; }
 
     /// <summary>True when saved worlds are on in this run: a private game is then a saved world.</summary>
     public bool SavesWorlds => Worlds.Library is not null;
@@ -1240,9 +1220,6 @@ internal sealed class App : IDisposable
         {
             // Closing the window, Quit and the end of a scripted run all close the session the same way: it is
             // saved, then released, and only then does the loop end. The window stays until then.
-            //
-            // The close button and Alt+F4 are one more way out of an open edit: with changes to lose they ask the
-            // same question as the menu's Quit and the window stays open, so only Discard ends the game.
             if (_window.ShouldClose)
             {
                 _window.ShouldClose = false;
@@ -1250,8 +1227,6 @@ internal sealed class App : IDisposable
                 {
                     // The workshop asks its own question and quits through the screen.
                 }
-                else if (ScreenHost.CloseAsksFirst(World.Editor))
-                    _screens.ExpectQuitOnDiscard();
                 else
                     _quit = true;
             }
@@ -1691,13 +1666,6 @@ internal sealed class App : IDisposable
             _dronePopupRequested = true;
             _screens.RequestDronePopup();
         }
-        if (_editDroneView && Session is not null && snapshot is { OwnHull: >= 0, OwnIsDrone: true })
-        {
-            // Capture only: the drone has stepped out of the pod, so edit it.
-            _editDroneView = false;
-            World.Editor.Request(snapshot.Hulls[snapshot.OwnHull], Session.Client.Input);
-        }
-
         if (_newShipView is { } newShip && Session is not null && snapshot is { OwnHull: >= 0, OwnIsDrone: true })
         {
             _newShipView = null;
@@ -1795,13 +1763,7 @@ internal sealed class App : IDisposable
             }
             else if (view == "edit" && snapshot is { OwnHull: >= 0 })
                 World.Editor.Request(snapshot.Hulls[snapshot.OwnHull], Session.Client.Input);
-            else if (view == "edit-drone")
-            {
-                // The editor on the escape drone: the part list shows drone parts only. Steps out first, then edits.
-                _editDroneView = true;
-                Session.Client.Input.RequestControl(0);
-            }
-            else if (view is "cargo" or "edit-cargo" && snapshot is { OwnHull: >= 0 })
+            else if (view == "cargo" && snapshot is { OwnHull: >= 0 })
             {
                 World.Editor.Request(snapshot.Hulls[snapshot.OwnHull], Session.Client.Input);
                 World.CaptureCargoWide = _options.CargoWide;
@@ -1827,25 +1789,6 @@ internal sealed class App : IDisposable
                 // The debug scrape through the real request: the server has put the hull above a rock by now.
                 World.ScriptRockScrape(_options.RockScrapePasses);
             }
-            else if (view is "edit-fill" or "edit-fill-done" && snapshot is { OwnHull: >= 0 })
-            {
-                // Debug fill: the editor with the pod's first tank selected (the button shows, local game), and for
-                // edit-fill-done the server asked to fill it 1.5 s in (the notice shows after).
-                World.Editor.Request(snapshot.Hulls[snapshot.OwnHull], Session.Client.Input);
-                World.ScriptFillForCapture(view == "edit-fill-done");
-            }
-            else if (view is "edit-turn" or "edit-rings" or "edit-mount" or "edit-mirror" or "edit-ion" && snapshot is { OwnHull: >= 0 })
-            {
-                // The editor on the Thrust tab with an engine turned to face right, or with a cold gas thruster to
-                // mount, its ghost held on the ship: the pointer is muted, so the harness holds it there.
-                // edit-mirror is the engine with the X and Z planes on, so its copies show, each facing the mirrored way;
-                // edit-ion holds an ion drive instead of the engine.
-                World.Editor.Request(snapshot.Hulls[snapshot.OwnHull], Session.Client.Input);
-                World.HoldGhostForCapture(view == "edit-mount", view == "edit-ion", view == "edit-rings", _options.MountSize ?? 0, _options.Snap ?? 0);
-                if (view == "edit-mirror")
-                    World.Editor.SetMirror(MirrorAxes.X | MirrorAxes.Z);
-                _screens.SelectEditorTab("Thrust");
-            }
             else if (view == "drones")
             {
                 // A prepared build's pod has a bay whose hatch faces left: the camera looks at that side from above
@@ -1855,78 +1798,10 @@ internal sealed class App : IDisposable
                 if (_options.PartFly) World.SetCommandCapturePose(World.OwnPosition + new Double3(0, 6, 4), 46f, -0.9f, -0.25f);
                 else World.SetCommandCapturePose(World.OwnPosition + new Double3(-8, 0, 0), 20f, -0.6f, -0.3f);
             }
-            else if (view is "edit-rack" or "edit-tank" or "edit-tank-long" or "edit-tank-slab" or "edit-scanner" or "edit-bay" or "edit-laser" or "edit-laser-group" && snapshot is { OwnHull: >= 0 })
-            {
-                // The editor holding the ghost of a bipropellant tank (1, 2 by 1 by 1, or a 2 by 1 by 2
-                // slab) or of an asteroid scanner on the ship, with the wedge chosen first: the part stays a box and the
-                // Wedge button is off.
-                World.Editor.Request(snapshot.Hulls[snapshot.OwnHull], Session.Client.Input);
-                World.Editor.SetPartShape(BlockShape.WedgeXPlusPlus);
-                if (view == "edit-rack") World.PreviewCargo();
-                World.HoldPartGhostForCapture(view == "edit-rack" ? "cargo" : view == "edit-scanner" ? "asteroidScanner" : view == "edit-bay" ? "droneBay" : view is "edit-laser" or "edit-laser-group" ? "miningLaser" : "bipropellantTank",
-                    view switch { "edit-rack" => new GridSize(2, 2, 2), "edit-tank-long" => new GridSize(2, 1, 1), "edit-tank-slab" => new GridSize(2, 1, 2), _ => new GridSize(1, 1, 1) });
-                // edit-laser-group places the laser through the editor's click and selects it: the group selector shows.
-                if (view == "edit-laser-group")
-                    World.PlaceHeldPartForCapture();
-                if (view is "edit-laser" or "edit-laser-group")
-                    _screens.SearchEditorParts("laser");
-                World.CaptureGhostDistance = _options.Zoom;
-                _screens.SelectEditorTab(view == "edit-scanner" ? "Sensors" : "Storage");
-            }
-            else if (view == "edit-advanced-locator" && snapshot is { OwnHull: >= 0 })
-            {
-                // The editor on the part list's Sensors category, holding the advanced locator's ghost on a top face of
-                // a ship that already carries basic locators: the ghost is refused, and the note says which rule.
-                World.Editor.Request(snapshot.Hulls[snapshot.OwnHull], Session.Client.Input);
-                World.HoldPartGhostForCapture("advancedLocator", new GridSize(1, 1, 1));
-                // The harness clicks it where it is held; the placement is refused, so the ghost stays and the details
-                // panel says which rule it broke.
-                World.PlaceHeldPartForCapture();
-                World.CaptureGhostDistance = _options.Zoom;
-                _screens.SelectEditorTab("Sensors");
-            }
-            else if (view is "edit-palette-tip" or "edit-tank-fuel" && snapshot is { OwnHull: >= 0 })
-            {
-                // edit-palette-tip: the Thrust category chosen with its rail tooltip held open (no pointer in a scripted
-                // run). edit-tank-fuel: the Tanks category with a hydrazine tank as the part to place, so the details
-                // panel shows the fuel choice with Hydrazine lit.
-                World.Editor.Request(snapshot.Hulls[snapshot.OwnHull], Session.Client.Input);
-                if (view == "edit-palette-tip")
-                {
-                    _screens.SelectEditorTab("Thrust");
-                    _screens.ShowEditorRailTip("Thrust");
-                }
-                else
-                {
-                    World.HoldPartGhostForCapture("hydrazineTank", new GridSize(1, 1, 1));
-                    _screens.SelectEditorTab("Storage");
-                }
-            }
-            else if (view is "edit-box-select" or "edit-select-all" && snapshot is { OwnHull: >= 0 })
-            {
-                // The editor in the select tool, with a scripted box drag over the middle of the ship (the rectangle
-                // shows from 1 s to 2.5 s into the edit, the selection after) or Ctrl+A.
-                World.Editor.Request(snapshot.Hulls[snapshot.OwnHull], Session.Client.Input);
-                World.ScriptSelectionForCapture(view == "edit-select-all");
-            }
-            else if (view is "edit-menu" or "edit-resize" or "edit-dump" or "edit-discard" && snapshot is { OwnHull: >= 0 })
-            {
-                // The editor with the pod's first tank right-clicked (its menu and Fuel flyout out), or a block
-                // selected and grown one cell by the face-drag resize, the harness playing what the muted pointer cannot.
-                World.Editor.Request(snapshot.Hulls[snapshot.OwnHull], Session.Client.Input);
-                World.ScriptEditForCapture(view is "edit-resize" or "edit-discard", view == "edit-dump", view == "edit-discard");
-            }
-            else if (view is "edit-save" or "edit-load" or "edit-load-confirm" && snapshot is { OwnHull: >= 0 })
-            {
-                // The editor with the Save design question, the saved designs list, or the question before one replaces the draft.
-                World.Editor.Request(snapshot.Hulls[snapshot.OwnHull], Session.Client.Input);
-                _screens.PreviewDesigns(view);
-            }
             else if (view == "modules" && snapshot is { OwnHull: >= 0 })
             {
-                // The editor on the part list's Sensors category.
+                // The workshop on the flown ship.
                 World.Editor.Request(snapshot.Hulls[snapshot.OwnHull], Session.Client.Input);
-                _screens.SelectEditorTab("Sensors");
             }
             else if (view == "module-command")
             {
@@ -2255,7 +2130,7 @@ internal sealed class App : IDisposable
                 World.SetLaserCapturePose(laserCamera.X, laserCamera.Y * (MathF.PI / 180f), laserCamera.Z * (MathF.PI / 180f));
             if (_capturesTaken < count && rtsReady && (_options.CaptureHitAge is not { } hitAge || World.Own.ShieldHit.Strength > 0 && World.Own.ShieldHitAge >= hitAge) && captureClock >= due && !_screenshotJob.Busy && !_renderer.ScreenshotPending)
             {
-                ShowPerformance |= !World.BuildingParts && Session is not null && World.Parts is null && _options.MountSize is null && _options.Snap is null && _options.OpenView is not ("controls" or "players" or "social" or "friends" or "chat" or "hud" or "interface" or "charts" or "pinned-charts" or "inventory" or "edit-tank-fuel" or "edit-laser-group");
+                ShowPerformance |= !World.BuildingParts && Session is not null && World.Parts is null && _options.OpenView is not ("controls" or "players" or "social" or "friends" or "chat" or "hud" or "interface" or "charts" or "pinned-charts" or "inventory");
                 var file = Path.GetFullPath(path);
                 if (count > 1)
                 {
@@ -2409,11 +2284,6 @@ internal sealed class App : IDisposable
                 // The lasers freed chunks, a beam took at least one to the hopper, and its ore is in a bin.
                 "ore" => _benchmarkSawBeam && _benchmarkSawChunk && _benchmarkSawChunkPull && ShipSheet.OreHeld(World.Own.Ore.Span) > 0,
                 "rock-scrape" => World.RockScrapeAsked && World.RockEditsKnown >= 16 * _options.RockScrapePasses && World.RockPatchWork.Built >= 2 && World.RockPatchesDrawn == 1,
-                "edit-cargo" => World.Editor.CanEdit && World.Editor.LiveCargo.Length == World.CaptureCargoSampleCount && World.Editor.CargoRack >= 0,
-                "edit-menu" => World.Editor.Menu.IsOpen && World.Editor.Menu.Sub == EditorMenuSub.Fuel,
-                "edit-dump" => World.Editor.ConfirmDump,
-                "edit-discard" => World.Editor.ConfirmDiscard,
-                "edit-mirror" => World.Editor.HasGhost && World.Editor.Mirror == (MirrorAxes.X | MirrorAxes.Z),
                 "part-edit-full" => World.Workshop is { Shown: true, Draft.Count: 128, Draft.GhostCount: 2, Snap.Result: PartEdit.Limit } workshop
                     && workshop.Draft.HeldSymmetry == PartSymmetry.Mirror(),
                 // A ship of parts jumped: it was seen in the tunnel, it is out of it at rest in the jump's sense, far

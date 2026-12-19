@@ -25,18 +25,6 @@ public sealed partial class ServerHost
         }
     }
 
-    private void JettisonContainer(Connection connection, in EditorRequestMessage request)
-    {
-        if (connection.EditPhase != EditorPhase.Open || request.Token != connection.EditToken)
-        { SendEditorState(connection); return; }
-        var invalid = EditInvalid(connection);
-        if (invalid != EditorReason.None) { EndEdit(connection, invalid); return; }
-        if (connection.EditHull != connection.Hull)
-        { ReplyEdit(connection, EditorReason.FillRefused); return; }
-        var reason = ReleaseCargo(connection, request.Hull, request.CargoRack, request.CargoIndex, request.CargoTick, request.JettisonMode);
-        ReplyEdit(connection, reason, (ushort)(reason == EditorReason.TooSoon ? 1 : 0));
-    }
-
     private EditorReason ReleaseCargo(Connection connection, uint hull, int rack, int index, long tick, JettisonMode mode)
     {
         if (!_hulls.IsAlive(connection.Hull) || hull != connection.Hull.Packed

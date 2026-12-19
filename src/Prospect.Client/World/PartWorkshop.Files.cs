@@ -12,7 +12,7 @@ namespace Prospect.Client.World;
 internal sealed partial class PartWorkshop
 {
     internal PartStore? Store;
-    internal readonly ImInputString Name = new(DesignDialog.NameBytes);
+    internal readonly ImInputString Name = new(NewShipDialog.NameBytes);
     internal (string File, string Title)[] Files { get; private set; } = [];
     internal string Message { get; private set; } = "";
 

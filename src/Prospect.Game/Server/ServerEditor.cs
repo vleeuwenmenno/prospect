@@ -60,10 +60,7 @@ public sealed partial class ServerHost
         switch (request.Kind)
         {
             case EditorRequestKind.NewShip:
-                BeginNewShip(connection, request.Name, parts: false);
-                break;
-            case EditorRequestKind.NewPartShip:
-                BeginNewShip(connection, request.Name, parts: true);
+                BeginNewShip(connection, request.Name);
                 break;
             case EditorRequestKind.Begin:
                 BeginEdit(connection, request.Hull);
@@ -76,9 +73,6 @@ public sealed partial class ServerHost
                 break;
             case EditorRequestKind.Repair:
                 RepairEdit(connection, request.Token);
-                break;
-            case EditorRequestKind.JettisonContainer:
-                JettisonContainer(connection, request);
                 break;
             case EditorRequestKind.AddContainer:
                 AddContainer(connection, request);
@@ -885,7 +879,7 @@ public sealed partial class ServerHost
         ReleaseUpload(connection);
         connection.EditPhase = EditorPhase.Closed;
         ReplyEdit(connection, reason);
-        connection.CreatingShip = connection.CreatingParts = false;
+        connection.CreatingShip = false;
     }
 
     /// <summary>Ends an edit without a word, for a player who is leaving.</summary>
@@ -893,7 +887,7 @@ public sealed partial class ServerHost
     {
         ReleaseUpload(connection);
         connection.EditPhase = EditorPhase.Closed;
-        connection.CreatingShip = connection.CreatingParts = connection.RemoteEdit = false;
+        connection.CreatingShip = connection.RemoteEdit = false;
     }
 
     /// <summary>

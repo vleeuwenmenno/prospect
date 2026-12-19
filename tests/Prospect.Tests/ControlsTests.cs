@@ -285,7 +285,7 @@ public sealed class ControlsTests
     }
 
     [Fact]
-    public void BOpensTheEditorAndIsBoundToNothingElseAndHelpNamesTheEditorsKeys()
+    public void BOpensTheWorkshopAndIsBoundToNothingElseAndHelpNamesTheWorkshopsKeys()
     {
         var map = Defaults();
         var binding = Assert.Single(map.Bindings(InputAction.ToggleEditor).ToArray());
@@ -300,8 +300,7 @@ public sealed class ControlsTests
             Assert.Equal(0f, map.Axis(devices, axis, true));
 
         var rows = new ControlsCatalog(map).Rows;
-        Assert.Contains(rows, r => r.Category == "Ship editor" && r.Action.StartsWith("Ship editor: open") && r.Binding == "B");
-        Assert.Contains(rows, r => r.Category == "Ship editor" && r.Action == "Cancel the edit" && r.Binding.Contains('B') && r.Binding.Contains("Escape"));
-        Assert.Contains(rows, r => r.Category == "Ship editor" && r.Action.StartsWith("Undo"));
+        Assert.Contains(rows, r => r.Category == "Ship editor" && r.Action.StartsWith("Edit the ship flown in the workshop") && r.Binding == "B");
+        Assert.Contains(rows, r => r.Category == "Ship editor" && r.Action.StartsWith("Workshop: type / copy / paste / undo"));
     }
 }

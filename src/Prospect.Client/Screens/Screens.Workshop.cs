@@ -84,7 +84,7 @@ internal sealed partial class ScreenHost
         if (fill)
         {
             ImGui.SameLine(0, gap);
-            if (EditorPalette.HandBack(EditorButton(ui, "##workfill"u8, "Fill tanks"u8, new float2(MathF.Floor(Kit.Px(widths[5]) * fit), height), editor.CanFillParts)))
+            if (HandBack(EditorButton(ui, "##workfill"u8, "Fill tanks"u8, new float2(MathF.Floor(Kit.Px(widths[5]) * fit), height), editor.CanFillParts)))
                 editor.FillParts(bridge);
         }
 
@@ -95,7 +95,7 @@ internal sealed partial class ScreenHost
         var at = ImGui.GetCursorScreenPos();
         link.ApplyButton = new HudRect(at.X, at.Y, at.X + size.X, at.Y + size.Y);
         var ready = repair ? editor.CanRepairParts && !w.Draft.Holding : editor.CanBuild && !w.Draft.Holding && !editor.Unchanged(w.Draft.Tree);
-        if (!EditorPalette.HandBack(EditorButton(ui, "##workapply"u8, label, size, ready, true)))
+        if (!HandBack(EditorButton(ui, "##workapply"u8, label, size, ready, true)))
             return;
         if (repair) PartBuildLink.Repair(editor, w, bridge);
         else PartBuildLink.Apply(editor, w, bridge);
@@ -107,7 +107,7 @@ internal sealed partial class ScreenHost
         _workshopHover.Reset();
         _workshopHoverScrolled = false;
         var w = _app.World.OpenWorkshop();
-        if (_app.Designs.Store is { } store) w.Store = new(Path.Combine(store.Root, "parts"), w.Catalog);
+        if (_app.DesignsRoot is { } root) w.Store = new(Path.Combine(Path.GetFullPath(root), "parts"), w.Catalog);
         if (sample != null) w.Setup(sample, covers);
         _workSearch.SetValue(w.Search);
         if (w.Name.IsEmpty) w.Rename("Prospector");
@@ -260,7 +260,7 @@ internal sealed partial class ScreenHost
     }
 
     private bool WorkButton(ReadOnlySpan<byte> label, float width, bool chosen = false, bool enabled = true)
-        => EditorPalette.HandBack(EditorButton(label, label, new(width, Kit.Px(26)), enabled, false, chosen));
+        => HandBack(EditorButton(label, label, new(width, Kit.Px(26)), enabled, false, chosen));
 
     internal static void WorkshopSearch(PartWorkshop w, ImInputString search)
     {
@@ -768,7 +768,7 @@ internal sealed partial class ScreenHost
         if (w.CardConsumed || w.Draft.Holding || w.Dialog != default || w.Dragging) return;
         if (ImGui.IsItemActive() && ImGui.IsMouseDragging(ImGuiMouseButton.Left, w.Scale * w.Look.DragPixels))
         { w.Hold(part, shift); w.CardConsumed = w.CardDrag = true; }
-        else if (EditorPalette.HandBack(clicked)) w.Hold(part, shift);
+        else if (HandBack(clicked)) w.Hold(part, shift);
     }
 
     private void WorkshopFigures(PartWorkshop w, in HudRect rect)
@@ -861,7 +861,7 @@ internal sealed partial class ScreenHost
                 {
                     Kit.Space(Theme.Space1);
                     ImGui.PushID((int)kind);
-                    if (EditorPalette.HandBack(EditorButton("##warn"u8, count > 1 ? Kit.F($"Show next ({count})") : "Show part"u8,
+                    if (HandBack(EditorButton("##warn"u8, count > 1 ? Kit.F($"Show next ({count})") : "Show part"u8,
                         new float2(width, Kit.Px(w.Look.ControlButtonHeight)), !d.Holding && !w.Dragging)))
                         w.FocusWarning(next);
                     ImGui.PopID();
@@ -904,19 +904,19 @@ internal sealed partial class ScreenHost
         var y = origin.Y + MathF.Round((inner.Y - height) * 0.5f);
         var buttonGap = MathF.Floor(gap * fit);
         ImGui.SetCursorScreenPos(new float2(x, y));
-        if (EditorPalette.HandBack(EditorButton("##worksave"u8, "Save..."u8, new float2(MathF.Floor(Kit.Px(widths[0]) * fit), height), idle && !d.Holding && w.Store != null)))
+        if (HandBack(EditorButton("##worksave"u8, "Save..."u8, new float2(MathF.Floor(Kit.Px(widths[0]) * fit), height), idle && !d.Holding && w.Store != null)))
             w.Dialog = WorkshopDialog.Save;
         ImGui.SameLine(0, buttonGap);
-        if (EditorPalette.HandBack(EditorButton("##workload"u8, "Load..."u8, new float2(MathF.Floor(Kit.Px(widths[1]) * fit), height), idle && !d.Holding)))
+        if (HandBack(EditorButton("##workload"u8, "Load..."u8, new float2(MathF.Floor(Kit.Px(widths[1]) * fit), height), idle && !d.Holding)))
             w.Dialog = WorkshopDialog.Load;
         ImGui.SameLine(0, buttonGap);
-        if (EditorPalette.HandBack(EditorButton("##workundo"u8, "Undo"u8, new float2(MathF.Floor(Kit.Px(widths[2]) * fit), height), idle && (d.UndoDepth > 0 || d.Holding))))
+        if (HandBack(EditorButton("##workundo"u8, "Undo"u8, new float2(MathF.Floor(Kit.Px(widths[2]) * fit), height), idle && (d.UndoDepth > 0 || d.Holding))))
             w.History(false);
         ImGui.SameLine(0, buttonGap);
-        if (EditorPalette.HandBack(EditorButton("##workredo"u8, "Redo"u8, new float2(MathF.Floor(Kit.Px(widths[3]) * fit), height), idle && d.RedoDepth > 0)))
+        if (HandBack(EditorButton("##workredo"u8, "Redo"u8, new float2(MathF.Floor(Kit.Px(widths[3]) * fit), height), idle && d.RedoDepth > 0)))
             w.History(true);
         ImGui.SameLine(0, buttonGap);
-        if (EditorPalette.HandBack(EditorButton("##workleave"u8, "Leave"u8, new float2(MathF.Floor(Kit.Px(widths[4]) * fit), height), true)))
+        if (HandBack(EditorButton("##workleave"u8, "Leave"u8, new float2(MathF.Floor(Kit.Px(widths[4]) * fit), height), true)))
             w.Leave();
         if (build)
             WorkshopBuildButtons(_ui, _partBuild, w, editor, bridge!, fit, height, buttonGap, fill);
@@ -1084,7 +1084,7 @@ internal sealed partial class ScreenHost
                     {
                         // A file may be called anything, so its name is drawn and never an item's id.
                         ImGui.PushID(i);
-                        if (EditorPalette.HandBack(EditorButton("##file"u8, Kit.F($"{w.Files[i].Title}"), new(innerWidth, Kit.Px(26)), true))) w.Read(w.Files[i].File);
+                        if (HandBack(EditorButton("##file"u8, Kit.F($"{w.Files[i].Title}"), new(innerWidth, Kit.Px(26)), true))) w.Read(w.Files[i].File);
                         ImGui.PopID();
                     }
                     break;

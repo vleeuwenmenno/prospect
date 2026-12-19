@@ -40,32 +40,6 @@ public sealed class ScannerMountTests
     }
 
     [Fact]
-    public void EveryScannerIsAMountWithItsModuleFiguresAndNoBlockRules()
-    {
-        foreach (var id in Scanners)
-        {
-            var type = Content.Blocks.Get(id);
-            Assert.NotNull(type.Mount);
-            Assert.NotEqual(ModuleFamily.None, type.Module.Family);
-            Assert.Equal(0f, type.Hull);
-            Assert.False(type.BoxOnly);
-            Assert.Empty(type.SizeRules);
-            Assert.Equal(0, type.MaxSide);
-            Assert.InRange(type.Mount!.Side, 4, 6);
-            Assert.Equal("hull", type.Mount.LegacyBlock);
-            Assert.Equal(5, type.Mount.LastBlockVersion);
-            Assert.True(type.Mass > 0 && type.PowerDraw > 0);
-
-            // The part list offers it as a face mount, in its own Sensors category.
-            Assert.Equal(Prospect.Client.World.PartRole.Module, Prospect.Client.World.EditorGeometry.Role(type));
-        }
-
-        // The sector scanner and the passive sensor stay blocks.
-        Assert.Null(Content.Blocks.Get("charting").Mount);
-        Assert.Null(Content.Blocks.Get("sensor").Mount);
-    }
-
-    [Fact]
     public void AScannerCannotBeABlockOfADesignOrACatalogueOfMountsThatBreakTheRules()
     {
         foreach (var id in Scanners)

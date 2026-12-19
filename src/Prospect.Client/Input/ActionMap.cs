@@ -42,8 +42,6 @@ internal enum InputAction
     ScanAsteroid,
     PulseLocator,
     ToggleGas,
-    EditorSelectAll,
-    EditorSnapStep,
     LaunchDrones,
     RecallDrones,
     FetchContainer,

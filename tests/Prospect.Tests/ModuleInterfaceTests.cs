@@ -77,22 +77,6 @@ public sealed class ModuleInterfaceTests
     }
 
     [Fact]
-    public void ModulesHaveTheirOwnEditorCategoryAndNoOtherPartIsOnIt()
-    {
-        var tuning = EditorTuning.Load(Path.Combine(Content, "visuals", "editor.json"));
-        var tab = Array.Find(tuning.Categories, c => c.Name == "Sensors")!;
-        var listed = Game.Blocks.Types.Where(t => tuning.Lists(tab, t)).Select(t => t.Id).Order().ToArray();
-        Assert.Equal(["advancedLocator", "asteroidLocator", "asteroidScanner", "gasScanner"], listed);
-        foreach (var id in listed)
-            Assert.Equal(PartRole.Module, EditorGeometry.Role(Game.Blocks.Get(id)));
-        var palette = new EditorPalette { Category = Array.IndexOf(tuning.Categories, tab) };
-        Assert.True(palette.Shows(tuning, Game.Blocks.Get("gasScanner")));
-        Assert.False(palette.Shows(tuning, Game.Blocks.Get("cargo")));
-        // The search finds a module by what it is for.
-        Assert.True(EditorPalette.Matches(tuning, Game.Blocks.Get("asteroidLocator"), "locator"));
-    }
-
-    [Fact]
     public void TheModuleKeysAreFreeInEveryViewThatReadsThem()
     {
         var actions = ActionMap.Load(Path.Combine(Content, "input", "bindings.json"));

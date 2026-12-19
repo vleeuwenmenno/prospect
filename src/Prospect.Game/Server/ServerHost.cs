@@ -289,8 +289,6 @@ public sealed partial class ServerHost : ITickHandler, ITransportHandler, IDispo
         public HullHandle EditPilot;
         public bool CreatingShip, RemoteEdit;
 
-        /// <summary>With <see cref="CreatingShip"/>: the new ship is one of parts, a lone command part.</summary>
-        public bool CreatingParts;
         public long EditStartTick;
 
         /// <summary>When the upload, the owner's client or the other clients run out of time, by stage.</summary>
@@ -461,7 +459,7 @@ public sealed partial class ServerHost : ITickHandler, ITransportHandler, IDispo
             EditPhase = EditorPhase.Closed;
             EditToken = 0;
             EditHull = EditPilot = default;
-            CreatingShip = CreatingParts = RemoteEdit = false;
+            CreatingShip = RemoteEdit = false;
             EditStartTick = EditDeadline = EditNextCommit = EditNextFill = 0;
             EditUpload = null;
             EditDesign = 0;

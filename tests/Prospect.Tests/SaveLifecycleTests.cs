@@ -159,8 +159,9 @@ public sealed class SaveLifecycleTests
             Assert.Equal(position, loaded.Hulls.State(i).Position);
             var design = loaded.Server.Content.Designs[loaded.Hulls.Info(i).Design];
             Assert.Equal("Saved new ship", design.Name);
-            Assert.Equal(1, design.BlockCount);
-            Assert.Equal("core", design.Boxes[0].Type.Id);
+            Assert.NotNull(design.Parts);
+            Assert.Equal(1, design.Parts!.Parts.Length);
+            Assert.Equal("cockpit", design.Parts.Parts[0].Type);
         }
         Assert.True(found);
     }

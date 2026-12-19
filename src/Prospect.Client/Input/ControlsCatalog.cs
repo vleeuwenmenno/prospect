@@ -12,9 +12,8 @@ internal enum ControlScope
     Pilot = 1,
     Command = 2,
     Map = 4,
-    Editor = 8,
-    Workshop = 16,
-    Gameplay = Pilot | Command | Map | Editor,
+    Workshop = 8,
+    Gameplay = Pilot | Command | Map,
     All = Gameplay | Workshop,
 }
 
@@ -261,7 +260,7 @@ internal sealed class ControlsCatalog
         return names.Count == 0 ? "Unbound" : string.Join(" / ", names);
     }
 
-    /// <summary>Fills <c>{Action}</c> in a fixed row's text with what the action is bound to now, and <c>{EditorLeave}</c> with the editor's leave keys.</summary>
+    /// <summary>Fills <c>{Action}</c> in a fixed row's text with what the action is bound to now.</summary>
     private string Resolve(string template)
     {
         if (template.IndexOf('{') < 0)
@@ -279,17 +278,7 @@ internal sealed class ControlsCatalog
             if (end < 0)
                 throw new InvalidDataException($"controls.json: \"{template}\" has an opening brace with no closing one");
             var name = template.Substring(i + 1, end - i - 1);
-            if (name == "EditorLeave")
-            {
-                var leave = new List<string>();
-                foreach (var binding in _map.Bindings(InputAction.ToggleEditor))
-                    leave.Add(binding.DisplayName);
-                foreach (var binding in _map.Bindings(InputAction.Pause))
-                    if (binding.Device == InputBinding.Source.Key)
-                        leave.Add(binding.DisplayName);
-                result.Append(leave.Count == 0 ? "Cancel button" : string.Join(" or ", leave));
-            }
-            else if (Enum.TryParse<InputAction>(name, out var action) && action != InputAction.Count)
+            if (Enum.TryParse<InputAction>(name, out var action) && action != InputAction.Count)
             {
                 var names = new List<string>();
                 foreach (var binding in _map.Bindings(action))

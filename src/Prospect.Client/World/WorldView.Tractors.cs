@@ -11,7 +11,6 @@ internal sealed partial class WorldView
     /// <summary>How fast a turret's bars brighten when its beam takes hold and dim when it lets go, in shares a second.</summary>
     private const float TurretGlowRate = 4f;
 
-    public TractorPreview TractorPreview { get; }
     public TractorLook TractorLook => PropulsionLook.Shared.Tractor!;
 
     /// <summary>Beam endpoints use the same rendered hull and interpolated container poses as their models.</summary>

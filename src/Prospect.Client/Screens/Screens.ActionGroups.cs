@@ -41,7 +41,7 @@ internal sealed partial class ScreenHost
             _actionGroups.End(0, false);
         }
 
-        if (_actionGroups.Count == 0 || _mapOpen || world.Editor.Shown)
+        if (_actionGroups.Count == 0 || _mapOpen)
             _actionGroupsOpen = false;
     }
 

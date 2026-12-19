@@ -7,8 +7,7 @@ using Prospect.Game.Protocol;
 namespace Prospect.Client.Screens;
 
 /// <summary>
-/// What the New ship dialog shows inside its panel: the title, the choice between a ship of blocks and one of parts,
-/// the name field with its live check, one status line
+/// What the New ship dialog shows inside its panel: the title, the name field with its live check, one status line
 /// (progress, the server's reason for a refusal, the name's own problem or the rule) and the Cancel and Build
 /// buttons. A helper of its own, with the window and the panel's frame left to the caller, so the frame order tests
 /// draw exactly what the game draws. Enter and Escape are not read here: they are <see cref="NewShipDialog.HandleKeys"/>'s.
@@ -51,25 +50,11 @@ internal static class NewShipPanel
         Kit.Space(Theme.Space1);
         Kit.Heading("Name your ship"u8);
         Kit.Space(Theme.Space2);
-        Kit.Paragraph(ui.Sans, Theme.FontBody, Theme.TextDim, dialog.Parts
-            ? "It starts as one cockpit just ahead of the drone. You build the rest in the part workshop."u8
-            : "It starts as one block just ahead of the drone. You build the rest in the editor."u8, width / Kit.Scale);
+        Kit.Paragraph(ui.Sans, Theme.FontBody, Theme.TextDim,
+            "It starts as one cockpit just ahead of the drone. You build the rest in the part workshop."u8, width / Kit.Scale);
         Kit.Space(Theme.Space3);
 
         var busy = dialog.Busy;
-        // What the ship is built of: the chosen kind is the lit button. The two never become one another later.
-        Kit.Caption("BUILT OF"u8, Theme.TextDim);
-        Kit.Space(Theme.Space1);
-        var blocksAt = ImGui.GetCursorScreenPos();
-        if (Kit.Button("Blocks"u8, dialog.Parts ? ButtonKind.Secondary : ButtonKind.Primary, 140, !busy))
-            dialog.Choose(false);
-        dialog.BlocksButton = Rect(blocksAt, ImGui.GetItemRectMax());
-        ImGui.SameLine(0, Kit.Px(Theme.Space3));
-        var partsAt = ImGui.GetCursorScreenPos();
-        if (Kit.Button("Parts"u8, dialog.Parts ? ButtonKind.Primary : ButtonKind.Secondary, 140, !busy))
-            dialog.Choose(true);
-        dialog.PartsButton = Rect(partsAt, ImGui.GetItemRectMax());
-        Kit.Space(Theme.Space3);
         if (busy)
             ImGui.BeginDisabled();
         // The caret stays in the field whenever nothing else is being used, so typing always reaches it.
@@ -93,8 +78,6 @@ internal static class NewShipPanel
             dialog.Submit(chars[..length], snapshot, bridge);
     }
 
-    private static HudRect Rect(float2 min, float2 max) => new(min.X, min.Y, max.X, max.Y);
-
     /// <summary>The line under the field: progress, the server's refusal, the name's own problem, or the rule and the length.</summary>
     private static void DrawStatus(ImDrawListPtr draw, NewShipDialog dialog, ImInputString name, UiContext ui, float width, NameProblem problem)
     {
@@ -106,7 +89,7 @@ internal static class NewShipPanel
         {
             Kit.Spinner(draw, at + new float2(Kit.Px(6), height * 0.5f + Kit.Px(1)), Kit.Px(6));
             var line = dialog.Stage == NewShipStage.Waiting ? "Asking the server to make the ship..."u8
-                : dialog.Parts ? "Ship made. Opening the part workshop..."u8 : "Ship made. Opening the editor..."u8;
+                : "Ship made. Opening the part workshop..."u8;
             Kit.ClippedText(draw, ui.Sans, Theme.FontSmall, at + new float2(Kit.Px(20), 0), Theme.Info, line, width - Kit.Px(20));
             return;
         }

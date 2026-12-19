@@ -462,43 +462,6 @@ public sealed class SubCellPlacementTests
         Assert.Equal(a.TouchedFaces, b.TouchedFaces);
     }
 
-    [Fact]
-    public void TheDrawnHullAndTheEditorsPickFollowABlockBetweenCells()
-    {
-        var design = TestDesigns.Of(new DesignBox(new(0, 0, 0), One, Core), new DesignBox(GridPoint.Quarters(4, 2, 0), One, Plate));
-        var mesh = MeshBuilder.Hull(design);
-        var low = new Vector3(float.MaxValue);
-        var high = new Vector3(float.MinValue);
-        foreach (var vertex in mesh.Vertices)
-        {
-            var p = new Vector3(vertex.Position.X, vertex.Position.Y, vertex.Position.Z);
-            low = Vector3.Min(low, p);
-            high = Vector3.Max(high, p);
-        }
-
-        // Two cells wide, one and a half high: the plate stands half a cell above the core.
-        Assert.True((high - low - new Vector3(2f, 1.5f, 1f)).Length() < 1e-5f);
-        // Every face of both is drawn: the two only half cover each other.
-        Assert.Equal(12 * 4, mesh.Vertices.Count);
-
-        // A ray down onto the plate's top hits it at its own height, and a ray at the core's top beside it hits the core.
-        DesignBox[] boxes = [.. design.Boxes];
-        Assert.True(EditorGeometry.Pick(boxes, new Vector3(1f, 9f, 0f), -Vector3.UnitY, out var hit));
-        Assert.Equal((1, 2), (hit.Block, hit.Side));
-        Assert.Equal(9f - 1f, hit.Distance, 5);
-        Assert.Equal(GridPoint.Quarters(4, 2, 0), hit.Cell);
-        Assert.True(EditorGeometry.Pick(boxes, new Vector3(0f, 9f, 0f), -Vector3.UnitY, out hit));
-        Assert.Equal((0, 2), (hit.Block, hit.Side));
-        Assert.Equal(9f - 0.5f, hit.Distance, 5);
-        // From the side, level with the plate's lower quarter: the plate, not the core behind it.
-        Assert.True(EditorGeometry.Pick(boxes, new Vector3(9f, 0.25f, 0f), -Vector3.UnitX, out hit));
-        Assert.Equal((1, 0), (hit.Block, hit.Side));
-        // Under the plate's lower edge, at the core's level: nothing of the plate is there, the ray reaches the core.
-        Assert.True(EditorGeometry.Pick(boxes, new Vector3(9f, -0.25f, 0f), -Vector3.UnitX, out hit));
-        Assert.Equal((0, 0), (hit.Block, hit.Side));
-        Assert.Equal(new Vector3(0.5f, 0f, -0.5f), EditorGeometry.Middle(boxes[1]) - new Vector3(0.5f, 0.5f, 0.5f));
-    }
-
     public static TheoryData<int, int, int> Shifts => new() { { 2, 0, 0 }, { 1, 0, 0 }, { 3, 2, 1 }, { 0, 1, 2 }, { 2, 2, 2 } };
 
     [Theory]

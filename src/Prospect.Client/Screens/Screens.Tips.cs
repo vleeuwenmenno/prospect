@@ -99,18 +99,18 @@ internal sealed partial class ScreenHost
     {
         if (!_tips.Enabled)
             return;
-        _tipSurfaces.Track(_tips, _mapOpen, world.Mode == ViewMode.Command, world.Editor.Shown,
+        _tipSurfaces.Track(_tips, _mapOpen, world.Mode == ViewMode.Command,
             _mapOpen && _mapCard.Pinned && _mapCard.Sector == world.Sector.Coord, InterfaceModeOn);
 
         var own = world.Own;
         var flight = world.OwnFlight;
 
         // In the flight or command view, in a sector with no chart, in a ship that can scan: the scan key's tip.
-        Edge(own.Id != 0 && !_mapOpen && !world.Editor.Shown && _coverage.OwnCanChart && !Charted(world.Sector.Coord), ref _tipSawUncharted, TipTriggers.UnchartedSector);
+        Edge(own.Id != 0 && !_mapOpen && _coverage.OwnCanChart && !Charted(world.Sector.Coord), ref _tipSawUncharted, TipTriggers.UnchartedSector);
         Edge(own.Id != 0 && flight.ShieldCapacity > 0f && own.ShieldOffline, ref _tipSawShield, TipTriggers.ShieldOffline);
 
         // The modules' tips: each on the change into its state, only in the flight and command views.
-        var inSpace = own.Id != 0 && !_mapOpen && !world.Editor.Shown;
+        var inSpace = own.Id != 0 && !_mapOpen;
         Edge(inSpace && _moduleGate[0] is ModuleGate.Ready or ModuleGate.OutOfRange, ref _tipSawGasScanner, TipTriggers.GasScannerReady);
         Edge(inSpace && _moduleGate[1] != ModuleGate.Absent && _moduleTargets.Rock is { } tipRock && FindAnalysis(snapshot, tipRock) < 0, ref _tipSawAsteroidTarget, TipTriggers.AsteroidScannerReady);
         Edge(inSpace && _moduleGate[2] != ModuleGate.Absent, ref _tipSawLocator, TipTriggers.LocatorReady);
@@ -191,7 +191,7 @@ internal sealed partial class ScreenHost
                 area = new HudRect(_tipPoint.X, _tipPoint.Y, _tipPoint.X, _tipPoint.Y);
                 return true;
             case TipRegion.Console:
-                if (_mapOpen || world.Editor.Shown || world.Mode is not (ViewMode.Pilot or ViewMode.Command))
+                if (_mapOpen || world.Mode is not (ViewMode.Pilot or ViewMode.Command))
                     return false;
                 area = ConsoleArea(display, Kit.Scale, StripChips(), ModuleStyle.Strip, ActionGroupsRect(out _));
                 return true;
@@ -201,16 +201,7 @@ internal sealed partial class ScreenHost
                 area = NewShipDialog.Panel(display, Kit.Scale);
                 return true;
             default:
-                if (!world.Editor.Shown)
-                    return false;
-                var layout = EditorLayout.Of(display, Kit.Scale);
-                area = anchor.Region switch
-                {
-                    TipRegion.EditorParts => layout.Parts,
-                    TipRegion.EditorDetails => layout.Details,
-                    _ => layout.Bar,
-                };
-                return true;
+                return false;
         }
     }
 

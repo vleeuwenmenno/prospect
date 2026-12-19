@@ -755,7 +755,6 @@ public sealed class PartShipSessionTests(ITestOutputHelper output)
             () => input.RepairEdit(1),
             () => input.FillTanks(1, [0]),
             () => input.AddContainer(1, 0, 1, -1),
-            () => input.JettisonContainer(1, hull, 0, 0, rig.Tick),
         ];
         foreach (var ask in asks)
         {

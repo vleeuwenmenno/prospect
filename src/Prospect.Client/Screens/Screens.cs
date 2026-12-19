@@ -45,7 +45,6 @@ internal sealed partial class ScreenHost
     {
         _app = app;
         _ui = ui;
-        _editorMenu = new EditorMenuPanel(ui);
         _workshopMenu = new WorkshopMenuPanel(ui);
         InitializeJoin();
         InitializeControls();
@@ -61,7 +60,6 @@ internal sealed partial class ScreenHost
         // memory the frame loop must not take (the command view's fleet list used to read the status look in play).
         _mapTuning = MapTuning.Load();
         _statusTuning = StatusTuning.Load();
-        _editorTuning = Prospect.Client.World.EditorTuning.Load();
     }
 
     public Screen Current => _screen;
@@ -79,7 +77,6 @@ internal sealed partial class ScreenHost
             ResetNotices();
             _newShip.Reset();
             _partBuild.Reset(_app.World.Workshop);
-            _designs.Reset(_app.Designs);
         }
         _screen = screen;
         _screenTime = 0;

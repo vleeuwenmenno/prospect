@@ -31,10 +31,9 @@ public sealed partial class ServerHost
     }
 
     /// <summary>
-    /// A new ship asked from the escape drone: one block, or with <paramref name="parts"/> one command part. The
-    /// two go the same way from here, through the same checks, a worker and the catalogue.
+    /// A new ship asked from the escape drone: one command part, checked on a worker and added to the catalogue.
     /// </summary>
-    private void BeginNewShip(Connection connection, ShipName name, bool parts)
+    private void BeginNewShip(Connection connection, ShipName name)
     {
         if (connection.EditPhase != EditorPhase.Closed)
         {
@@ -54,12 +53,11 @@ public sealed partial class ServerHost
 
         // Match existing bounded editor workers; the immutable input is copied, never read from live state.
         free.Held = true;
-        free.Worker = CheckNewShip(name, parts);
+        free.Worker = CheckNewShip(name);
         connection.EditUpload = free;
         if (++_nextEditToken == 0) _nextEditToken = 1;
         connection.EditToken = _nextEditToken;
         connection.CreatingShip = true;
-        connection.CreatingParts = parts;
         connection.RemoteEdit = false;
         connection.EditHull = connection.Hull;
         connection.EditStartTick = _tick;
@@ -68,7 +66,7 @@ public sealed partial class ServerHost
         ReplyEdit(connection, EditorReason.None);
     }
 
-    private Task<EditChecked?> CheckNewShip(ShipName name, bool parts)
+    private Task<EditChecked?> CheckNewShip(ShipName name)
     {
         var content = _content;
         var cancel = _editCancel.Token;
@@ -78,23 +76,13 @@ public sealed partial class ServerHost
             try
             {
                 var template = content.Pod;
-                if (parts)
-                {
-                    // The command part the rules name, alone, in the pod's class and colour. It goes through the
-                    // decoder a player's own tree goes through, so the catalogue holds nothing that did not.
-                    if (!PartDesigns.TryLone(content.Parts, content.Editor.NewPartShipRoot, content.Editor.NewPartShipSize, out var tree, out _))
-                        return null;
-                    var built = PartDesigns.Encode(new string(name.Text[..name.Length]), template.Class, template.Color, tree!);
-                    var digest = SHA256.HashData(built);
-                    return new EditChecked(DesignBytes.Decode(built, digest, content, parts: true), built, digest);
-                }
-
-                var design = HullDesign.Of(new BoxDesign(new string(name.Text[..name.Length]), template.BlockSize,
-                    [new DesignBox(default, new GridSize(1, 1, 1), content.Blocks.Get(content.Editor.NewShipRoot))],
-                    content.Blocks.Limits, "new ship", template.Class, template.Color), content.Rules);
-                var bytes = DesignBytes.Encode(design);
-                var hash = SHA256.HashData(bytes);
-                return new EditChecked(DesignBytes.Decode(bytes, hash, content), bytes, hash);
+                // The command part the rules name, alone, in the pod's class and colour. It goes through the decoder a
+                // player's own tree goes through, so the catalogue holds nothing that did not.
+                if (!PartDesigns.TryLone(content.Parts, content.Editor.NewPartShipRoot, content.Editor.NewPartShipSize, out var tree, out _))
+                    return null;
+                var built = PartDesigns.Encode(new string(name.Text[..name.Length]), template.Class, template.Color, tree!);
+                var digest = SHA256.HashData(built);
+                return new EditChecked(DesignBytes.Decode(built, digest, content, parts: true), built, digest);
             }
             catch (Exception) { return null; }
         });
@@ -130,16 +118,13 @@ public sealed partial class ServerHost
     {
         var shape = _content.Designs[design];
 
-        // A new ship is the one block or the one part the server made for it. Asked where the hull is made, as a
-        // replacement asks: the edit opened on the hull below is of the kind that was asked for and no other.
-        if ((shape.Parts is not null) != connection.CreatingParts) { EndEdit(connection, EditorReason.PartShip); return; }
         var reason = CanCreateShip(connection, shape.Name);
         if (reason != EditorReason.None) { EndEdit(connection, reason); return; }
         // Recheck after DesignReady: both the drone and obstacles may have moved while the client loaded.
         if (!NewShipPosition(connection, shape, out var position)) { EndEdit(connection, EditorReason.NoClearSpot); return; }
         var next = CreateHull(connection.PlayerId, design, position, fullTanks: false);
         _hulls.State(next.Index).Orientation = _hulls.State(connection.Hull.Index).Orientation;
-        connection.CreatingShip = connection.CreatingParts = false;
+        connection.CreatingShip = false;
         connection.RemoteEdit = true;
         connection.EditPilot = connection.Hull;
         connection.EditHull = next;

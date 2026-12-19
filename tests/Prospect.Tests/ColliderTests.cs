@@ -1510,33 +1510,6 @@ public sealed class ColliderTests(ITestOutputHelper output)
     }
 
     /// <summary>
-    /// Picking works on the same solids: a ray onto a corner of a turned box that an unturned one would not have
-    /// names the solid, and through it the part and the box, in the editor's pick and the world's; a part masked out
-    /// is not picked.
-    /// </summary>
-    [Fact]
-    public void PickingATurnedSolidNamesItsPartAndBox()
-    {
-        var design = Carrier(16).WithColliders(Chain(16, 17, true));
-        var boxes = design.Colliders;
-        var box = boxes.Span[^1];
-        var origin = box.Center + box.Turn(new(1.9f, 1.9f, 4));
-        var ray = -Vector3.UnitZ;
-        Assert.True(Math.Max(Math.Abs(origin.X), Math.Abs(origin.Y)) > 2);
-        Assert.True(EditorGeometry.Pick(boxes.Span, origin, ray, default, out var index, out var side, out var t));
-        Assert.Equal(16, index);
-        Assert.Equal((15, 1), (boxes.Span[index].Owner, boxes.Span[index].Box));
-        Assert.Equal(4, side);
-        Assert.Equal(3.75f, t, 4);
-        var hull = new PickHull(1, default, Quaternion.Identity, [], 1, new ulong[] { 1 << 15 }, design.Flight.Radius, Colliders: boxes);
-        var hits = new PickHit[1];
-        Assert.Equal(1, TargetPicking.Pick(ray, default(Double3) + origin, ray, 1000, [hull], [], hits));
-        Assert.Equal(t, hits[0].Distance, 4);
-        Assert.False(EditorGeometry.Pick(boxes.Span, origin, ray, new ulong[] { 1 << 15 }, out _, out _, out _));
-        Assert.Equal(0, TargetPicking.Pick(ray, default(Double3) + origin, ray, 1000, [hull with { Mask = new ulong[] { 1 << 14 } }], [], hits));
-    }
-
-    /// <summary>
     /// What a contact of a ship of 256 solids costs and that it takes no memory, hull against hull and hull against
     /// rock. A plate of blocks, the same boxes as part solids, and those turned on a hull turned back lie in the
     /// same places, so their costs compare; a chain of tubes, straight and each twisted 17 degrees on the one

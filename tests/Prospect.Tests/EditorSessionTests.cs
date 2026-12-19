@@ -156,49 +156,6 @@ public sealed class EditorSessionTests
         Assert.Null(rig.Server.Fault);
     }
 
-    [Theory]
-    [InlineData(JettisonMode.Abandon)]
-    [InlineData(JettisonMode.KeepClaim)]
-    public void JettisonValidatesOwnerAndHoldTickAndBothClientsSeeRemoteRelease(JettisonMode mode)
-    {
-        using var rig = new Rig(clients: 2, joined: 2);
-        var own = rig.Own(0);
-        var state = rig.Hulls.Info(Rig.Index(own)).BlockState;
-        var rack = Array.FindIndex(rig.Content.Pod.Types, t => t.Cargo > 0);
-        Assert.True(rig.Hulls.BlockStates.TryAddCargo(state, rig.Content, new(rack, 0, 0, 100, 50, default), new byte[1024]));
-        rig.Step(20);
-        var token = rig.Open(0);
-        var foreignToken = rig.Open(1);
-        var request = new EditorRequestMessage
-        {
-            Kind = EditorRequestKind.JettisonContainer,
-            Token = foreignToken,
-            Hull = own,
-            CargoRack = rack,
-            CargoIndex = 0,
-            CargoTick = rig.Snap(0).OwnCargoTick
-        };
-        var bytes = new byte[EditorRequestMessage.JettisonWireSize];
-        var writer = new NetWriter(bytes); request.Write(ref writer, default);
-        rig.Raw(1, NetChannel.Reliable, writer.Written.ToArray());
-        rig.Step(20);
-        Assert.Single(rig.Hulls.BlockStates.Cargo(state).ToArray());
-        request.Token = token; request.CargoTick++;
-        writer = new NetWriter(bytes); request.Write(ref writer, default);
-        rig.Raw(0, NetChannel.Reliable, writer.Written.ToArray());
-        rig.Step(20);
-        Assert.Single(rig.Hulls.BlockStates.Cargo(state).ToArray());
-        rig.Wires[0].Remote = true;
-        rig.Input(0).JettisonContainer(token, own, rack, 0, rig.Snap(0).OwnCargoTick, mode);
-        Assert.True(rig.Until(() => rig.Snap(0).FreeContainerCount == 1 && rig.Snap(1).FreeContainerCount == 1));
-        Assert.Empty(rig.Hulls.BlockStates.Cargo(state).ToArray());
-        Assert.Equal(100, rig.Snap(1).FreeContainers[0].Amount);
-        Assert.Equal(mode == JettisonMode.KeepClaim ? rig.Hulls.Info(Rig.Index(own)).Owner : 0u, rig.Snap(1).FreeContainers[0].ClaimOwner);
-        Assert.True(rig.Snap(1).FreeContainers[0].PickupReadyTick > rig.Snap(1).FreeContainerTick);
-        Assert.Equal(rig.Snap(0).FreeContainers[0].Id, rig.Snap(1).FreeContainers[0].Id);
-        Assert.Null(rig.Server.Fault);
-    }
-
     [Fact]
     public void EditKeepsCargoRepairKeepsItAndRemovingItsRackIsRefused()
     {
@@ -400,103 +357,6 @@ public sealed class EditorSessionTests
             Assert.Equal(default(SectorCoord), rig.Server.Galaxy.SectorOf(position));
         }
         Assert.Null(rig.Server.Fault);
-    }
-
-    [Fact]
-    public void NewShipWaitsForDesignReadyGrantsRemoteEditAndApplyKeepsTheDrone()
-    {
-        using var rig = new Rig(clients: 1, joined: 1, peerWait: 0);
-        var ship = rig.Own(0);
-        rig.Input(0).RequestControl(0);
-        Assert.True(rig.Until(() => rig.Own(0) != ship));
-        var drone = rig.Own(0);
-        var count = rig.Hulls.Count;
-        var designs = rig.Content.Designs.Length;
-        Assert.True(rig.Input(0).RequestNewShip("  New ship  "));
-        Assert.True(rig.Until(() => rig.Editor(0).Phase == EditorPhase.Publishing, settle: true));
-        Assert.Equal(NewShipStatus.Pending, rig.Snap(0).NewShip.Status);
-        Assert.Equal(count, rig.Hulls.Count);
-        Assert.Equal(drone, rig.Own(0));
-        Assert.True(rig.Until(() => rig.Snap(0).Content.Designs.Length == designs + 1, settle: true));
-        var root = rig.Snap(0).Content.Designs[designs];
-        Assert.Equal("New ship", root.Name);
-        Assert.Equal(1, root.BlockCount);
-        Assert.Equal("core", root.Boxes[0].Type.Id);
-        Assert.Equal(DesignBytes.Encode(root), DesignBytes.Encode(DesignBytes.Decode(DesignBytes.Encode(root), SHA256.HashData(DesignBytes.Encode(root)), rig.Content)));
-        rig.Input(0).ReportInstalledDesigns(designs + 1);
-        Assert.True(rig.Until(() => rig.Snap(0).NewShip.Status == NewShipStatus.Created));
-        var created = rig.Snap(0).NewShip.Hull;
-        Assert.Equal((EditorPhase.Open, created), (rig.Editor(0).Phase, rig.Editor(0).Hull));
-        Assert.Equal(count + 1, rig.Hulls.Count);
-        Assert.Equal(drone, rig.Own(0));
-        Assert.False(rig.Hulls.Info(Rig.Index(created)).Piloted);
-        Assert.False(rig.Hulls.Info(Rig.Index(created)).EscapeDrone);
-        Assert.True(rig.Until(() => Enumerable.Range(0, rig.Snap(0).HullCount).Any(i => rig.Snap(0).Hulls[i].Id == created)));
-        var draft = BuildDraft.FromBlueprint(root, rig.Server.Content);
-        Place(draft, rig.Content.Blocks.Get("hull"));
-        var export = draft.Export();
-        Assert.True(export.Ok, export.Problem);
-        Assert.True(rig.Input(0).CommitEdit(rig.Editor(0).Token, export.Bytes));
-        rig.Input(0).ReportInstalledDesigns(designs + 2);
-        Assert.True(rig.Until(() => rig.Editor(0).Phase == EditorPhase.Applied, settle: true));
-        Assert.Equal(drone, rig.Own(0));
-        Assert.Equal(created, rig.Editor(0).ReplacedHull);
-        Assert.False(rig.Hulls.Info(Rig.Index(rig.Editor(0).Hull)).Piloted);
-        Assert.True(rig.Input(0).RequestNewShip("new SHIP"));
-        Assert.True(rig.Until(() => rig.Snap(0).NewShip.Status == NewShipStatus.Refused));
-        Assert.Equal(EditorReason.DuplicateName, rig.Snap(0).NewShip.Reason);
-        rig.Step(240);
-        var allocation = new AllocationProbe();
-        for (var i = 0; i < 120; i++) while (allocation.Measuring()) rig.Step();
-        Assert.Equal(0, allocation.Bytes);
-    }
-
-    [Fact]
-    public void ThePlayerInTheDroneTakesControlOfAShipJustBuiltAfterCancellingOrApplyingItsEdit()
-    {
-        foreach (var apply in new[] { false, true })
-        {
-            using var rig = new Rig(clients: 1, joined: 1, peerWait: 0);
-            rig.Input(0).RequestControl(0);
-            var ship = rig.Own(0);
-            Assert.True(rig.Until(() => rig.Own(0) != ship && rig.Snap(0).OwnIsDrone));
-            var drone = rig.Own(0);
-            var designs = rig.Content.Designs.Length;
-            Assert.True(rig.Input(0).RequestNewShip("Scout"));
-            Assert.True(rig.Until(() => rig.Snap(0).Content.Designs.Length == designs + 1, settle: true));
-            rig.Input(0).ReportInstalledDesigns(designs + 1);
-            Assert.True(rig.Until(() => rig.Snap(0).NewShip.Status == NewShipStatus.Created));
-            var created = rig.Snap(0).NewShip.Hull;
-            Assert.True(rig.Until(() => Enumerable.Range(0, rig.Snap(0).HullCount).Any(i => rig.Snap(0).Hulls[i].Id == created)));
-            var target = created;
-            if (apply)
-            {
-                var draft = BuildDraft.FromBlueprint(rig.Snap(0).Content.Designs[designs], rig.Server.Content);
-                Place(draft, rig.Content.Blocks.Get("hull"));
-                var export = draft.Export();
-                Assert.True(export.Ok, export.Problem);
-                Assert.True(rig.Input(0).CommitEdit(rig.Editor(0).Token, export.Bytes));
-                rig.Input(0).ReportInstalledDesigns(designs + 2);
-                Assert.True(rig.Until(() => rig.Editor(0).Phase == EditorPhase.Applied, settle: true));
-                target = rig.Editor(0).Hull;
-                Assert.NotEqual(created, target);
-                Assert.Equal(drone, rig.Own(0));
-            }
-            else
-            {
-                rig.Input(0).CancelEdit();
-                Assert.True(rig.Until(() => rig.Editor(0).Phase == EditorPhase.Closed, settle: true));
-                Assert.Equal(drone, rig.Own(0));
-            }
-
-            Assert.True(rig.Until(() => Enumerable.Range(0, rig.Snap(0).HullCount).Any(i => rig.Snap(0).Hulls[i].Id == target)));
-            rig.Input(0).RequestControl(target);
-            Assert.True(rig.Until(() => rig.Own(0) == target), $"apply={apply}");
-            Assert.True(rig.Hulls.Info(Rig.Index(target)).Piloted);
-            Assert.False(rig.Snap(0).OwnIsDrone);
-            // The drone the player left is removed with the switch.
-            Assert.False(rig.Hulls.IsAlive(new HullHandle((int)(drone & 0xFFFF), (int)(drone >> 16))));
-        }
     }
 
     [Fact]
@@ -2477,40 +2337,6 @@ public sealed class EditorSessionTests
         Assert.True(resized);
         var rebuilt = Build(rig, draft, rig.Content.Designs.Length + 1);
         Assert.Equal(before, TankHarness.Levels(rig.Hulls, rebuilt));
-        Assert.Null(rig.Server.Fault);
-    }
-
-    [Fact]
-    public void AShipBuiltNewFromTheDroneStartsWithEmptyTanksAndTheElectricDroneHasNone()
-    {
-        using var rig = new Rig(clients: 1, joined: 1, peerWait: 0);
-        var ship = rig.Own(0);
-        rig.Input(0).RequestControl(0);
-        Assert.True(rig.Until(() => rig.Own(0) != ship && rig.Snap(0).OwnIsDrone));
-        var drone = Rig.Index(rig.Own(0));
-        Assert.Equal(default, rig.Hulls.Flight(drone).FuelCapacity);
-        Assert.Equal(default, rig.Hulls.State(drone).Fuel);
-        Assert.True(rig.Hulls.Flight(drone).HasIon);
-
-        var designs = rig.Content.Designs.Length;
-        Assert.True(rig.Input(0).RequestNewShip("Empty tanks"));
-        Assert.True(rig.Until(() => rig.Snap(0).Content.Designs.Length == designs + 1, settle: true));
-        rig.Input(0).ReportInstalledDesigns(designs + 1);
-        Assert.True(rig.Until(() => rig.Snap(0).NewShip.Status == NewShipStatus.Created));
-        var created = Rig.Index(rig.Snap(0).NewShip.Hull);
-        Assert.Equal(default, rig.Hulls.State(created).Fuel);
-
-        // Built up with a tank, it still starts empty: the tank is room.
-        var draft = BuildDraft.FromBlueprint(rig.Snap(0).Content.Designs[designs], rig.Server.Content);
-        Assert.Equal(DraftEdit.Done, draft.Add(new GridSize(0, 1, 0), new GridSize(1, 1, 1), rig.Content.Blocks.Get("nitrogenTank")));
-        var export = draft.Export();
-        Assert.True(export.Ok, export.Problem);
-        Assert.True(rig.Input(0).CommitEdit(rig.Editor(0).Token, export.Bytes));
-        rig.Input(0).ReportInstalledDesigns(designs + 2);
-        Assert.True(rig.Until(() => rig.Editor(0).Phase == EditorPhase.Applied, settle: true), $"{rig.Editor(0).Phase}/{rig.Editor(0).Reason}");
-        var built = Rig.Index(rig.Editor(0).Hull);
-        Assert.True(rig.Hulls.Flight(built).FuelCapacity.Nitrogen > 0f);
-        Assert.Equal(default, rig.Hulls.State(built).Fuel);
         Assert.Null(rig.Server.Fault);
     }
 

@@ -156,7 +156,7 @@ internal sealed class WorkshopMenuPanel(UiContext ui)
                 var button = new float2(width, choice);
                 ImGui.SetCursorScreenPos(at);
                 ImGui.PushID(c);
-                if (EditorPalette.HandBack(ScreenHost.EditorButton(ui, "##choice"u8, words.ChoiceText[option.Choices[c]], button, true, false, c == current)))
+                if (ScreenHost.HandBack(ScreenHost.EditorButton(ui, "##choice"u8, words.ChoiceText[option.Choices[c]], button, true, false, c == current)))
                     (chosenOption, chosenChoice) = (o, c);
                 ImGui.PopID();
                 Note(Control.Choice, o, c, at, button);
@@ -169,7 +169,7 @@ internal sealed class WorkshopMenuPanel(UiContext ui)
                 var at = new float2(left, top - pad);
                 var button = new float2(inner, choice);
                 ImGui.SetCursorScreenPos(at);
-                if (EditorPalette.HandBack(ScreenHost.EditorButton(ui, "##wholeship"u8, "Whole ship"u8, button, true, false, false)))
+                if (ScreenHost.HandBack(ScreenHost.EditorButton(ui, "##wholeship"u8, "Whole ship"u8, button, true, false, false)))
                     wholeShip = true;
                 Note(Control.WholeShip, o, 0, at, button);
                 top += choice + gap;
@@ -195,7 +195,7 @@ internal sealed class WorkshopMenuPanel(UiContext ui)
                 var button = new float2(width, choice);
                 ImGui.SetCursorScreenPos(at);
                 ImGui.PushID(i);
-                if (EditorPalette.HandBack(ScreenHost.EditorButton(ui, "##variant"u8, Kit.F($"{other.Variant}"), button, true, false, ReferenceEquals(other, definition)))
+                if (ScreenHost.HandBack(ScreenHost.EditorButton(ui, "##variant"u8, Kit.F($"{other.Variant}"), button, true, false, ReferenceEquals(other, definition)))
                     && !ReferenceEquals(other, definition))
                     chosenVariant = i;
                 ImGui.PopID();
@@ -218,7 +218,7 @@ internal sealed class WorkshopMenuPanel(UiContext ui)
         var rowMin = new float2(left, top + MathF.Floor(pad * 0.5f));
         var rowSize = new float2(inner, row);
         ImGui.SetCursorScreenPos(rowMin);
-        var same = EditorPalette.HandBack(ImGui.InvisibleButton("##sametype"u8, rowSize));
+        var same = ScreenHost.HandBack(ImGui.InvisibleButton("##sametype"u8, rowSize));
         var hot = Kit.Animate(ImGui.GetItemID(), ImGui.IsItemHovered() ? 1f : 0f);
         if (hot > 0.01f)
         {

@@ -1,22 +1,8 @@
-using System.Numerics;
 using System.Text;
 using Prospect.Game.Protocol;
 using Prospect.Game.World;
 
 namespace Prospect.Client.Designs;
-
-/// <summary>What a saved design file turned out to be when the folder was listed.</summary>
-internal enum DesignFileState : byte
-{
-    /// <summary>The file is a design this build can read.</summary>
-    Readable,
-
-    /// <summary>Too big, a link, not JSON, not a design, or a design this build's content refuses.</summary>
-    Unreadable,
-}
-
-/// <summary>One file of the designs folder as the Load list shows it. The name is UTF-8, ready to draw.</summary>
-internal sealed record DesignEntry(string File, byte[] Name, int Blocks, float BlockSize, DesignFileState State);
 
 /// <summary>How a save ended.</summary>
 internal enum DesignSaveStatus : byte
@@ -30,31 +16,24 @@ internal enum DesignSaveStatus : byte
     /// <summary>The name is empty or leaves nothing a file can be called.</summary>
     BadName,
 
-    /// <summary>The draft cannot be written as a design (for example it has no core).</summary>
-    Invalid,
-
-    /// <summary>The written design would be larger than <see cref="DesignStore.MaxFileBytes"/>.</summary>
+    /// <summary>The written design would be larger than <see cref="DesignFiles.MaxFileBytes"/>.</summary>
     TooBig,
 
     /// <summary>The disk refused: the folder cannot be made or written, or is full.</summary>
     Failed,
 }
 
-/// <summary>The result of <see cref="DesignStore.Save"/>: how it ended and, when it did not save, a sentence on why.</summary>
+/// <summary>The result of a save: how it ended and, when it did not save, a sentence on why.</summary>
 internal readonly record struct DesignSaveResult(DesignSaveStatus Status, string Message);
 
-/// <summary>The result of <see cref="DesignStore.Read"/>: the design, or a sentence on why there is none.</summary>
-internal readonly record struct DesignReadResult(BoxDesign? Design, string Message);
-
 /// <summary>
-/// The ship designs a player saved on this computer: a folder of design files in the same format as the shipped
-/// ones in <c>content/ships</c> (version 5, blocks and mounts), read and written with <see cref="BoxDesign"/>. The
-/// folder is the player's and its files are not trusted: a file is read only up to <see cref="MaxFileBytes"/>,
-/// never through a link, and whatever is wrong with one becomes <see cref="DesignFileState.Unreadable"/>, never an
-/// exception. A name becomes a file name only through <see cref="FileStem"/>; a write goes to a temporary file in the
-/// same folder and is renamed over the target. Nothing here is for the frame or the tick: call it on a worker.
+/// The file rules of the folder a player's ship designs are saved in (<see cref="PartStore"/>). The folder is the
+/// player's and its files are not trusted: a file is read only up to <see cref="MaxFileBytes"/>, never through a
+/// link, and whatever is wrong with one is a refusal, never an exception. A name becomes a file name only through
+/// <see cref="FileStem"/>; a write goes to a temporary file in the same folder and is renamed over the target.
+/// Nothing here is for the frame or the tick: call it on a worker.
 /// </summary>
-internal sealed class DesignStore
+internal static class DesignFiles
 {
     /// <summary>The most bytes of a design file that are read or written: far more than any design the server accepts takes.</summary>
     public const int MaxFileBytes = 8 * 1024 * 1024;
@@ -70,18 +49,6 @@ internal sealed class DesignStore
 
     private const string Extension = ".json";
     private const string TempMark = ".tmp-";
-    private readonly string _root;
-    private readonly GameContent _content;
-
-    /// <summary>A store in <paramref name="root"/> (made on the first save) that reads designs against <paramref name="content"/>.</summary>
-    public DesignStore(string root, GameContent content)
-    {
-        _root = Path.GetFullPath(root);
-        _content = content;
-    }
-
-    /// <summary>The folder.</summary>
-    public string Root => _root;
 
     /// <summary>
     /// The file name (without extension) a design name is saved under, or empty when nothing is left of it: letters,
@@ -126,42 +93,6 @@ internal sealed class DesignStore
         return stem;
     }
 
-    /// <summary>The path a design with this file stem lives at, always inside the folder.</summary>
-    public string PathOf(string stem) => Path.Combine(_root, stem + Extension);
-
-    /// <summary>
-    /// Writes the draft's blocks and parts as a design called <paramref name="name"/>. Without
-    /// <paramref name="overwrite"/> an existing file is left alone and the answer is <see cref="DesignSaveStatus.Exists"/>.
-    /// The file is written whole to a temporary one and renamed, so a crash or a full disk never leaves half a design
-    /// under the name.
-    /// </summary>
-    public DesignSaveResult Save(string name, float blockSize, HullClass hullClass, Vector3 color, DesignBox[] boxes, DesignMount[] mounts, bool overwrite)
-    {
-        name = name.Trim();
-        var stem = FileStem(name);
-        if (NameProblems(name) || stem.Length == 0)
-            return new DesignSaveResult(DesignSaveStatus.BadName, "That name cannot be used for a file. Use letters, digits or spaces.");
-        var path = PathOf(stem);
-        if (!Path.GetFullPath(path).StartsWith(_root + Path.DirectorySeparatorChar, StringComparison.Ordinal))
-            return new DesignSaveResult(DesignSaveStatus.BadName, "That name cannot be used for a file.");
-
-        byte[] bytes;
-        try
-        {
-            using var stream = new MemoryStream();
-            new BoxDesign(name, blockSize, boxes, _content.Blocks.Limits, "draft", hullClass, color, mounts).Write(stream);
-            if (stream.Length > MaxFileBytes)
-                return new DesignSaveResult(DesignSaveStatus.TooBig, "The design is too big to save.");
-            bytes = stream.ToArray();
-        }
-        catch (Exception e) when (e is InvalidDataException or ArgumentException or InvalidOperationException)
-        {
-            return new DesignSaveResult(DesignSaveStatus.Invalid, "The draft cannot be saved: " + Trimmed(e.Message));
-        }
-
-        return WriteFile(_root, path, bytes, overwrite);
-    }
-
     internal static DesignSaveResult WriteFile(string root, string path, byte[] bytes, bool overwrite)
     {
         var temp = path + TempMark + Guid.NewGuid().ToString("N");
@@ -186,44 +117,6 @@ internal sealed class DesignStore
         }
     }
 
-    /// <summary>
-    /// Lists the folder, sorted by name, at most <see cref="MaxListed"/> files, each opened to read its name, block
-    /// count and block size. A missing folder is an empty list.
-    /// </summary>
-    public DesignEntry[] List()
-    {
-        var files = Files(_root);
-        var entries = new DesignEntry[files.Count];
-        for (var i = 0; i < entries.Length; i++)
-        {
-            var file = Path.GetFileName(files[i]);
-            var design = ReadFile(files[i], out _);
-            entries[i] = design is null
-                ? new DesignEntry(file, Encoding.UTF8.GetBytes(Shown(Path.GetFileNameWithoutExtension(file))), 0, 0f, DesignFileState.Unreadable)
-                : new DesignEntry(file, Encoding.UTF8.GetBytes(Shown(design.Name)), design.Blocks.Length, design.BlockSize, DesignFileState.Readable);
-        }
-
-        return entries;
-    }
-
-    /// <summary>
-    /// Reads one listed file (a name from <see cref="DesignEntry.File"/>, never a path) and runs on it the checks a
-    /// server runs on a received design, so what comes back can be put in a draft without a second look.
-    /// </summary>
-    public DesignReadResult Read(string file)
-    {
-        if (file.Length == 0 || file != Path.GetFileName(file) || !file.EndsWith(Extension, StringComparison.OrdinalIgnoreCase))
-            return new DesignReadResult(null, "That is not a saved design.");
-        var design = ReadFile(Path.Combine(_root, file), out var problem);
-        if (design is null)
-            return new DesignReadResult(null, problem);
-        var check = BuildDraft.Check(design, _content);
-        return check.Ok ? new DesignReadResult(design, "") : new DesignReadResult(null, "This design cannot be used: " + Trimmed(check.Problem ?? "refused"));
-    }
-
-    /// <summary>Whether a design of this name has a file already; for tests and the capture hook, since the save asks for itself.</summary>
-    public bool Exists(string name) => FileStem(name) is { Length: > 0 } stem && File.Exists(PathOf(stem));
-
     internal static List<string> Files(string root)
     {
         if (!Directory.Exists(root))
@@ -244,19 +137,6 @@ internal sealed class DesignStore
         if (files.Count > MaxListed)
             files.RemoveRange(MaxListed, files.Count - MaxListed);
         return files;
-    }
-
-    // The file as a design, or null with the reason. Never throws for anything a file can contain.
-    private BoxDesign? ReadFile(string path, out string problem)
-    {
-        var bytes = ReadBytes(path, out problem);
-        if (bytes == null) return null;
-        try { return BoxDesign.Read(bytes, _content.Blocks, Path.GetFileName(path)); }
-        catch (Exception e) when (e is not OutOfMemoryException)
-        {
-            problem = "This file is not a design this version can read.";
-            return null;
-        }
     }
 
     internal static byte[]? ReadBytes(string path, out string problem)
@@ -311,6 +191,4 @@ internal sealed class DesignStore
 
         return text.Length == 0 ? "?" : text.ToString();
     }
-
-    private static string Trimmed(string message) => message.Length <= 120 ? message : message[..120];
 }

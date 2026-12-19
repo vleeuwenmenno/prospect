@@ -57,9 +57,9 @@ internal sealed partial class ScreenHost
     /// Interface mode is the only thing open over the session, so a right drag over the world may turn the pilot
     /// camera (<c>PointerFrame.InterfaceMode</c>). Every other surface keeps the world's mouse off.
     /// </summary>
-    public bool InterfaceCameraDragAllowed => _screen == Screen.Session && InterfaceModeOn && !_sessionMenuOpen && !_mapOpen && !_controlsOpen && !_chatOpen && !_newShip.Open && !_designs.Open && !DiscardOpen;
+    public bool InterfaceCameraDragAllowed => _screen == Screen.Session && InterfaceModeOn && !_sessionMenuOpen && !_mapOpen && !_controlsOpen && !_chatOpen && !_newShip.Open;
 
-    public bool WorldInputEnabled => _screen == Screen.Session && !_sessionMenuOpen && !_mapOpen && !_controlsOpen && !InterfaceModeOn && !_chatOpen && !_newShip.Open && !_designs.Open && !DiscardOpen;
+    public bool WorldInputEnabled => _screen == Screen.Session && !_sessionMenuOpen && !_mapOpen && !_controlsOpen && !InterfaceModeOn && !_chatOpen && !_newShip.Open;
 
     /// <summary>Opens the map zoomed all the way out, centred on the galaxy's core.</summary>
     public void OpenGalaxyOverview()
@@ -147,10 +147,8 @@ internal sealed partial class ScreenHost
         UpdateActionGroups(snapshot, world);
         UpdateFuelCallout(world);
         UpdateCargoCallout(snapshot, world);
-        // While the ship editor is shown its own keys apply: the map and the data sheet wait until it closes.
-        var editing = world.Editor.Shown;
         var asking = _newShip.Open;
-        if (!editing && !asking && !_sessionMenuOpen && !SocialSurfaceOpen && _app.Actions.Pressed(_app.Devices, InputAction.ToggleMap, !_ui.WantsTextInput))
+        if (!asking && !_sessionMenuOpen && !SocialSurfaceOpen && _app.Actions.Pressed(_app.Devices, InputAction.ToggleMap, !_ui.WantsTextInput))
         {
             if (_mapOpen)
                 _mapOpen = false;
@@ -160,11 +158,11 @@ internal sealed partial class ScreenHost
 
         // The scan key works in the flight and command views and on the map, never over the editor, a dialog, a menu
         // or while typing.
-        if (!editing && !asking && !_sessionMenuOpen && !SocialSurfaceOpen && !_controlsOpen && Bridge is { } scanBridge)
+        if (!asking && !_sessionMenuOpen && !SocialSurfaceOpen && !_controlsOpen && Bridge is { } scanBridge)
             ScanRules.HandleKey(_app.Actions, _app.Devices, !_ui.WantsTextInput, snapshot.Exploration.Scan, world.Sector.Coord, snapshot.ServerTick, scanBridge);
 
         // The module keys work in the flight and command views only, under the same limits.
-        if (!editing && !asking && !_sessionMenuOpen && !SocialSurfaceOpen && !_controlsOpen && !_mapOpen && Bridge is { } moduleBridge)
+        if (!asking && !_sessionMenuOpen && !SocialSurfaceOpen && !_controlsOpen && !_mapOpen && Bridge is { } moduleBridge)
             HandleModuleKeys(moduleBridge, snapshot);
 
         // Everything shown over the world goes on ImGui's background layer, which is drawn beneath every window.
@@ -195,13 +193,6 @@ internal sealed partial class ScreenHost
             var chatShown = PaneShown(SocialPane.Chat);
             _chatFeedBounds = chatShown ? default : DrawChatFeed(draw, snapshot, _columnBottom, paint: false);
             CollectPaneRects();
-            if (editing)
-            {
-                // The editor replaces the flight readouts and the columns: the middle of the view is the ship's.
-                DrawEditor(draw, snapshot, world);
-                return;
-            }
-
             DrawLocatorVision(draw, snapshot, world, 1f, world.CommandBlend > 0.5f);
             DrawScanHologram(draw, snapshot, world, 1f);
             DrawOreMarkers(draw, snapshot, world);

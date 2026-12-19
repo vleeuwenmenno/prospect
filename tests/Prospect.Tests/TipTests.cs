@@ -93,8 +93,8 @@ public sealed class TipTests
     [InlineData("\"id\": \"map-fog\"", "\"id\": \"map-layers\"")]
     [InlineData("{MapTilt}", "{NotAnAction}")]
     [InlineData("{MapTilt}", "{MapTilt")]
-    [InlineData("\"offset\": [0, 40]", "\"offset\": [0]")]
-    [InlineData("\"region\": \"editorParts\"", "\"region\": \"moon\"")]
+    [InlineData("\"offset\": [0, 100]", "\"offset\": [0]")]
+    [InlineData("\"region\": \"newShipDialog\"", "\"region\": \"moon\"")]
     [InlineData("\"panelWidth\": 340", "\"panelWidth\": 20")]
     [InlineData("\"trigger\": \"droneEditHint\"", "\"trigger\": \"mapOpened\"")]
     public void AFileWithAnUnknownRepeatedOrOutOfRangeEntryIsRefusedWhole(string from, string to)
@@ -290,7 +290,7 @@ public sealed class TipTests
         var above = TipPlacement.Place(new TipAnchor(TipRegion.Console, TipSide.Top, 0, 0), true, console, size, display, scale);
         Assert.Equal(console.Top - TipPlacement.Gap * scale - size.Y, above.Y, 0.5f);
         Assert.Equal((console.Left + console.Right - size.X) * 0.5f, above.X, 0.5f);
-        var lost = TipPlacement.Place(new TipAnchor(TipRegion.EditorBar, TipSide.Top, 0, 0), false, default, size, display, scale);
+        var lost = TipPlacement.Place(new TipAnchor(TipRegion.NewShipDialog, TipSide.Top, 0, 0), false, default, size, display, scale);
         Assert.Equal(new float2(display.X - margin - size.X, top), lost);
 
         // Beside a point near the right edge the tip flips to the left of it, never over it.
@@ -361,20 +361,20 @@ public sealed class TipTests
         var surfaces = new TipSurfaces();
 
         // The map opens, with the own sector's card pinned: its tips, in file order, and none of the command view's.
-        surfaces.Track(board, mapOpen: true, commandView: false, editorShown: false, scanAvailable: true);
+        surfaces.Track(board, mapOpen: true, commandView: false, scanAvailable: true);
         Assert.Equal(["map-layers", "map-fog", "map-scan"], Stack(board));
         Assert.Equal("map-layers", board.Current.Id);
 
         // Straight to the command view: the map's tips go with the map, and the first tip shown is the command view's.
-        surfaces.Track(board, mapOpen: false, commandView: true, editorShown: false, scanAvailable: false);
+        surfaces.Track(board, mapOpen: false, commandView: true, scanAvailable: false);
         Assert.Equal(["command-select", "command-jump", "command-fog"], Stack(board));
         Assert.Equal("command-select", board.Current.Id);
         Assert.Equal(0, board.Index);
 
         // Leaving the command view takes its tips away; coming back brings them again.
-        surfaces.Track(board, mapOpen: false, commandView: false, editorShown: false, scanAvailable: false);
+        surfaces.Track(board, mapOpen: false, commandView: false, scanAvailable: false);
         Assert.False(board.Active);
-        surfaces.Track(board, mapOpen: false, commandView: true, editorShown: false, scanAvailable: false);
+        surfaces.Track(board, mapOpen: false, commandView: true, scanAvailable: false);
         Assert.Equal(3, board.Count);
     }
 
@@ -425,13 +425,11 @@ public sealed class TipTests
     }
 
     [Fact]
-    public void TheEditorsTipsFollowTheEditorAndTheShieldTipsOutliveEverySurface()
+    public void TheShieldTipsOutliveEverySurface()
     {
         var board = new TipBoard(Catalogue(), new ClientSettings());
         var surfaces = new TipSurfaces();
         board.Fire(TipTriggers.ShieldOffline);
-        surfaces.Track(board, false, false, true, false);
-        Assert.Equal(["shield-offline", "editor-place", "editor-apply"], Stack(board));
         surfaces.Track(board, true, false, false, false);
         Assert.Equal(["shield-offline", "map-layers", "map-fog"], Stack(board));
         surfaces.Track(board, false, false, false, false);

@@ -22,7 +22,7 @@ internal sealed partial class ScreenHost
 
     /// <summary>
     /// A control was remapped: every name the interface built from the bindings (the tips' key names, the social
-    /// buttons, the editor's hints) is built again, so nothing keeps showing the old key.
+    /// buttons, the workshop's hints) is built again, so nothing keeps showing the old key.
     /// </summary>
     private void OnBindingsChanged()
     {
@@ -30,7 +30,6 @@ internal sealed partial class ScreenHost
         _socialKey = KeyName(InputAction.ToggleSocial);
         _chatKey = KeyName(InputAction.ToggleChat);
         _editorKey = null;
-        _editorHints = null;
         _workshopHints = null;
         _workshopHeldHints = null;
         _workshopTurnHint = null;

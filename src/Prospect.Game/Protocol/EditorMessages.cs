@@ -138,6 +138,10 @@ public enum EditorRequestKind : byte
     /// sent but the token; the server has the design.
     /// </summary>
     Repair = 3,
+    /// <summary>
+    /// A new ship, asked from the escape drone with its name: the server makes a hull of one command part and opens
+    /// an edit on it.
+    /// </summary>
     NewShip = 4,
 
     /// <summary>
@@ -148,14 +152,6 @@ public enum EditorRequestKind : byte
 
     /// <summary>Debug, local only: add a full or empty container to one existing rack.</summary>
     AddContainer = 6,
-    /// <summary>Release one selected container from the controlled hull; available in remote games too.</summary>
-    JettisonContainer = 7,
-
-    /// <summary>
-    /// A new ship built of parts, asked from the escape drone like <see cref="NewShip"/> and with the same name:
-    /// the server makes a hull of one command part and opens an edit on it.
-    /// </summary>
-    NewPartShip = 8,
 }
 
 /// <summary>The block indices of a <see cref="EditorRequestKind.FillTank"/> request, fixed so reading one takes no memory.</summary>
@@ -198,11 +194,8 @@ public struct EditorRequestMessage
 
     /// <summary>With <see cref="EditorRequestKind.FillTank"/>: block indices of the edited hull's design.</summary>
     public FillBlocks Blocks;
-    public int CargoRack, CargoSize, CargoResource, CargoIndex;
-    public long CargoTick;
-    /// <summary>Pickup ownership requested when releasing cargo.</summary>
-    public JettisonMode JettisonMode;
-    public const int JettisonWireSize = 24;
+    /// <summary>With <see cref="EditorRequestKind.AddContainer"/>: the rack, the container's size and its resource (-1 for empty).</summary>
+    public int CargoRack, CargoSize, CargoResource;
     public const int AddContainerWireSize = 1 + 1 + 4 + 4 + 1 + 1;
 
     public readonly void Write(ref NetWriter writer, scoped ReadOnlySpan<byte> hash)
@@ -210,12 +203,7 @@ public struct EditorRequestMessage
         writer.WriteByte((byte)MessageId.Editor);
         writer.WriteByte((byte)Kind);
         writer.WriteUInt32(Kind == EditorRequestKind.Begin ? Hull : Token);
-        if (Kind is EditorRequestKind.NewShip or EditorRequestKind.NewPartShip) { Name.Write(ref writer); return; }
-        if (Kind == EditorRequestKind.JettisonContainer)
-        {
-            writer.WriteUInt32(Hull); writer.WriteInt32(CargoRack); writer.WriteByte((byte)CargoIndex); writer.WriteInt64(CargoTick); writer.WriteByte((byte)JettisonMode);
-            return;
-        }
+        if (Kind == EditorRequestKind.NewShip) { Name.Write(ref writer); return; }
         if (Kind == EditorRequestKind.AddContainer)
         {
             writer.WriteInt32(CargoRack);
@@ -243,21 +231,14 @@ public struct EditorRequestMessage
         message = default;
         var kind = reader.ReadByte();
         var value = reader.ReadUInt32();
-        if (!reader.IsValid || kind > (byte)EditorRequestKind.NewPartShip)
+        if (!reader.IsValid || kind > (byte)EditorRequestKind.AddContainer)
             return false;
         message.Kind = (EditorRequestKind)kind;
         if (message.Kind == EditorRequestKind.Begin)
             message.Hull = value;
         else
             message.Token = value;
-        if (message.Kind is EditorRequestKind.NewShip or EditorRequestKind.NewPartShip) return ShipName.Read(ref reader, out message.Name);
-        if (message.Kind == EditorRequestKind.JettisonContainer)
-        {
-            message.Hull = reader.ReadUInt32(); message.CargoRack = reader.ReadInt32(); message.CargoIndex = reader.ReadByte(); message.CargoTick = reader.ReadInt64(); message.JettisonMode = (JettisonMode)reader.ReadByte();
-            return reader.IsValid && reader.Remaining == 0 && message.Hull != 0 && message.CargoRack >= 0
-                && message.JettisonMode is JettisonMode.Abandon or JettisonMode.KeepClaim
-                && message.CargoIndex < World.BlockStateStore.MaxContainers && message.CargoTick >= 0;
-        }
+        if (message.Kind == EditorRequestKind.NewShip) return ShipName.Read(ref reader, out message.Name);
         if (message.Kind == EditorRequestKind.AddContainer)
         {
             message.CargoRack = reader.ReadInt32();

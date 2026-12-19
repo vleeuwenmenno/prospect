@@ -17,7 +17,7 @@ internal static class Program
           --worlds <folder>       The folder of saved worlds instead of the player's own. Captures and benchmarks
                                   save nothing and list no world unless given one
           --designs <folder>      The folder of saved ship designs instead of the player's own. Captures and benchmarks have none unless given
-                                  one, so Save and Load in the editor are off in them (--open edit-save, edit-load, edit-load-confirm).
+                                  one, so Save and Load in the workshop are off in them (--open part-edit-load).
           --save-fault <kind>     With --capture and --worlds: make a world's final save slow (8 s), fail, end
                                   unknown or degraded, to capture the saving screen and the close report. Pair with
                                   --open leave, which leaves the game once in space
@@ -35,7 +35,7 @@ internal static class Program
           --account-authority <url|off>  Account service (defaults to --listing); local claims require an HTTPS origin
           --listing <url|off>     The listing server for public games and the server browser (default: content/net/listing.json)
           --set <id>=<value>      A world setting for local games started in this run; repeat for more (ids and ranges: content/rules/settings.json)
-          --open <view>           With --start local or --join: open the command view, the map or the ship data sheet (command, map, map-menu, map-hover, galaxy, info), the map with the own sector's card pinned (map-card), a sector 144 km away pinned (map-card-near) or one 460 km away, out of drive range (map-card-far), the command view's right-click menu open on a blind jump 60 km ahead for the ship being flown (command-menu), for the rest of the fleet (command-menu-fleet), on a point 3 km away (command-menu-close) or 450 km away (command-menu-far), tilted (map-tilt), zoomed in on the own position to show the shape of sensor reach (map-reach, map-reach-tilt) or with a scan of the own sector started (scan), the command view pulled back to show sensor rings and fog (command-fog), the same with only the flown ship selected (command-fog-one), with it and another ship that jumps 6 km away selected (command-fog-pair, capture after 28 s) or 14 km away (command-fog-far, capture after 28 s), start a jump (jump, jump-wormhole, jump-rift), send the rest of the fleet on short jumps 6 km along -x for another client to watch (jump-fleet) or straight ahead of the camera so their openings overlap (jump-fleet-ahead), or show Controls (controls), the ship editor on its Modules tab (modules), the command view pulled back to see locator marks (module-command), the Gas window (gas, pinned-gas), ask to edit the own ship in the ship editor (edit), leave in the drone and open the New ship dialog empty (new-ship), showing a refusal (new-ship-refused) or built, the editor open on the new ship (new-ship-editor) or that edit cancelled so you fly the new ship (new-ship-closed), the in-game menu (menu), the world settings in force (world-settings), the player list (players), the party
+          --open <view>           With --start local or --join: open the command view, the map or the ship data sheet (command, map, map-menu, map-hover, galaxy, info), the map with the own sector's card pinned (map-card), a sector 144 km away pinned (map-card-near) or one 460 km away, out of drive range (map-card-far), the command view's right-click menu open on a blind jump 60 km ahead for the ship being flown (command-menu), for the rest of the fleet (command-menu-fleet), on a point 3 km away (command-menu-close) or 450 km away (command-menu-far), tilted (map-tilt), zoomed in on the own position to show the shape of sensor reach (map-reach, map-reach-tilt) or with a scan of the own sector started (scan), the command view pulled back to show sensor rings and fog (command-fog), the same with only the flown ship selected (command-fog-one), with it and another ship that jumps 6 km away selected (command-fog-pair, capture after 28 s) or 14 km away (command-fog-far, capture after 28 s), start a jump (jump, jump-wormhole, jump-rift), send the rest of the fleet on short jumps 6 km along -x for another client to watch (jump-fleet) or straight ahead of the camera so their openings overlap (jump-fleet-ahead), or show Controls (controls), the workshop on the flown ship (modules), the command view pulled back to see locator marks (module-command), the Gas window (gas, pinned-gas), ask to edit the own ship in the workshop (edit), leave in the drone and open the New ship dialog empty (new-ship), showing a refusal (new-ship-refused) or built, the workshop open on the new ship (new-ship-editor) or that edit cancelled so you fly the new ship (new-ship-closed), the in-game menu (menu), the world settings in force (world-settings), the player list (players), the party
                                   panel (social), the Friends tab (friends), chat (chat) or the world with only the always-shown party and chat (hud).
                                   With --start load, for captures with --worlds: the confirmation before deleting the first world (delete-world) or every
                                   incompatible one (delete-incompatible), or the list after the incompatible ones are deleted (deleted-incompatible)
@@ -142,11 +142,6 @@ internal static class Program
           --computer-off <sec>    With --capture or --bench and --open part-fly: switch the ship's flight computer off
                                   this many seconds after the splash, as its key would (0 to 600)
          --zoom <0.5..8>         With --capture or --bench, pilot view: the camera's distance, as the scroll wheel sets it
-          --mount-size <n>        With --open edit-mount and --capture or --bench: hold the cold gas array's ghost in
-                                  this size (1, 2 or 3 nozzles a side) instead of the default
-          --snap <1|0.5|0.25>     With --open edit-turn (or edit-ion, edit-mirror) and --capture or --bench: the editor's
-                                  snap step in cells; under 1 the engine is placed one step over on its face and
-                                  selected, so the details panel shows its place
           --rts-script <json>     Private muted capture poses; --rts-seed <n> selects the diagnostic seed
           --target                Pilot view: target the nearest other hull once in space
           --fuel-callout <fuel>   With --capture or --bench: call out the flown hull's tanks of nitrogen, hydrazine or
@@ -290,7 +285,7 @@ internal static class Program
                 case "--rock-interior-resource" when hasValue:
                     options.RockInteriorResource = args[++i];
                     break;
-                case "--open" when hasValue && args[i + 1] is "part-fly" or "part-fly-info" or "part-fly-command" or "part-edit" or "part-edit-face" or "part-edit-pad" or "part-edit-tank" or "part-build-face" or "part-edit-fit" or "part-edit-refused" or "part-edit-mirror" or "part-edit-radial" or "part-edit-loose" or "part-edit-slide" or "part-edit-rotate" or "part-edit-length" or "part-edit-bay" or "part-edit-cargo" or "part-edit-laser" or "part-edit-hopper" or "part-edit-bin" or "part-edit-drone-bay" or "part-edit-scanner" or "part-edit-locator" or "part-edit-mast" or "part-edit-search" or "part-edit-load" or "part-edit-full" or "part-edit-hover" or "part-edit-options" or "part-edit-skin" or "part-edit-groups" or "rock-interior" or "exhaust-rock" or "rock-scrape" or "laser" or "laser-command" or "ore" or "action-groups" or "action-groups-popup" or "locator-popup" or "exhaust-shield" or "exhaust-shield-cold" or "command" or "drone" or "map" or "map-ftl" or "map-menu" or "map-hover" or "map-card" or "map-card-near" or "map-card-far" or "map-tilt" or "map-reach" or "map-reach-tilt" or "scan" or "command-fog" or "command-fog-one" or "command-fog-pair" or "command-fog-far" or "command-menu" or "command-menu-fleet" or "command-menu-close" or "command-menu-far" or "info" or "galaxy" or "jump" or "jump-wormhole" or "jump-rift" or "jump-fleet" or "jump-fleet-ahead" or "world-settings" or "menu" or "controls" or "players" or "social" or "friends" or "chat" or "hud" or "edit" or "edit-drone" or "edit-fill" or "edit-fill-done" or "edit-turn" or "edit-rings" or "edit-ion" or "edit-tank" or "edit-cargo" or "cargo" or "edit-rack" or "edit-tank-long" or "edit-tank-slab" or "edit-tank-fuel" or "edit-advanced-locator" or "edit-palette-tip" or "edit-scanner" or "edit-bay" or "drones" or "drone-scan" or "edit-mount" or "edit-laser" or "edit-laser-group" or "edit-mirror" or "edit-box-select" or "edit-select-all" or "edit-menu" or "edit-resize" or "edit-dump" or "edit-discard" or "edit-save" or "edit-load" or "edit-load-confirm" or "new-ship" or "new-ship-refused" or "new-ship-editor" or "new-ship-closed" or "new-part-ship" or "part-build" or "part-build-edit" or "part-build-fly" or "scan-pilot" or "scan-command" or "interface" or "charts" or "pinned-charts" or "cargo-window" or "modules" or "module-command" or "gas" or "pinned-gas" or "leave" or "delete-world" or "delete-incompatible" or "deleted-incompatible":
+                case "--open" when hasValue && args[i + 1] is "part-fly" or "part-fly-info" or "part-fly-command" or "part-edit" or "part-edit-face" or "part-edit-pad" or "part-edit-tank" or "part-build-face" or "part-edit-fit" or "part-edit-refused" or "part-edit-mirror" or "part-edit-radial" or "part-edit-loose" or "part-edit-slide" or "part-edit-rotate" or "part-edit-length" or "part-edit-bay" or "part-edit-cargo" or "part-edit-laser" or "part-edit-hopper" or "part-edit-bin" or "part-edit-drone-bay" or "part-edit-scanner" or "part-edit-locator" or "part-edit-mast" or "part-edit-search" or "part-edit-load" or "part-edit-full" or "part-edit-hover" or "part-edit-options" or "part-edit-skin" or "part-edit-groups" or "rock-interior" or "exhaust-rock" or "rock-scrape" or "laser" or "laser-command" or "ore" or "action-groups" or "action-groups-popup" or "locator-popup" or "exhaust-shield" or "exhaust-shield-cold" or "command" or "drone" or "map" or "map-ftl" or "map-menu" or "map-hover" or "map-card" or "map-card-near" or "map-card-far" or "map-tilt" or "map-reach" or "map-reach-tilt" or "scan" or "command-fog" or "command-fog-one" or "command-fog-pair" or "command-fog-far" or "command-menu" or "command-menu-fleet" or "command-menu-close" or "command-menu-far" or "info" or "galaxy" or "jump" or "jump-wormhole" or "jump-rift" or "jump-fleet" or "jump-fleet-ahead" or "world-settings" or "menu" or "controls" or "players" or "social" or "friends" or "chat" or "hud" or "edit" or "cargo" or "drones" or "drone-scan" or "new-ship" or "new-ship-refused" or "new-ship-editor" or "new-ship-closed" or "new-part-ship" or "part-build" or "part-build-edit" or "part-build-fly" or "scan-pilot" or "scan-command" or "interface" or "charts" or "pinned-charts" or "cargo-window" or "modules" or "module-command" or "gas" or "pinned-gas" or "leave" or "delete-world" or "delete-incompatible" or "deleted-incompatible":
                     options.OpenView = args[++i];
                     break;
                 case "--browser-sample" when hasValue:
@@ -706,14 +701,6 @@ internal static class Program
                     options.Zoom = zoom;
                     i++;
                     break;
-                case "--mount-size" when hasValue && int.TryParse(args[i + 1], out var mountSize) && mountSize is >= 1 and <= Prospect.Game.World.MountSpec.MaxSize:
-                    options.MountSize = mountSize;
-                    i++;
-                    break;
-                case "--snap" when hasValue && args[i + 1] is "1" or "0.5" or "0.25":
-                    options.Snap = args[i + 1] switch { "1" => 4, "0.5" => 2, _ => 1 };
-                    i++;
-                    break;
                 case "--thrust-at" when hasValue && float.TryParse(args[i + 1], out var thrustAt) && thrustAt is >= 0f and <= 600f:
                     options.ThrustAt = thrustAt;
                     i++;
@@ -862,8 +849,8 @@ internal static class Program
         if ((options.BreakShieldSeconds is not null || options.RamSpeed is not null || options.CoastSpeed is not null || options.ColdCloud) && (options.CapturePath is null && options.BenchSeconds <= 0 || options.JoinHost is not null || options.Hosting.Visibility != ServerVisibility.Private || options.WorldsRoot is not null))
             return Fail("--break-shield, --ram, --coast and --cold-cloud work only with --capture or --bench, in an unsaved private local game.");
 
-        if ((options.Thrust is not null || options.Zoom is not null || options.LookHeight is not null || options.CaptureHitAge is not null || options.MountSize is not null || options.Snap is not null) && options.CapturePath is null && options.BenchSeconds <= 0)
-            return Fail("--thrust, --zoom, --mount-size and --snap work only with --capture or --bench.");
+        if ((options.Thrust is not null || options.Zoom is not null || options.LookHeight is not null || options.CaptureHitAge is not null) && options.CapturePath is null && options.BenchSeconds <= 0)
+            return Fail("--thrust and --zoom work only with --capture or --bench.");
 
         if ((options.FuelCallout != Prospect.Game.World.FuelKind.None || options.FuelTip != Prospect.Game.World.FuelKind.None) && options.CapturePath is null && options.BenchSeconds <= 0)
             return Fail("--fuel-callout and --fuel-tip work only with --capture or --bench.");
@@ -872,8 +859,8 @@ internal static class Program
             return Fail("--heat-tip works only with --capture or --bench.");
 
         if (options.JettisonSeconds is not null && (options.CapturePath is null && options.BenchSeconds <= 0 || options.JoinHost is not null
-            || options.Hosting.Visibility != ServerVisibility.Private || options.WorldsRoot is not null || options.OpenView is not ("cargo" or "edit-cargo")))
-            return Fail("--jettison requires --capture or --bench and --open cargo or edit-cargo in an unsaved private local game.");
+            || options.Hosting.Visibility != ServerVisibility.Private || options.WorldsRoot is not null || options.OpenView is not ("cargo")))
+            return Fail("--jettison requires --capture or --bench and --open cargo in an unsaved private local game.");
 
         if (options.DroneFetchSeconds is not null && (options.JettisonSeconds is null || options.OpenView != "cargo"))
             return Fail("--drone-fetch requires --jettison and --open cargo.");
@@ -916,8 +903,8 @@ internal static class Program
             return Fail("--part-sheet and --part-ship cannot be used together.");
 
         if ((options.CargoWide || options.HoverContainer is not null) && (options.CapturePath is null && options.BenchSeconds <= 0 || options.JoinHost is not null
-            || options.Hosting.Visibility != ServerVisibility.Private || options.WorldsRoot is not null || options.OpenView is not ("cargo" or "edit-cargo")))
-            return Fail("--cargo-wide and --hover-container require --capture or --bench and --open cargo or edit-cargo in an unsaved private local game.");
+            || options.Hosting.Visibility != ServerVisibility.Private || options.WorldsRoot is not null || options.OpenView is not ("cargo")))
+            return Fail("--cargo-wide and --hover-container require --capture or --bench and --open cargo in an unsaved private local game.");
 
         if (options.HoverChunk && (options.CapturePath is null && options.BenchSeconds <= 0 || options.JoinHost is not null
             || options.Hosting.Visibility != ServerVisibility.Private || options.WorldsRoot is not null || options.OpenView is not ("ore" or "laser" or "laser-command")))
@@ -967,8 +954,6 @@ internal static class Program
         // A broken store is for captures of what the player is told, in a folder of the capture's own.
         if (options.DesignsRoot is not null && options.CapturePath is null && options.BenchSeconds <= 0)
             return Fail("--designs works only with --capture or --bench.");
-        if (options.OpenView is "edit-save" or "edit-load" or "edit-load-confirm" && (options.DesignsRoot is null || options.CapturePath is null))
-            return Fail("--open edit-save, edit-load and edit-load-confirm work only with --capture and --designs.");
         if (options.SaveFault != StoreFault.None && (options.CapturePath is null || options.WorldsRoot is null))
             return Fail("--save-fault works only with --capture and --worlds.");
 

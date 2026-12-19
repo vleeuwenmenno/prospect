@@ -20,9 +20,8 @@ internal static class TipTriggers
     /// <summary>The command view was entered.</summary>
     public const string CommandViewOpened = "commandViewOpened";
 
-    /// <summary>The ship editor opened on a ship.</summary>
+    /// <summary>The part workshop opened.</summary>
     public const string WorkshopOpened = "workshopOpened";
-    public const string EditorOpened = "editorOpened";
 
     /// <summary>The map's sector card was pinned on the player's own sector, where Scan sector is.</summary>
     public const string ScanAvailable = "scanAvailable";
@@ -67,7 +66,7 @@ internal static class TipTriggers
     public const string LaserNoPower = "laserNoPower";
 
     /// <summary>Every trigger, for validation.</summary>
-    public static readonly string[] All = [WorkshopOpened, MapOpened, CommandViewOpened, EditorOpened, ScanAvailable, UnchartedSector, ShieldOffline, EnergyLow, DroneEditHint, InterfaceOpened, GasScannerReady, AsteroidScannerReady, LocatorReady, ActionGroupReady, LaserOverheated, LaserNoPower];
+    public static readonly string[] All = [WorkshopOpened, MapOpened, CommandViewOpened, ScanAvailable, UnchartedSector, ShieldOffline, EnergyLow, DroneEditHint, InterfaceOpened, GasScannerReady, AsteroidScannerReady, LocatorReady, ActionGroupReady, LaserOverheated, LaserNoPower];
 }
 
 /// <summary>What a tip is placed against: the screen, a panel the editor or flight view draws, or a point.</summary>
@@ -87,11 +86,6 @@ internal enum TipRegion : byte
     /// ship has any. A tip on its Top side sits above all of it; on a short screen it is pushed up, never down over it.
     /// </summary>
     Console,
-
-    /// <summary>The editor's part list, its selection and figures panel, and its bottom bar.</summary>
-    EditorParts,
-    EditorDetails,
-    EditorBar,
 
     /// <summary>The New ship dialog's panel; the tip is placed beside it while it is open.</summary>
     NewShipDialog,

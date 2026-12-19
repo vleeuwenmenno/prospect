@@ -5,14 +5,27 @@ using Prospect.Client.World;
 
 namespace Prospect.Client.Screens;
 
+/// <summary>The icons a category can name in <c>part_editor.json</c>; each is drawn by <see cref="EditorIcons"/>.</summary>
+internal enum EditorIcon : byte
+{
+    Grid,
+    Cube,
+    Bolt,
+    Nozzle,
+    Tank,
+    Shield,
+    Jump,
+    Radar,
+}
+
 /// <summary>
-/// The icons on the ship editor's category rail, drawn as thin vector strokes with the draw list: no font and no
+/// The icons on the part workshop's category rail, drawn as thin vector strokes with the draw list: no font and no
 /// image. Each icon is one function that draws inside a square of half-size <c>r</c> around a centre, in unit
 /// coordinates from -1 to 1 with y pointing down, so one drawing is crisp at any interface scale.
 /// </summary>
 internal static class EditorIcons
 {
-    /// <summary>The ids <c>editor.json</c> may name, for the message when one is not known.</summary>
+    /// <summary>The ids <c>part_editor.json</c> may name, for the message when one is not known.</summary>
     public const string Names = "grid, cube, bolt, nozzle, tank, shield, jump, radar";
 
     /// <summary>Reads an icon id from the file; false for one no function draws.</summary>

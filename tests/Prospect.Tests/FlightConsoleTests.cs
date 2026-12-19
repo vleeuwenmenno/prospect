@@ -11,6 +11,8 @@ namespace Prospect.Tests;
 /// <summary>The pilot console's placement on small and scaled windows, and the arithmetic behind its readings.</summary>
 public sealed class FlightConsoleTests
 {
+    private static readonly GameContent Content = GameContent.Load();
+
     [Theory]
     [InlineData(1280f, 720f, 1f, false)]
     [InlineData(1655f, 688f, 1f, false)]
@@ -344,5 +346,23 @@ public sealed class FlightConsoleTests
         Assert.Equal(layout.LeftX, row.Left);
         Assert.Equal(layout.Right, row.Right);
         Assert.Equal(ConsoleBar.Fuel, FlightConsole.Hovered(layout, new float2(layout.CenterX, row.Top + 2f), true, false));
+    }
+
+    [Fact]
+    public void ADamagedHullReadsAgainstItsBlueprintAndAnEmptyShieldIsAnEmptyBar()
+    {
+        var design = Content.Pod;
+        var index = (byte)Array.IndexOf(Content.Designs, design);
+        var damaged = design.Flight;
+        damaged.HullPoints = design.Flight.HullPoints * 0.6f;
+        var shown = FlightConsole.WithBlueprintHull(damaged, Content.Designs, index);
+        Assert.Equal(design.Flight.HullPoints, shown.HullPoints);
+        Assert.Equal(0.5f, FlightConsole.Fraction(design.Flight.HullPoints * 0.5f, shown.HullPoints), 4);
+        // Every other figure stays the live one.
+        Assert.Equal(damaged.Mass, shown.Mass);
+
+        // An unpowered shell has no shield at all: the bar is empty, never NaN.
+        Assert.Equal(0f, FlightConsole.Fraction(0f, 0f));
+        Assert.Equal(0f, FlightConsole.Fraction(10f, 0f));
     }
 }

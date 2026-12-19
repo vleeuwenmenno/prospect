@@ -67,23 +67,6 @@ internal sealed class NewShipDialog
     /// <summary>What the server last refused the name for, shown under the field until the next try; none when there is nothing to say.</summary>
     public EditorReason Refusal { get; private set; }
 
-    /// <summary>
-    /// What the ship is to be built of: false for blocks, edited in the ship editor; true for parts, a lone command
-    /// part built on in the part workshop. The choice is kept from one ship to the next within a session.
-    /// </summary>
-    public bool Parts { get; private set; }
-
-    /// <summary>Where the Blocks and Parts buttons were last drawn, for a test that clicks them.</summary>
-    public HudRect BlocksButton { get; set; }
-    public HudRect PartsButton { get; set; }
-
-    /// <summary>Chooses what the ship is built of, while a name is being typed.</summary>
-    public void Choose(bool parts)
-    {
-        if (Stage is NewShipStage.Naming or NewShipStage.Closed)
-            Parts = parts;
-    }
-
     /// <summary>Opens the dialog on an empty refusal. Does nothing when it is already open.</summary>
     public void Begin()
     {
@@ -211,7 +194,7 @@ internal sealed class NewShipDialog
     /// </summary>
     public bool Submit(ReadOnlySpan<char> name, SessionSnapshot snapshot, PlayerInputBridge bridge)
     {
-        if (Stage != NewShipStage.Naming || Check(name) != NameProblem.None || !bridge.RequestNewShip(name, Parts))
+        if (Stage != NewShipStage.Naming || Check(name) != NameProblem.None || !bridge.RequestNewShip(name))
             return false;
         _sentSerial = snapshot.NewShip.Serial;
         Refusal = EditorReason.None;

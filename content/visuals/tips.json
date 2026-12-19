@@ -74,20 +74,6 @@
       "anchor": { "region": "screen", "side": "top", "offset": [0, 100] }
     },
     {
-      "id": "editor-place",
-      "trigger": "editorOpened",
-      "title": "Ship editor",
-      "text": "Pick a part on the left, then left-click a face of the ship to place it. R over a face turns the part. Ctrl+Z undoes, Delete removes the selected block.",
-      "anchor": { "region": "editorParts", "side": "right", "offset": [0, 40] }
-    },
-    {
-      "id": "editor-apply",
-      "trigger": "editorOpened",
-      "title": "Apply or cancel",
-      "text": "Apply rebuilds the ship from your design; warnings never stop it. Cancel, {ToggleEditor} or Esc leaves the ship as it was.",
-      "anchor": { "region": "editorBar", "side": "top", "offset": [0, 0] }
-    },
-    {
       "id": "shield-offline",
       "trigger": "shieldOffline",
       "title": "Shield down",

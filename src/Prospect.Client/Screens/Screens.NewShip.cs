@@ -21,7 +21,7 @@ internal sealed partial class ScreenHost
     /// <summary>
     /// The capture hooks, once the player flies the drone: <c>new-ship</c> opens the dialog empty,
     /// <c>new-ship-refused</c> with a refusal shown (put there by the hook, not sent by a server), and
-    /// <c>new-ship-editor</c> builds a ship through the real dialog and server, so the editor opens on it, and
+    /// <c>new-ship-editor</c> builds a ship through the real dialog and server, so the part workshop opens on it, and
     /// <c>new-ship-closed</c> does the same and then cancels that edit, so the player ends in the new ship.
     /// The drone-edit tip fires as it does on the key, and shows with <c>--tips-sample on</c>.
     /// </summary>
@@ -46,7 +46,7 @@ internal sealed partial class ScreenHost
 
     /// <summary>
     /// The capture hooks for a ship of parts, once the player flies the drone (scripted runs only, an unsaved private
-    /// local game): <c>new-part-ship</c> opens the dialog with Parts chosen. The others build a cockpit through the real
+    /// local game): each builds a cockpit through the real
     /// dialog and server, so the part workshop opens on it where it floats, and load the content's example ship into
     /// the draft: <c>part-build</c> stops there, Launch lit. <c>part-build-edit</c> launches it, waits until the player
     /// flies it, asks to edit it again and fills its tanks through the debug request: the workshop on the flown ship,
@@ -59,11 +59,8 @@ internal sealed partial class ScreenHost
     {
         _partBuildCovers = covers;
         _partBuildGroups = groups;
-        _newShipName.SetValue(view == "new-part-ship" ? "" : "Kestrel");
+        _newShipName.SetValue("Kestrel");
         _newShip.BeginRefused(EditorReason.None);
-        _newShip.Choose(true);
-        if (view == "new-part-ship")
-            return;
         _partBuildView = view;
         _partBuildStep = 0;
         _partBuildAt = _ui.Time;
@@ -140,7 +137,7 @@ internal sealed partial class ScreenHost
     private void UpdateNewShip(SessionSnapshot snapshot)
     {
         // The capture hook that closes the edit it opened: the editor's own cancel, as the player's key would.
-        if (_closeNewShipEditor && _app.World.Editor.Shown && _app.Session?.Client.Input is { } bridge)
+        if (_closeNewShipEditor && _app.World.Editor.Building && _app.Session?.Client.Input is { } bridge)
         {
             _closeNewShipEditor = false;
             _app.World.Editor.Cancel(bridge);

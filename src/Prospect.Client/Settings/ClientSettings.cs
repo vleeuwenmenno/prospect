@@ -35,17 +35,6 @@ internal sealed class ClientSettings
     /// <summary>Whether the flight view marks the direction of travel (prograde) and its opposite (retrograde).</summary>
     public bool ShowTravelMarkers { get; set; } = true;
 
-    /// <summary>
-    /// The mirror planes the ship editor has on: bit 1 for X, 2 for Y, 4 for Z (<c>MirrorAxes</c>). Kept per client,
-    /// never sent; anything outside those bits is dropped on load.
-    /// </summary>
-    public int EditorMirror { get; set; }
-
-    /// <summary>
-    /// The ship editor's snap step for placing and moving blocks, in quarter cells: 4 for a whole cell, 2 for a half,
-    /// 1 for a quarter (<c>BuildDraft.SnapSteps</c>). Kept per client, never sent; anything else is a whole cell on load.
-    /// </summary>
-    public int EditorSnap { get; set; } = GridPoint.PerCell;
     public string PlayerName { get; set; } = "Prospector";
     public string LastHost { get; set; } = "127.0.0.1";
     public int LastPort { get; set; } = ProtocolInfo.DefaultPort;
@@ -196,8 +185,6 @@ internal sealed class ClientSettings
         LastHost = string.IsNullOrWhiteSpace(LastHost) ? "127.0.0.1" : LastHost.Trim();
         LastPort = LastPort is > 0 and <= ushort.MaxValue ? LastPort : ProtocolInfo.DefaultPort;
         AutosaveSeconds = Math.Clamp(AutosaveSeconds, 10, 600);
-        EditorMirror &= 7;
-        if (!BuildDraft.IsSnapStep(EditorSnap)) EditorSnap = GridPoint.PerCell;
 
         LocatorMinMetres = Math.Clamp(LocatorMinMetres, 0, LocatorFilter.MaxDiameterMetres);
         LocatorMaxMetres = Math.Clamp(LocatorMaxMetres, 0, LocatorFilter.MaxDiameterMetres);

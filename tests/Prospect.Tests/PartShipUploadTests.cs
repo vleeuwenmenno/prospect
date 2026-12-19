@@ -268,40 +268,6 @@ public sealed class PartShipUploadTests(ITestOutputHelper output)
         rig.Clients[0].Input.CancelEdit();
         Assert.True(yard.Until(() => yard.Editor(0).Phase == EditorPhase.Closed));
         Assert.Equal(designs, yard.Designs);
-
-        // A new ship asked for as one of blocks is one block, and takes no parts; asked for as one of parts it is
-        // one part, and takes no blocks.
-        yard.ToDrone(0);
-        var answer = yard.AskNewShip(0, "Brick", parts: false);
-        Assert.True(answer.Status == NewShipStatus.Created, $"refused: {answer.Reason}");
-        Assert.Null(yard.DesignOf(answer.Hull).Parts);
-        var refused = yard.Raw(0, PartYard.Bytes(yard.Tree(Small()), yard.DesignOf(answer.Hull)));
-        Assert.Equal((EditorPhase.Open, EditorReason.WrongKind), (refused.Phase, refused.Reason));
-        Assert.Null(yard.DesignOf(answer.Hull).Parts);
-        rig.Clients[0].Input.CancelEdit();
-        Assert.True(yard.Until(() => yard.Editor(0).Phase == EditorPhase.Closed));
-
-        // The drone moves on first: a new ship is set down ahead of it, where the block now floats.
-        rig.Fly(new PlayerControls { Strafe = 1 }, 240);
-        rig.Fly(default, 240);
-        answer = yard.AskNewShip(0, "Twig");
-        Assert.True(answer.Status == NewShipStatus.Created, $"refused: {answer.Reason}");
-        Assert.NotNull(yard.DesignOf(answer.Hull).Parts);
-        var brick = DesignBytes.Encode(yard.DesignOf(yard.Rig.Hulls.HandleAt(FindByName(yard, "Brick")).Packed));
-        brick[5] = (byte)'T';
-        refused = yard.Raw(0, brick);
-        Assert.Equal((EditorPhase.Open, EditorReason.WrongKind), (refused.Phase, refused.Reason));
-        Assert.NotNull(yard.DesignOf(answer.Hull).Parts);
-        for (var i = 0; i < rig.Hulls.Slots; i++)
-            if (rig.Hulls.IsAliveAt(i))
-                output.WriteLine($"hull {i}: {rig.Field.Designs[rig.Hulls.Info(i).Design].Name}, {(rig.Field.Designs[rig.Hulls.Info(i).Design].Parts is null ? "blocks" : "parts")}");
-    }
-
-    private static int FindByName(PartYard yard, string name)
-    {
-        for (var i = 0; i < yard.Rig.Hulls.Slots; i++)
-            if (yard.Rig.Hulls.IsAliveAt(i) && yard.Rig.Field.Designs[yard.Rig.Hulls.Info(i).Design].Name == name) return i;
-        throw new InvalidOperationException(name);
     }
 
     [Fact]
@@ -324,14 +290,11 @@ public sealed class PartShipUploadTests(ITestOutputHelper output)
         Assert.Equal(designs, yard.Designs);
         Assert.True(rig.Hulls.IsAlive(PartYard.Handle(created)));
 
-        // Nor does another new ship, of parts or of blocks: the player is told why.
+        // Nor does another new ship: the player is told why.
         rig.Clients[0].Input.CancelEdit();
         Assert.True(yard.Until(() => yard.Editor(0).Phase == EditorPhase.Closed));
-        foreach (var parts in new[] { true, false })
-        {
-            var answer = yard.AskNewShip(0, "Another", parts);
-            Assert.Equal((NewShipStatus.Refused, EditorReason.CatalogueFull), (answer.Status, answer.Reason));
-        }
+        var answer = yard.AskNewShip(0, "Another");
+        Assert.Equal((NewShipStatus.Refused, EditorReason.CatalogueFull), (answer.Status, answer.Reason));
 
         Assert.Equal(designs, yard.Designs);
         rig.Step(120);

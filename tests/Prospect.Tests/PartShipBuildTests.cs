@@ -794,7 +794,7 @@ internal sealed class PartYard : IDisposable
     internal uint NewShip(int client, string name)
     {
         var serial = Rig.Snap(client).NewShip.Serial;
-        Assert.True(Rig.Clients[client].Input.RequestNewShip(name, parts: true));
+        Assert.True(Rig.Clients[client].Input.RequestNewShip(name));
         Assert.True(Until(() => Rig.Snap(client).NewShip.Serial != serial && Rig.Snap(client).NewShip.Status is NewShipStatus.Created or NewShipStatus.Refused), "the server should answer a new ship");
         var answer = Rig.Snap(client).NewShip;
         Assert.True(answer.Status == NewShipStatus.Created, $"new ship refused: {answer.Reason}");
@@ -803,10 +803,10 @@ internal sealed class PartYard : IDisposable
     }
 
     /// <summary>Asks for a new ship from the drone and returns the server's answer, a refusal included.</summary>
-    internal NewShipView AskNewShip(int client, string name, bool parts = true)
+    internal NewShipView AskNewShip(int client, string name)
     {
         var serial = Rig.Snap(client).NewShip.Serial;
-        Assert.True(Rig.Clients[client].Input.RequestNewShip(name, parts));
+        Assert.True(Rig.Clients[client].Input.RequestNewShip(name));
         Assert.True(Until(() => Rig.Snap(client).NewShip.Serial != serial && Rig.Snap(client).NewShip.Status is NewShipStatus.Created or NewShipStatus.Refused), "the server should answer a new ship");
         return Rig.Snap(client).NewShip;
     }

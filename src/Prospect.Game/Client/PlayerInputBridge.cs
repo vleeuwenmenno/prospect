@@ -62,24 +62,23 @@ public sealed class PlayerInputBridge
     internal void RetryModuleScan(ModuleScanRequest request)
     { lock (_lock) { if (!_modulePending) { _moduleRequest = request; _modulePending = true; } } }
 
-    private bool _newShip, _newShipParts;
+    private bool _newShip;
     private ShipName _shipName;
 
     /// <summary>
-    /// Queues creation of a new ship from the escape drone: one block, or with <paramref name="parts"/> one command
-    /// part, to be built on in the Part workshop. False means the name is invalid; server feedback is in
+    /// Queues creation of a new ship from the escape drone: one command part, to be built on in the part workshop. False means the name is invalid; server feedback is in
     /// SessionSnapshot.NewShip.
     /// </summary>
-    public bool RequestNewShip(ReadOnlySpan<char> name, bool parts = false)
+    public bool RequestNewShip(ReadOnlySpan<char> name)
     {
         ShipName text = default;
         if (!text.Set(name)) return false;
-        lock (_lock) { _shipName = text; _newShipParts = parts; _newShip = true; }
+        lock (_lock) { _shipName = text; _newShip = true; }
         return true;
     }
-    internal bool ConsumeNewShip(out ShipName name, out bool parts)
+    internal bool ConsumeNewShip(out ShipName name)
     {
-        lock (_lock) { name = _shipName; parts = _newShipParts; var pending = _newShip; _newShip = false; return pending; }
+        lock (_lock) { name = _shipName; var pending = _newShip; _newShip = false; return pending; }
     }
     /// <summary>Asks the server to scan the sector the controlled hull is in. Replaces a cancel not yet sent.</summary>
     public void RequestScan() { lock (_lock) _scan = ScanIntent.Start; }
@@ -153,24 +152,6 @@ public sealed class PlayerInputBridge
         lock (_lock)
         {
             _cargoAdd = new EditorRequestMessage { Kind = EditorRequestKind.AddContainer, Token = token, CargoRack = rack, CargoSize = size, CargoResource = resource };
-            _hasCargoAdd = true;
-        }
-    }
-    /// <summary>Queues a selected hold slot together with the authoritative hold tick the player saw.</summary>
-    public void JettisonContainer(uint token, uint hull, int rack, int index, long tick, JettisonMode mode = JettisonMode.Abandon)
-    {
-        lock (_lock)
-        {
-            _cargoAdd = new EditorRequestMessage
-            {
-                Kind = EditorRequestKind.JettisonContainer,
-                Token = token,
-                Hull = hull,
-                CargoRack = rack,
-                CargoIndex = index,
-                CargoTick = tick,
-                JettisonMode = mode
-            };
             _hasCargoAdd = true;
         }
     }

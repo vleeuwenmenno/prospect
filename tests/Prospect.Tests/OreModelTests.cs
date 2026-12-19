@@ -88,26 +88,6 @@ public sealed class OreModelTests
     }
 
     [Fact]
-    public void TheEditorFilesBothUnderStorageAndSaysWhatEachIsFor()
-    {
-        var bin = Content.Blocks.Get("oreBin");
-        var hopper = Content.Blocks.Get("oreHopper");
-        Assert.Equal(PartRole.Bin, EditorGeometry.Role(bin));
-        Assert.Equal(PartRole.Hopper, EditorGeometry.Role(hopper));
-        var tuning = EditorTuning.Load();
-        var storage = Array.FindIndex(tuning.Categories, c => c.Name == "Storage");
-        Assert.Contains(PartRole.Bin, tuning.Categories[storage].Roles!);
-        Assert.Contains(PartRole.Hopper, tuning.Categories[storage].Roles!);
-        Assert.Contains("ore", EditorPalette.RoleWord(PartRole.Bin));
-        Assert.Contains("ore", EditorPalette.RoleWord(PartRole.Hopper));
-
-        // A bin's card figure is what it holds: the content's figure for each cubic metre.
-        Assert.Equal(bin.OreCapacity * 6, PartFigures.Of(bin, 6, Content.Rules).Ore);
-        Assert.Equal(0, PartFigures.Of(hopper, 1, Content.Rules).Ore);
-        Assert.Equal(bin.OreCapacity * 2, PartFigures.Of(bin, 2, Content.Rules).Main(PartRole.Bin));
-    }
-
-    [Fact]
     public void TheShipWindowHasAnOreSectionForAHullWithBinsAndAddsThemUp()
     {
         var pod = Content.Pod;

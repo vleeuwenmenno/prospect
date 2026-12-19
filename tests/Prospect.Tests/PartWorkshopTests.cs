@@ -692,7 +692,7 @@ public sealed class PartWorkshopTests
         File.WriteAllText(Path.Combine(root, "A ## B\n.json"), "");
         File.WriteAllText(Path.Combine(root, new string('x', 200) + ".json"), "");
         var files = new PartStore(root, w.Catalog).List();
-        Assert.Equal(["A ## B?", new string('x', DesignStore.MaxShownChars)], files.Select(f => f.Title));
+        Assert.Equal(["A ## B?", new string('x', DesignFiles.MaxShownChars)], files.Select(f => f.Title));
         w.Rename(Path.GetFileNameWithoutExtension(files[1].File));
         Assert.Equal(32, w.Name.ToString().Length);
         Directory.Delete(root, true);

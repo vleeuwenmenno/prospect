@@ -3,8 +3,8 @@ using Prospect.Game.Protocol;
 
 namespace Prospect.Client.Screens;
 
-/// <summary>Writes the sentence for an edit the server refused or ended; <paramref name="kept"/> adds that the draft is kept.</summary>
-internal delegate ReadOnlySpan<byte> EditRefusalText(EditorReason reason, int wait, bool kept);
+/// <summary>Writes the sentence for an edit the server refused or ended.</summary>
+internal delegate ReadOnlySpan<byte> EditRefusalText(EditorReason reason, int wait);
 
 /// <summary>
 /// Turns what the ship editor reports into notices, once each: an edit applied (a ship built or rebuilt), an edit the
@@ -21,7 +21,6 @@ internal sealed class EditorNoticeTracker
     private bool _primed;
     private float _noticeAt = float.NegativeInfinity;
     private float _followAt = float.NegativeInfinity;
-    private float _mirrorAt = float.NegativeInfinity;
     private float _fillAt = float.NegativeInfinity;
     private float _askingSince = float.NegativeInfinity;
     private bool _askingPosted;
@@ -40,9 +39,7 @@ internal sealed class EditorNoticeTracker
         var primed = _primed;
         var noticeNew = editor.NoticeAt != _noticeAt;
         var followNew = editor.FollowNoticeAt != _followAt;
-        var mirrorNew = editor.MirrorSkippedAt != _mirrorAt;
         _primed = true;
-        _mirrorAt = editor.MirrorSkippedAt;
         var fillNew = editor.FillResultAt != _fillAt;
         _fillAt = editor.FillResultAt;
         _noticeAt = editor.NoticeAt;
@@ -80,18 +77,11 @@ internal sealed class EditorNoticeTracker
                 _ => NoticeKinds.FillRefused,
             });
 
-        if (mirrorNew && editor.MirrorSkipped > 0)
-        {
-            // One notice for the whole placement, with how many copies it left out.
-            Span<byte> text = stackalloc byte[NoticeCatalogue.MaxText];
-            board.Post(NoticeKinds.MirrorSkipped, System.Text.Unicode.Utf8.TryWrite(text, $"{editor.MirrorSkipped} mirrored copies left out: no room.", out var written) ? text[..written] : default);
-        }
-
         if (!noticeNew)
             return;
         if (editor.NoticeApplied)
             board.Post(editor.NoticeBuilt ? NoticeKinds.ShipFlown : NoticeKinds.ShipRebuilt);
         else if (editor.Notice is not (EditorReason.None or EditorReason.Cancelled))
-            board.Post(NoticeKinds.EditRefused, refusal(editor.Notice, editor.NoticeWait, editor.DraftKept));
+            board.Post(NoticeKinds.EditRefused, refusal(editor.Notice, editor.NoticeWait));
     }
 }

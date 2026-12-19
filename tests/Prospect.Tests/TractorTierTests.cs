@@ -66,15 +66,6 @@ public sealed class TractorTierTests
         hulls.Info(hull.Index).Power = flow;
         tractor.Pull(bodies, content, field, scratch);
         Assert.Equal(pull * HullSim.Dt, bodies.Items[0].Velocity.Length(), 4);
-
-        boxes[1] = new(new((int)range - 1, 1, 0), new(1, 1, 1), content.Blocks.Get("cargo"), BlockShape.Box, BlockFacing.Left);
-        var draft = BuildDraft.FromBlueprint(TestDesigns.Mounted(boxes, mounts), content);
-        var preview = new TractorPreview(1); preview.Update(draft, 1);
-        Assert.True(preview.Complete); Assert.True(preview.Linked(0, 1));
-        boxes[1] = new(new((int)range + 2, 1, 0), new(1, 1, 1), content.Blocks.Get("cargo"), BlockShape.Box, BlockFacing.Left);
-        draft = BuildDraft.FromBlueprint(TestDesigns.Mounted(boxes, mounts), content);
-        preview.Update(draft, 1);
-        Assert.False(preview.Linked(0, 1));
     }
 
     [Theory]

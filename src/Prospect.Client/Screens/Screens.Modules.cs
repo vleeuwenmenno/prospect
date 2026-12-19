@@ -211,18 +211,6 @@ internal sealed partial class ScreenHost
         return true;
     }
 
-    /// <summary>Chooses the part list's tab by its name. Used by <c>--open modules</c>, for captures.</summary>
-    public void SelectEditorTab(string name)
-    {
-        var categories = Tuning.Categories;
-        for (var i = 0; i < categories.Length; i++)
-            if (categories[i].Name == name)
-                _palette.Category = i;
-    }
-
-    /// <summary>Types <paramref name="text"/> into the part list's search, for captures (<c>--open edit-laser</c>): a long tab's card is then in view without a scroll.</summary>
-    public void SearchEditorParts(string text) => _palette.Query = text;
-
     /// <summary>Opens the GAS window in interface mode, or with <paramref name="pinned"/> pins it over the flight view. Used by <c>--open gas</c> and <c>pinned-gas</c>.</summary>
     public void OpenGasWindow(bool pinned)
     {
