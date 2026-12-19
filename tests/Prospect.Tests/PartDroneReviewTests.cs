@@ -1,5 +1,6 @@
 using System.Numerics;
 using System.Text.Json.Nodes;
+using Prospect.Client.World;
 using Prospect.Game.Client;
 using Prospect.Game.Persistence;
 using Prospect.Game.Protocol;
@@ -536,5 +537,439 @@ public sealed class PartDroneReviewTests(ITestOutputHelper output)
         }
 
         Assert.Throws<InvalidDataException>(() => Open(folder, edit: Spoil).Dispose());
+    }
+
+    // ---------------------------------------------------------------- edits
+
+    private static PartYard Yard(Action<JsonArray>? parts = null, Action<ContentCopy>? other = null) => new(edit: files =>
+    {
+        files.Replace("ships/fleet.json", "\"file\": \"skiff\"", "\"file\": \"surveyor\"");
+        if (parts is not null)
+        {
+            var node = JsonNode.Parse(files.Read("parts/industrial.json"))!;
+            parts(node["parts"]!.AsArray());
+            files.Write("parts/industrial.json", node.ToJsonString());
+        }
+
+        other?.Invoke(files);
+    });
+
+    /// <summary>A second kind of S bay in the catalogue: it keeps two drones and lets one out at a time.</summary>
+    private static void Cradle(JsonArray parts)
+    {
+        var cradle = PartMiningTests.Entry(parts, "droneBay", "S").DeepClone();
+        cradle["id"] = "droneCradle";
+        cradle["bay"]!["capacity"] = 2;
+        cradle["bay"]!["launchRate"] = 1;
+        parts.Add(cradle);
+    }
+
+    /// <summary>The parts with one taken out; what hung on it is joined to its parent as it was.</summary>
+    private static PartInstance[] Without(PartInstance[] parts, int gone)
+    {
+        var kept = new List<PartInstance>();
+        for (var i = 0; i < parts.Length; i++)
+        {
+            if (i == gone) continue;
+            var part = parts[i];
+            if (part.Parent == gone) part = part with { Parent = parts[gone].Parent, Join = parts[gone].Join };
+            kept.Add(part with { Parent = part.Parent > gone ? part.Parent - 1 : part.Parent });
+        }
+
+        return [.. kept];
+    }
+
+    /// <summary>The parts with one more put in where <paramref name="at"/> sat, and <paramref name="at"/> on its tail.</summary>
+    private static PartInstance[] Before(PartInstance[] parts, int at, PartInstance added)
+    {
+        // A part comes after its parent, so the new one takes the old one's line and every later line moves one down.
+        var next = new List<PartInstance>();
+        for (var i = 0; i < parts.Length; i++)
+        {
+            if (i == at) next.Add(added with { Parent = parts[at].Parent, Join = parts[at].Join });
+            var part = parts[i];
+            next.Add(i == at ? part with { Parent = at, Join = new("tail", "nose") } : part with { Parent = part.Parent >= at ? part.Parent + 1 : part.Parent });
+        }
+
+        return [.. next];
+    }
+
+    /// <summary>Applies a tree to the flown ship through an edit, as the workshop does, and returns the hull that replaced it.</summary>
+    private static uint Edit(PartYard yard, PartInstance[] parts)
+    {
+        var design = yard.DesignOf(yard.Own(0));
+        Assert.True(yard.Until(() => yard.Open(0).Phase == EditorPhase.Open, 4000), yard.Editor(0).Reason.ToString());
+        var next = yard.Apply(0, yard.Tree(parts), design);
+        Assert.True(yard.Until(() => yard.Own(0) == next), "the pilot flies the rebuilt ship");
+        yard.Step(10);
+        return next;
+    }
+
+    private static PartInstance[] Parts(PartYard yard) => yard.DesignOf(yard.Own(0)).Parts!.Parts.ToArray();
+
+    [Fact]
+    public void AnEditKeepsABayThatIsTheSamePartAtTheSamePlaceAndABayOfAnotherKindOrPlaceStartsNew()
+    {
+        using var yard = Yard(Cradle);
+        var rig = yard.Rig;
+        rig.Clients[0].Input.LaunchDrones(yard.Own(0), 3);
+        Assert.True(yard.Until(() => Drones(rig).Count == 3 && Bays(rig).Bays[0].Out == 3));
+        rig.Hulls.Destroy(rig.Hulls.HandleAt(Drones(rig)[0]));
+        rig.Clients[0].Input.SetDroneAutoPickup(yard.Own(0), true);
+        Assert.True(yard.Until(() => Bays(rig).Bays[0].RebuildDone != 0 && Bays(rig).AutoPickup && Bays(rig).Bays[0].Out == 2));
+        var before = Bays(rig).Bays[0];
+        Assert.Equal(1, before.Stocked);
+
+        // The mast comes off, a part that has nothing to do with the bay: the bay is the same part at the same place,
+        // and keeps what it holds, what it has out, the drone it is rebuilding and the ship's pickup setting.
+        var design = yard.DesignOf(yard.Own(0));
+        var hull = Edit(yard, Without(Parts(yard), PartDroneTests.Part(design, "sensorMast")));
+        Assert.True(yard.Until(() => Bays(rig).Hull == hull));
+        var kept = Bays(rig).Bays[0];
+        Assert.Equal((before.Stocked, before.Out, before.RebuildDone), (kept.Stocked, kept.Out, kept.RebuildDone));
+        Assert.True(Bays(rig).AutoPickup);
+        Assert.Equal(2, Drones(rig).Count);
+
+        // The two that are out are the rebuilt ship's own: called home they dock in it.
+        rig.Clients[0].Input.RecallDrones(hull);
+        Assert.True(yard.Until(() => Drones(rig).Count == 0 && Bays(rig).Bays[0].Stocked == 3, 6000), "the drones docked in the rebuilt ship");
+        rig.Clients[0].Input.LaunchDrones(hull, 2);
+        Assert.True(yard.Until(() => Drones(rig).Count == 2 && Bays(rig).Bays[0].Out == 2));
+
+        // Another kind of bay on the same node: by its place it is the bay that was there, by its type it is not. It
+        // starts as a new bay does, full, and the old bay's drones have no bay with room left: they are lost.
+        var parts = Parts(yard);
+        var bay = yard.DesignOf(hull).Bays[0];
+        parts[bay] = parts[bay] with { Type = "droneCradle" };
+        hull = Edit(yard, parts);
+        Assert.True(yard.Until(() => Bays(rig).Hull == hull));
+        Assert.Equal((2, 0, 0L), (Bays(rig).Bays[0].Stocked, Bays(rig).Bays[0].Out, Bays(rig).Bays[0].RebuildDone));
+        Assert.Empty(Drones(rig));
+        Assert.True(Bays(rig).AutoPickup);
+
+        // The first kind again: new once more.
+        parts[bay] = parts[bay] with { Type = "droneBay" };
+        hull = Edit(yard, parts);
+        Assert.True(yard.Until(() => Bays(rig).Hull == hull));
+        Assert.Equal((4, 0), (Bays(rig).Bays[0].Stocked, Bays(rig).Bays[0].Out));
+        rig.Clients[0].Input.LaunchDrones(hull, 2);
+        Assert.True(yard.Until(() => Drones(rig).Count == 2 && Bays(rig).Bays[0].Out == 2));
+
+        // A fuselage is put in before the bay: the same part one place further along the tree is another bay.
+        hull = Edit(yard, Before(Parts(yard), bay, new PartInstance("fuselage", "S", 2)));
+        Assert.True(yard.Until(() => Bays(rig).Hull == hull));
+        Assert.Equal((4, 0), (Bays(rig).Bays[0].Stocked, Bays(rig).Bays[0].Out));
+        Assert.Empty(Drones(rig));
+
+        // The bay is taken out with a drone away: the ship has no bay, the drone nothing to come home to.
+        rig.Clients[0].Input.LaunchDrones(hull, 1);
+        Assert.True(yard.Until(() => Drones(rig).Count == 1 && Bays(rig).Bays[0].Out == 1));
+        hull = Edit(yard, Without(Parts(yard), yard.DesignOf(hull).Bays[0]));
+        Assert.Empty(yard.DesignOf(hull).Bays);
+        Assert.Equal(0, rig.Hulls.Info(PartYard.Index(hull)).BayPage);
+        Assert.Empty(Drones(rig));
+        rig.Clients[0].Input.LaunchDrones(hull, 1);
+        yard.Step(60);
+        Assert.Empty(Drones(rig));
+    }
+
+    [Fact]
+    public void DronesOutOfABayAnEditTakesAwayAreGivenTheShipsOtherBayAsFarAsItHasRoom()
+    {
+        using var yard = Yard(other: SecondBay);
+        var rig = yard.Rig;
+        Assert.Equal(2, yard.DesignOf(yard.Own(0)).Bays.Length);
+        rig.Clients[0].Input.LaunchDrones(yard.Own(0), 8);
+        Assert.True(yard.Until(() => Drones(rig).Count == 8));
+        yard.Step(60);
+        foreach (var drone in Of(rig.Server, 0)[..2]) rig.Hulls.Destroy(drone);
+        Assert.True(yard.Until(() => Bays(rig).Bays[0].Out == 2 && Bays(rig).Bays[1].Out == 4 && Bays(rig).Bays[0].RebuildDone != 0));
+
+        // The second bay is taken out. The first has room for two of its four drones; the other two are lost. With
+        // every place taken again, the first bay rebuilds nothing.
+        var hull = Edit(yard, Without(Parts(yard), yard.DesignOf(yard.Own(0)).Bays[1]));
+        Assert.True(yard.Until(() => Bays(rig).Hull == hull && Bays(rig).Count == 1));
+        Assert.Equal((0, 4), (Bays(rig).Bays[0].Stocked, Bays(rig).Bays[0].Out));
+        Assert.Equal(4, Drones(rig).Count);
+        Assert.True(yard.Until(() => Bays(rig).Bays[0].RebuildDone == 0, 120));
+        rig.Clients[0].Input.RecallDrones(hull);
+        Assert.True(yard.Until(() => Drones(rig).Count == 0 && Bays(rig).Bays[0].Stocked == 4, 6000), "all four docked in the bay that is left");
+    }
+
+    [Fact]
+    public void PartBaysAreMatchedByTheirPlaceInTheTreeAndTheirType()
+    {
+        var content = PartDroneTests.Variant(Cradle, SecondBay);
+        var two = PartDroneTests.Surveyor(content);
+        var parts = two.Parts!.Parts.ToArray();
+        Span<int> same = stackalloc int[4];
+
+        // The design against itself: each bay is itself.
+        PartBays.Match(two, two, same);
+        Assert.Equal((0, 1), (same[0], same[1]));
+
+        // The first bay another kind: only the second is a bay that was there. The pairing goes by the part's place
+        // (PartFuel.Match), so the second bay, which hangs on the first, is still found.
+        var swapped = parts.ToArray();
+        swapped[two.Bays[0]] = swapped[two.Bays[0]] with { Type = "droneCradle" };
+        var other = PartDroneTests.Build(content, swapped);
+        PartBays.Match(two, other, same);
+        Assert.Equal((-1, 1), (same[0], same[1]));
+        PartBays.Match(other, two, same);
+        Assert.Equal((-1, 1), (same[0], same[1]));
+
+        // The first bay taken out: the second now sits where the first sat, and is the same kind of part, so by the
+        // rule it is the first bay. A ship with one bay fewer keeps the bay nearest the bow.
+        var fewer = PartDroneTests.Build(content, Without(parts, two.Bays[0]));
+        PartBays.Match(two, fewer, same);
+        Assert.Equal(0, same[0]);
+
+        // And no memory: it runs on the tick that applies an edit.
+        var probe = new AllocationProbe();
+        var kept = new int[4];
+        for (var n = 0; n < 64; n++)
+            while (probe.Measuring()) PartBays.Match(two, other, kept);
+        Assert.Equal(0, probe.Bytes);
+    }
+
+    // ---------------------------------------------------------------- scanners
+
+    [Fact]
+    public void ALostScannerEndsItsScanAndTheShipHasNoneOfThatFamilyLeft()
+    {
+        using var rig = new PartShipRig(content: Content);
+        var rock = PartMiningTests.AtRock(rig, standoff: 200);
+        var scanner = PartDroneTests.Part(rig.Design, "asteroidScanner");
+        rig.Clients[0].Input.StartAsteroidScan(rock);
+        ScanUntil(rig, () => rig.Snap().Modules.Scan.State == ModuleScanState.Scanning, 10, "the scan started");
+        rig.Step(60);
+        Assert.Equal(9f, rig.Info.Power.Modules);
+
+        // The scanner is a leaf of the tree: nothing leaves with it, and the ship flies on.
+        Assert.True(rig.Hulls.BlockStates.Hit(rig.Info.BlockState, scanner, float.MaxValue));
+        ScanUntil(rig, () => rig.Snap().Modules.Scan.State == ModuleScanState.Cancelled, 2, "the scan ended with its scanner");
+        rig.Step(30);
+        Assert.Equal(0f, rig.Info.Power.Modules);
+        Assert.Empty(rig.Server.ModuleKnowledge(rig.Snap().PlayerId).ToArray());
+        Assert.Empty(Wrecks(rig));
+        ScanUntil(rig, () => rig.View().Stats.AsteroidScanner.Mount == 0, 2, "the pilot's sheet lost the scanner");
+        Assert.NotEqual(0, rig.View().Stats.GasScanner.Mount);
+        Assert.NotEqual(0, rig.View().Stats.AsteroidLocator.Mount);
+
+        // Asked again once the family has cooled, there is nothing to scan with; the other families still answer.
+        ScanUntil(rig, () => rig.Tick > rig.Snap().Modules.Scan.AsteroidCooldownUntilTick, 15, "the family cooled");
+        rig.Clients[0].Input.StartAsteroidScan(rock);
+        ScanUntil(rig, () => rig.Snap().Modules.Scan.State == ModuleScanState.NoEquipment, 2, "no scanner is left");
+        rig.Clients[0].Input.PulseAsteroidLocator();
+        ScanUntil(rig, () => rig.Snap().Modules.Scan is { State: ModuleScanState.Scanning, Family: ModuleFamily.AsteroidLocator }, 10, "the locator still pulses");
+    }
+
+    private static void ScanUntil(PartShipRig rig, Func<bool> done, float seconds, string what)
+    {
+        // A scan is prepared on a worker, so a tick may have to wait for it.
+        for (var i = 0; i < seconds * 60 && !done(); i++)
+        {
+            rig.Step();
+            Thread.Sleep(1);
+        }
+
+        Assert.True(done(), what);
+    }
+
+    [Fact]
+    public void OfSeveralScannersTheBestLiveOneIsTheEquipmentByQualityThenMarkThenPlace()
+    {
+        // A finer gas scanner in the catalogue, fitted where the asteroid scanner was: after the plain one in the tree.
+        void Fine(JsonArray parts, string quality, int mark, int plain)
+        {
+            PartMiningTests.Entry(parts, "gasScanner", "S")["scanner"]!["mark"] = plain;
+            var fine = PartMiningTests.Entry(parts, "gasScanner", "S").DeepClone();
+            fine["id"] = "gasScannerFine";
+            fine["scanner"]!["quality"] = quality;
+            fine["scanner"]!["mark"] = mark;
+            parts.Add(fine);
+        }
+
+        static ModuleEquipment Gas(GameContent content, HullDesign design, ReadOnlySpan<ulong> alive)
+        {
+            PartHull.Figures(design, content.Rules, alive, default, out _, out var stats);
+            Assert.Equal(default, stats.AsteroidScanner);
+            return stats.GasScanner;
+        }
+
+        foreach (var (quality, mark, plain, finer) in new[] { ("Common", 2, 1, true), ("Uncommon", 1, 3, true), ("Common", 1, 1, false), ("Common", 1, 2, false) })
+        {
+            var content = PartDroneTests.Variant(parts => Fine(parts, quality, mark, plain),
+                copy => copy.Replace("parts/surveyor.json", "\"type\": \"asteroidScanner\"", "\"type\": \"gasScannerFine\""));
+            var design = PartDroneTests.Surveyor(content);
+            var first = PartDroneTests.Part(design, "gasScanner");
+            var second = PartDroneTests.Part(design, "gasScanner", 1);
+            Assert.True(second > first);
+            Assert.Equal("gasScannerFine", design.Parts!.Resolved[second].Definition.Id);
+
+            // The better one is chosen wherever it sits; of two alike, the first in the tree.
+            Assert.Equal((finer ? second : first) + 1, Gas(content, design, design.FullSet).Mount);
+
+            // The chosen one lost, the other takes over; both lost, the ship has none.
+            var alive = design.FullSet.ToArray();
+            BlockSet.Remove(alive, finer ? second : first);
+            Assert.Equal((finer ? first : second) + 1, Gas(content, design, alive).Mount);
+            BlockSet.Remove(alive, finer ? first : second);
+            Assert.Equal(default, Gas(content, design, alive));
+        }
+    }
+
+    // ---------------------------------------------------------------- limits and refusals
+
+    public static TheoryData<string, string, string> BadCatalogues => new()
+    {
+        // A bay's figures outside what a block's bay is held to.
+        { "droneBay", "bay.capacity", "0" },
+        { "droneBay", "bay.capacity", "33" },
+        { "droneBay", "bay.launchRate", "0" },
+        { "droneBay", "bay.launchRate", "5" },
+        { "droneBay", "bay.rebuildSeconds", "0" },
+        { "droneBay", "bay.rebuildSeconds", "86401" },
+        { "droneBay", "bay.carryKg", "0" },
+        { "droneBay", "bay.carryKg", "10000001" },
+        { "droneBay", "bay.face", "\"inside\"" },
+        { "droneBay", "bay.quality", "\"Shiny\"" },
+        // A role without its data, and the data on a part of another role.
+        { "droneBay", "bay", "null" },
+        { "tank", "bay", """{"quality":"Common","capacity":4,"launchRate":2,"rebuildSeconds":90,"carryKg":5000,"face":"up"}""" },
+        { "gasScanner", "scanner", "null" },
+        { "asteroidScanner", "scanner", "null" },
+        { "asteroidLocator", "scanner", "null" },
+        { "advancedLocator", "scanner", "null" },
+        { "thruster", "scanner", """{"quality":"Common","mark":1,"range":1500,"accuracy":0.2,"scanSeconds":4,"powerDraw":6,"cooldownSeconds":10}""" },
+        // A scanner's figures outside what a block's scanner is held to.
+        { "gasScanner", "scanner.mark", "0" },
+        { "gasScanner", "scanner.mark", "256" },
+        { "gasScanner", "scanner.range", "0" },
+        { "gasScanner", "scanner.range", "1000001" },
+        { "asteroidScanner", "scanner.accuracy", "0" },
+        { "asteroidScanner", "scanner.accuracy", "1.5" },
+        { "asteroidScanner", "scanner.scanSeconds", "0" },
+        { "asteroidScanner", "scanner.powerDraw", "0" },
+        { "asteroidLocator", "scanner.cooldownSeconds", "0" },
+        { "asteroidLocator", "scanner.quality", "\"Shiny\"" },
+        // The filter is the advanced locator's and nobody else's.
+        { "asteroidLocator", "scanner.filter", "true" },
+        { "gasScanner", "scanner.filter", "true" },
+        { "advancedLocator", "scanner.filter", "false" },
+        // A mast that senses nothing.
+        { "sensorMast", "figures.sensor", "null" },
+    };
+
+    [Theory]
+    [MemberData(nameof(BadCatalogues))]
+    public void ACatalogueThatGivesBayOrScannerDataToTheWrongPartOrOutsideItsBoundsIsRefused(string id, string path, string json)
+    {
+        var failure = Record.Exception(() => PartDroneTests.Variant(parts =>
+        {
+            var node = PartMiningTests.Entry(parts, id, "S");
+            var keys = path.Split('.');
+            for (var k = 0; k < keys.Length - 1; k++) node = node[keys[k]]!;
+            var value = JsonNode.Parse(json);
+            if (value is null) node.AsObject().Remove(keys[^1]);
+            else node[keys[^1]] = value;
+        }));
+        Assert.True(failure is InvalidDataException or System.Text.Json.JsonException, $"{id} {path} = {json}: {failure}");
+    }
+
+    [Fact]
+    public void AShipMayCarryOnlyAsManyBaysAsItsPilotIsToldOfAndLocatorsOfOneKind()
+    {
+        var content = PartDroneTests.Variant(other: SecondBay);
+        var tree = content.PartShip!.Tree;
+        var limits = content.Blocks.Limits;
+        Assert.Equal(DroneBayRules.MaxBays, limits.MaxBays);
+        Assert.Equal(PartRefusal.None, PartAdmission.Check(tree, out _, limits));
+        Assert.Equal(PartRefusal.None, PartAdmission.Check(tree, out _, limits with { MaxBays = 2 }));
+        Assert.Equal(PartRefusal.TooManyBays, PartAdmission.Check(tree, out _, limits with { MaxBays = 1 }));
+        Assert.Throws<InvalidDataException>(() => HullDesign.OfParts("Surveyor", HullClass.Ship, Vector3.One, tree, content.Rules, limits with { MaxBays = 1 }));
+
+        // The asteroid scanner swapped for a basic locator beside the advanced one: a tree, but not a ship.
+        var parts = Content.PartShip!.Tree.Parts.ToArray();
+        var design = PartDroneTests.Surveyor();
+        var scanner = PartDroneTests.Part(design, "asteroidScanner");
+        parts[scanner] = parts[scanner] with { Type = "asteroidLocator" };
+        Assert.True(PartRules.TryCreate(Content.Parts, parts, preorder: false, out var mixed, out _, out var error), error);
+        Assert.Equal(PartRefusal.MixedLocators, PartAdmission.Check(mixed!, out _, Content.Blocks.Limits));
+        Assert.Throws<InvalidDataException>(() => PartDroneTests.Build(Content, mixed!));
+        Assert.Contains("locator", ShipEditor.RefusalText(PartRefusal.MixedLocators));
+        Assert.Contains("drone bays", ShipEditor.RefusalText(PartRefusal.TooManyBays));
+
+        // Two of one kind are a ship: the second is a spare.
+        parts[scanner] = parts[scanner] with { Type = "advancedLocator" };
+        Assert.True(PartRules.TryCreate(Content.Parts, parts, preorder: false, out var spare, out _, out error), error);
+        Assert.Equal(PartRefusal.None, PartAdmission.Check(spare!, out _, Content.Blocks.Limits));
+        parts[scanner] = parts[scanner] with { Type = "asteroidLocator" };
+        parts[PartDroneTests.Part(design, "advancedLocator")] = parts[PartDroneTests.Part(design, "advancedLocator")] with { Type = "asteroidLocator" };
+        Assert.True(PartRules.TryCreate(Content.Parts, parts, preorder: false, out var basic, out _, out error), error);
+        Assert.Equal(PartRefusal.None, PartAdmission.Check(basic!, out _, Content.Blocks.Limits));
+
+        // The server refuses the upload of the mixed tree and the ship stays as it was.
+        using var yard = Yard();
+        var before = yard.Own(0);
+        Assert.True(yard.Until(() => yard.Open(0).Phase == EditorPhase.Open, 4000), yard.Editor(0).Reason.ToString());
+        var mixedParts = yard.DesignOf(before).Parts!.Parts.ToArray();
+        mixedParts[scanner] = mixedParts[scanner] with { Type = "asteroidLocator" };
+        var view = yard.Commit(0, PartYard.Bytes(yard.Tree(mixedParts), yard.DesignOf(before)));
+        Assert.Equal(EditorReason.Invalid, view.Reason);
+        yard.Step(30);
+        Assert.Equal(before, yard.Own(0));
+    }
+
+    [Fact]
+    public void APlayerHasOnlyAsManyDronesOutAsTheContentAllowsFromAPartShipToo()
+    {
+        var content = PartDroneTests.Variant(other: copy => copy.Replace("blocks/drones.json", "\"maxPerPlayer\": 12", "\"maxPerPlayer\": 3").Replace("blocks/drones.json", "\"maxDrones\": 12", "\"maxDrones\": 3"));
+        using var rig = PartDroneTests.Rig(content: content);
+        rig.Clients[0].Input.LaunchDrones(rig.Own, 4);
+        Until(rig, () => Drones(rig).Count == 3, 10, "three drones came out");
+        rig.Step(300);
+        Assert.Equal(3, Drones(rig).Count);
+        Assert.Equal((1, 3, 0), (Bays(rig).Bays[0].Stocked, Bays(rig).Bays[0].Out, Bays(rig).Bays[0].Pending));
+        rig.Clients[0].Input.LaunchDrones(rig.Own, 1);
+        Until(rig, () => Bays(rig).Reply == DroneReply.PlayerLimit, 3, "the fourth is refused");
+        Assert.Equal(3, Drones(rig).Count);
+    }
+
+    // ---------------------------------------------------------------- memory
+
+    [Fact]
+    public void TheServersTickAndThePredictingClientTakeNoMemoryWhileAPartShipsDronesFetchAndItsLocatorPulses()
+    {
+        using var rig = PartDroneTests.Rig();
+        rig.Clients[0].Input.SetDroneAutoPickup(rig.Own, true);
+        Until(rig, () => Bays(rig).AutoPickup, 2, "the setting came back from the server");
+
+        // Once through everything unmeasured: a fetch from launch to stow and a pulse, so nothing is met for the first time.
+        PartDroneTests.Place(rig, Content, new Vector3(-120, 10, 30), size: 1);
+        Until(rig, () => PartDroneTests.Loose(rig).Items.Length == 0, 240, "the first container was stowed");
+        rig.Clients[0].Input.PulseAsteroidLocator();
+        ScanUntil(rig, () => rig.Snap().Modules.Scan.State == ModuleScanState.Completed, 20, "the first pulse completed");
+        Until(rig, () => PartDroneTests.Parked(rig) && Bays(rig).Fetching == 0, 60, "the drones wait");
+        ScanUntil(rig, () => rig.Tick > rig.Snap().Modules.Scan.LocatorCooldownUntilTick, 30, "the locator cooled");
+
+        // Measured: the drones holding station go for a second container, carry it, hand it to the beam and it is
+        // stowed, while the locator pulses again.
+        PartDroneTests.Place(rig, Content, new Vector3(140, -20, -10), size: 1, resource: "nickel");
+        rig.Clients[0].Input.PulseAsteroidLocator();
+        var probe = new AllocationProbe();
+        var (fetching, carried, pulsed, steps) = (false, false, false, 0);
+        for (; steps < 3600 && !(PartDroneTests.Loose(rig).Items.Length == 0 && fetching && pulsed); steps++)
+        {
+            while (probe.Measuring()) rig.Step();
+            fetching |= Bays(rig).Fetching > 0;
+            carried |= rig.Snap().DroneCarryCount > 0;
+            pulsed |= rig.Info.Power.Modules > 0;
+        }
+
+        Assert.Equal(0, probe.Bytes);
+        Assert.True(fetching && carried && pulsed, $"fetching {fetching}, carried {carried}, pulsed {pulsed}");
+        Assert.Equal(2, PartDroneTests.Held(rig));
+        output.WriteLine($"{steps} ticks of a fetch and a pulse on a ship of parts took no memory");
     }
 }
