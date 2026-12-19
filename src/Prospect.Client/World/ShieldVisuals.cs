@@ -63,7 +63,6 @@ internal struct ShieldDraw
     public int ShellIndex;
     public int BoundsOffset;
     public int BoundsCount;
-    public int ParentOffset;
     public int FirstVertex;
     public int VertexCount;
     public int FirstIndex;
@@ -106,10 +105,7 @@ internal sealed class ShieldVisuals
 
     public const int ExhaustGroupIndices = 192;
     private const int ExhaustGroups = (ShellIndices + ExhaustGroupIndices - 1) / ExhaustGroupIndices;
-    internal const int GroupsPerParent = 8;
-    private const int Parents = (ExhaustGroups + GroupsPerParent - 1) / GroupsPerParent;
-    private const int BoundsPerShell = ExhaustGroups + Parents;
-    private readonly ExhaustBounds[] _exhaustBounds = new ExhaustBounds[MaxShields * BoundsPerShell];
+    private readonly ExhaustBounds[] _exhaustBounds = new ExhaustBounds[MaxShields * ExhaustGroups];
     private readonly ShieldInstance[] _exhaustInstances = new ShieldInstance[MaxShields];
     public ReadOnlySpan<ShieldInstance> ExhaustInstances => _exhaustInstances;
     public ReadOnlySpan<ExhaustBounds> Bounds => _exhaustBounds;
@@ -149,7 +145,6 @@ internal sealed class ShieldVisuals
         public int VertexCount;
         public int IndexCount;
         public float OuterRadius;
-        public long Version;
         public long Frame;
     }
 
@@ -272,8 +267,6 @@ internal sealed class ShieldVisuals
 
     private ShieldDraw[] _draws = [];
     private int _drawCount;
-    private static long _nextVersion;
-    private ShieldPages? _pages;
     private int _vertexCount;
     private int _indexCount;
 
@@ -404,10 +397,8 @@ internal sealed class ShieldVisuals
     }
 
     /// <summary>Starts this frame's shells; <see cref="Add"/> describes each one in <paramref name="draws"/>.</summary>
-    public void Begin(ShieldDraw[] draws, ShieldPages? pages = null, int frameIndex = 0)
+    public void Begin(ShieldDraw[] draws)
     {
-        _pages = pages;
-        pages?.Begin(frameIndex);
         _draws = draws;
         _drawCount = 0;
         _vertexCount = 0;
@@ -435,31 +426,16 @@ internal sealed class ShieldVisuals
             return;
 
         ref var shell = ref _shells[shield.Shell];
-        if (shell.VertexCount == 0 || shell.IndexCount == 0)
+        if (shell.VertexCount == 0 || shell.IndexCount == 0 || _vertexCount + shell.VertexCount > vertices.Length || _indexCount + shell.IndexCount > indices.Length)
             return;
 
-        // Standalone callers can supply packed scratch spans. The renderer owns persistent pages.
-        int firstVertex = _vertexCount, firstIndex = _indexCount;
-        var upload = true;
-        if (_pages is { } pages)
-        {
-            var page = pages.Use(shield.Shell, shell.Version, out upload);
-            firstVertex = page * ShellVertices;
-            firstIndex = page * ShellIndices;
-        }
-        else if (firstVertex + shell.VertexCount > vertices.Length || firstIndex + shell.IndexCount > indices.Length)
-            return;
-
-        if (upload)
-        {
-            _shellVertices.AsSpan(shield.Shell * ShellVertices, shell.VertexCount).CopyTo(vertices[firstVertex..]);
-            _shellIndices.AsSpan(shield.Shell * ShellIndices, shell.IndexCount).CopyTo(indices[firstIndex..]);
-        }
+        _shellVertices.AsSpan(shield.Shell * ShellVertices, shell.VertexCount).CopyTo(vertices[_vertexCount..]);
+        _shellIndices.AsSpan(shield.Shell * ShellIndices, shell.IndexCount).CopyTo(indices[_indexCount..]);
         // The material is the kind (1 a hull, 2 the pilot's own) plus four times one more than the clip slot.
         var own = material - 4f * MathF.Floor((material + 0.5f) * 0.25f) > 1.5f;
         var radius = _designs![shell.Design].Flight.Radius * Math.Max(1f, stretch) + 0.6f;
         radius = Math.Max(radius, shell.OuterRadius * Math.Max(1f, stretch));
-        _draws[_drawCount] = new ShieldDraw { ShellVertex = shield.Shell * ShellVertices, ShellIndex = shield.Shell * ShellIndices, BoundsOffset = shield.Shell * BoundsPerShell, ParentOffset = _designs[shell.Design].Parts is null ? 0 : shield.Shell * BoundsPerShell + ExhaustGroups, BoundsCount = (shell.IndexCount + ExhaustGroupIndices - 1) / ExhaustGroupIndices, Hull = id, Center = position, Radius = radius, FirstVertex = firstVertex, VertexCount = shell.VertexCount, FirstIndex = firstIndex, IndexCount = shell.IndexCount, Own = own };
+        _draws[_drawCount] = new ShieldDraw { ShellVertex = shield.Shell * ShellVertices, ShellIndex = shield.Shell * ShellIndices, BoundsOffset = shield.Shell * ExhaustGroups, BoundsCount = (shell.IndexCount + ExhaustGroupIndices - 1) / ExhaustGroupIndices, Hull = id, Center = position, Radius = radius, FirstVertex = _vertexCount, VertexCount = shell.VertexCount, FirstIndex = _indexCount, IndexCount = shell.IndexCount, Own = own };
         _vertexCount += shell.VertexCount;
         _indexCount += shell.IndexCount;
 
@@ -597,15 +573,7 @@ internal sealed class ShieldVisuals
             }
             if (_designs![design].Parts is not null)
                 outerSquared = Math.Max(outerSquared, Vector3.Max(Vector3.Abs(lo), Vector3.Abs(hi)).LengthSquared());
-            var group = first / ExhaustGroupIndices;
-            _exhaustBounds[slot * BoundsPerShell + group] = new ExhaustBounds(lo, hi);
-            if (_designs[design].Parts is not null)
-            {
-                // A plume can skip eight adjacent groups without spending any of its triangle budget.
-                ref var parent = ref _exhaustBounds[slot * BoundsPerShell + ExhaustGroups + group / GroupsPerParent];
-                parent = group % GroupsPerParent == 0 ? new(lo, hi)
-                    : new(Vector3.Min(parent.Min, lo), Vector3.Max(parent.Max, hi));
-            }
+            _exhaustBounds[slot * ExhaustGroups + first / ExhaustGroupIndices] = new ExhaustBounds(lo, hi);
         }
         _shells[slot] = new Shell
         {
@@ -616,7 +584,6 @@ internal sealed class ShieldVisuals
             VertexCount = vertices.Length,
             IndexCount = indices.Length,
             OuterRadius = MathF.Sqrt(outerSquared),
-            Version = Interlocked.Increment(ref _nextVersion),
         };
     }
 

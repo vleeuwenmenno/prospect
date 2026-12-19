@@ -56,12 +56,6 @@ internal static class ShieldExhaust
                 var groups = Math.Max(1, shield.BoundsCount);
                 for (var g = 0; g < groups; g++)
                 {
-                    const int stride = ShieldVisuals.GroupsPerParent;
-                    if (shield.ParentOffset > 0 && g % stride == 0 && !Meets(bounds[shield.ParentOffset + g / stride], start, direction, nearest))
-                    {
-                        g += stride - 1;
-                        continue;
-                    }
                     if (shield.BoundsCount > 0 && !Meets(bounds[shield.BoundsOffset + g], start, direction, nearest)) continue;
                     var first = shield.ShellIndex + (shield.BoundsCount > 0 ? g * ShieldVisuals.ExhaustGroupIndices : 0);
                     var end = shield.BoundsCount > 0 ? Math.Min(first + ShieldVisuals.ExhaustGroupIndices, shield.ShellIndex + shield.IndexCount) : shield.ShellIndex + shield.IndexCount;
