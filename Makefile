@@ -320,7 +320,8 @@ FETCH_BENCH := $(BIN)/fetch-bench
 
 # The shipped ship's two mining lasers are in group 1: the laser bench fires them at a 199 m rock through the real aim
 # and fails unless it cut the rock and freed a chunk. The ore bench does the same and lets the ship's tractor beams
-# lead the chunks into its hopper: it fails unless a beam held a chunk and a bin holds ore at the end.
+# lead the chunks into its hopper: it fails unless a beam held a chunk and a bin holds ore at the end. With
+# --fly-parts the same view flies the Miner, a ship of parts (content/parts/miner.json), on the same conditions.
 
 bench: need-dotnet ## Release benchmark: empty scene, resizing, editor panels, cargo, drones, scrapes, the mining laser, ore collection, a ship built of parts and the sky's bakes (fails below target or on allocation)
 	$(call step,Building the client (Release))
@@ -351,6 +352,8 @@ bench: need-dotnet ## Release benchmark: empty scene, resizing, editor panels, c
 	$(Q)$(RUN_ENV) "$(DOTNET)" $(BIN)/Prospect.Client/release/prospect.dll --bench 16 --size 1920x1080 --open laser --rock-scrape-radius 100
 	$(call step,Benchmarking ore collection (lasers, chunks, tractor pull into the hopper, bins))
 	$(Q)$(RUN_ENV) "$(DOTNET)" $(BIN)/Prospect.Client/release/prospect.dll --bench 20 --size 1920x1080 --open ore --rock-scrape-radius 100
+	$(call step,Benchmarking mining on a ship of parts (the Miner's lasers, chunks, its beam into its hopper, bins))
+	$(Q)$(RUN_ENV) "$(DOTNET)" $(BIN)/Prospect.Client/release/prospect.dll --bench 25 --size 1920x1080 --fly-parts --open ore --rock-scrape-radius 100
 	$(call step,Benchmarking a ship built of parts (the server's step, prediction, its parts and plumes drawn))
 	$(Q)$(RUN_ENV) "$(DOTNET)" $(BIN)/Prospect.Client/release/prospect.dll --bench 12 --size 1920x1080 --open part-fly --thrust forward,boost --thrust-at 5 --look 60 --sector -5,0,0
 	$(call step,Benchmarking a ship built of parts through a jump (charge, tunnel and arrival, drawn from its parts on the far side))

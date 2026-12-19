@@ -2089,12 +2089,12 @@ internal sealed class App : IDisposable
             }
 
             World.LookDegrees = look;
-            World.LookHeight = _options.LookHeight;
+            World.LookHeight = _options.LookHeight ?? PartMiningCamera(2f);
         }
 
         World.ContainerSheetSize = Devices.Muted ? _options.ContainerSheet : null;
         World.OreSheet = Devices.Muted && _options.OreSheet;
-        if (_options.Zoom is { } zoom && Session is not null)
+        if ((_options.Zoom ?? PartMiningCamera(0.6f)) is { } zoom && Session is not null)
             World.ChaseZoom = zoom;
         World.ScriptedAlignLock = Devices.Muted && Session is not null && _options.AlignLock;
         World.ScriptedComputerOff = Devices.Muted && Session is not null && _options.ComputerOffAt is { } computerOffAt && _sinceSplash >= computerOffAt;
@@ -2391,6 +2391,11 @@ internal sealed class App : IDisposable
     /// framebuffer of another size and rebuilds the swapchain and the render targets, inside the measurement. A
     /// window manager may keep the window as it is (a tiled window under X11); the benchmark counts what happened.
     /// </summary>
+    // A long ship of parts puts the chase camera high above its nose, and the view's centre, which is the aim, then
+    // lies on the rock far outside the lasers' gimbal. The mining fixtures fly the Miner from a lower, nearer camera.
+    private float? PartMiningCamera(float figure) =>
+        _options.PartFly && _options.OpenView is "laser" or "laser-command" or "ore" ? figure : null;
+
     private void ResizeForBenchmark()
     {
         if (_benchmarkResizes == 0)
