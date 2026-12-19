@@ -1189,7 +1189,8 @@ A ship built of parts mines by the block ship's rules. Press `1` for group 1, th
 - `--fly-parts --open ore` (and `laser`, `laser-command`, `action-groups`, `action-groups-popup`) fly the Miner.
   The mining views fly it from a lower camera (`--look-height 8 --zoom 1`): from the default chase camera the
   view's centre, which is the aim, lies outside the lasers' gimbal.
-- Measured at a 199 m rock: 12 scrapes and 1.1 t in the bins at 20 s, 2.7 t at 32 s; both lasers overheat at about 24 s.
+- Measured at a 199 m rock (`--fly-parts --open ore --rock-scrape-radius 100`): 0.5 t in the bins at 18 s, 1.6 t at
+  26 s, 2.1 t at 32 s; both lasers are shut down by heat from about 24 s. `make bench`: 195 fps, no memory taken.
 - `make bench` runs the ore view on the Miner and fails unless a beam was seen, a chunk was held and a bin holds ore.
 - `PartMiningTests` and `PartMiningReviewTests`: a whole cut, overheat and power cycle with no correction, a rolled
   hopper, a group moved in flight, loss and wrecks, edits and repair, a save flown on to the bit, six bad saves refused.
