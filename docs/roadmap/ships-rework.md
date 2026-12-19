@@ -939,8 +939,11 @@ A live emitter shields the ship. Try `--open part-fly --break-shield 1`.
 - A spacing far too fine is refused by counting grid lines through the solids, before the costly pass.
 - `PartShieldSurface` closes the boxes with 53 probes and cuts the grid into tetrahedra.
   The limits are 32,768 vertices and 196,608 indices. Coarser levels through 16 m keep thin tips inside.
-- The damage worker reuses unchanged samples and rebuilds triangles and normals.
-  The last enclosing shell or the intact one stays visible while it works.
+- The damage worker keeps the samples of its last build while it stays on one ship: a later loss samples only
+  the tiles the lost part reached, then rebuilds triangles and normals. 23 ms for the Skiff, in Release.
+- Its first loss on a ship, or its first after another ship's, samples the whole grid: 51 to 62 ms.
+  It is not seeded from the intact shell: that would cost the same 30 ms on the same worker, only sooner.
+- The last enclosing shell or the intact one stays visible while it works.
 - Impacts use the solids. A ripple against another part ship tests each live box in its own axes.
   Foreign exhaust, scans and gas use the ordinary shield pass.
 - A hull with no emitter left has no shell once its shield has gone out: a wreck's pieces build and keep none.
@@ -1095,7 +1098,7 @@ Working choices for the owner to confirm
 - Gas behind a shield. Not built; a proposal. With a primary cloud in the sector, any drawn shield moves the
   cloud's march into tone mapping at full resolution, for block ships too, since before P5.
   Measured: tone mapping 0.24 ms with the Skiff's shield broken, 1.8 ms with it up, in the benchmark's sector;
-  4.9 ms for the Prospector at `0,14,0`. It varies by a factor of two between runs on this laptop.
+  4.9 ms for the Prospector at `0,14,0`. The same run read 1.7 and 4.9 ms on this laptop, so compare alternating runs.
   Proposal: march at full resolution only inside the screen rectangle of the shields that the cloud's
   interval reaches, and read the half-resolution target elsewhere. It would show as a seam at that rectangle
   unless the two marches match there, so it needs in-process comparison captures. `docs/gas-clouds.md` records
