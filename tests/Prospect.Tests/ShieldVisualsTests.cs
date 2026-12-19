@@ -372,6 +372,116 @@ public sealed class ShieldVisualsTests
     }
 
     [Fact]
+    public void AHullWithNoEmitterTakesNoShellAndNoBuildWhateverItLoses()
+    {
+        // A wreck, or a ship whose emitter went before it came into view, losing block after block: every loss was
+        // a damaged shell built on the worker and kept in a slot, for a shield nothing would ever draw.
+        var shields = new ShieldVisuals(Look);
+        var blocks = Pod.FullMask() & ~(1UL << Emitter);
+        uint revision = 0;
+        void Draw(params HullView[] hulls)
+        {
+            for (var i = 0; i < hulls.Length; i++)
+                hulls[i].ShownTick = _shownTick;
+            shields.Update(hulls, Content.Designs, ++_publication, Dt);
+            shields.Begin(_draws);
+            foreach (var hull in hulls)
+                shields.Add(hull.Id, Vector3.Zero, Quaternion.Identity, 1f, 1f, _instances, _vertices, _indices);
+        }
+
+        HullView Wreck()
+        {
+            var hull = Hull(7, 0f, blocks: blocks);
+            hull.Revision = revision;
+            return hull;
+        }
+
+        Draw(Wreck());
+        for (var b = 0; b < Pod.BlockCount && revision < 4; b++)
+        {
+            if (b == Emitter || Pod.Types[b].Core)
+                continue;
+            blocks &= ~(1UL << b);
+            revision++;
+            Draw(Wreck());
+            Draw(Wreck());
+        }
+
+        Assert.Equal(4u, revision);
+        Assert.Equal(0, shields.Draws.Length);
+        Assert.Equal(0, shields.ShellsKept);
+        Assert.Equal(0, shields.Builds);
+
+        // Beside it a shielded hull that loses a block is given its own shell as before, and the bare hull beside
+        // it neither draws that shell nor keeps it from being replaced.
+        var damaged = Pod.FullMask() & ~(1UL << (Emitter == 1 ? 2 : 1));
+        var shielded = Hull(8, blocks: damaged);
+        shielded.Revision = 1;
+        Draw(Wreck(), shielded);
+        Assert.Equal(1, shields.Draws.Length);
+        Assert.Equal(8u, shields.Draws[0].Hull);
+        Assert.Equal(1, shields.Builds);
+        Assert.Equal(SmoothShieldTests.Count(Pod, [damaged], Pod.ShellShape, out _), shields.Draws[0].VertexCount);
+
+        var both = new[] { Wreck(), shielded };
+        var allocation = new AllocationProbe();
+        while (allocation.Measuring()) Draw(both);
+        Assert.Equal(0, allocation.Bytes);
+        Assert.Equal(1, shields.Builds);
+    }
+
+    [Fact]
+    public void AShieldThatLosesItsEmitterKeepsItsShellUntilTheCollapseIsOverAndNoLonger()
+    {
+        var shields = new ShieldVisuals(Look);
+        var lost = Pod.FullMask() & ~(1UL << Emitter);
+        ShieldInstance? Draw(HullView hull)
+        {
+            _shownTick += 1;
+            hull.ShownTick = _shownTick;
+            shields.Update([hull], Content.Designs, ++_publication, Dt);
+            shields.Begin(_draws);
+            shields.Add(hull.Id, Vector3.Zero, Quaternion.Identity, 1f, 1f, _instances, _vertices, _indices);
+            return shields.Draws.Length > 0 ? _instances[0] : null;
+        }
+
+        Draw(Hull(1));
+        Assert.Equal(1, shields.ShellsKept);
+
+        // The emitter goes: the shield goes out round the hull as it is now, so that shell is built and drawn.
+        var gone = Hull(1, 0f, blocks: lost);
+        gone.Revision = 1;
+        Assert.True(Draw(gone)!.Value.Params.Z > 0f);
+        Assert.Equal(1, shields.Builds);
+        Assert.Equal(SmoothShieldTests.Count(Pod, [lost], Pod.ShellShape, out _), shields.Draws[0].VertexCount);
+        var frames = 1;
+        for (; frames < 400; frames++)
+        {
+            gone.ShieldChangeAge = frames * Dt;
+            if (Draw(gone) is null)
+                break;
+        }
+
+        Assert.InRange(frames * Dt, Look.CollapseSeconds - 2 * Dt, Look.CollapseSeconds + 2 * Dt);
+
+        // Out for good: what the hull loses from here on builds nothing.
+        var less = lost & ~(1UL << (Emitter == 1 ? 2 : 1));
+        var later = Hull(1, 0f, blocks: less, changeAge: 5f);
+        later.Revision = 2;
+        for (var i = 0; i < 5; i++)
+            Assert.Null(Draw(later));
+        Assert.Equal(1, shields.Builds);
+
+        // A correction that takes the change back to a moment ago shows the collapse part-way again. The hull has
+        // no shell by then: the frame that learns of it draws nothing rather than whatever its old slot holds now,
+        // and the next has found the hull a shell.
+        later.ShieldChangeAge = 0.1f;
+        Assert.Null(Draw(later));
+        later.ShieldChangeAge += Dt;
+        Assert.True(Draw(later)!.Value.Params.Z > 0f);
+    }
+
+    [Fact]
     public void LosingTheLastEmitterWhileOnlineCollapsesTheShieldOnce()
     {
         Frame(Hull(1));

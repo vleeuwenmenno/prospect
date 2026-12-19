@@ -223,6 +223,12 @@ internal sealed class ShieldVisuals
         /// </summary>
         public bool Waiting;
 
+        /// <summary>
+        /// The hull has no shield to draw and none that is still going: no emitter left, as a wreck has none. No
+        /// shell is found, built or kept for it, and <see cref="Shell"/> says nothing.
+        /// </summary>
+        public bool Bare;
+
         /// <summary>Whether the newest published state has the shield up.</summary>
         public bool Target;
 
@@ -308,6 +314,21 @@ internal sealed class ShieldVisuals
     private ShieldPages? _pages;
     private ShieldPages? _ownPages;
 
+    /// <summary>How many shells are kept now, intact and damaged ones alike.</summary>
+    internal int ShellsKept
+    {
+        get
+        {
+            var kept = 0;
+            for (var i = 0; i < _shells.Length; i++)
+                kept += _shells[i].Used ? 1 : 0;
+            return kept;
+        }
+    }
+
+    /// <summary>How many damaged shells the worker was asked to build.</summary>
+    internal long Builds { get; private set; }
+
     /// <summary>The shells added since <see cref="Begin"/>.</summary>
     public ReadOnlySpan<ShieldDraw> Draws => _draws.AsSpan(0, _drawCount);
 
@@ -368,13 +389,29 @@ internal sealed class ShieldVisuals
             ref readonly var hull = ref hulls[i];
             var design = Math.Min((int)hull.Design, designs.Length - 1);
             ref var shield = ref HullFor(hull.Id, out var known);
-            var shell = known && !fresh && _shells[shield.Shell].Used && _shells[shield.Shell].Design == design
-                ? shield.Shell : ShellFor(ref shield, known, designs, design, hull.Blocks.Span, hull.Revision);
-            shell = Worker(ref shield, hull.Id, designs, design, hull.Blocks.Span, hull.Revision, shell);
-            _shells[shell].Frame = _frame;
-            shield.Frame = _frame;
-            shield.Shell = shell;
             var capacity = hull.Stats.ShieldCapacity;
+
+            // A hull with no emitter has a shield to draw only while the one it had goes out. After that, and for a
+            // hull that never had one in view, a wreck's every piece among them, nothing of a shell would ever be
+            // drawn: none is looked up, none takes one of the slots and the worker builds none.
+            var bare = capacity <= 0f && !(known && (shield.Target || shield.Glow > 0f || shield.Collapse > 0f || shield.Phase != Phase.Steady));
+            shield.Frame = _frame;
+            if (bare)
+            {
+                shield.Bare = true;
+                shield.Waiting = false;
+            }
+            else
+            {
+                var kept = known && !shield.Bare;
+                var shell = kept && !fresh && _shells[shield.Shell].Used && _shells[shield.Shell].Design == design
+                    ? shield.Shell : ShellFor(ref shield, kept, designs, design, hull.Blocks.Span, hull.Revision);
+                shell = Worker(ref shield, hull.Id, designs, design, hull.Blocks.Span, hull.Revision, shell);
+                _shells[shell].Frame = _frame;
+                shield.Shell = shell;
+                shield.Bare = false;
+            }
+
             var shown = capacity > 0f && !hull.ShieldOffline;
             var radius = designs[design].Flight.Radius;
 
@@ -471,7 +508,7 @@ internal sealed class ShieldVisuals
             return;
         ref var shield = ref _hulls[index];
         var glow = shield.Glow;
-        if (glow <= 0f && shield.Collapse <= 0f)
+        if (shield.Bare || (glow <= 0f && shield.Collapse <= 0f))
             return;
 
         ref var shell = ref _shells[shield.Shell];
@@ -590,7 +627,7 @@ internal sealed class ShieldVisuals
                 return i;
             var drawn = false;
             for (var h = 0; h < _hulls.Length && !drawn; h++)
-                drawn = _hulls[h].Used && _hulls[h].Shell == i && _hulls[h].Frame >= _frame - 1;
+                drawn = _hulls[h].Used && !_hulls[h].Bare && _hulls[h].Shell == i && _hulls[h].Frame >= _frame - 1;
             if (!drawn && (victim < 0 || _shells[i].Frame < _shells[victim].Frame))
                 victim = i;
         }
@@ -599,7 +636,7 @@ internal sealed class ShieldVisuals
             return victim;
         var others = 0;
         for (var h = 0; h < _hulls.Length; h++)
-            others += _hulls[h].Used && _hulls[h].Shell == mine ? 1 : 0;
+            others += _hulls[h].Used && !_hulls[h].Bare && _hulls[h].Shell == mine ? 1 : 0;
         return others <= 1 ? mine : -1;
     }
 
@@ -660,6 +697,7 @@ internal sealed class ShieldVisuals
         if (shield.Waiting && !_building && !_built)
         {
             _job.Start(_generation, id, designs[design], design, blocks, revision);
+            Builds++;
             if (_jobs is null)
             {
                 _job.Run();

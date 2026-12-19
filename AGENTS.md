@@ -1482,6 +1482,10 @@ The client opens a real window on the developer's desktop, and they are usually 
   again (0.06 ms a frame for the Skiff's), never write shell vertices anywhere but `Store`, and never hand out a page
   a frame in flight reads. A shell no page is free for is left out of that frame whole. `ShieldPagesTests` and the
   page tests in `SmoothShieldTests` hold it.
+- A hull with no shield capacity whose collapse is over has no shell at all (`HullShield.Bare`, decided at the top of
+  `ShieldVisuals.Update`): none is looked up, kept in a slot or built on the worker. That is every wreck, each piece
+  of a ship of parts that came apart among them. Anything new that reads a hull's shell asks `Bare` first: its
+  `Shell` slot says nothing then.
 - A shield's ripple shows the newest hit a snapshot reports; hits between two snapshots of a remote hull (three
   ticks) show as the last of them, and impacts in one tick are one event. A client keeps four ripples per hull.
   `ShieldImpact` maps max(contact energy, absorbed shield charge) through a square root; full strength is

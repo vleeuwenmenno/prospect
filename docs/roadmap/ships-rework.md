@@ -943,6 +943,8 @@ A live emitter shields the ship. Try `--open part-fly --break-shield 1`.
   The last enclosing shell or the intact one stays visible while it works.
 - Impacts use the solids. A ripple against another part ship tests each live box in its own axes.
   Foreign exhaust, scans and gas use the ordinary shield pass.
+- A hull with no emitter left has no shell once its shield has gone out: a wreck's pieces build and keep none.
+  Block ships follow the same rule.
 
 **Cost in a frame**
 
