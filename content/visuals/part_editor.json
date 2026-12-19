@@ -1,6 +1,7 @@
 {
   "yaw": 118, "pitch": 26, "orbit": 0.006, "zoom": 0.85, "response": 16,
   "framing": 1.22, "clearance": 0.65, "farScale": 9,
+  "snapLabel": "SNAP · ANGLES AND PADS",
   "snapPixels": 24, "dragPixels": 5, "ringPixels": 62, "handlePixels": 9,
   "turn": 15, "fine": 5, "stepPixels": 30, "slideMm": 5,
   "cardHeight": 62, "swatchPixels": 10, "sizeChipWidth": 24, "sizeChipHeight": 18,

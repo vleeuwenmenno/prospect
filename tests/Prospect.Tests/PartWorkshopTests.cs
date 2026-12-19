@@ -45,6 +45,32 @@ public sealed class PartWorkshopTests
     }
 
     [Theory]
+    [InlineData("part-edit-face", "face:0:0", PartEdit.Done)]
+    [InlineData("part-edit-pad", "starboardAft", PartEdit.Done)]
+    [InlineData("part-edit-tank", "face:0:0", PartEdit.NeedsPlate)]
+    public void FaceCapturePointsAtTheShownHost(string view, string target, PartEdit expected)
+    {
+        var w = new PartWorkshop();
+        w.Setup(view);
+        w.Update(new() { Muted = true }, Keys, false, true, .5f, Size, .016f);
+        Assert.Equal(expected, w.Result);
+        Assert.Equal(target, w.Snap.Join.On);
+        var outline = Assert.Single(w.Marks().ToArray(), m => m.HalfU > 0);
+        Assert.Equal(expected != PartEdit.Done, outline.Refused);
+    }
+
+    [Fact]
+    public void TheFlightSampleHasTwoFreeLaserMounts()
+    {
+        var w = new PartWorkshop();
+        Assert.True(PartBytes.TryJson(w.Catalog, File.ReadAllBytes(AppPaths.Content("parts", "skiff.json")), out var tree, out _));
+        Assert.True(w.Load(tree!));
+        w.AddFaceLasers();
+        Assert.Equal(2, w.Draft.Tree.Parts.ToArray().Count(p => p.Type == "miningLaser"));
+        Assert.Equal(PartRefusal.None, PartAdmission.Check(w.Draft.Tree, out _));
+    }
+
+    [Theory]
     [InlineData("part-edit-fit", 1)]
     [InlineData("part-edit-mirror", 2)]
     [InlineData("part-edit-radial", 4)]

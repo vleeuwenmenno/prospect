@@ -29,6 +29,18 @@ internal sealed partial class ScreenHost
             {
                 if (mark.Target != (pass == 0)) continue;
                 var at = origin + Vector3.Transform(mark.Position, turn);
+                if (mark.HalfU > 0)
+                {
+                    var across = Vector3.Transform(mark.X * mark.HalfU, turn);
+                    var along = Vector3.Transform(mark.Y * mark.HalfV, turn);
+                    if (world.Project(at + across + along, out ring[0]) && world.Project(at - across + along, out ring[1]) &&
+                        world.Project(at - across - along, out ring[2]) && world.Project(at + across - along, out ring[3]))
+                    {
+                        draw.AddPolyline(ring[..4], ink, ImDrawFlags.Closed, stroke * 3);
+                        draw.AddPolyline(ring[..4], mark.Refused ? Theme.Bad : MarkColour(look.Snap), ImDrawFlags.Closed, stroke);
+                    }
+                    continue;
+                }
                 if (!world.Project(at, out var p) || p.X < 0 || p.Y < 0 || p.X > screen.X || p.Y > screen.Y) continue;
                 var x = Vector3.Transform(mark.X, turn);
                 var y = Vector3.Transform(mark.Y, turn);

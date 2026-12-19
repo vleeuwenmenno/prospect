@@ -753,7 +753,7 @@ internal sealed partial class ScreenHost
             w.Symmetry(false);
 
         Kit.Space(Theme.Space2);
-        Kit.Caption("SNAP"u8);
+        Kit.Caption(Kit.F($"{w.Look.SnapLabel}"));
         Kit.Space(Theme.Space1);
         if (EditorRowButton(0, "##worksnap"u8, Kit.F($"{Key(InputAction.WorkshopSnap)} {(w.SnapAngles ? "Snap" : "Free")}"), pair, buttonHeight, gap, false, true, w.SnapAngles))
             w.SnapAngles = !w.SnapAngles;

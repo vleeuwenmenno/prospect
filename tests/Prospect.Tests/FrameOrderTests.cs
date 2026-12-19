@@ -502,6 +502,31 @@ public sealed class FrameOrderTests : IDisposable
         Frame(() => Button(GlfwMouseButton.Left, false));
     }
 
+    [Fact]
+    public void WorkshopPointerPlacesFreelyAndSnapsToTheSamePadsCentre()
+    {
+        var w = _world.OpenWorkshop();
+        for (int i = 0; i < 5; i++) Frame();
+        var laser = w.Catalog.Parts.ToArray().First(p => p.Id == "miningLaser" && p.Size == "S");
+        int hull = Array.FindIndex(w.Draft.Tree.Parts.ToArray(), p => p.Type == "fuselage");
+        var point = w.Draft.Tree.Poses[hull].Point(new(1, .12, 1.35));
+        Assert.True(_world.Project(_world.OwnDrawnPosition + point, out var at));
+        foreach (bool snap in new[] { false, true })
+        {
+            w.SnapAngles = snap;
+            w.Hold(laser, false);
+            Frame(() => Move(at));
+            Frame();
+            Assert.Equal(PartEdit.Done, w.Result);
+            Assert.Contains(w.Marks().ToArray(), m => m.HalfU > 0);
+            WorkshopLeftClick(at);
+            var join = Assert.Single(w.Draft.Tree.Parts.ToArray(), p => p.Type == "miningLaser").Join;
+            Assert.Equal(snap ? "starboardAft" : "face:0:0", join.On);
+            Assert.Equal(snap, join.U == 0 && join.V == 0);
+            Assert.True(w.Draft.Undo());
+        }
+    }
+
     // Where a placed part's middle is on screen, in the workshop's own view.
     private float2 WorkshopPartAt(PartWorkshop w, int part)
     {

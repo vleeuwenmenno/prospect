@@ -121,7 +121,7 @@ internal sealed record WorkshopOptionWords(string Title, Dictionary<string, stri
 }
 
 internal sealed record WorkshopLook(float Yaw, float Pitch, float Orbit, float Zoom, float Response, float Framing, float Clearance, float FarScale,
-    float SnapPixels, float DragPixels, float RingPixels, float HandlePixels, int Turn, int Fine, float StepPixels, int SlideMm,
+    string SnapLabel, float SnapPixels, float DragPixels, float RingPixels, float HandlePixels, int Turn, int Fine, float StepPixels, int SlideMm,
     float CardHeight, float SwatchPixels, float SizeChipWidth, float SizeChipHeight, float ControlButtonHeight,
     float DialogWidth, float LoadDialogHeight, float SmallDialogHeight,
     float MarkScale, float[] LooseTint, float FeedbackSeconds, WorkshopPreviewLook Preview, WorkshopGroup[] Groups, Dictionary<string, WorkshopCard> Cards,
@@ -160,7 +160,7 @@ internal sealed record WorkshopLook(float Yaw, float Pitch, float Orbit, float Z
 
     internal bool Valid()
     {
-        if (Cards == null || Preview == null || !Preview.Valid() || FeedbackSeconds is not (>= .5f and <= 10)) return false;
+        if (string.IsNullOrWhiteSpace(SnapLabel) || Cards == null || Preview == null || !Preview.Valid() || FeedbackSeconds is not (>= .5f and <= 10)) return false;
         if (Menu == null || !Menu.Valid() || Options == null) return false;
         foreach (var words in Options.Values)
         {

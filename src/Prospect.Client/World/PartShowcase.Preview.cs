@@ -13,7 +13,7 @@ internal sealed class PartPreview
 }
 
 /// <summary>A compatible, free attachment supplied by the caller, in ship space. X and Y span its face.</summary>
-internal readonly record struct PartMark(PartJoin Kind, Vector3 Position, Vector3 X, Vector3 Y, bool Target);
+internal readonly record struct PartMark(PartJoin Kind, Vector3 Position, Vector3 X, Vector3 Y, bool Target, float HalfU = 0, float HalfV = 0, bool Refused = false);
 
 internal sealed partial class PartShowcase
 {
