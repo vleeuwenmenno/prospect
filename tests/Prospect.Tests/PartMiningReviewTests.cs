@@ -1,4 +1,5 @@
 using System.Numerics;
+using Prospect.Game.Client;
 using Prospect.Game.Persistence;
 using Prospect.Game.Server;
 using Prospect.Game.World;
@@ -11,6 +12,7 @@ namespace Prospect.Tests;
 /// hopper rolled onto its side, a laser moved to another group in flight, the Miner's ore through a save, to the bit,
 /// with every save that does not fit its bins refused, and the rules a mutation run found no test for (the hopper's
 /// face from the catalogue, a lost bin's weight, an edit that renumbers the bins, the bite against a laser's cut).
+/// Last, the Miner held as the mining captures hold it, mining on through many chunks: no snapshot corrects it.
 /// </summary>
 public sealed class PartMiningReviewTests(ITestOutputHelper output)
 {
@@ -329,5 +331,93 @@ public sealed class PartMiningReviewTests(ITestOutputHelper output)
         var failure = Record.Exception(() => PartMiningTests.Variant(parts => PartMiningTests.Entry(parts, "miningLaser", "S")["laser"]!["cutRadius"] = 0.5, Wider));
         Assert.IsType<InvalidDataException>(failure);
         Assert.Contains("bite", failure.Message);
+    }
+
+    /// <summary>
+    /// The mining captures (<c>--fly-parts --open laser-command</c>, <c>--open ore</c>) show "PREDICT OFF BY" in red
+    /// for their first ten seconds. That figure is the largest correction of late, falling 2 % a snapshot, and what it
+    /// holds there is the fixture setting the hull down kilometres from where it spawned. This is the same scene with
+    /// no such move in it: the hull turned nose to the rock from above its side, as the fixture turns it, mining on
+    /// while chunk after chunk goes into its bins. With the shipped Miner the lasers overheat and shut down; with a
+    /// weaker reactor the battery runs flat, the lasers wait for power and the beam leads chunks in on the trickle.
+    /// At rest no snapshot corrects the hull. Then it is flown about with the lasers still held: the pilot is told a
+    /// chunk has landed only with the snapshot of that tick, so the few ticks it had flown ahead were flown without
+    /// its weight, and that snapshot, and no other, turns the hull by a few thousandths of a degree.
+    /// </summary>
+    [Theory]
+    [InlineData(false, 1600, 450)]
+    [InlineData(true, 2000, 200)]
+    public void AMinerHeldOverARockAsTheCapturesHoldItMinesOnThroughChunkAfterChunkAndOnlyAChunkLandingUnderWayCorrectsIt(bool weakReactor, int atRest, int underWay)
+    {
+        using var rig = new PartShipRig(1, content: weakReactor ? PartMiningTests.Variant(parts => PartMiningTests.Entry(parts, "reactor", "M")["figures"]!["generation"]!["fixed"] = 7.5) : Content);
+        var (rock, asteroid) = MiningFixtures.FindRock(MiningFixtures.Field<RockField>(rig.Server, "_rocks"));
+        var away = Vector3.Normalize(new Vector3(0.5f, 0.8f, 0.33f));
+        rig.State.Position = rig.Server.Galaxy.CenterOf(rock.Sector) + asteroid.LocalPosition + away * (MiningFixtures.Surface(asteroid, away) + 25);
+        rig.State.Orientation = Quaternion.Normalize(new Quaternion(Vector3.Cross(Vector3.UnitZ, away), 1f + Vector3.Dot(Vector3.UnitZ, away)));
+        rig.State.Velocity = Vector3.Zero;
+        rig.State.AngularVelocity = Vector3.Zero;
+        if (weakReactor) rig.State.Energy = 30f;
+
+        // The client learns of the move, as a capture's does: that correction is the fixture's and is not counted.
+        rig.Step(30);
+        rig.Reset();
+        var dry = rig.Hulls.Flight(rig.Slot).Mass;
+        rig.Clients[0].Input.AimLasers(rig.Own, MiningFixtures.Mask(1), Vector3.Zero, -away);
+
+        int landed = 0, shutDown = 0, waits = 0, ledWhileWaiting = 0;
+        var held = 0.0;
+        for (var tick = 0; tick < atRest; tick++)
+        {
+            var locked = rig.Info.Lasers.Locked;
+            var waiting = rig.Info.Lasers.AwaitingPower;
+            rig.Step();
+            if (PartMiningTests.Held(rig) > held) landed++;
+            held = PartMiningTests.Held(rig);
+            if (locked == 0 && rig.Info.Lasers.Locked != 0) shutDown++;
+            if (!waiting && rig.Info.Lasers.AwaitingPower) waits++;
+            if (rig.Info.Lasers.AwaitingPower && rig.Info.Power.Tractor > 0) ledWhileWaiting++;
+        }
+
+        output.WriteLine($"MINE held over a rock, weak reactor {weakReactor}: {MiningFixtures.EditsOn(rig.Server, rock)} edits, {landed} chunks into the bins ({held:0} kg), lasers shut down {shutDown} times, waited for power {waits} times ({ledWhileWaiting} ticks a beam was paid meanwhile); {rig.Figures}");
+        if (weakReactor)
+        {
+            Assert.True(landed >= 1, "no chunk reached a bin");
+            Assert.True(waits >= 2, "the battery never ran flat twice");
+            Assert.True(ledWhileWaiting > 100, "no beam led a chunk in while the lasers waited for power");
+        }
+        else
+        {
+            Assert.True(landed >= 2, $"{landed} chunks reached a bin");
+            Assert.True(shutDown >= 1, "the lasers never overheated");
+        }
+
+        // Both sides weigh what the bins took, and through all of it the pilot flew the hull the server flew.
+        Assert.Equal(dry + held / 1000, rig.Hulls.Flight(rig.Slot).Mass, 0.05);
+        Assert.Equal(PartMiningTests.Bins(rig), rig.View().Ore.ToArray());
+        Assert.Equal(atRest, rig.Snapshots);
+        rig.AssertNeverCorrected("mining on, held over a rock");
+
+        // Under way with the fire still held. A client that weighed the ore wrongly, or not where its bin is, would
+        // be corrected by every snapshot from here on.
+        rig.Reset();
+        rig.Clients[0].Input.Submit(new PlayerControls { Strafe = 1, Vertical = 1, Roll = 1 });
+        var from = rig.State.Position;
+        var landedUnderWay = 0;
+        for (var tick = 0; tick < underWay; tick++)
+        {
+            var corrected = rig.Corrected;
+            rig.Step();
+            var lands = PartMiningTests.Held(rig) > held;
+            held = PartMiningTests.Held(rig);
+            if (lands) landedUnderWay++;
+            Assert.True(lands || rig.Corrected == corrected, $"tick {tick} under way: a snapshot corrected the hull and no chunk had landed: {rig.Figures}");
+        }
+
+        var flown = (rig.State.Position - from).Length;
+        output.WriteLine($"MINE under way, weak reactor {weakReactor}: {landedUnderWay} chunks into the bins, {flown:0.0} m flown; {rig.Figures}");
+        Assert.True(flown > 3, "the hull was not flown");
+        Assert.True(weakReactor || landedUnderWay >= 1, "no chunk landed while the hull was under way");
+        Assert.True(rig.Corrected <= landedUnderWay, rig.Figures);
+        Assert.True(rig.Position < 1e-3f && rig.Angle < 1e-3f && rig.Velocity < 5e-3f && rig.Spin < 5e-3f, rig.Figures);
     }
 }
