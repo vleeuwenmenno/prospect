@@ -31,9 +31,12 @@ public enum PartJoin
 public readonly record struct PartNode(string Id, PartJoin Kind, string Size, PartPoint At,
     PartAngles Angles = default, int HalfU = 0, int HalfV = 0, bool OnSurface = false)
 {
+    internal string? FacePolicy { get; init; }
+    internal Double3? FaceCentre { get; init; }
+
     internal PartPose Frame(int u = 0, int v = 0)
     {
-        var frame = PartPose.Frame(At.Metres, Angles);
+        var frame = PartPose.Frame(FaceCentre ?? At.Metres, Angles);
         return frame with { Origin = frame.Point(new(u / 1000d, v / 1000d, 0)) };
     }
 }
@@ -98,6 +101,24 @@ public sealed record PartDefinition(string Id, string Role, string Variant, stri
         : Fuels.Parse(Fuel, Id);
 
     internal bool Allows(int steps) => Length is { } l ? steps >= l.MinSteps && steps <= l.MaxSteps : steps == 0;
+
+    /// <summary>What the outer box faces accept independently of authored nodes.</summary>
+    public string Faces { get; init; } = "none";
+
+    /// <summary>A seat that can itself be mounted on a round part.</summary>
+    public bool Plate { get; init; }
+
+    // Only parent targets include faces. Child sockets always index the authored nodes alone.
+    internal ImmutableArray<string> FaceIds { get; init; } = [];
+    internal int TargetCount => Nodes.Length + FaceIds.Length;
+    internal string TargetId(int index) => index < Nodes.Length ? Nodes[index].Id : FaceIds[index - Nodes.Length];
+
+    internal int TargetIndex(string? id)
+    {
+        if (id == null || !id.StartsWith("face:", StringComparison.Ordinal)) return Index(id);
+        int face = FaceIds.IndexOf(id);
+        return face < 0 ? -1 : Nodes.Length + face;
+    }
 
     internal int Index(string? id)
     {
@@ -234,6 +255,7 @@ public readonly struct ResolvedPart
     /// <summary>Returns a joining frame's local data at this length.</summary>
     public PartNode Node(int index)
     {
+        if (index >= Definition.Nodes.Length) return PartFaces.Node(this, index - Definition.Nodes.Length);
         var n = Definition.Nodes[index];
         return n with { At = n.At.Expand(LengthMm) };
     }
@@ -358,7 +380,11 @@ public sealed class PartCatalog
                 (Parts[i - 1].Role != p.Role || Parts[i - 1].Variant != p.Variant)))
                 throw new InvalidDataException($"Inconsistent or duplicate part {p.Id}.");
             Check(p, file.Ores);
-            _parts[i] = p with { Nodes = p.Nodes.OrderBy(n => n.Id, StringComparer.Ordinal).ToImmutableArray() };
+            _parts[i] = p with
+            {
+                Nodes = p.Nodes.OrderBy(n => n.Id, StringComparer.Ordinal).ToImmutableArray(),
+                FaceIds = Enumerable.Range(0, p.Boxes.Length * 6).Select(f => $"face:{f / 6}:{f % 6}").ToImmutableArray()
+            };
             // Options are named by their place in a tree's records, so their order is the identifiers' too.
             PartOption.Check(p.Options, p.Id);
             PartOption.CheckMeaning(p);
@@ -376,7 +402,9 @@ public sealed class PartCatalog
     {
         if (string.IsNullOrWhiteSpace(p.Id) || string.IsNullOrWhiteSpace(p.Role) || string.IsNullOrWhiteSpace(p.Variant) ||
             !Sizes.TryGetValue(p.Size, out var size) || p.Boxes.Length < 1 || p.Boxes.Length > Limits.MaxBoxesPerPart ||
-            p.Nodes.Length > ushort.MaxValue || p.Nodes.Select(n => n.Id).Distinct().Count() != p.Nodes.Length ||
+            p.Faces is not ("none" or "all" or "plates") ||
+            p.Plate && (p.Faces != "all" || !p.Nodes.Any(n => n.OnSurface)) ||
+            p.Nodes.Length + 6L * p.Boxes.Length > ushort.MaxValue || p.Nodes.Select(n => n.Id).Distinct().Count() != p.Nodes.Length ||
             p.Length is { } l && (l.MinSteps < 1 || l.MaxSteps < l.MinSteps || l.MaxSteps > ushort.MaxValue || l.StepMm <= 0))
             throw new InvalidDataException($"Invalid definition for {p.Id}.");
 
@@ -385,7 +413,7 @@ public sealed class PartCatalog
             throw new InvalidDataException($"Invalid mass shares for {p.Id}.");
 
         foreach (var n in p.Nodes)
-            if (string.IsNullOrWhiteSpace(n.Id) || !Sizes.ContainsKey(n.Size) || !n.Angles.Valid ||
+            if (string.IsNullOrWhiteSpace(n.Id) || n.Id.StartsWith("face:", StringComparison.Ordinal) || !Sizes.ContainsKey(n.Size) || !n.Angles.Valid ||
                 (p.Length is null && n.At.End) ||
                 (n.OnSurface && n.Kind != PartJoin.Stack) || (n.Kind == PartJoin.Surface
                     ? n.HalfU <= 0 || n.HalfV <= 0 : n.HalfU != 0 || n.HalfV != 0) ||

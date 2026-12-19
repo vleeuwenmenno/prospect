@@ -172,10 +172,10 @@ public sealed class PartDraftTests
         d.HeldAngles = new(15, 5, 20);
         var deck = d.Snap(top, -Vector3.UnitY, 0.02f, default);
         Done(deck.Result);
-        Assert.Equal(Deck with { U = 333, V = -400, Angles = new(15, 5, 20) }, deck.Join);
+        Assert.Equal(Deck with { Angles = new(15, 5, 20) }, deck.Join);
         Assert.Equal(new Double3(0, 1, 0), deck.Joint.Z);
         Done(d.Drop(0, deck.Join));
-        Assert.Equal(PartEdit.Collides, d.Attach(0, Deck, "cell", "S"));
+        Assert.Equal(PartEdit.Collides, d.Attach(0, Deck with { U = 333, V = -400 }, "cell", "S"));
         Assert.Equal(PartEdit.Taken, d.Attach(0, deck.Join, "cell", "S"));
         d = Draft();
         Assert.Equal(PartEdit.NeedsBay, d.Attach(0, Tail, "gyro", "S"));
@@ -351,7 +351,7 @@ public sealed class PartDraftTests
         Assert.Equal(Bytes(d), Bytes(loaded));
         Assert.False(PartBytes.TryJson(Catalog, new byte[Catalog.Limits.MaxJsonBytes + 1], out _, out _));
         Assert.False(PartBytes.TryJson(Catalog, file[..^1], out _, out _));
-        Assert.False(PartBytes.TryJson(Catalog, "{\"version\":3,\"parts\":[{\"type\":\"cab\",\"size\":\"S\"}]}"u8, out _, out _));
+        Assert.False(PartBytes.TryJson(Catalog, "{\"version\":4,\"parts\":[{\"type\":\"cab\",\"size\":\"S\"}]}"u8, out _, out _));
         Assert.False(PartBytes.TryJson(Catalog, "{\"version\":1,\"parts\":[{\"type\":\"cab\",\"size\":\"S\",\"parent\":0}]}"u8, out _, out _));
         Assert.False(PartBytes.TryJson(Catalog, "{\"version\":1,\"version\":1,\"parts\":[]}"u8, out _, out _));
     }

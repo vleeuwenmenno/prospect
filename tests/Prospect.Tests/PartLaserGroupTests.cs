@@ -166,7 +166,7 @@ public sealed class PartLaserGroupTests
     [Fact]
     public void TheGroupIsTheChoiceByteOfTheRecordSoNoVersionMovesAndNoDesignGrows()
     {
-        Assert.Equal(2, PartBytes.Version);
+        Assert.Equal(3, PartBytes.Version);
         var plain = Content.PartShip!.Tree;
         var bytes = PartBytes.Encode(plain, out _);
         var tree = Miner("3", "none");

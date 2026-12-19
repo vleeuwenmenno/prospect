@@ -61,7 +61,7 @@ public sealed partial class PartDraft
             {
                 var p = Parts[i];
                 var parent = Resolved[p.Parent];
-                int on = parent.Definition.Index(p.Join.On);
+                int on = parent.Definition.TargetIndex(p.Join.On);
                 if (on < 0) return false;
                 sound &= PartRules.Fit(parent.Node(on), p.Join, Resolved[i], null, false, Poses[p.Parent], out Poses[i]) == PartEdit.Done;
             }
@@ -414,7 +414,7 @@ public sealed partial class PartDraft
     {
         if (!Has(_previous.Parent)) return default;
         var parent = Tree.Resolved[_previous.Parent];
-        int index = parent.Definition.Index(_previous.Join.On);
+        int index = parent.Definition.TargetIndex(_previous.Join.On);
         return index < 0 ? default : parent.Node(index);
     }
 
@@ -470,7 +470,7 @@ public sealed partial class PartDraft
         if (placing)
         {
             var parent = Tree.Resolved[lead.Parent];
-            on = parent.Node(parent.Definition.Index(lead.Join.On));
+            on = parent.Node(parent.Definition.TargetIndex(lead.Join.On));
             onFrame = Tree.Poses[lead.Parent].Compose(on.Frame());
             first.Branch.Expand();
             parts = first.Branch.Parts.Length;

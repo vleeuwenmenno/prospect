@@ -37,6 +37,8 @@ public enum PartEdit
     BayFull,
     /// <summary>No external mounting.</summary>
     NeedsBay,
+    /// <summary>A round host needs a flat seat first.</summary>
+    NeedsPlate,
     /// <summary>The branch intersects another solid.</summary>
     Collides,
     /// <summary>No target within reach.</summary>

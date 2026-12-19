@@ -35,6 +35,7 @@
     {
       "id": "cargoRack",
       "role": "cargoRack",
+      "faces": "all",
       "variant": "industrial",
       "size": "M",
       "rack": {"width": 2500, "height": 3000, "inset": 500, "face": "up"},
@@ -58,6 +59,7 @@
     {
       "id": "cargoRack",
       "role": "cargoRack",
+      "faces": "all",
       "variant": "industrial",
       "size": "S",
       "rack": {"width": 1500, "height": 1500, "inset": 500, "face": "up"},
@@ -70,6 +72,7 @@
     {
       "id": "cockpit",
       "role": "cockpit",
+      "faces": "all",
       "variant": "industrial",
       "size": "S",
       "nodes": [
@@ -95,6 +98,7 @@
     {
       "id": "fuselage",
       "role": "fuselage",
+      "faces": "all",
       "variant": "industrial",
       "size": "S",
       "nodes": [
@@ -155,6 +159,7 @@
     {
       "id": "truss",
       "role": "truss",
+      "faces": "plates",
       "variant": "industrial",
       "size": "S",
       "nodes": [
@@ -175,6 +180,7 @@
     {
       "id": "tailCap",
       "role": "tailCap",
+      "faces": "plates",
       "variant": "industrial",
       "size": "S",
       "nodes": [{"id": "nose", "kind": "stack", "size": "S", "at": {}, "angles": {"y": 180}}],
@@ -185,6 +191,7 @@
     {
       "id": "engine",
       "role": "engine",
+      "faces": "plates",
       "variant": "industrial",
       "size": "S",
       "nodes": [{"id": "nose", "kind": "stack", "size": "S", "at": {}, "angles": {"y": 180}}],
@@ -221,6 +228,7 @@
     {
       "id": "tank",
       "role": "tank",
+      "faces": "plates",
       "variant": "industrial",
       "size": "S",
       "nodes": [
@@ -242,6 +250,7 @@
     {
       "id": "serviceBay",
       "role": "serviceBay",
+      "faces": "all",
       "variant": "industrial",
       "size": "S",
       "nodes": [
@@ -275,6 +284,7 @@
     {
       "id": "cockpit",
       "role": "cockpit",
+      "faces": "all",
       "variant": "industrial",
       "size": "M",
       "nodes": [
@@ -300,6 +310,7 @@
     {
       "id": "fuselage",
       "role": "fuselage",
+      "faces": "all",
       "variant": "industrial",
       "size": "M",
       "nodes": [
@@ -356,6 +367,7 @@
     {
       "id": "truss",
       "role": "truss",
+      "faces": "plates",
       "variant": "industrial",
       "size": "M",
       "nodes": [
@@ -378,6 +390,7 @@
     {
       "id": "tailCap",
       "role": "tailCap",
+      "faces": "plates",
       "variant": "industrial",
       "size": "M",
       "nodes": [{"id": "nose", "kind": "stack", "size": "M", "at": {}, "angles": {"y": 180}}],
@@ -388,6 +401,7 @@
     {
       "id": "engine",
       "role": "engine",
+      "faces": "plates",
       "variant": "industrial",
       "size": "M",
       "nodes": [{"id": "nose", "kind": "stack", "size": "M", "at": {}, "angles": {"y": 180}}],
@@ -424,6 +438,7 @@
     {
       "id": "tank",
       "role": "tank",
+      "faces": "plates",
       "variant": "industrial",
       "size": "M",
       "nodes": [
@@ -445,6 +460,7 @@
     {
       "id": "serviceBay",
       "role": "serviceBay",
+      "faces": "all",
       "variant": "industrial",
       "size": "M",
       "nodes": [
@@ -480,6 +496,7 @@
     {
       "id": "adapter",
       "role": "adapter",
+      "faces": "all",
       "variant": "industrial",
       "size": "S",
       "nodes": [
@@ -632,6 +649,7 @@
     {
       "id": "oreHopper",
       "role": "oreHopper",
+      "faces": "all",
       "variant": "industrial",
       "size": "S",
       "hopper": {"face": "up"},
@@ -643,6 +661,7 @@
     {
       "id": "oreHopper",
       "role": "oreHopper",
+      "faces": "all",
       "variant": "industrial",
       "size": "M",
       "hopper": {"face": "up"},
@@ -654,6 +673,7 @@
     {
       "id": "oreBin",
       "role": "oreBin",
+      "faces": "all",
       "variant": "industrial",
       "size": "S",
       "nodes": [{"id": "nose", "kind": "stack", "size": "S", "at": {}, "angles": {"y": 180}}, {"id": "tail", "kind": "stack", "size": "S", "at": {"end": true}}],
@@ -665,6 +685,7 @@
     {
       "id": "oreBin",
       "role": "oreBin",
+      "faces": "all",
       "variant": "industrial",
       "size": "M",
       "nodes": [{"id": "nose", "kind": "stack", "size": "M", "at": {}, "angles": {"y": 180}}, {"id": "tail", "kind": "stack", "size": "M", "at": {"end": true}}],
@@ -676,6 +697,7 @@
     {
       "id": "droneBay",
       "role": "droneBay",
+      "faces": "all",
       "variant": "industrial",
       "size": "S",
       "bay": {"quality": "Common", "capacity": 4, "launchRate": 2, "rebuildSeconds": 90, "carryKg": 5000, "face": "up"},
@@ -741,6 +763,7 @@
     {
       "id": "droneBay",
       "role": "droneBay",
+      "faces": "all",
       "variant": "industrial",
       "size": "M",
       "bay": {"quality": "Common", "capacity": 8, "launchRate": 4, "rebuildSeconds": 90, "carryKg": 5000, "face": "up"},

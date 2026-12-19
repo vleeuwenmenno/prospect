@@ -68,7 +68,7 @@ internal sealed partial class PartWorkshop
         Camera = new(Look);
         int max = Catalog.Limits.MaxParts;
         _nodes = new PartFreeNode[max * Catalog.Parts.ToArray().Max(p => p.Nodes.Length)];
-        _marks = new PartMark[_nodes.Length];
+        _marks = new PartMark[_nodes.Length + 1];
         _batch = new ShipPartDraw[max];
     }
 
@@ -143,9 +143,10 @@ internal sealed partial class PartWorkshop
         PartEdit.WrongRole => "Not a variant of this part",
         PartEdit.BadLength => "Length outside range",
         PartEdit.BadRotation => "Joint cannot turn that way",
-        PartEdit.Outside => "Outside mounting pad",
+        PartEdit.Outside => "Outside mounting surface",
         PartEdit.Taken => "Joint occupied",
         PartEdit.BayFull => "Bay full",
+        PartEdit.NeedsPlate => "Needs a seat plate",
         PartEdit.NeedsBay => "Needs a bay",
         PartEdit.Collides => "Parts overlap",
         PartEdit.Miss => "No joint here",
@@ -374,7 +375,7 @@ internal sealed partial class PartWorkshop
         if (Hover >= 0 && PartCovers.Over(Draft.Tree, Hover) is >= 0 and var bay) Hover = bay;
         if (Draft.Holding)
         {
-            Snap = Draft.Snap(origin, ray, reach, origin + ray * (Camera.Distance / Vector3.Dot(Camera.Forward, ray)));
+            Snap = Draft.Snap(origin, ray, reach, origin + ray * (Camera.Distance / Vector3.Dot(Camera.Forward, ray)), SnapAngles);
             Result = Snap.Result;
         }
     }
@@ -492,6 +493,13 @@ internal sealed partial class PartWorkshop
             var f = node.Frame;
             _marks[i] = new(node.Node.Kind, f.Origin.RelativeTo(default), f.X.RelativeTo(default), f.Y.RelativeTo(default),
                 node.Part == Snap.Parent && node.Node.Id == Snap.Join.On);
+        }
+        var face = Draft.PointedFace;
+        if (face.Node.Id != null && Snap.Parent == face.Part)
+        {
+            var f = face.Frame;
+            _marks[n++] = new(PartJoin.Surface, f.Origin.RelativeTo(default), f.X.RelativeTo(default), f.Y.RelativeTo(default),
+                true, face.Node.HalfU * .001f, face.Node.HalfV * .001f, Snap.Result != PartEdit.Done);
         }
         return _marks.AsSpan(0, n);
     }

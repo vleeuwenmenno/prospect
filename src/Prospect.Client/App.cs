@@ -117,7 +117,7 @@ internal sealed class AppOptions
     /// Whether a scripted run asked to build a ship of parts from the drone (<c>--open new-part-ship</c> and the
     /// <c>part-build</c> views): through the real dialog, server and workshop.
     /// </summary>
-    public bool PartBuild => OpenView is "new-part-ship" or "part-build" or "part-build-edit" or "part-build-fly";
+    public bool PartBuild => OpenView is "new-part-ship" or "part-build" or "part-build-edit" or "part-build-fly" or "part-build-face";
 
     /// <summary>
     /// A scripted run closes the cover of every bay of the ship it builds (<c>--part-covers</c>, with the
@@ -2312,7 +2312,7 @@ internal sealed class App : IDisposable
         // Editor fixtures fill cargo through 2.2 s and resize at 2 s; their worker rebuilds must settle
         // before steady-state allocation is measured.
         // part-build-fly builds, launches and leaves an edit through the server first (about 14 s): only flight is measured.
-        var warmup = _options.OpenView == "part-build-fly" ? 16f
+        var warmup = _options.OpenView is "part-build-fly" or "part-build-face" ? 16f
             : _options.OpenView?.StartsWith("part-edit", StringComparison.Ordinal) == true || _options.OpenView?.StartsWith("edit", StringComparison.Ordinal) == true ? 4f : BenchWarmupSeconds;
         if (_sinceSplash < warmup)
             return;

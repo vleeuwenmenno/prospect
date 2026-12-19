@@ -135,6 +135,18 @@ Said 2026-12-19, in brainstorm. The direction is decided; how is under "Open att
 - **Plates are parts.** They have mass and hull points like any part, and will cost resources later.
 - **First plates:** flat seat, tilt wedge, hardpoint. One seat into several and a change of size class come later.
 
+### Attachment round as built
+
+- A surface part can sit on any exposed box face of a cockpit, fuselage, service bay, rack, hopper, bin, adapter or drone bay.
+  Tanks, trusses, engines and tail caps take only plates on their faces.
+- Hold a part to outline the face. SNAP takes it to the centre of a matching pad. Turn SNAP off to place freely.
+  A wrong size for a pad can still fit the face. A refusal keeps the ghost and names the reason.
+- The foot must fit on one face. Slide stops at the last whole step that fits.
+  Rotate, mirror and radial use the same surface frame as the server.
+- Files keep the box, side and whole millimetres from the face centre. Old pad placements keep their offsets.
+  Changing the box, side or either offset changes which part survives an edit.
+- The rules accept plates. The plate models and their extra nodes are separate work.
+
 ### Part sizes: to come back to (said 2026-12-19)
 
 - Some parts should be much smaller. Beginner ships should be pretty small.
@@ -145,6 +157,10 @@ Said 2026-12-19, in brainstorm. The direction is decided; how is under "Open att
 
 - Which parts get which new nodes.
 - The tilt wedge's angles.
+- How close should a pad attract the pointer? Built: its rectangle plus the existing snap reach.
+  Recommended: keep this until tested with the new pads.
+- Which part of a tilted foot must fit? Built: its base projected onto the face after turning.
+  Recommended: keep the base test so a barrel may extend past the edge.
 
 ## Starting set
 
@@ -437,8 +453,8 @@ Card titles, descriptions, swatches, figures and group tips are data: `cards` an
 The screen sends gestures to `PartDraft`.
 
 - Start with a `PartTree`. Every committed ship goes through `PartRules`. Indices belong to one revision.
-- `Tree` is the attached ship, without what is held. `PartBytes` reads and writes it as bounded version 2 JSON or hashed bytes
-  (version 1 files still load, every option at its first choice).
+- `Tree` is the attached ship, without what is held. `PartBytes` reads and writes it as bounded version 3 JSON or hashed bytes.
+  Version 2 files keep their options. Version 1 files take each first choice.
 - `Load` puts a saved design in the open draft as one undo step.
 - A refusal leaves the ship and history alone. A refused `Drop` moves the ghosts like `Check`.
 - `TreeChanged` comes last in every call, and only for another ship.
@@ -1658,7 +1674,6 @@ These are working assumptions in the core. Each is a yes or no for the owner.
 Placement and figures:
 
 - Keep the current node until a rival wins by 15% of the reach, with a small preference for camera-facing nodes?
-- Restrict surface hits to authored patches on the nearest box face?
 - Ignore up to 0.1 mm of overlap, allow a seated module inside its bay and a tilted foot with its centre outside its pad?
 - Count a reactor as power and a main engine as propulsion until flight supplies capability checks?
 - Use a single fuel identifier per engine or tank? Industrial fuel assignments and which modules need bays to run remain open.

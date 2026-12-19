@@ -93,6 +93,8 @@ internal sealed partial class ScreenHost
                 // The player builds: here the content's example ship at once, as the workshop's Load does it.
                 if (snapshot.Content.PartShip is { } example)
                     fresh.Load(example.Tree, saved: false);
+                if (view == "part-build-face")
+                    fresh.AddFaceLasers();
                 if (_partBuildCovers)
                     fresh.CloseCovers();
                 if (_partBuildGroups is { } groups)
@@ -126,7 +128,7 @@ internal sealed partial class ScreenHost
                 Next();
                 break;
             case 4 when world.Workshop is { Shown: true, Bound: true } again && waited > 1f:
-                if (view == "part-build-fly")
+                if (view is "part-build-fly" or "part-build-face")
                     again.Leave();
                 PartBuildReady = true;
                 Next();

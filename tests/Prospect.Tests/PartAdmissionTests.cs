@@ -90,7 +90,7 @@ public sealed class PartAdmissionTests(ITestOutputHelper output)
             ("a parent that is not there", records => Word(records, 2, 2, 400)),
             ("a root with a parent", records => Word(records, 0, 2, 0)),
             ("no part at all", records => BinaryPrimitives.WriteUInt16LittleEndian(records.AsSpan(2), 0)),
-            ("another record version", records => BinaryPrimitives.WriteUInt16LittleEndian(records, 3)),
+            ("another record version", records => BinaryPrimitives.WriteUInt16LittleEndian(records, 2)),
             ("the record version before options", records => BinaryPrimitives.WriteUInt16LittleEndian(records, 1)),
             ("a choice for a part with no option", records => BinaryPrimitives.WriteUInt32LittleEndian(records.AsSpan(8 + 28 * 1 + 24), 1)),
             ("a box count that is not the tree's", records => BinaryPrimitives.WriteInt32LittleEndian(records.AsSpan(4), 5)),
@@ -215,7 +215,7 @@ public sealed class PartAdmissionTests(ITestOutputHelper output)
 
         // Parts: the count is in the header, and a count past the catalogue's limit is refused before a record is read.
         var many = new byte[8 + 28 * 129];
-        BinaryPrimitives.WriteUInt16LittleEndian(many, 2);
+        BinaryPrimitives.WriteUInt16LittleEndian(many, 3);
         BinaryPrimitives.WriteUInt16LittleEndian(many.AsSpan(2), 129);
         BinaryPrimitives.WriteInt32LittleEndian(many.AsSpan(4), 129);
         Assert.Contains("header", Refused(HostileParts.Wrap("Many", many)));
@@ -503,7 +503,7 @@ internal static class HostileParts
             var definition = type >= 0 ? catalog.Parts[type] : null;
             count += definition?.Boxes.Length ?? 1;
             var parent = (uint)p.Parent < (uint)parts.Length ? catalog.Index(parts[p.Parent].Type, parts[p.Parent].Size) : -1;
-            var on = p.Join.On is null ? None : parent >= 0 && catalog.Parts[parent].Index(p.Join.On) is >= 0 and var found ? (ushort)found : (ushort)999;
+            var on = p.Join.On is null ? None : parent >= 0 && catalog.Parts[parent].TargetIndex(p.Join.On) is >= 0 and var found ? (ushort)found : (ushort)999;
             var with = p.Join.Using is null ? None : definition?.Index(p.Join.Using) is >= 0 and var own ? (ushort)own : (ushort)999;
             BinaryPrimitives.WriteUInt16LittleEndian(record, type < 0 ? (ushort)60000 : (ushort)type);
             BinaryPrimitives.WriteUInt16LittleEndian(record[2..], p.Parent < 0 ? None : (ushort)p.Parent);
@@ -521,7 +521,7 @@ internal static class HostileParts
             BinaryPrimitives.WriteUInt32LittleEndian(record[24..], word);
         }
 
-        BinaryPrimitives.WriteUInt16LittleEndian(bytes, 2);
+        BinaryPrimitives.WriteUInt16LittleEndian(bytes, 3);
         BinaryPrimitives.WriteUInt16LittleEndian(bytes.AsSpan(2), (ushort)parts.Length);
         BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(4), boxes ?? count);
         return bytes;

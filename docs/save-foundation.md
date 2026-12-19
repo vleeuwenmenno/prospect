@@ -613,11 +613,18 @@ Every world saved before codec 24 is refused, those with no part ship included. 
 
 There is no migration. The world list shows such a world as "OTHER VERSION".
 
+Free faces move `PartBytes.Version` from 2 to 3 and `DesignBytes.SaveEncoding` from 0x020107 to 0x030107.
+The world codec stays at 24. Worlds with the previous design encoding are refused before catalogue load.
+A face is a parent target in the same 28-byte record. The saved catalogue keeps its box, side, U, V and angles.
+The loader validates it against the expanded parent and the face policy in the shared catalogue.
+Standalone workshop files are separate. Version 3 writes `face:<box>:<side>` in `join.on`.
+Versions 1 and 2 still load their authored joints.
+
 A part's options (`PartBytes.Version` 2) moved `SaveCompatibility.DesignEncoding`: every world saved before them
 is refused, with no codec change. A bay's cover is in the catalogue's bytes and loads as it was saved
 (`PartShipBuildTests.AWorldSavedWithClosedBaysLoadsThemClosed`).
 
-A mining laser's action group is such a choice too, and moved no version: `PartBytes.Version` 2 and codec 24 stand.
+A mining laser's action group is such a choice too, and moved no version: `PartBytes.Version` 2 and codec 24 at that step.
 `parts/industrial.json` gained the option, so the content identity changed and every world saved before it is
 refused. A loaded part ship fires with its design's groups, under the saved per-hull overrides
 (`SavedActionGroup`), as a block ship does (`PartLaserGroupTests`).

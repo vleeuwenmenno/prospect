@@ -13,6 +13,10 @@ or that local game opened to other players. There is one simulation and one code
 
 **Part workshop** is available from the menu in a private local game.
 Build a part tree in place, or start from an S or M cockpit under Load.
+Hold a turret, thruster, mast or external module over a flat face. The outline shows the face under the pointer.
+The foot must fit. With SNAP on, a nearby matching pad takes the part at its centre.
+Turn SNAP off to place freely even on a pad. Slide moves the foot along the face.
+Tanks, trusses, engines and tail caps need a seat plate first. The shipped catalogue does not yet include seats.
 Part cards show a preview picture of each part, and resting the pointer on a card opens a hover panel beside the list with a larger view and its figures.
 Save and load designs in the config folder under `designs/parts`. Only the attached ship is saved.
 Opened from the menu it builds designs, not ships, and leaves your flying ship alone.
@@ -22,7 +26,7 @@ slots, empty ones too, and hides the modules in them. It is the look only: mass,
 unchanged. A mining laser's **Action group** is **1** to **9**, **0** (group 10) or **None**: the group the laser
 fires with once the ship is launched, group 1 unless changed. Each choice is one undo step, follows symmetry, and
 is kept by copies, saved designs, the server and saved worlds. Designs saved before options load with every bay
-open and every laser in group 1. Worlds saved before the laser's group are refused (the part catalogue changed).
+open and every laser in group 1. Design files from versions 1 and 2 still load. Worlds saved before free placement are incompatible.
 
 **Build a ship of parts and fly it.** In the escape drone, `B` opens New ship: choose **Parts**, type a name, `Enter`.
 The server places a lone cockpit ahead of the drone and the part workshop opens on it, where it floats.
@@ -910,7 +914,7 @@ Part workshop (private local game, `Esc`, **Part workshop**; or on a ship of par
 - `1` Move, `2` Slide, `3` Rotate, `4` Length, `5` Select.
 - Click or drag a card. Click a joint to place, empty space to park, the palette to discard.
   Click a branch to move it, Alt-click to copy, Shift-click to repeat. `Esc` or a right click cancels a hold.
-- `W/S`, `A/D` tilt, `Q/E` twist. Shift turns in fine steps. Space resets, `C` toggles angle snap.
+- `W/S`, `A/D` tilt, `Q/E` twist. Shift turns in fine steps. Space resets, `C` toggles snapping to angles and pads.
   `G` cycles the joining face. `X` raises the symmetry count, `Shift`+`X` lowers it, `R` switches mirror and radial.
 - With Slide, Rotate or Length, click a part and drag its handle: an axis, a ring or the end.
   Right-click a placed part for its options panel (a bay's cover, a mining laser's action group, variants, select

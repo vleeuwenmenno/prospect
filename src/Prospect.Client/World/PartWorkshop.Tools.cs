@@ -115,7 +115,7 @@ internal sealed partial class PartWorkshop
         Result = Tool switch
         {
             WorkshopTool.Length => Draft.Adjust(steps: _start.Steps + n),
-            WorkshopTool.Slide => Draft.Adjust(u: j.U + (_axis == 0 ? n : 0), v: j.V + (_axis == 1 ? n : 0)),
+            WorkshopTool.Slide => Draft.Slide(_axis == 0, n, Look.SlideMm),
             _ => Draft.Adjust(j.Angles.Turned(_axis == 0 ? n : 0, _axis == 1 ? n : 0, _axis == 2 ? n : 0))
         };
     }

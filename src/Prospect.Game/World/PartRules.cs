@@ -131,7 +131,8 @@ public static class PartRules
 
     private static int Compare(PartDefinition parent, PartAttachment a, PartAttachment b)
     {
-        int kind = parent.Nodes[parent.Index(a.On)].Kind.CompareTo(parent.Nodes[parent.Index(b.On)].Kind);
+        int kind = Kind(a).CompareTo(Kind(b));
+        PartJoin Kind(PartAttachment join) => parent.Index(join.On) is >= 0 and var n ? parent.Nodes[n].Kind : PartJoin.Surface;
         if (kind != 0) return kind;
         int node = string.CompareOrdinal(a.On, b.On);
         if (node != 0) return node;
@@ -144,7 +145,7 @@ public static class PartRules
         var join = p.Join;
         var parent = resolved[p.Parent];
         var child = resolved[i];
-        int on = parent.Definition.Index(join.On);
+        int on = parent.Definition.TargetIndex(join.On);
         error = "unknown parent interface.";
         if (on < 0) return false;
         var node = parent.Node(on);
@@ -157,6 +158,7 @@ public static class PartRules
             PartEdit.Outside => "coordinates outside attachment.",
             PartEdit.Taken => "attachment already occupied.",
             PartEdit.BayFull => "conflicting bay layouts.",
+            PartEdit.NeedsPlate => "needs a seat plate.",
             PartEdit.NeedsBay => "module requires a bay.",
             PartEdit.UnknownNode => "unknown child face.",
             _ when node.Kind == PartJoin.Slot => "slot requires a matching module with no child face.",
@@ -179,7 +181,7 @@ public static class PartRules
         if (face < 0) return PartEdit.UnknownNode;
         var socket = child.Nodes[face];
         if (socket.Kind != PartJoin.Stack || node.Kind == PartJoin.Surface && !socket.OnSurface) return PartEdit.WrongKind;
-        return socket.Size != node.Size ? PartEdit.WrongClass : PartEdit.Done;
+        return node.FacePolicy == null && socket.Size != node.Size ? PartEdit.WrongClass : PartEdit.Done;
     }
 
     // The pointer and final admission must agree on both the refusal and the resulting pose. The pose is also given
@@ -198,6 +200,12 @@ public static class PartRules
         if (join.U < -node.HalfU || join.U > node.HalfU || join.V < -node.HalfV || join.V > node.HalfV)
             return PartEdit.Outside;
         var fit = slot && join.Using != null ? PartEdit.WrongKind : Joins(node, child.Definition, face, layout);
+        if (fit == PartEdit.Done && node.FacePolicy != null)
+        {
+            if (node.FacePolicy == "none") return PartEdit.WrongKind;
+            if (node.FacePolicy == "plates" && !child.Definition.Plate) return PartEdit.NeedsPlate;
+            if (!PartFaces.Limits(node, join.Angles, child, face).Contains(join.U, join.V)) return PartEdit.Outside;
+        }
         return fit == PartEdit.Done && taken ? PartEdit.Taken : fit;
     }
 

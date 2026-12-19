@@ -315,7 +315,7 @@ public sealed class PartOptionTests
 
         // Saved again it is a file of today, and reads back the same.
         var saved = PartBytes.ToJson(tree);
-        Assert.Contains("\"version\":2", Encoding.UTF8.GetString(saved).Replace(" ", ""));
+        Assert.Contains("\"version\":3", Encoding.UTF8.GetString(saved).Replace(" ", ""));
         Assert.True(PartBytes.TryJson(Catalog, saved, out var again, out error), error);
         Assert.Equal(PartBytes.Encode(tree, out _), PartBytes.Encode(again!, out _));
 

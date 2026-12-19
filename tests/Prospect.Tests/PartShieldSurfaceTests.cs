@@ -133,6 +133,26 @@ public sealed class PartShieldSurfaceTests(ITestOutputHelper output)
         Clear(ab, ac, bc, live, limit);
     }
 
+    [Fact]
+    public void AFreeThrusterExtendsTheHullAndShellAndPushesFromItsOwnNozzle()
+    {
+        var catalog = PartShipRig.Shipped.Parts;
+        Assert.True(PartRules.TryCreate(catalog,
+            [new("cockpit", "S"), new("thruster", "S", 0, 0, new("face:0:0", "base", V: 250))],
+            out var tree, out var error), error);
+        var boxes = HullCollider.Expand(tree!);
+        var centres = new Vector3[2];
+        var halves = new Vector3[2];
+        PartHull.Bounds(boxes, centres, halves);
+        Assert.Equal(1.45f, centres[1].X + halves[1].X, 5);
+        var nozzle = new PartDrives(tree!).Jets[^1];
+        Assert.Equal(new Double3(-1, 0, 0), nozzle.Push);
+        Assert.Equal(1.45, nozzle.Position.X, 8);
+        Assert.Equal(.25, nozzle.Position.Y, 8);
+        var shell = Build(boxes, [ulong.MaxValue]);
+        Assert.Equal(1, shell.Winding(nozzle.Position.RelativeTo(default)), 3);
+    }
+
     [Theory]
     [InlineData("skiff", "FB4A20F1EC8CAAB8DDC3405E4DDC8D789B0A19DF41EA45E9EDDC3E8A45F1C5A1")]
     [InlineData("prospector", "9C80317042D5315B1BCF2871B05B228EC6D9E622AD57AE957E9AB37D0A42DE0D")]

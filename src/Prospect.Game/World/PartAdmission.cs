@@ -367,7 +367,7 @@ public static class PartOverlap
             if (p.Parent >= 0)
             {
                 var parent = resolved[p.Parent];
-                node = parent.Node(parent.Definition.Index(p.Join.On));
+                node = parent.Node(parent.Definition.TargetIndex(p.Join.On));
                 joint = poses[p.Parent].Compose(node.Frame(p.Join.U, p.Join.V));
             }
             var (first, last) = solids.Of(self);

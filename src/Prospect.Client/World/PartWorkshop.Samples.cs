@@ -45,6 +45,13 @@ internal sealed partial class PartWorkshop
         return changed;
     }
 
+    internal void AddFaceLasers()
+    {
+        if (Draft.Attach(Find("fuselage"), new("face:0:0", "base", new(Y: 15), U: -500),
+            "miningLaser", "S", 0, PartSymmetry.Mirror()) != PartEdit.Done || Draft.Skipped != 0)
+            throw new InvalidDataException("No room for the sample lasers.");
+    }
+
     internal void Setup(string view, bool covers = false)
     {
         _sample = view;
@@ -53,6 +60,17 @@ internal sealed partial class PartWorkshop
         _menuPart = _bay;
         switch (view)
         {
+            case "part-edit-face":
+            case "part-edit-pad":
+            case "part-edit-tank":
+                int host = Find(view == "part-edit-tank" ? "tank" : "fuselage");
+                var box = Draft.Tree.Resolved[host].Box(0);
+                _benchTarget = Draft.Tree.Poses[host].Point(new(box.Max.X * .001, .1, box.Max.Z * .0005 + .35)).RelativeTo(default);
+                SnapAngles = view != "part-edit-face";
+                Select(host);
+                Camera.Frame = true;
+                Draft.Hold("miningLaser", "S");
+                break;
             case "part-edit-full":
                 List<PartInstance> parts = [new("cockpit", "S")];
                 int parent = 0;
@@ -132,7 +150,7 @@ internal sealed partial class PartWorkshop
         }
 
         if (!Draft.Holding) return;
-        if (_sample == "part-edit-full")
+        if (_sample is "part-edit-full" or "part-edit-face" or "part-edit-pad" or "part-edit-tank")
         {
             var ray = Vector3.Normalize(_benchTarget - Camera.Position);
             Aim(Camera.Position, ray, 2 * tangent * Look.SnapPixels / height);

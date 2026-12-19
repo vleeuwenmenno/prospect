@@ -60,15 +60,16 @@ public sealed class PartMiningTests(ITestOutputHelper output)
     /// Puts the rig's flown hull at rest before a rock of the home sector, nose to it along -Z and turned to the
     /// world's axes, <paramref name="standoff"/> metres from the surface, and lets the clients learn of it.
     /// </summary>
-    internal static RockRef AtRock(PartShipRig rig, float standoff = 25)
+    internal static RockRef AtRock(PartShipRig rig, float standoff = 25, int slot = -1)
     {
+        ref var state = ref rig.Hulls.State(slot < 0 ? rig.Slot : slot);
         var rocks = MiningFixtures.Field<RockField>(rig.Server, "_rocks");
         var (rock, asteroid) = MiningFixtures.FindRock(rocks);
         var centre = rig.Server.Galaxy.CenterOf(rock.Sector) + asteroid.LocalPosition;
-        rig.State.Position = centre + Vector3.UnitZ * (MiningFixtures.Surface(asteroid, Vector3.UnitZ) + standoff);
-        rig.State.Orientation = Quaternion.Identity;
-        rig.State.Velocity = Vector3.Zero;
-        rig.State.AngularVelocity = Vector3.Zero;
+        state.Position = centre + Vector3.UnitZ * (MiningFixtures.Surface(asteroid, Vector3.UnitZ) + standoff);
+        state.Orientation = Quaternion.Identity;
+        state.Velocity = Vector3.Zero;
+        state.AngularVelocity = Vector3.Zero;
         rig.Step(30);
         rig.Reset();
         return rock;
