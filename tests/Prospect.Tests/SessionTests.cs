@@ -155,7 +155,7 @@ public sealed class ProtocolTests
             reader = new NetReader(writer.Written[..length]);
             Assert.False(HullRecord.TryRead(ref reader, out _));
         }
-        Assert.Equal(84u, ProtocolInfo.Version);
+        Assert.Equal(85u, ProtocolInfo.Version);
     }
 
     [Fact]
