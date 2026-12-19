@@ -1275,12 +1275,6 @@ Working choices of P6 for the owner to confirm. Each is data or one line to chan
   gas cache keeps a shell of six sectors round a sensor (13 a side). It refuses only past eight sectors, 160 km at 20 km.
   Recommended: keep 100 km until a sensor part needs more; raising it is one number and the cube's memory.
 
-### Open cargo choices
-
-- Should larger beams pull harder? Keep Common figures in both sizes until there is a reason to scale them.
-- Should the Skiff carry cargo by default? Keep the Freighter separate to preserve the Skiff's mass and handling.
-- Should a longer rack gain more room at the ends? Keep the fixed flange clearance so every added metre is usable.
-
 ### Open editor choices
 
 Workshop defaults to confirm:
@@ -1305,3 +1299,9 @@ Placement and figures:
 - Ignore up to 0.1 mm of overlap, allow a seated module inside its bay and a tilted foot with its centre outside its pad?
 - Count a reactor as power and a main engine as propulsion until flight supplies capability checks?
 - Use a single fuel identifier per engine or tank? Industrial fuel assignments and which modules need bays to run remain open.
+
+### Open cargo choices
+
+- Should larger beams pull harder? Keep Common figures in both sizes until there is a reason to scale them.
+- Should the Skiff carry cargo by default? Keep the Freighter separate to preserve the Skiff's mass and handling.
+- Should a longer rack gain more room at the ends? Keep the fixed flange clearance so every added metre is usable.
