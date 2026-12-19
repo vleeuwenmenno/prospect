@@ -367,7 +367,7 @@ bench: need-dotnet ## Release benchmark: empty scene, resizing, editor panels, c
 	$(call step,Benchmarking the sky being rebaked on this machine's workers)
 	$(Q)$(RUN_ENV) "$(DOTNET)" $(BIN)/Prospect.Client/release/prospect.dll --bench 16 --size 1920x1080 --bench-sky drift --sky-drift 0.1 --sector -5,0,0
 	$(call step,Benchmarking the sky through the starter's jump (no bake for the way, the far side's sky there on arrival))
-	$(Q)$(RUN_ENV) "$(DOTNET)" $(BIN)/Prospect.Client/release/prospect.dll --bench 28 --size 1920x1080 --bench-sky jump --open jump --sector -5,0,0
+	$(Q)$(RUN_ENV) "$(DOTNET)" $(BIN)/Prospect.Client/release/prospect.dll --bench 38 --size 1920x1080 --bench-sky jump --open jump --sector -5,0,0
 
 # Inside gas clouds, where the primary cloud is marched at half resolution (assets/shaders/gas_half.glsl): an ordinary
 # cloud from inside, from the pilot's seat (the Prospector, composed with its shield) and from the command view, a huge one, a
