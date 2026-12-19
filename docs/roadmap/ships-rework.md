@@ -125,11 +125,20 @@ Said 2026-12-19, in brainstorm. The direction is decided; how is under "Open att
 - **Adapter plates.** A plate goes on a part and gives it a place to mount things.
 - **More attachment points.** Parts get more nodes, so a ship can grow from them.
 
+### Decided attachment choices (2026-12-19)
+
+- **Round parts take no turret directly.** A part that looks round (a tank) needs a flat seat plate first.
+  Its hidden box is square, so a turret on the box face would float.
+- **Pads stay as marked spots.** With SNAP on, a turret near a pad jumps to its centre. With SNAP off it is free.
+- **A hardpoint plate branches sideways.** It gives a stack node on a part's side, so a fuselage or truss can
+  start there, as KSP's radial attachment does. S class only at first.
+- **Plates are parts.** They have mass and hull points like any part, and will cost resources later.
+- **First plates:** flat seat, tilt wedge, hardpoint. One seat into several and a change of size class come later.
+
 ### Open attachment choices
 
-- What an adapter plate does: a flat seat on a curved part, a tilt, a change of size class, one seat into several.
 - Which parts get which new nodes.
-- Whether a plate or a seat costs mass or hull points.
+- The tilt wedge's angles.
 
 ## Starting set
 
