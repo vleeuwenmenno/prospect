@@ -663,7 +663,7 @@ What they change, and their risks:
 
 - P10, decided 2026-12-19: the starting ship is minimal, just enough to fly. It does not carry every role.
   Views and benchmarks that need a role fly an example ship that has it (Freighter, Miner), not the starter.
-  What "enough to fly" holds beyond thrust and power (a drive, a shield) is open.
+  It has an FTL drive, so a new player can leave the home sector. Whether it has a shield is open.
 - P10: `fleet.json` and the ship's file only; ship files are in no identity. Risk: every scripted view and
   benchmark flies the starting ship, so each must pass in the part ship first.
 - P11, confirmed 2026-12-19: block ships, old designs and old saved worlds are deleted with no converter.
