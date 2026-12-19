@@ -93,8 +93,23 @@ public static class GeometryAdmission
         return ShieldSurface.WithShared((design, maxVertices, maxIndices, form), static (builder, state) =>
         {
             var (hull, limit, indexLimit, form) = state;
-            var built = builder.Build(hull, hull.FullSet, form, Scratch, ScratchIndices, out var indices);
-            var work = builder.Work;
+            int built, indices;
+            ShellWork work;
+            var step = 0f;
+            if (hull.Parts is { } tree)
+            {
+                var parts = _parts ??= new PartShieldSurface();
+                built = parts.Build(hull.Colliders.Span, hull.FullSet, form,
+                    Scratch.AsSpan(0, Math.Clamp(limit, 0, MaxVertices)), ScratchIndices.AsSpan(0, Math.Clamp(indexLimit, 0, MaxIndices)),
+                    out indices, grid: tree.Catalog.ShieldGrid);
+                work = parts.Work;
+                step = parts.Step;
+            }
+            else
+            {
+                built = builder.Build(hull, hull.FullSet, form, Scratch, ScratchIndices, out indices);
+                work = builder.Work;
+            }
             if (built < 0)
             {
                 var overflow = work.Overflow ?? "indices";
@@ -108,12 +123,13 @@ public static class GeometryAdmission
 
             var usage = new SurfaceUsage(built, limit, -1, -1, 0) { Indices = indices, IndexLimit = indexLimit };
             if (usage.Fits)
-                hull.Admit(Scratch.AsSpan(0, built).ToArray(), ScratchIndices.AsSpan(0, indices).ToArray(), form);
+                hull.Admit(Scratch.AsSpan(0, built).ToArray(), ScratchIndices.AsSpan(0, indices).ToArray(), form, step);
             return usage;
         });
     }
 
     // Written only under the shared builder's lock.
+    private static PartShieldSurface? _parts;
     private static readonly ShellVertex[] Scratch = new ShellVertex[MaxVertices];
     private static readonly ushort[] ScratchIndices = new ushort[MaxIndices];
 }

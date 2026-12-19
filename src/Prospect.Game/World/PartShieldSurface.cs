@@ -1,6 +1,29 @@
+using System.Collections.Immutable;
 using System.Numerics;
 
 namespace Prospect.Game.World;
+
+/// <summary>Successive grid spacings in metres and the work allowed at each spacing.</summary>
+public sealed record PartShieldGrid(ImmutableArray<float> Steps, int Tiles, int References)
+{
+    // At 16 m all negative samples of the shipped designs lie in [-7,7]^3. Even seven edges
+    // and twelve triangles per incident cell fit. Smaller catalogues may stop sooner.
+    internal static readonly PartShieldGrid Default = new(
+        [1f / ShieldSurface.Resolution, 0.5f, 2f / 3, 0.8f, 1, 1.25f, 1.5f, 2, 3, 4, 6, 8, 12, 16], 4096, 24576);
+
+    internal void Validate()
+    {
+        if (Tiles is < 1 or > 4096 || References is < 1 or > 24576 || Steps.IsDefaultOrEmpty || Steps.Length > 16)
+            throw new InvalidDataException("Invalid part shield work limits.");
+        float previous = 0;
+        foreach (var step in Steps)
+        {
+            if (!(step > previous && step >= 1f / ShieldSurface.Resolution && step <= 16))
+                throw new InvalidDataException("Invalid part shield grid spacing.");
+            previous = step;
+        }
+    }
+}
 
 /// <summary>
 /// A worker's reusable shield builder for the oriented boxes of a part design. Units are metres, as for
@@ -12,14 +35,6 @@ public sealed class PartShieldSurface
     // Four cells to a tile. Keep samples, including the shared boundary, for the last design on this worker.
     // Bound both storage and sampling work even if every box of a tree lies over the same point.
     private const int Side = 4, Row = Side + 1, Layer = Row * Row;
-    private const int TileLimit = 4096, ReferenceLimit = 24576;
-
-    // At 16 m all negative samples of any design within +/-100 m lie in [-7,7]^3.
-    // Even charging seven edges and twelve triangles per incident cell gives at most
-    // 16^3 * 7 vertices and 16^3 * 36 indices. The band reaches at most six tiles per axis,
-    // three per box axis (largest box diagonal < 17 m): 216 tiles and <= 256 * 27 references.
-    private static readonly float[] Steps = [1f / ShieldSurface.Resolution, 0.5f, 2f / 3, 0.8f, 1, 1.25f, 1.5f, 2, 3, 4, 6, 8, 12, 16];
-
     private sealed class Tile
     {
         public readonly List<int> Boxes = [];
@@ -43,6 +58,7 @@ public sealed class PartShieldSurface
     private bool _complete;
     private int _vertexLimit, _indexLimit;
     private float _minimumStep;
+    private PartShieldGrid _grid = PartShieldGrid.Default;
 
     /// <summary>Grid spacing used by the last attempt, in metres.</summary>
     public float Step { get; private set; }
@@ -60,7 +76,7 @@ public sealed class PartShieldSurface
     /// One bit per owner, including owners with more than one box.
     /// </summary>
     public int Build(ReadOnlySpan<HullCollider> solids, ReadOnlySpan<ulong> alive, ShellShape shape,
-        Span<ShellVertex> vertices, Span<ushort> indices, out int indexCount, float minimumStep = 0)
+        Span<ShellVertex> vertices, Span<ushort> indices, out int indexCount, float minimumStep = 0, PartShieldGrid? grid = null)
     {
         if (!shape.IsValid) throw new ArgumentOutOfRangeException(nameof(shape));
         indexCount = 0;
@@ -72,13 +88,15 @@ public sealed class PartShieldSurface
 
         vertices = vertices[..Math.Min(vertices.Length, GeometryAdmission.MaxVertices)];
         indices = indices[..Math.Min(indices.Length, GeometryAdmission.MaxIndices)];
-        bool cached = _complete && _shape == shape && _vertexLimit == vertices.Length && _indexLimit == indices.Length
+        grid ??= PartShieldGrid.Default;
+        bool cached = ReferenceEquals(grid, _grid) && _complete && _shape == shape && _vertexLimit == vertices.Length && _indexLimit == indices.Length
             && (_minimumStep == minimumStep || Step == minimumStep) && solids.SequenceEqual(_boxes);
         _complete = false;
+        _grid = grid;
         _minimumStep = minimumStep;
         _vertexLimit = vertices.Length;
         _indexLimit = indices.Length;
-        foreach (var step in Steps)
+        foreach (var step in grid.Steps)
         {
             if (step < minimumStep || cached && step < Step) continue;
             _work = default;
@@ -152,11 +170,11 @@ public sealed class PartShieldSurface
                 for (int y = TileAt(lo.Y); y <= TileAt(hi.Y); y += Side)
                     for (int x = TileAt(lo.X); x <= TileAt(hi.X); x += Side)
                     {
-                        if (++references > ReferenceLimit) return "box references";
+                        if (++references > _grid.References) return "box references";
                         var key = new Point(x, y, z);
                         if (!_tiles.TryGetValue(key, out var tile))
                         {
-                            if (_tiles.Count == TileLimit) return "tiles";
+                            if (_tiles.Count == _grid.Tiles) return "tiles";
                             if (_pool.Count == _tiles.Count) _pool.Add(new Tile());
                             tile = _pool[_tiles.Count];
                             tile.Boxes.Clear();

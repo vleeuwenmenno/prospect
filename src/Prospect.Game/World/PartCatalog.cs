@@ -129,7 +129,10 @@ public sealed class PartCatalog
     };
 
     private sealed record FileData(PartLimits Limits, ImmutableDictionary<string, PartSize> Sizes,
-        ImmutableArray<string> Ores, ImmutableArray<PartDefinition> Parts, double HullPerTonne = 0);
+        ImmutableArray<string> Ores, ImmutableArray<PartDefinition> Parts, double HullPerTonne = 0, PartShieldGrid? ShieldGrid = null);
+
+    /// <summary>Grid levels and work limits used for both intact and damaged shells.</summary>
+    public PartShieldGrid ShieldGrid { get; }
 
     /// <summary>Bounds checked before allocating or expanding a design.</summary>
     public PartLimits Limits { get; }
@@ -166,6 +169,8 @@ public sealed class PartCatalog
     private PartCatalog(FileData file)
     {
         Limits = file.Limits;
+        ShieldGrid = file.ShieldGrid ?? PartShieldGrid.Default;
+        ShieldGrid.Validate();
         Sizes = file.Sizes;
         HullPerTonne = file.HullPerTonne;
         if (!(HullPerTonne >= 0 && HullPerTonne <= 1e6))

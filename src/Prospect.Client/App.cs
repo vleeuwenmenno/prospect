@@ -2218,7 +2218,7 @@ internal sealed class App : IDisposable
                 }
 
                 if (_options.PartFly)
-                    Console.WriteLine($"capture {_capturesTaken:D2} part ship at {_sinceSplash:F1}s: {World.DrawnParts} parts of {World.DrawnPartHulls} hulls drawn, models built {World.PartHullsBuilt}; speed {World.Own.Velocity.Length():F1} m/s, hull {World.Own.Hull:F0} of {World.Own.Stats.HullPoints:F0}, fuel {World.Own.Fuel.Amount.Bipropellant:F0} kg; at {World.OwnPosition.X:F2} {World.OwnPosition.Y:F2} {World.OwnPosition.Z:F2}, attitude {World.Own.Orientation.X:F4} {World.Own.Orientation.Y:F4} {World.Own.Orientation.Z:F4} {World.Own.Orientation.W:F4}; computer {(snapshot is { ComputerOff: true } ? "off" : "on")}");
+                    Console.WriteLine($"capture {_capturesTaken:D2} part ship at {_sinceSplash:F1}s: shield {World.Own.Shield:F1}/{World.Own.Stats.ShieldCapacity:F0}, offline {World.Own.ShieldOffline}, {World.Shields.Draws.Length} shells, grid {snapshot?.Content.Designs[World.Own.Design].ShellStep:F3} m; {World.DrawnParts} parts of {World.DrawnPartHulls} hulls drawn, models built {World.PartHullsBuilt}; speed {World.Own.Velocity.Length():F1} m/s, hull {World.Own.Hull:F0} of {World.Own.Stats.HullPoints:F0}, fuel {World.Own.Fuel.Amount.Bipropellant:F0} kg; at {World.OwnPosition.X:F2} {World.OwnPosition.Y:F2} {World.OwnPosition.Z:F2}, attitude {World.Own.Orientation.X:F4} {World.Own.Orientation.Y:F4} {World.Own.Orientation.Z:F4} {World.Own.Orientation.W:F4}; computer {(snapshot is { ComputerOff: true } ? "off" : "on")}");
                 if (_options.Thrust is not null)
                 {
                     var thrust = World.Own.Thrust;
@@ -2353,7 +2353,7 @@ internal sealed class App : IDisposable
             if (_options.OpenView == "ore")
                 Console.WriteLine($"  Ore collection       chunk in a beam {_benchmarkSawChunkPull}, bins hold {ShipSheet.OreHeld(World.Own.Ore.Span):F0} kg");
             if (_options.PartFly)
-                Console.WriteLine($"  Part ship            {World.DrawnParts} parts of {World.DrawnPartHulls} hulls drawn, models built {World.PartHullsBuilt}, {World.Own.Velocity.Length():F1} m/s, {World.DrawnPlumes} plumes");
+                Console.WriteLine($"  Part ship            {World.DrawnParts} parts of {World.DrawnPartHulls} hulls drawn, models built {World.PartHullsBuilt}, {World.Own.Velocity.Length():F1} m/s, {World.DrawnPlumes} plumes, {World.Shields.Draws.Length} shields");
             if (_options.OpenView == "rock-scrape")
                 Console.WriteLine($"  Rock scrape          {World.RockEditsKnown} edits, patch built {World.RockPatchWork.Built} times (last {World.RockPatchWork.Milliseconds:F1} ms, {World.RockPatchWork.Vertices} vertices)");
             Console.WriteLine($"  Sky                  {World.SkyWork.Bakes} bakes (last {World.SkyWork.BakeMilliseconds:F0} ms, {World.SkyWork.BakeWorkMilliseconds:F0} ms of work on workers; longest {World.SkyCost.LongestBake:F0} ms, most work {World.SkyCost.MostWork:F0} ms), {World.SkyWork.StarSets} star sets (last {World.SkyWork.StarMilliseconds:F1} ms), {World.SkyShown.Stars} stars drawn");

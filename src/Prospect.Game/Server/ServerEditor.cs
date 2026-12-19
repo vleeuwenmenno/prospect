@@ -730,9 +730,7 @@ public sealed partial class ServerHost
         state.BoostLocked = oldState.BoostLocked;
         state.Energy = Math.Min(oldState.Energy, flight.EnergyStorage);
         state.Fuel = CarryFuel(oldInfo.BlockState, from, _hulls.Info(next.Index).BlockState, to);
-        state.Shield = Math.Min(oldState.Shield, flight.ShieldCapacity);
-        state.ShieldCooldown = oldState.ShieldCooldown;
-        state.ShieldOffline = oldState.ShieldOffline && flight.ShieldCapacity > 0f;
+        CarryShield(ref state, oldState, flight);
 
         ref var info = ref _hulls.Info(next.Index);
         info.Piloted = oldInfo.Piloted;
@@ -752,7 +750,7 @@ public sealed partial class ServerHost
     /// part hull carries is that of its mass centre, which an edit moves: the new centre's is the old one's plus
     /// what the spin gives the way between them, so the ship as a whole goes on as it went. Fuel is carried tank
     /// to tank by part (<see cref="PartFuel"/>); the battery keeps its charge up to what the new parts store.
-    /// Nothing else is carried: a ship of parts has no cargo, ore, bays, lasers or shield yet.
+    /// Shield charge, delay and restart survive a repair or edit as they do for blocks.
     /// <para>
     /// A repair is this with the design the hull has: every part is back and whole, a tank that was not lost holds
     /// what it held, and one that was lost comes back empty, as nothing refuels a ship.
@@ -782,6 +780,7 @@ public sealed partial class ServerHost
         state.Heat = oldState.Heat;
         state.BoostLocked = oldState.BoostLocked;
         state.Energy = Math.Min(oldState.Energy, flight.EnergyStorage);
+        CarryShield(ref state, oldState, flight);
 
         ref var info = ref _hulls.Info(next.Index);
         info.Piloted = oldInfo.Piloted;
@@ -793,6 +792,13 @@ public sealed partial class ServerHost
         if (dumped.Nitrogen > 0 || dumped.Hydrazine > 0 || dumped.Bipropellant > 0)
             Logs.Sim.Info($"{connection.Name} (player {connection.PlayerId}) dumped fuel no tank of the new parts had room for: nitrogen {dumped.Nitrogen:0.#} kg, hydrazine {dumped.Hydrazine:0.#} kg, bipropellant {dumped.Bipropellant:0.#} kg");
         FinishReplace(connection, old, next, design);
+    }
+
+    private static void CarryShield(ref HullState state, in HullState oldState, in FlightParams flight)
+    {
+        state.Shield = Math.Min(oldState.Shield, flight.ShieldCapacity);
+        state.ShieldCooldown = oldState.ShieldCooldown;
+        state.ShieldOffline = oldState.ShieldOffline && flight.ShieldCapacity > 0f;
     }
 
     /// <summary>The end of every replacement: the pilot is seated in the new hull and the edit is over.</summary>

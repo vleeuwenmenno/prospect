@@ -328,9 +328,6 @@ internal sealed class ShieldVisuals
         {
             ref readonly var hull = ref hulls[i];
             var design = Math.Min((int)hull.Design, designs.Length - 1);
-            // A part ship has no shield yet, and its stand-in blocks are no shape to build a shell from.
-            if (designs[design].Parts is not null)
-                continue;
             ref var shield = ref HullFor(hull.Id, out var known);
             var shell = known && !fresh && _shells[shield.Shell].Used && _shells[shield.Shell].Design == design
                 ? shield.Shell : ShellFor(ref shield, known, designs, design, hull.Blocks.Span, hull.Revision);
@@ -657,6 +654,7 @@ internal sealed class ShieldVisuals
         public int Count;
         public int Room = ShellVertices;
         private HullDesign? _hull;
+        private readonly PartShieldSurface _parts = new();
 
         public void Start(int generation, uint hull, HullDesign design, int index, ReadOnlySpan<ulong> blocks, uint revision)
         {
@@ -675,6 +673,13 @@ internal sealed class ShieldVisuals
         {
             try
             {
+                if (_hull!.Parts is { } tree)
+                {
+                    Count = _parts.Build(_hull.Colliders.Span, Blocks.AsSpan(0, Words), _hull.ShellShape,
+                        Output.AsSpan(0, Room), Indices, out IndexCount, _hull.ShellStep, tree.Catalog.ShieldGrid);
+                    return;
+                }
+
                 Count = ShieldSurface.WithShared(this, static (builder, job) =>
                     builder.Build(job._hull!, job.Blocks.AsSpan(0, job.Words), job._hull!.ShellShape, job.Output.AsSpan(0, job.Room), job.Indices, out job.IndexCount));
             }

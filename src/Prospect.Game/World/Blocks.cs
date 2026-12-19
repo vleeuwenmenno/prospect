@@ -684,7 +684,11 @@ public sealed class HullDesign
         PartDrives drives;
         try { drives = new PartDrives(tree); }
         catch (ArgumentException error) { throw new InvalidDataException($"{source}: {error.Message}", error); }
-        return new HullDesign(PartHull.Carrier(name, kind, color, tree, drives, limits, source), rules, tree, drives, solids);
+        var design = new HullDesign(PartHull.Carrier(name, kind, color, tree, drives, limits, source), rules, tree, drives, solids);
+        // Only the completed design has both the oriented solids and the shared surface budgets.
+        // The workshop's cheap tree checks must never build a shell while drawing a frame.
+        GeometryAdmission.Validate(design, limits);
+        return design;
     }
 
     internal FlightRules CollisionRules => _rules;
@@ -915,12 +919,15 @@ public sealed class HullDesign
     /// <summary>The shape <see cref="IntactShell"/> was built with, and every shell of this design is built with.</summary>
     public ShellShape ShellShape => _intact.Shape;
 
+    /// <summary>The intact part shell's spacing in metres. A block shell uses its own cell grid.</summary>
+    public float ShellStep => _intact.Step;
+
     // One object, swapped whole, so a reader on another thread never sees vertices of one build with indices of another.
     private IntactShellData _intact = new([], [], ShellShape.Default);
 
-    private sealed record IntactShellData(ShellVertex[] Vertices, ushort[] Indices, ShellShape Shape);
+    private sealed record IntactShellData(ShellVertex[] Vertices, ushort[] Indices, ShellShape Shape, float Step = 0);
 
-    internal void Admit(ShellVertex[] vertices, ushort[] indices, ShellShape shape) => _intact = new IntactShellData(vertices, indices, shape);
+    internal void Admit(ShellVertex[] vertices, ushort[] indices, ShellShape shape, float step = 0) => _intact = new IntactShellData(vertices, indices, shape, step);
 
     /// <summary>Only box-only unit designs on whole cells may use the rounded cell shell.</summary>
     public bool UsesRoundedUnitShell { get; }
