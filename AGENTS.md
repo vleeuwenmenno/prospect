@@ -2304,6 +2304,8 @@ Whole ship button is `PartWorkshop.ChooseEverywhere`, one `PartDraft.SetOptionEv
   after 3 s) and `--sector -5,0,0 --open part-build-fly --part-groups 2,3 --capture-after 16` (`--part-groups`,
   part-build views only: the example is then the Miner and its lasers, in tree order, are put in those groups, 0
   for none, through the draft's own edit before Launch; the strip shows a cell for each).
+  The skin: `--open part-edit-skin` (the Starter loaded, the panel on its cockpit with the SKIN row and Whole ship;
+  capture after 3 s).
 
 ## Free containers: cargo step 2
 
