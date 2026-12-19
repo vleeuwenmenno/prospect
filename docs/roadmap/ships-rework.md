@@ -59,6 +59,8 @@ Reference: Star Citizen's components.
 - A bigger module needs a bigger bay.
 - Some bays hold one module, some hold several.
 - Some modules also run outside a bay, mounted in the open: that looks industrial. Some require a bay.
+- A bay can be closed (decided 2026-12-19): doors or covers over its modules, for a cleaner hull.
+  The player chooses it for each bay in the editor. Not built; the rest is under "Open bay cover choices".
 
 ## Decided: styles
 
@@ -107,6 +109,11 @@ Agreed 2026-12-17.
 - **Camera: as in KSP.** It orbits the ship; the wheel zooms.
 - **Turning a held part: KSP's keys.** WASDQE turn it in steps, Shift turns it in fine steps.
 - **Snapping: as in KSP.** Angle snap is a toggle; node snap and surface attach work as there.
+
+Agreed 2026-12-19.
+
+- **A part's options: right click, as in KSP.** A right click on a part opens its options: toggles and
+  selectors with several choices. A bay's open or closed is the first. Not built.
 
 ## Starting set
 
@@ -1274,6 +1281,17 @@ Working choices of P6 for the owner to confirm. Each is data or one line to chan
 - **The 100 km sensor cap.** Built: `PartCatalog.MaxSensorKilometres`, a memory cap. At 100 km and 20 km sectors the
   gas cache keeps a shell of six sectors round a sensor (13 a side). It refuses only past eight sectors, 160 km at 20 km.
   Recommended: keep 100 km until a sensor part needs more; raising it is one number and the cube's memory.
+
+### Open bay cover choices
+
+Decided 2026-12-19: the player chooses open or closed for each bay in the editor ("Decided: bays and modules").
+
+1. **What it changes.** Recommended: the look only. Hidden boxes, mass, shield shell and collision stay as they are.
+2. **Which parts.** Recommended: module bays first. Drone bays, racks and hoppers get working doors with their own stage.
+3. **Empty slots.** Recommended: a closed bay covers empty slots too; an open one shows them as today.
+
+Cost if built as recommended: one option a bay in the tree's records (`PartBytes.Version` moves, older worlds are
+refused) and a cover model a bay class.
 
 ### Open editor choices
 
