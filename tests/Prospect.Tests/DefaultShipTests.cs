@@ -5,8 +5,9 @@ using Xunit;
 namespace Prospect.Tests;
 
 /// <summary>
-/// The one ship a player is given: it is the pod, nothing else is spawned beside it, and it carries every part a
-/// ship can take, each of them usable where it sits (the tractor beams reach a rack, the bay's hatch opens on space).
+/// The Prospector, the pod of the shipped content: the ship of blocks the block editor, the new-ship template and the
+/// block captures start from (a player is given the starter of parts, <see cref="StarterShipTests"/>). Nothing is
+/// spawned beside it, and it carries every part a ship of blocks can take, each of them usable where it sits (the tractor beams reach a rack, the bay's hatch opens on space).
 /// </summary>
 public sealed class DefaultShipTests(ITestOutputHelper output)
 {

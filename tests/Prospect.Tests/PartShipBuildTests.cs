@@ -690,10 +690,12 @@ internal sealed class PartYard : IDisposable
     /// <summary>
     /// <paramref name="world"/> gives the saved world the server opens, from the yard's content: a new one, or one
     /// an earlier yard closed. <paramref name="escorts"/> gives each player that many block ships beside the part ship.
-    /// <paramref name="limits"/> gives that world's save limits.
+    /// <paramref name="limits"/> gives that world's save limits. <paramref name="firstShip"/> is the ship a new owner
+    /// is given: the example ship of parts unless a test asks for the starter.
     /// </summary>
     internal PartYard(int clients = 1, int quiet = 1, int commit = 0, int peerWait = 0, int ready = 5, int partBytes = 3869,
-        int escorts = 0, Action<ContentCopy>? edit = null, Func<GameContent, MemoryWorld>? world = null, Func<GameContent, SaveLimits>? limits = null)
+        int escorts = 0, Action<ContentCopy>? edit = null, Func<GameContent, MemoryWorld>? world = null, Func<GameContent, SaveLimits>? limits = null,
+        FirstShipChoice firstShip = FirstShipChoice.Example)
     {
         _files.Write("net/editor.json", $$"""{ "quietSeconds": {{quiet}}, "uploads": 2, "uploadSeconds": 5, "readySeconds": {{ready}}, "peerWaitSeconds": {{peerWait}}, "commitSeconds": {{commit}}, "partDesignBytes": {{partBytes}} }""");
         edit?.Invoke(_files);
@@ -712,7 +714,7 @@ internal sealed class PartYard : IDisposable
         {
             MaxPlayers = players,
             Clock = clock,
-            FirstShip = FirstShipChoice.Example,
+            FirstShip = firstShip,
             AllowDebugFill = kept is null,
             ScriptedEscorts = escorts,
             World = kept,
