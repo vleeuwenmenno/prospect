@@ -308,8 +308,8 @@ test: need-dotnet ## Run the unit tests
 
 # A new game starts in the starter, a ship of parts with no role (content/parts/starter.json): the empty scene, the
 # resizes and the sky's runs fly it. A view about a role flies the example ship of parts that has it (Freighter, Miner,
-# Surveyor); --fly-parts says so outright. The Prospector, the ship of blocks, carries every role: its lines say
-# --fly-blocks and run the Release build as it is, until block ships go (P11). Cargo: the first rack releases a container at 5 s, it drifts away, a beam picks it up and the rack takes it back;
+# Surveyor); --fly-parts says so outright. No line flies the Prospector, the ship of blocks: only the block editor's
+# views below still do, and they die with the block editor. Cargo: the Freighter's rack releases a container at 5 s, it drifts away, a beam picks it up and the rack takes it back;
 # it fails on any managed allocation, and when the container was never seen loose or is not back in the hold at the end.
 # Drones: three launch at 1.5 s, hold station and are called home at 12 s; it fails on any managed allocation, and when
 # no drone was seen out or the bay is not full again with every drone docked at the end.
@@ -320,10 +320,9 @@ test: need-dotnet ## Run the unit tests
 # container is not back in the hold at the end.
 FETCH_BENCH := $(BIN)/fetch-bench
 
-# The shipped ship's two mining lasers are in group 1: the laser bench fires them at a 199 m rock through the real aim
-# and fails unless it cut the rock and freed a chunk. The ore bench does the same and lets the ship's tractor beams
-# lead the chunks into its hopper: it fails unless a beam held a chunk and a bin holds ore at the end. Those lines fly
-# the Prospector (--fly-blocks); without it the same view flies the Miner (content/parts/miner.json), on the same conditions.
+# The Miner's (content/parts/miner.json) mining lasers are in group 1: the laser bench fires them at a 199 m rock
+# through the real aim and fails unless it cut the rock and freed a chunk. The ore bench does the same and lets the
+# ship's tractor beam lead the chunks into its hopper: it fails unless a beam held a chunk and a bin holds ore at the end.
 
 bench: need-dotnet ## Release benchmark: empty scene, resizing, editor panels, cargo, drones, scrapes, the mining laser, ore collection, a ship built of parts and the sky's bakes (fails below target or on allocation)
 	$(call step,Building the client (Release))
@@ -336,27 +335,21 @@ bench: need-dotnet ## Release benchmark: empty scene, resizing, editor panels, c
 	$(Q)for view in edit-cargo edit-menu edit-dump edit-mirror part-edit-full; do \
 	  $(RUN_ENV) "$(DOTNET)" $(BIN)/Prospect.Client/release/prospect.dll --bench 4 --size 1920x1080 --open $$view || exit $$?; \
 	done
-	$(call step,Benchmarking cargo (jettison, drift, tractor pull and stow))
-	$(Q)$(RUN_ENV) "$(DOTNET)" $(BIN)/Prospect.Client/release/prospect.dll --bench 25 --size 1920x1080 --fly-blocks --open cargo --jettison 5
-	$(call step,Benchmarking cargo on a ship of parts)
+	$(call step,Benchmarking cargo on the Freighter (jettison, drift, tractor pull and stow))
 	$(Q)$(RUN_ENV) "$(DOTNET)" $(BIN)/Prospect.Client/release/prospect.dll --bench 25 --size 1920x1080 --fly-parts --open cargo --jettison 5
-	$(call step,Benchmarking drones (launch, hold station, recall and dock))
-	$(Q)$(RUN_ENV) "$(DOTNET)" $(BIN)/Prospect.Client/release/prospect.dll --bench 25 --size 1920x1080 --fly-blocks --open drones --drone-recall 12
-	$(call step,Benchmarking drones on a ship of parts)
+	$(call step,Benchmarking drones on the Surveyor (launch, hold station, recall and dock))
 	$(Q)$(RUN_ENV) "$(DOTNET)" $(BIN)/Prospect.Client/release/prospect.dll --bench 25 --size 1920x1080 --fly-parts --open drones --drone-recall 12 --sector -5,0,0
 	$(call step,Benchmarking a drone scan (into place, scan, hologram, home))
-	$(Q)$(RUN_ENV) "$(DOTNET)" $(BIN)/Prospect.Client/release/prospect.dll --bench 30 --size 1920x1080 --fly-blocks --open drone-scan
+	$(Q)$(RUN_ENV) "$(DOTNET)" $(BIN)/Prospect.Client/release/prospect.dll --bench 30 --size 1920x1080 --fly-parts --open drone-scan
 	$(call step,Fitting a copy of the build for a drone fetch)
 	$(Q)python3 tools/prepare_drone_fetch_capture.py $(BIN)/Prospect.Client/release $(FETCH_BENCH)
 	$(call step,Benchmarking a drone fetch (outbound, carry, hand-over and stow))
-	$(Q)$(RUN_ENV) "$(DOTNET)" $(FETCH_BENCH)/prospect.dll --bench 50 --size 1920x1080 --fly-blocks --open cargo --jettison 5 --drone-fetch 12
+	$(Q)$(RUN_ENV) "$(DOTNET)" $(FETCH_BENCH)/prospect.dll --bench 50 --size 1920x1080 --fly-parts --open cargo --jettison 5 --drone-fetch 12 --sector -5,0,0
 	$(call step,Benchmarking a rock being scraped (edits, bricks, patch rebuilds))
 	$(Q)$(RUN_ENV) "$(DOTNET)" $(BIN)/Prospect.Client/release/prospect.dll --bench 14 --size 1920x1080 --open rock-scrape --rock-scrape-radius 100 --rock-scrape-passes 30
-	$(call step,Benchmarking a mining laser (aim, scrapes, patch rebuilds, ore chunks))
-	$(Q)$(RUN_ENV) "$(DOTNET)" $(BIN)/Prospect.Client/release/prospect.dll --bench 16 --size 1920x1080 --fly-blocks --open laser --rock-scrape-radius 100
-	$(call step,Benchmarking ore collection (lasers, chunks, tractor pull into the hopper, bins))
-	$(Q)$(RUN_ENV) "$(DOTNET)" $(BIN)/Prospect.Client/release/prospect.dll --bench 20 --size 1920x1080 --fly-blocks --open ore --rock-scrape-radius 100
-	$(call step,Benchmarking mining on a ship of parts (the Miner's lasers, chunks, its beam into its hopper, bins))
+	$(call step,Benchmarking the Miner's mining laser (aim, scrapes, patch rebuilds, ore chunks))
+	$(Q)$(RUN_ENV) "$(DOTNET)" $(BIN)/Prospect.Client/release/prospect.dll --bench 16 --size 1920x1080 --fly-parts --open laser --rock-scrape-radius 100
+	$(call step,Benchmarking ore collection on the Miner (the Miner's lasers, chunks, its beam into its hopper, bins))
 	$(Q)$(RUN_ENV) "$(DOTNET)" $(BIN)/Prospect.Client/release/prospect.dll --bench 25 --size 1920x1080 --fly-parts --open ore --rock-scrape-radius 100
 	$(call step,Benchmarking a ship built of parts (the server's step, prediction, its parts and plumes drawn))
 	$(Q)$(RUN_ENV) "$(DOTNET)" $(BIN)/Prospect.Client/release/prospect.dll --bench 12 --size 1920x1080 --open part-fly --thrust forward,boost --thrust-at 5 --look 60 --sector -5,0,0
@@ -370,7 +363,7 @@ bench: need-dotnet ## Release benchmark: empty scene, resizing, editor panels, c
 	$(Q)$(RUN_ENV) "$(DOTNET)" $(BIN)/Prospect.Client/release/prospect.dll --bench 38 --size 1920x1080 --bench-sky jump --open jump --sector -5,0,0
 
 # Inside gas clouds, where the primary cloud is marched at half resolution (assets/shaders/gas_half.glsl): an ordinary
-# cloud from inside, from the pilot's seat (the Prospector, composed with its shield) and from the command view, a huge one, a
+# cloud from inside, from the pilot's seat (the Skiff, composed with its shield) and from the command view, a huge one, a
 # lightning one, a cold one and a cold and normal pair. Each fails under 144 fps or on a managed allocation.
 GAS_BENCH = $(RUN_ENV) "$(DOTNET)" $(BIN)/Prospect.Client/release/prospect.dll --bench 8 --size 1920x1080 $(ARGS)
 
@@ -379,8 +372,8 @@ bench-gas: need-dotnet ## Release benchmark inside gas clouds: fails under 144 f
 	$(Q)"$(DOTNET)" build $(CLIENT) -c Release $(QUIET)
 	$(call step,Inside an ordinary cloud)
 	$(Q)$(GAS_BENCH) --sector 127,-1,-127 --gas-view inside
-	$(call step,The pilot's view inside the same cloud (the Prospector, for its shield))
-	$(Q)$(GAS_BENCH) --sector 127,-1,-127 --fly-blocks
+	$(call step,The pilot's view inside the same cloud (the Skiff, for its shield))
+	$(Q)$(GAS_BENCH) --sector 127,-1,-127 --fly-parts
 	$(call step,The command view at its fringe)
 	$(Q)$(GAS_BENCH) --sector 127,-1,-127 --open command-fog
 	$(call step,Inside a huge cloud)
@@ -392,7 +385,7 @@ bench-gas: need-dotnet ## Release benchmark inside gas clouds: fails under 144 f
 	$(call step,Inside a cold and normal pair)
 	$(Q)$(GAS_BENCH) --set sectorSize=20 --sector -21,2,35 --gas-view inside
 
-# The Prospector (--fly-blocks) and the Surveyor carry all three scanners; this runs a copy of the Release build whose scans and cooldowns are short.
+# The Surveyor carries all three scanners; this runs a copy of the Release build whose scans and cooldowns are short.
 # Each run asks again the moment its cooldown ends; it fails on a single managed allocation (render thread or any other)
 # and on fewer than five completed scans, so a scan that never started cannot pass. Gas needs a cloud near arrival, and
 # the inside of a cloud is slower than 144 fps at the window's size, so that run reports its frame rate without judging it.
@@ -404,17 +397,11 @@ bench-scans: need-dotnet ## Release benchmark with each scan type repeating: fai
 	$(Q)"$(DOTNET)" build $(CLIENT) -c Release $(QUIET)
 	$(call step,Fitting a copy of the build with the three scanners)
 	$(Q)python3 tools/prepare_scan_bench.py $(BIN)/Prospect.Client/release $(SCAN_BENCH)
-	$(call step,Benchmarking the asteroid scanner)
-	$(Q)$(SCAN_BENCH_RUN) --fly-blocks --module asteroid --target-rock
-	$(call step,Benchmarking the asteroid locator)
-	$(Q)$(SCAN_BENCH_RUN) --fly-blocks --module locator
-	$(call step,Benchmarking the gas scanner)
-	$(Q)$(SCAN_BENCH_RUN) --fly-blocks --module gas --sector 127,-1,-127 --bench-no-fps-target
-	$(call step,Benchmarking the asteroid scanner on a ship of parts)
+	$(call step,Benchmarking the asteroid scanner on the Surveyor)
 	$(Q)$(SCAN_BENCH_RUN) --fly-parts --module asteroid --target-rock
-	$(call step,Benchmarking the asteroid locator on a ship of parts)
+	$(call step,Benchmarking the asteroid locator on the Surveyor)
 	$(Q)$(SCAN_BENCH_RUN) --fly-parts --module locator
-	$(call step,Benchmarking the gas scanner on a ship of parts)
+	$(call step,Benchmarking the gas scanner on the Surveyor)
 	$(Q)$(SCAN_BENCH_RUN) --fly-parts --module gas --sector 127,-1,-127 --bench-no-fps-target
 
 ##@ Quality

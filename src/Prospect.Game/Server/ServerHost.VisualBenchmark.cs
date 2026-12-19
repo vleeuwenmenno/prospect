@@ -49,8 +49,11 @@ public sealed partial class ServerHost
                 foreach (var connection in _connections)
                     if (connection.State == ConnectionState.Active)
                     {
+                        // Dents are a ship of blocks' look: the pilot's hull is dented only when it is one (the repair
+                        // scene's pod). A ship of parts draws no dent, so the starter is left as it is.
                         var own = connection.Hull;
-                        var ownDesign = _content.Designs[_content.PodDesign];
+                        var ownDesign = _content.Designs[_hulls.Info(own.Index).Design];
+                        if (ownDesign.Parts is not null) continue;
                         for (var b = 0; b < ownDesign.BlockCount && _hulls.Info(own.Index).Visual.Count < 16; b++)
                             if ((ownDesign.ExteriorFaces[b] & (1 << 4)) != 0)
                                 _hulls.Info(own.Index).Visual.Hit(ownDesign, b, ownDesign.BlockHitPoints(b) * 0.4f,

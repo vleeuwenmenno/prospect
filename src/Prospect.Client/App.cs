@@ -107,13 +107,14 @@ internal sealed class AppOptions
     /// starts in the starting ship of parts, and so does a scripted run unless its view needs something the starter
     /// lacks: a view about a role (cargo, mining, drones, module scans) flies the example ship of parts that has it, a
     /// view about the block editor or a block fixture flies the Prospector, the ship of blocks, until block ships go
-    /// (P11); so does a populated scene (<see cref="VisualBenchmark"/>), whose hulls and large plate are of blocks.
+    /// (P11); so does the populated scene that repairs the pilot's dented hull (<see cref="VisualBenchmark"/>
+    /// <c>repair</c>), dents being a ship of blocks' look. Every other populated scene flies the starter.
     /// <c>--fly-parts</c> asks for the example for any view (the Skiff where no role is needed), and
     /// <c>--fly-blocks</c> for the Prospector. Only scripted runs ask: a game a player starts is never given another.
     /// </summary>
     public FirstShipChoice ScriptedShip =>
-        FlyBlocks || VisualBenchmark is not null || (!FlyParts && BlockView) ? FirstShipChoice.Pod
-        : FlyParts || RoleView || OpenView is "part-fly" or "part-fly-info" or "part-fly-command" ? FirstShipChoice.Example
+        FlyBlocks || VisualBenchmark is { Activity: "repair" } || (!FlyParts && BlockView) ? FirstShipChoice.Pod
+        : FlyParts || RoleView || OpenView is "part-fly" or "part-fly-info" or "part-fly-command" or "exhaust-shield" or "exhaust-shield-cold" ? FirstShipChoice.Example
         : FirstShipChoice.Starter;
 
     /// <summary>Whether a scripted run flies a ship of parts: the starter or an example, anything but the Prospector.</summary>
@@ -130,12 +131,13 @@ internal sealed class AppOptions
         or "gas" or "module-command" or "locator-popup" or "laser" or "laser-command" or "ore" or "action-groups" or "action-groups-popup";
 
     /// <summary>
-    /// Views about the block editor and the fixtures built for ships of blocks (the exhaust pair held box behind box,
-    /// the debug scrape): they fly the Prospector until the workshop replaces the block editor (P11). Plain
-    /// <c>edit</c> is not one: it edits the ship flown, which on the starter opens the workshop.
+    /// Views about the block editor (the block New ship path among them): they fly the Prospector, the ship of
+    /// blocks, and die with the block editor. Plain <c>edit</c> is not one: it edits the ship flown, which on the
+    /// starter opens the workshop. The debug scrape flies the starter; the exhaust pair flies the Skiff, which has the
+    /// shield the starter lacks.
     /// </summary>
     public bool BlockView => OpenView is { } view && (view.StartsWith("edit-", StringComparison.Ordinal)
-        || view is "new-ship" or "new-ship-refused" or "new-ship-editor" or "new-ship-closed" or "exhaust-shield" or "exhaust-shield-cold" or "rock-scrape");
+        || view is "new-ship" or "new-ship-refused" or "new-ship-editor" or "new-ship-closed");
 
     /// <summary>
     /// A scripted run's ship is the example ship built of parts whatever view it opens (<c>--fly-parts</c>): the
@@ -145,7 +147,8 @@ internal sealed class AppOptions
 
     /// <summary>
     /// A scripted run's ship is the Prospector, the ship of blocks, whatever view it opens (<c>--fly-blocks</c>):
-    /// what block-only captures and the benchmarks' block lines ask for until block ships go (P11).
+    /// what captures of block-only features ask for (block wreckage, the fuel callout) until block ships go. No
+    /// benchmark line asks for it any more.
     /// </summary>
     public bool FlyBlocks { get; set; }
 
