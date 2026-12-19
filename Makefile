@@ -352,7 +352,7 @@ bench: need-dotnet ## Release benchmark: empty scene, resizing, editor panels, c
 	$(call step,Benchmarking a ship built of parts (the server's step, prediction, its parts and plumes drawn))
 	$(Q)$(RUN_ENV) "$(DOTNET)" $(BIN)/Prospect.Client/release/prospect.dll --bench 12 --size 1920x1080 --open part-fly --thrust forward,boost --thrust-at 5 --look 60 --sector -5,0,0
 	$(call step,Benchmarking a ship built of parts through a jump (charge, tunnel and arrival, drawn from its parts on the far side))
-	$(Q)$(RUN_ENV) "$(DOTNET)" $(BIN)/Prospect.Client/release/prospect.dll --bench 28 --size 1920x1080 --bench-sky jump --open jump --fly-parts --sector -5,0,0
+	$(Q)$(RUN_ENV) "$(DOTNET)" $(BIN)/Prospect.Client/release/prospect.dll --bench 38 --size 1920x1080 --bench-sky jump --open jump --fly-parts --sector -5,0,0
 	$(call step,Benchmarking the sky being rebaked on one worker (bakes in slices, other work kept waiting a few ms at most))
 	$(Q)$(RUN_ENV) "$(DOTNET)" $(BIN)/Prospect.Client/release/prospect.dll --bench 24 --size 1920x1080 --bench-sky drift --sky-drift 0.05 --sector -5,0,0 --workers 1
 	$(call step,Benchmarking the sky being rebaked on this machine's workers)
