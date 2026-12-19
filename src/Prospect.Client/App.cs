@@ -131,9 +131,10 @@ internal sealed class AppOptions
 
     /// <summary>
     /// Views about the block editor and the fixtures built for ships of blocks (the exhaust pair held box behind box,
-    /// the debug scrape): they fly the Prospector until the workshop replaces the block editor (P11).
+    /// the debug scrape): they fly the Prospector until the workshop replaces the block editor (P11). Plain
+    /// <c>edit</c> is not one: it edits the ship flown, which on the starter opens the workshop.
     /// </summary>
-    public bool BlockView => OpenView is { } view && (view.StartsWith("edit", StringComparison.Ordinal)
+    public bool BlockView => OpenView is { } view && (view.StartsWith("edit-", StringComparison.Ordinal)
         || view is "new-ship" or "new-ship-refused" or "new-ship-editor" or "new-ship-closed" or "exhaust-shield" or "exhaust-shield-cold" or "rock-scrape");
 
     /// <summary>

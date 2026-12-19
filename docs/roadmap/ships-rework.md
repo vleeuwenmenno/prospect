@@ -1546,10 +1546,10 @@ Figures (`StarterShipTests` prints them as `STARTER` lines):
 
 ### What flies what (scripted runs)
 
-- The Starter: every view not named below, `--open jump`, `info`, `command`, `map` and `scan` among them.
+- The Starter: every view not named below, `--open jump`, `info`, `command`, `map`, `scan` and `edit` (the workshop on it) among them.
 - The example with the role: `cargo` (Freighter); `laser`, `ore`, `action-groups` (Miner); `drones`, `drone-scan`,
   `modules`, `gas`, any `--module` run (Surveyor). `part-fly*` and `--fly-parts` fly an example too.
-- The Prospector: `edit*`, `new-ship*`, `exhaust-shield*`, `rock-scrape`, and any view with `--fly-blocks`.
+- The Prospector: `edit-*`, `new-ship*`, `exhaust-shield*`, `rock-scrape`, and any view with `--fly-blocks`.
 - A player never meets `--fly-blocks` or `--fly-parts`: both need `--capture` or `--bench` in a private local game.
 - `make bench` keeps its block lines on the Prospector with `--fly-blocks`; the empty scene, resizing and sky fly the Starter.
 

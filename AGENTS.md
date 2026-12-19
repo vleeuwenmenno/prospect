@@ -1241,7 +1241,7 @@ scenario run with `Run`, `Start` and `Stop`. `TEST_ENV` in the Makefile keeps co
   - Content with no `starter` (the `FleetContent` fixtures) gives the pod. A test of block behaviour asks for `Pod`.
   - `StarterShipTests` prints its figures (`STARTER` lines) and holds them, and flies it through a real server.
   - Which ship a scripted run flies is `AppOptions.ScriptedShip`: role views (cargo, mining, drones, scans) fly the
-    example with the role, block views (`edit*`, `new-ship*`, `exhaust-shield*`, `rock-scrape`) and any run with
+    example with the role, block views (`edit-*`, `new-ship*`, `exhaust-shield*`, `rock-scrape`) and any run with
     `--fly-blocks` the Prospector, `--fly-parts` and `part-fly*` an example, every other view the Starter. A
     capture below that says "the shipped build" or "the Prospector" for a role view now needs `--fly-blocks`.
 - **The Prospector** (`content/ships/prospector.json`, the `pod` of `fleet.json`) is the ship of blocks: the block
