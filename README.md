@@ -79,6 +79,7 @@ The scripted view `--fly-parts --open cargo --jettison 6` uses the Freighter, a 
 **Limits of part ships**
 
 - The beam head stays fixed and the workshop has no tractor reach preview.
+- Another player's loaded part ship can sit up to half a metre off between snapshots: only its owner is sent the load.
 - Not built: lasers, hoppers, ore bins, drone bays and the gas, asteroid and locator scanners. No sensor part
   reaches further than the cockpit's, and only the hyperspace drive exists as a part.
   A part is lost only when its hit points are gone: joints do not tear, and a wreck cannot be joined on again.

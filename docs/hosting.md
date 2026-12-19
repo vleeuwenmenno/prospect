@@ -1258,9 +1258,6 @@ A ship built of parts is a hull like any other on the wire. Rules and limits: [s
     a record carries the health of (`HullRecord.MaxHealth`).
   - `PartHull.MaxParts` is that same 910 (`PartAdmission.MaxParts`): a design in play never has more, whatever
     its catalogue allows.
-- **Cargo (P7, protocol 84).** A rack is named by part index and a tractor by its place among the beams in tree order.
-  The owner receives the same reliable hold as a block ship. Visible loose containers carry beam state.
-  Debug fill still needs a private in-process edit and a rack. Repair keeps cargo, and an edit that loses cargo answers `CargoFull`.
   - A commit that names a design of the other kind by its hash answers `WrongKind`: a design known by its hash
     is not decoded again, so the server asks that both designs are of one kind.
 - **Content identity** gains `parts/industrial.json`. Evaluator 28 is unchanged: a block design evaluates as before.
@@ -1342,6 +1339,25 @@ Rules and figures: [ships rework](roadmap/ships-rework.md), "P6 as built".
 - **Admission.** A design with two kinds of jump drive is refused, uploaded, saved or downloaded.
 - **Scripted runs.** `--fly-parts` gives the Skiff in a private local game, as `--open part-fly` does.
 
+### Cargo on part ships (P7, protocol 84 unchanged)
+
+Rules and figures: [ships rework](roadmap/ships-rework.md), "P7 as built".
+
+- **No message changed.** A rack is named by its part index. A tractor is named by its place among the beams in
+  tree order. Hold, release and loose-container messages are a block ship's.
+- **Evaluator 30.** A part ship counts its cargo in mass and moments. `parts/industrial.json` gained racks and
+  beams, so a client with the older catalogue fails the content check. Block designs evaluate as before.
+- **Admission.** A design has at most `limits.maxMounts` tractor beams: a loose container names its beam as a mount.
+- **Edits.** Repair keeps cargo. An edit that cannot keep every container answers `CargoFull` once, and the edit
+  stays open. The debug container request needs a private in-process edit and a rack.
+- **Disclosure.** Only the owner is sent a hold. Loose containers and their beam state go to whoever's sensors cover them.
+
+What other players' clients do not know:
+
+- They are not sent a part ship's load. Their copy of a loaded ship flies by its dry mass between snapshots.
+- Measured on a tumbling Freighter with six 3.9 t containers: up to 0.55 m and 0.27° off before a snapshot corrects it.
+- Sending the load is open: [ships rework](roadmap/ships-rework.md), "Open cargo choices".
+
 ### Part ships built by players (protocol 83)
 
 A player builds a ship of parts through the ship editor's own messages. No message gained or lost a byte:
@@ -1422,4 +1438,4 @@ Repair:
 - **Begin** opens a part hull that has lost a part. **Commit** on it answers `RepairFirst`, as for blocks.
 - **`Repair`** replaces it by its own design: same design number, nothing appended. The command part keeps its
   place. A surviving tank keeps its kilograms; a lost tank comes back empty. A whole hull answers `NoChange`.
-- A container request on a part hull still answers `PartShip`.
+- A container request on a part hull with no rack answers `PartShip`.

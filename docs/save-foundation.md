@@ -584,6 +584,8 @@ Load rule, the whole save refused otherwise:
 - P7 uses the existing hold records. A rack index is a live part, with slots checked against its clear grid.
   Cargo limits and retuning follow block ships. Loose bodies keep their motion and restart any pulls on load.
   Evaluator 30 and the industrial catalogue change the save identity. Codec 24 needs no new field.
+  A wreck that kept its rack is saved with its load. `PartCargoReviewTests` refuses seven bad holds and flies a
+  loaded wreck beside one that was never saved, to the bit.
 - Ore and drone records still refuse a part hull. Excess hit points, hull points and battery charge refuse it too.
 - A part hull is never an escape drone: one saved as one is refused.
 - A part hull's live parts are one piece by its tree (`PartBranches.Whole`): the command part and what hangs on

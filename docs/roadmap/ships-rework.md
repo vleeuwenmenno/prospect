@@ -892,7 +892,7 @@ Measured by `PartShipLossTests`, the split alone, a ship moving and turning:
 - `BeginEdit` opens a damaged part ship. A commit on it answers `RepairFirst`. `HullDesign.NeedsRepair` is the one test.
 - `RepairEdit` replaces the hull by its own design: same number, nothing appended.
 - A surviving tank keeps its kilograms to the bit. A lost tank comes back empty; its fuel is in the wreck.
-- A whole ship answers `NoChange`. A container request still answers `PartShip`. Kinds never cross.
+- A whole ship answers `NoChange`. A container request on a ship with no rack answers `PartShip`. Kinds never cross.
 - The workshop shows **Repair** in place of Launch or Apply, and disables **Fill tanks** until repair.
   An edit opens 30 s after the last damage (`quietSeconds`), as for a block ship.
 
@@ -1107,20 +1107,40 @@ A ship built of parts can carry, release and recover containers. Open Cargo with
 - Protocol 84, codec 24 and part bytes 1 carry the same records. Evaluator 30 counts cargo in flight.
   Earlier identities are incompatible. Loading restarts pulls from saved loose poses and velocities.
 
+### Prediction
+
+- The pilot predicts with the hold the server sent. Mass and moments are the same on both sides.
+- A loaded ship under thrust, boost and turn is never corrected: 0 of 900 snapshots, six 3.9 t containers aboard.
+- A stow or a release reaches the pilot a tick late. One snapshot corrects it: 0.4 mm at a release under thrust and roll.
+- Other pilots are not sent the load. Their copy flies by the dry mass until the next snapshot.
+  Measured on a tumbling loaded Freighter: up to 0.55 m and 0.27° off.
+
 ### Example and checks
 
 - `content/parts/freighter.json` adds a four-step S rack and a roof beam to the Skiff layout.
   Its 54 u hold sits behind the beam. The Skiff keeps its original 21 parts.
 - `--fly-parts --open cargo --jettison 6` flies the Freighter. `--open cargo-window --fly-parts --cargo-sample` opens the hold.
   `--open part-edit-cargo` shows the workshop cards. These views need a capture or benchmark.
+  Add `--cut-part 2,9` to the cargo view to shoot the loaded rack away: its containers fly loose.
 - `PartCargoTests` covers the hold, beam, prediction, wrecks, edits and a save during a pull.
   `make bench` requires a loose container and all three containers back aboard.
+- `PartCargoReviewTests` holds what a second reading found. Thirty-four changed copies of the rules each fail a test.
+  It covers a rolled rack end to end, a lost beam, a wreck's beam, a loaded wreck through a save and bad saved holds.
+
+### What it costs
+
+- A ship with cargo aboard has its figures worked out twice a tick. The kept figures serve empty holds only.
+- The tractor plan looks at 256 container places a tick, as for blocks. Each asks every rack and every solid.
+- Measured: a 76-part ship of 45 beams and 15 full racks beside 12 loose containers takes 1.1 ms a plan.
+  That is a release build; a debug build takes 5.8 ms. Nothing is taken, since every rack is full.
+- A tree is at most 32 parts deep, which is what held that ship to 15 racks in a line.
 
 ### What is not there
 
 - The model's head stays fixed. The beam follows the target.
 - No reach preview on a workshop draft. The block editor still has its preview.
 - No part lasers, hoppers, bins, drone bays or module scanners.
+- Other pilots' clients do not know a ship's load. See "Prediction".
 
 ## Decided: the gap
 
@@ -1323,3 +1343,5 @@ Placement and figures:
 - Should larger beams pull harder? Keep Common figures in both sizes until there is a reason to scale them.
 - Should the Skiff carry cargo by default? Keep the Freighter separate to preserve the Skiff's mass and handling.
 - Should a longer rack gain more room at the ends? Keep the fixed flange clearance so every added metre is usable.
+- What is "the same rack" across an edit? Built: the same path of attachments from the command part, as for fuel (Open 8).
+- Should other pilots be sent a part ship's load? Built: no. It would be a section beside the tanks' and a new protocol.

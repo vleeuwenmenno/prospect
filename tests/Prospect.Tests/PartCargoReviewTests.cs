@@ -616,6 +616,42 @@ public sealed class PartCargoReviewTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void TheDebugContainerGoesIntoAPartRackThroughItsEditAndIntoNothingElse()
+    {
+        // The request a private local game's capture uses: it names a part, and only a rack takes it. A part ship
+        // with no rack still answers PartShip (PartShipBuildTests).
+        using var yard = new PartYard(edit: files => files.Replace("ships/fleet.json", "\"file\": \"skiff\"", "\"file\": \"freighter\""));
+        var rig = yard.Rig;
+        yard.Step(90);
+        var view = yard.Open(0);
+        var design = yard.DesignOf(yard.Own(0));
+        var rack = Rack(design);
+        var mass = rig.Hulls.Flight(rig.Slot).Mass;
+        var asks = new (int Part, int Size, EditorReason Answer, int Held)[]
+        {
+            (rack, 2, EditorReason.None, 1),
+            (0, 2, EditorReason.CargoFull, 1),
+            (design.Mounts[0].Parent, 2, EditorReason.CargoFull, 1),
+            (rack, 0, EditorReason.None, 2),
+            (design.BlockCount, 2, EditorReason.CargoFull, 2),
+            (ushort.MaxValue, 2, EditorReason.CargoFull, 2),
+        };
+        foreach (var (part, size, answer, held) in asks)
+        {
+            yard.Step(20);
+            rig.Clients[0].Input.AddContainer(view.Token, part, size, 0);
+            Assert.True(yard.Until(() => !yard.Editor(0).Pending), $"part {part}, size {size}: {yard.Editor(0)}");
+            yard.Step(5);
+            Assert.Equal((EditorPhase.Open, answer), (yard.Editor(0).Phase, yard.Editor(0).Reason));
+            Assert.Equal(held, rig.Hulls.BlockStates.Cargo(rig.Info.BlockState).Length);
+            Assert.Null(rig.Server.Fault);
+        }
+
+        Assert.All(rig.Hulls.BlockStates.Cargo(rig.Info.BlockState).ToArray(), c => Assert.Equal(rack, c.Rack));
+        Assert.True(rig.Hulls.Flight(rig.Slot).Mass > mass, "the ship weighs what it was given");
+    }
+
+    [Fact]
     public void AWreckThatKeptItsLoadIsSavedWithItAndFliesOnAsOneThatWasNeverSaved()
     {
         // The branch a rack hangs on leaves with the rack's containers aboard, and a wreck's figures are worked out
