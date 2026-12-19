@@ -339,6 +339,7 @@ public sealed partial class TractorSimulation
         var hulls = field.Hulls; var info = hulls.Info(h); var design = field.Designs[info.Design];
         var id = hulls.HandleAt(h).Packed; var mass = Mass(content.Cargo, item);
         why = FetchRefusal.NoTractor;
+        if (design.Parts != null) return -1; // Part ships have no drone bay or hand-over point.
         var count = 0;
         foreach (var other in containers.Items)
             if (other.Id != item.Id && other.TractorHull == id)
@@ -353,7 +354,7 @@ public sealed partial class TractorSimulation
             if (mass > spec.MaxMass) { if (why == FetchRefusal.NoTractor) why = FetchRefusal.TooHeavy; continue; }
             if (!TractorReach.Sees(design, hulls.Blocks(h), m, DroneFetch.HandoverGrid(design, m, handover))) continue;
             var chosen = TractorReach.ChooseRack(content.Cargo, design.Boxes, design.Mounts, hulls.Blocks(h), design.BlockSize, m,
-                hulls.BlockStates.Cargo(info.BlockState), _reserved.AsSpan(0, count), item.Size, occupied, design.Parts is null ? null : design);
+                hulls.BlockStates.Cargo(info.BlockState), _reserved.AsSpan(0, count), item.Size, occupied);
             if (chosen < 0) { why = FetchRefusal.NoRoom; continue; }
             if (free)
             {

@@ -27,7 +27,9 @@ public static class CargoTransfer
         foreach (ref readonly var part in tree.Resolved)
             if (part.Definition.Rack is { } rack) room = Math.Max(room, rack.Capacity(part, content.Cargo));
         Span<HoldContainer> planned = stackalloc HoldContainer[BlockStateStore.MaxContainers];
-        return from.Parts != null && Plan(content, from, null, tree, hold, planned, new byte[room]);
+        // Only asked on Apply, after admission. Ordinary racks fit on the stack.
+        Span<byte> occupied = room <= 4096 ? stackalloc byte[room] : new byte[room];
+        return from.Parts != null && Plan(content, from, null, tree, hold, planned, occupied);
     }
 
     private static bool Plan(GameContent content, HullDesign from, HullDesign? to, PartTree? tree, ReadOnlySpan<HoldContainer> hold,

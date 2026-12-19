@@ -4121,58 +4121,52 @@ internal sealed partial class WorldView
             RunJettisonCapture(bridge, dt);
             return;
         }
-        if (Editor.CanBuild && Editor.Source is { } ship)
+        var parts = Editor.CanBuild;
+        if (parts && Editor.Source is { } ship)
         {
-            _captureCargoClock += dt;
             if (_captureJettisonRack < 0)
                 for (var i = 0; i < ship.BlockCount; i++)
                     if (ship.Types[i].Cargo > 0) { _captureJettisonRack = i; break; }
-            if (_captureCargoSent < CaptureCargoCount && _captureCargoClock > 1 + _captureCargoSent * .6f)
-            {
-                var (size, resource) = CaptureCargoWide ? WideSamples[_captureCargoSent] : _captureCargoSent == 0 ? (2, 0) : _captureCargoSent == 2 ? (1, -1) : (1, 1);
-                bridge.AddContainer(Editor.Token, _captureJettisonRack, size, resource);
-                _captureCargoSent++;
-            }
-            if (_captureCargoClock > 3 && Editor.LiveCargo.Length == CaptureCargoCount)
-            {
-                Editor.Cancel(bridge);
-                _cargoWindowReady = _captureCargoMode == 3;
-                _captureCargoMode = CaptureJettisonSeconds is null ? 0 : 4;
-                SetCommandCapturePose(OwnPosition, 25, -.75f, -.8f);
-                _commandDistance = CaptureCargoDistance ?? (CaptureCargoSpace ? 30f : 12f);
-                ClearSelection();
-            }
-            return;
+            if (_captureJettisonRack < 0) return;
         }
-        if (!Editor.CanEdit || Editor.Draft is not { } draft) return;
-        if (_captureCargoClock == 0)
+        else
         {
-            _editYaw = -.75f;
-            _editPitch = -.8f;
-            Editor.StopPlacing();
-            for (var i = 0; i < draft.Boxes.Length; i++)
-                if (draft.Boxes[i].Type.Cargo > 0) { Editor.Select(i, false); break; }
+            if (!Editor.CanEdit || Editor.Draft is not { } draft) return;
+            if (_captureCargoClock == 0)
+            {
+                _editYaw = -.75f;
+                _editPitch = -.8f;
+                Editor.StopPlacing();
+                for (var i = 0; i < draft.Boxes.Length; i++)
+                    if (draft.Boxes[i].Type.Cargo > 0) { Editor.Select(i, false); break; }
+            }
         }
         _captureCargoClock += dt;
         // Close on the selected rack so a capture shows its deck, clamps and containers at a readable size.
-        if (!_captureFocused && _captureCargoClock > .3f) { FocusEditor(); _captureFocused = true; }
+        if (!parts && !_captureFocused && _captureCargoClock > .3f) { FocusEditor(); _captureFocused = true; }
         var samples = CaptureCargoCount;
         if (_captureCargoSent < samples && _captureCargoClock > 1 + _captureCargoSent * .6f)
         {
             var (size, resource) = CaptureCargoWide ? WideSamples[_captureCargoSent] : _captureCargoSent == 0 ? (2, 0) : _captureCargoSent == 2 ? (1, -1) : (1, 1);
-            if (Editor.RequestContainer(bridge, size, resource)) _captureCargoSent++;
+            if (parts)
+            {
+                bridge.AddContainer(Editor.Token, _captureJettisonRack, size, resource);
+                _captureCargoSent++;
+            }
+            else if (Editor.RequestContainer(bridge, size, resource)) _captureCargoSent++;
         }
-        if (_captureCargoMode == 3 && _captureCargoClock > 3 && Editor.DraftCargo.Length == CaptureCargoCount)
+        if ((parts ? Editor.LiveCargo.Length : Editor.DraftCargo.Length) != samples) return;
+        if (_captureCargoMode == 3 && _captureCargoClock > 3)
         {
             Editor.Cancel(bridge);
             _captureCargoMode = 0;
             _cargoWindowReady = true;
             return;
         }
-        if (_captureCargoMode == 2 && _captureCargoClock > 4 && Editor.DraftCargo.Length == CaptureCargoCount)
+        if (_captureCargoMode == 2 && _captureCargoClock > 4)
         {
             // A release goes through the flight path, as the Cargo window's does, so the container is seen leaving the rack.
-            _captureJettisonRack = Editor.SelectedCargoRack;
+            if (!parts) _captureJettisonRack = Editor.SelectedCargoRack;
             Editor.Cancel(bridge);
             _captureCargoMode = CaptureJettisonSeconds is null ? 0 : 4;
             if (LookDegrees is null)

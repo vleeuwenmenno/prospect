@@ -52,8 +52,11 @@ public sealed record PartRack(int Width, int Height, int Inset, BlockFacing Face
     internal static bool ClearExit(HullDesign design, CargoCatalog cargo, ReadOnlySpan<ulong> alive, in HoldContainer held)
     {
         var rack = design.CargoSolids[held.Rack];
-        var exit = Point(design, cargo, held.Rack, held.Size, held.At, cargo.UnitSize * .1f);
+        // Sweep the whole gap from the opening to the release point, even for a thin obstruction.
+        var gap = cargo.UnitSize * .1f;
+        var exit = Point(design, cargo, held.Rack, held.Size, held.At, gap * .5f);
         var half = FreeContainers.Half(cargo, held.Size);
+        half[Facings.Axis(design.RackFace(held.Rack))] += gap * .5f;
         static Double3 D(Vector3 v) => new(v.X, v.Y, v.Z);
         static PartSolid Box(Vector3 center, Vector3 half, Quaternion turn) => new(0, D(center),
             D(Vector3.Transform(Vector3.UnitX, turn)), D(Vector3.Transform(Vector3.UnitY, turn)),

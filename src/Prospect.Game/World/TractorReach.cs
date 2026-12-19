@@ -218,12 +218,15 @@ public static class TractorReach
         var local = Vector3.Transform(start - box.Center, Quaternion.Conjugate(box.Orientation));
         var normal = Facings.Vector(design.RackFace(rack));
         var middle = normal * box.Half;
+        var cells = design.RackSize(rack);
+        var opening = new Vector3(cells.X, cells.Y, cells.Z) * (PartRack.Cell * .5f);
+        opening[Facings.Axis(design.RackFace(rack))] = 0;
         if (Vector3.Dot(local - middle, normal) < -Epsilon) return false;
         var forward = Vector3.Transform(Vector3.UnitZ, beam.Orientation);
         var range = mount.Type.Tractor!.Range;
         for (var k = 0; k < 2; k++)
         {
-            var target = k == 0 ? middle : Vector3.Clamp(local, -box.Half, box.Half);
+            var target = k == 0 ? middle : Vector3.Clamp(local, middle - opening, middle + opening);
             var aim = box.Center + Vector3.Transform(target, box.Orientation);
             if (Vector3.Dot(aim - beam.Center, forward) < -beam.Half.Z - Epsilon
                 || Vector3.DistanceSquared(start, aim) > range * range) continue;
@@ -240,7 +243,7 @@ public static class TractorReach
         if ((uint)size >= (uint)cargo.Sizes.Length || held.Length + reserved.Length >= BlockStateStore.MaxContainers) return -1;
         Span<int> sizes = stackalloc int[BlockStateStore.MaxContainers];
         Span<CargoPlacement> placements = stackalloc CargoPlacement[BlockStateStore.MaxContainers];
-        for (var rack = 0; rack < boxes.Length; rack++)
+        for (var rack = 0; rack < (parts?.BlockCount ?? boxes.Length); rack++)
         {
             if (parts is null ? !Rack(boxes, mounts, alive, cell, tractor, rack, out _, out _) : !PartOpening(parts, alive, tractor, rack)) continue;
             var count = 0;

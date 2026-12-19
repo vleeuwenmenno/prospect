@@ -854,12 +854,12 @@ public sealed class HullDesign
             // Admission built the tree of the same solids already.
             Collision = solids ?? new BoxCollision(HullCollider.Expand(parts), oriented: true);
             PartHull.Bounds(Collision.Boxes, BlockOffsets, BlockHalfExtents);
-            CargoSolids = new HullCollider[blocks.Length];
+            _cargoSolids = new HullCollider[blocks.Length];
             var beams = new List<DesignMount>();
             foreach (ref readonly var solid in Collision.Boxes.AsSpan())
             {
                 var owner = solid.Owner;
-                CargoSolids[owner] = solid;
+                _cargoSolids[owner] = solid;
                 if (Types[owner].Tractor != null) beams.Add(new(owner, BlockFacing.Back, 0, 0, Types[owner]));
             }
             _partMounts = beams.ToArray();
@@ -996,7 +996,8 @@ public sealed class HullDesign
     public ReadOnlySpan<DesignMount> Mounts => _partMounts is null ? _boxes.Mounts : _partMounts;
 
     /// <summary>Part-local geometry for cargo. Block ships use the grid.</summary>
-    public HullCollider[] CargoSolids { get; } = [];
+    public ReadOnlySpan<HullCollider> CargoSolids => _cargoSolids;
+    private readonly HullCollider[] _cargoSolids = [];
 
     /// <summary>Usable rack dimensions in packing cells.</summary>
     public GridSize RackSize(int rack) => Parts is null ? Boxes[rack].Size : Parts.Resolved[rack].Definition.Rack!.Size(Parts.Resolved[rack]);
