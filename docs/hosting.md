@@ -1324,6 +1324,19 @@ Rules: [ships rework](roadmap/ships-rework.md), "Options as built".
 - **Content identity changes.** `parts/industrial.json` gained the bays' `options`.
 - **Disclosure.** Nothing new: whoever is sent a design sees its bays' covers, as they see the ship.
 
+### A laser's action group as a part option (protocol 85, unchanged)
+
+Rules: [ships rework](roadmap/ships-rework.md), "A laser's action group".
+
+- **No version moved.** The group is the choice byte a mining laser's record already had: protocol 85,
+  `PartBytes.Version` 2, codec 24 and evaluator 31 stand. The first choice is group 1, so older designs read as before.
+- **Content identity changes.** `parts/industrial.json` gained the lasers' `options`. A client of the older build is
+  refused at the handshake; it could not load the file either (an option it gives no meaning).
+- **Checked** as any choice: a byte past the eleven choices refuses the design, wherever it is decoded.
+- **The server reads the design.** A part design's laser mount carries the group; the in-flight override
+  (`SetActionGroupMessage` 45) is unchanged and is cleared when an edit replaces the hull.
+- **Disclosure.** Whoever is sent a design can read its lasers' groups. A block design's groups travel the same way.
+
 ### Part shields (P5, protocol 84)
 
 - The shared part catalogue supplies emitter ratings and grid limits. A different catalogue fails the content check.
@@ -1426,8 +1439,9 @@ A player builds a ship of parts through the ship editor's own messages. No messa
   A client is sent hulls of the design only once it has it.
   - The command part keeps its place, heading and spin. The new mass centre gets the velocity the old hull had
     at that point.
-  - Fuel goes tank to tank by part (same path of attachments from the command part), then into same-fuel room in
-    tree order. What finds no room is dumped and logged.
+  - Fuel goes tank to tank by part (the same path of attachments from the command part under the same kinds of
+    part: `PartFuel.Match`), then into same-fuel room in tree order. What finds no room is dumped and logged.
+    Ore and loaded racks ask the same match. It is the server's rule alone: nothing on the wire names it.
 - **Kinds never cross.** By upload, by hash or by New ship: `WrongKind` or `PartShip`. Both ways.
 - **A full catalogue** (255 designs) answers `CatalogueFull` to a new ship and to a new design. Nothing is lost.
 - **Saved.** No codec change: the design is in the world's catalogue, the hull is a hull.

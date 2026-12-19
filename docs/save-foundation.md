@@ -617,6 +617,11 @@ A part's options (`PartBytes.Version` 2) moved `SaveCompatibility.DesignEncoding
 is refused, with no codec change. A bay's cover is in the catalogue's bytes and loads as it was saved
 (`PartShipBuildTests.AWorldSavedWithClosedBaysLoadsThemClosed`).
 
+A mining laser's action group is such a choice too, and moved no version: `PartBytes.Version` 2 and codec 24 stand.
+`parts/industrial.json` gained the option, so the content identity changed and every world saved before it is
+refused. A loaded part ship fires with its design's groups, under the saved per-hull overrides
+(`SavedActionGroup`), as a block ship does (`PartLaserGroupTests`).
+
 A loaded world flies on as the one that was never saved, to the bit:
 
 - A part hull's figures between ticks are those of the parts and tanks it has, read again after its step

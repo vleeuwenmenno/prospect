@@ -139,10 +139,12 @@ public sealed class PartEditMatchTests(ITestOutputHelper output)
         Assert.Equal([0, 1, -1, -1, -1], Match(from, Tree(swapped)));
 
         // The same type in another size class is another part: the type and the size together name a definition.
-        PartInstance[] small = [new("cockpit", "S"), new("thruster", "S", 0, 0, new("top", "base"))];
-        PartInstance[] large = [new("cockpit", "S"), new("thruster", "M", 0, 0, new("top", "base"))];
-        if (PartRules.TryCreate(Content.Parts, large, preorder: false, out var big, out _, out _))
-            Assert.Equal([0, -1], Match(Tree(small), big!));
+        // A node takes one class, so only behind another command part can the same joints hold the same types a class
+        // up: an M tank is not the S tank that stood there.
+        PartInstance[] small = [new("cockpit", "S"), Behind("fuselage", 0, 2), Behind("tank", 1, 2)];
+        PartInstance[] large = [new("cockpit", "M"), Behind("fuselage", 0, 2, "M"), Behind("tank", 1, 2, "M")];
+        Assert.Equal([0, -1, -1], Match(Tree(small), Tree(large)));
+        Assert.Equal([0, -1, -1], Match(Tree(large), Tree(small)));
         Assert.False(PartFuel.Kind(small[1], large[1]));
         Assert.False(PartFuel.Kind(ship[1], ship[2]));
         Assert.True(PartFuel.Kind(ship[2], ship[3] with { Steps = 9, Options = default(PartChoices).With("x", "y") }));
@@ -224,15 +226,24 @@ public sealed class PartEditMatchTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public void OfSeveralPartsOnOneJointTheFirstOfTheSameKindIsTaken()
+    public void NoTreeHasTwoPartsOnOneSpotSoTheMatchNamesAtMostOnePart()
     {
-        // No admitted ship has two parts on one joint, but a hostile tree may: the rule still names one part, the
-        // first of the kind asked, and never one of another kind.
-        PartInstance[] crowded = [new("cockpit", "S"), Behind("fuselage", 0, 2), Behind("oreBin", 0, 2), Behind("tank", 0, 2), Behind("tank", 0, 3)];
-        PartInstance[] plain = [new("cockpit", "S"), Behind("tank", 0, 2)];
-        if (!PartRules.TryCreate(Content.Parts, crowded, preorder: false, out var from, out _, out _)) return;
-        Assert.Equal([0, 3], Match(from!, Tree(plain)));
-        Assert.Equal([0, -1, -1, 1, 1], Match(Tree(plain), from!));
+        // The tree's own rules refuse a second part on a spot that is taken, so parent, node, U and V name at most
+        // one part of a tree and the kind only says whether that one is the part asked for.
+        PartAttachment pad = new("portFore", "base");
+        PartInstance[] crowded = [new("cockpit", "S"), Behind("fuselage", 0, 2), new("thruster", "S", 0, 1, pad), new("miningLaser", "S", 0, 1, pad)];
+        Assert.False(PartRules.TryCreate(Content.Parts, crowded, preorder: false, out _, out _, out _));
+
+        // Two lasers on one pad at different places along it are two spots: each is itself, and one slid to the
+        // other's place is the other.
+        PartInstance[] pair = [new("cockpit", "S"), Behind("fuselage", 0, 2), new("miningLaser", "S", 0, 1, pad with { U = -400 }), new("miningLaser", "S", 0, 1, pad with { U = 400 })];
+        var from = Tree(pair);
+        Assert.Equal([0, 1, 2, 3], Match(from, from));
+        var low = Enumerable.Range(2, 2).Single(i => from.Parts[i].Join.U == -400);
+        PartInstance[] one = [pair[0], pair[1], new("miningLaser", "S", 0, 1, pad with { U = -400 })];
+        Assert.Equal([0, 1, low], Match(from, Tree(one)));
+        PartInstance[] slid = [pair[0], pair[1], new("miningLaser", "S", 0, 1, pad with { U = 0 })];
+        Assert.Equal([0, 1, -1], Match(from, Tree(slid)));
     }
 
     [Fact]

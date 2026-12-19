@@ -70,9 +70,10 @@ public static class PartMining
 
 /// <summary>
 /// Ore kept through an edit or a repair of a ship of parts, bin to bin. A bin of the new tree keeps what the same
-/// part of the old tree held (<see cref="PartFuel.Match"/>: the same path of attachments from the command part), up
-/// to what it holds; what does not fit there, and what bins that are gone held, goes into the other new bins by
-/// <see cref="OreBins.Add"/>, and only what finds no room is dumped. Plain arithmetic in bin order. Never allocates.
+/// part of the old tree held (<see cref="PartFuel.Match"/>: the same attachments from the command part under the
+/// same kinds of part), up to what it holds; what does not fit there, and what bins that are gone or are another
+/// part now held, goes into the other new bins by <see cref="OreBins.Add"/>, and only what finds no room is dumped.
+/// Plain arithmetic in bin order. Never allocates.
 /// </summary>
 public static class PartOre
 {

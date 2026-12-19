@@ -696,7 +696,7 @@ scenario run with `Run`, `Start` and `Stop`. `TEST_ENV` in the Makefile keeps co
   kept out of the edit's own refusals (`ShipEditor.FillResult`) and posted as notices. Remove the button, request,
   reasons, flag, notices and setting together when it is no longer needed.
 - **Part workshop:** private local game menu, `--start local --open part-edit` with a muted capture.
-  Append `-fit`, `-refused`, `-mirror`, `-radial`, `-loose`, `-slide`, `-rotate`, `-length`, `-bay`, `-search`, `-load`, `-hover` or `-options`.
+  Append `-fit`, `-refused`, `-mirror`, `-radial`, `-loose`, `-slide`, `-rotate`, `-length`, `-bay`, `-search`, `-load`, `-hover`, `-options` or `-groups`.
   `--part-covers` closes every bay's cover through the draft's own edit (part-edit and part-build views).
   Set `UiScale` to 2 in scratch settings for the large interface. `make bench` includes `part-edit-full` (128 parts, mirror).
   `PartWorkshop` drives `PartDraft` and emits poses for `ShipPartRenderer`. `JointOf` supplies the frame for handles;
@@ -1932,9 +1932,19 @@ built by players (protocol 83)". What the player sees and every figure: the rewo
   - `ReplacePartHull` keeps the command part where it was, with the heading and spin, and gives the new mass
     centre the velocity the old hull had at that point. Then it carries fuel with `PartFuel.Transfer`.
     `FinishReplace` is the tail both kinds share.
-- **Fuel across an edit** is `PartFuel` (`World/PartFuel.cs`). A tank is the same part when its path of attachments
-  from the command part is the same (node, U, V at each step). Same part first, then spill in tree order, then dump.
+- **Fuel across an edit** is `PartFuel` (`World/PartFuel.cs`). Same part first, then spill in tree order, then dump.
   `Plan` gives the totals for a preview nobody draws yet (Open 12).
+- **The same part across an edit** is `PartFuel.Match`, the one rule for fuel, ore (`PartOre.Transfer`) and cargo
+  (`CargoTransfer`, server and editor alike). Never match a part a second way.
+  - Same part: its parent is the same part, the same node, U and V, and the same kind (`PartFuel.Kind`: definition
+    id and size). So the kind is asked at every step from the command part; the root is always itself.
+  - Length, turn and options do not count. Another variant is another kind.
+  - Without the kind, a segment put into a chain moved each bin's ore, tank's fuel and rack's load one part along.
+  - What is no longer the same part spills by the old second rule: fuel in tree order, ore through `OreBins.Add`;
+    a loaded rack refuses the edit (`CargoFull`, and `CargoTransfer.Fits` false in the editor).
+  - A part put in before a chain of its own kind still shifts the chain: two trees cannot tell which is new.
+  - Tests: `PartEditMatchTests` (a copy of the path-only rule beside it, and a Miner, a tanker and a Freighter with
+    a segment put in through a real server edit), `PartFuelTests`.
 - **A replaced hull's first tick** runs on the fallback input (computer on, dampeners on), as a block ship's does.
   With fuel aboard it burns a little and changes velocity. A test of an exact carry uses a dry ship.
 - **Client: the editor keeps the protocol.** `ShipEditor.Parts.cs`: `Parts` (the hull's tree), `Building`,
@@ -2096,7 +2106,8 @@ Rules the second reading added. Each has a test in `PartCargoReviewTests`.
   design is published; left publishing, the hull was asked again every tick and the edit never opened.
 - `HullField.ReadFigures` keeps figures only for a hull with an empty hold. Never key that cache on
   `CargoRevision`: `BlockStateStore.CopyFrom` copies revisions, so a client's own field would take old figures.
-- A rack is the same rack across an edit by its path of attachments (`PartFuel.Match`), never by its number.
+- A rack is the same rack across an edit by `PartFuel.Match` (path and kind; "Built by the player (P3)"), never by
+  its number. A loaded rack that is not the same part refuses the edit.
 - A slot, a pull and a release are worked out in the rack's frame. A rack may be rolled onto its side: test one.
 - Only the owner is sent a hold. A near copy of another player's loaded part ship flies by its dry mass, so a
   `NearWatch` test of a loaded ship does not hold. Whether to send the load is open in the rework page.
@@ -2118,7 +2129,8 @@ Rules the second reading added. Each has a test in `PartCargoReviewTests`.
   `HullField.ReadFigures` keeps figures only while the hold is empty and no bin holds ore (`HoldsOre`).
 - Lasers are paid by `FlightModel.PayLasers`, after the beams, in both steps. Never bill them anywhere else.
 - Loss: `SplitPartWreckage` copies the parent's bins once (`_splitOre`) and `SetBranch` gives each piece its bins.
-  Edit and repair: `CarryOre` calls `PartOre.Transfer` (same path first, then `OreBins.Add`, then dump and log);
+  Edit and repair: `CarryOre` calls `PartOre.Transfer` (the same part first, by `PartFuel.Match`, then `OreBins.Add`,
+  then dump and log);
   `ReplacePartHull` calls `CarryLaserHeat`, as `ReplaceHull` does.
 - Captures: `--fly-parts` with `laser`, `laser-command`, `ore`, `action-groups`, `action-groups-popup` flies the Miner
   (`GameContent.MiningShipKey`, `content/parts/miner.json`), from `--look-height 8 --zoom 1` unless told otherwise
@@ -2128,13 +2140,14 @@ Rules the second reading added. Each has a test in `PartCargoReviewTests`.
 - Prediction: a Miner that mines at rest is corrected by no snapshot, through chunks landing, an overheat and a flat
   battery. Under way, the snapshot of the tick a chunk lands turns it by a few thousandths of a degree (the pilot
   flew its three ticks ahead without that weight) and no other does. A ship of blocks is told its bins the same way.
-- Not built: the laser head is not posed (`DrawLaserTurrets` skips part designs), no workshop group setting, other
-  players are not sent a part ship's ore.
+- A laser's group is chosen in the workshop: "A part's options", the group. In flight the override table is as for blocks.
+- Not built: the laser head is not posed (`DrawLaserTurrets` skips part designs), other players are not sent a part
+  ship's ore.
 
-### A part's options (bay covers)
+### A part's options (bay covers, laser groups)
 
 A right click on a placed part in the workshop opens its options. A module bay's cover (open or closed) is the
-first. Rules and figures: the rework page, "Options as built". Wire: `docs/hosting.md`, "A part's options (protocol 85)".
+first, a mining laser's action group the second. Rules and figures: the rework page, "Options as built". Wire: `docs/hosting.md`, "A part's options (protocol 85)".
 
 - **Data.** A definition declares `options` (`PartOption`: id, choices, the first the default; at most
   `PartOption.Limit` 4, two to `MaxChoices` 16 choices). `PartCatalog` orders them by id and refuses sizes that
@@ -2142,8 +2155,9 @@ first. Rules and figures: the rework page, "Options as built". Wire: `docs/hosti
   words in `part_editor.json` (`options`) and whatever reads it. Never declare an option nothing reads.
 - **The tree.** `PartInstance.Options` (`PartChoices`) keeps only choices that are not the first, sorted by option
   id; `PartRules.TryCreate` puts every part in that form and refuses an undeclared option or choice.
-  `ResolvedPart.Options` is the same as one byte an option in definition order: what records carry and what a
-  model is keyed on. Read a choice through `ResolvedPart.Chosen` / `Chose`.
+  `ResolvedPart.Options` is the same as one byte an option in definition order: what records carry.
+  `ResolvedPart.Look` is that word less the options that do not show (`PartOption.Shows`): what a model is keyed on.
+  Read a choice through `ResolvedPart.Chosen` / `Chose`.
 - **Bytes.** A record is 28 bytes, the choices last (`PartBytes.Version` 2). `TryDecode` refuses a byte past the
   part's options or choices. A version 1 design file loads with every option at its first choice; records of
   version 1 are not read. `partDesignBytes` 3,869; protocol 85; `DesignBytes.SaveEncoding` moved, so older worlds
@@ -2162,10 +2176,24 @@ first. Rules and figures: the rework page, "Options as built". Wire: `docs/hosti
 - **Covers.** `PartCovers` (shared) is the one rule: `Closed(part)`, `Over(parts, resolved, i)` (the bay whose closed
   cover lies over a part in one of its slots). The cover model is `PropulsionModels.BuildBayCover`
   (`PropulsionModels.BayCover.cs`, figures `bayCover` in `ship_parts.json`, `BayCoverLook`), added to the bay's own
-  model, so a closed bay is a model of its own; `ShipPartMeshes.Find` and `Nearest` key on `Options`. A covered part is
+  model, so a closed bay is a model of its own; `ShipPartMeshes.Find` and `Nearest` key on `Look`. A covered part is
   never drawn (`ShipPartDraw.Covered`, skipped in `ShipPartRenderer.Draw`), so it cannot fight the cover; on a hull it is
   drawn again once its bay is lost (`WorldView.PartsLeft`). The workshop's hover on a covered module is its bay.
   Look only: boxes, mass, shield, collision and figures never read a choice.
+- **A laser's action group.** `PartOption.Group` on both `miningLaser` definitions; choices `PartOption.GroupChoices`
+  ("1" to "10", then "none"), so the first is group 1 and designs made before it are unchanged to the byte.
+  - `CheckMeaning` admits it only on a part with `laser` data and only with exactly those choices in that order:
+    the place of a choice is the group. `PartOption.GroupOf(resolved)` reads it (no option: group 1).
+  - One reader: the part branch of `HullDesign` gives the laser's mount that group (`DesignMount.Group`); a beam's
+    mount has none. The server's plan, both `GroupOf`s, the strip and the popup's DESIGN read the mount, as for blocks.
+  - Never read the choice anywhere else, and never draw by it: `Shows` is false, so lasers in every group share a model.
+  - No version moved (protocol 85, `PartBytes.Version` 2, codec 24, evaluator 31). `industrial.json` changed, so the
+    content identity did: older worlds and older clients are refused.
+  - A per-hull override (`SetActionGroupMessage`) is saved with the hull and cleared by an edit (`CreateHull`).
+  - The panel: `options.group` in `part_editor.json`; `perRow` 5 (`WorkshopOptionWords.Across`, 0 to 6; 0 is the
+    panel's `choicesPerRow`). Group 10's word is "0", its key.
+  - Tests: `PartLaserGroupTests`, `LasersInDifferentGroupsAreOneModel` in `ShipPartRendererTests`,
+    `WorkshopRightClickOnAMiningLaser...` in `FrameOrderTests`.
 - **Tests:** `PartOptionTests`, the option tests in `PartShipBuildTests` (server, another player, save and load),
   `PartShipDrawTests`, `ShipPartRendererTests`, `ShipPartModelTests`, `PartWorkshopTests`, and
   `WorkshopRightClick...` in `FrameOrderTests`.
@@ -2174,6 +2202,10 @@ first. Rules and figures: the rework page, "Options as built". Wire: `docs/hosti
   `--sector -5,0,0 --open part-build-fly --part-covers --thrust forward,boost --thrust-at 16 --look 60 --zoom 2
   --capture-after 14` (launched with closed bays, flown). `--bench 30 --open part-build-fly --part-covers --sector -5,0,0
   --thrust forward,boost --thrust-at 17` measures only the flight (16 s warm-up while the ship is built): 0 bytes.
+  The group: `--open part-edit-groups` (a mirrored pair of lasers on the example, group 3, the panel on one; capture
+  after 3 s) and `--sector -5,0,0 --open part-build-fly --part-groups 2,3 --capture-after 16` (`--part-groups`,
+  part-build views only: the example is then the Miner and its lasers, in tree order, are put in those groups, 0
+  for none, through the draft's own edit before Launch; the strip shows a cell for each).
 
 ## Free containers: cargo step 2
 

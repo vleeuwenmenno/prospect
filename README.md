@@ -19,8 +19,10 @@ Opened from the menu it builds designs, not ships, and leaves your flying ship a
 Right-click a placed part (a click without moving; a right drag still orbits) for its options, its other variants
 and **Select all of this type**. A module bay's **Cover** is **Open** or **Closed**: closed draws a cover over its
 slots, empty ones too, and hides the modules in them. It is the look only: mass, collision and the shield are
-unchanged. Each choice is one undo step, follows symmetry, and is kept by copies, saved designs, the server and
-saved worlds. Designs saved before options load with every bay open. Worlds saved before them are refused.
+unchanged. A mining laser's **Action group** is **1** to **9**, **0** (group 10) or **None**: the group the laser
+fires with once the ship is launched, group 1 unless changed. Each choice is one undo step, follows symmetry, and
+is kept by copies, saved designs, the server and saved worlds. Designs saved before options load with every bay
+open and every laser in group 1. Worlds saved before the laser's group are refused (the part catalogue changed).
 
 **Build a ship of parts and fly it.** In the escape drone, `B` opens New ship: choose **Parts**, type a name, `Enter`.
 The server places a lone cockpit ahead of the drone and the part workshop opens on it, where it floats.
@@ -78,12 +80,13 @@ and a hyperspace drive; 21 parts, 66.8 t full), in place of the Prospector. It i
 
 **Cargo on part ships.** In the workshop, fit a cargo rack between stack nodes and a tractor beam on a surface
 with a view of the opening. Open Cargo with `U` to release a container. After 10 seconds a powered beam can recover it.
-A loaded rack must still fit its cargo on the same attachment path after an edit.
+An edit keeps a loaded rack's cargo only in the same rack: on the same joints under the same kinds of part.
+An edit that would move a loaded rack down the chain is refused; unload first.
 The scripted view `--fly-parts --open cargo --jettison 6` uses the Freighter, a Skiff layout with a 54 u rack and a roof beam.
 
 **Mining on part ships.** In the workshop, fit mining lasers on surfaces, an ore hopper and ore bins between stack
-nodes, and a tractor beam with a view of the hopper's top face. Every laser starts in group 1: press `1`, then hold
-the left mouse button to cut. The beam leads loose chunks into the hopper and the bins fill. Lasers overheat and wait
+nodes, and a tractor beam with a view of the hopper's top face. A laser starts in group 1; right-click it in the workshop to give it
+another group or none. Press the group's key (`1`), then hold the left mouse button to cut. The beam leads loose chunks into the hopper and the bins fill. Lasers overheat and wait
 for power as a block ship's do; the action group strip shows both. The scripted view `--fly-parts --open ore` flies
 the Miner (`content/parts/miner.json`).
 
@@ -91,7 +94,7 @@ the Miner (`content/parts/miner.json`).
 
 - The beam head stays fixed and the workshop has no tractor reach preview.
 - Another player's loaded part ship can sit up to half a metre off between snapshots: only its owner is sent the load.
-- The laser's head stays fixed; the workshop cannot set a laser's group (use the popup in flight).
+- The laser's head stays fixed. The two lasers of a mirrored pair take one group in the workshop.
 - Another player's part ship is flown by its dry mass between snapshots: only its owner is sent its ore.
 - Not built: drone bays and the gas, asteroid and locator scanners. No sensor part
   reaches further than the cockpit's, and only the hyperspace drive exists as a part.
@@ -900,8 +903,8 @@ Part workshop (private local game, `Esc`, **Part workshop**; or on a ship of par
 - `W/S`, `A/D` tilt, `Q/E` twist. Shift turns in fine steps. Space resets, `C` toggles angle snap.
   `G` cycles the joining face. `X` raises the symmetry count, `Shift`+`X` lowers it, `R` switches mirror and radial.
 - With Slide, Rotate or Length, click a part and drag its handle: an axis, a ring or the end.
-  Right-click a placed part for its options panel (a bay's cover, variants, select all of its type); `Esc` or a
-  press elsewhere closes it. The shipped set has one variant per role and size.
+  Right-click a placed part for its options panel (a bay's cover, a mining laser's action group, variants, select
+  all of its type); `Esc` or a press elsewhere closes it. The shipped set has one variant per role and size.
 - In Select, Shift-click adds a part to the selection or takes it out.
 - Save asks for a name: `Enter` saves, and `Enter` again overwrites a name that is taken.
 - Ctrl with `A` selects the same type, `C/V` copies and pastes a branch, `Z/Y` undoes and redoes. Delete discards or removes.
