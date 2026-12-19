@@ -45,7 +45,7 @@ internal sealed partial class ClientWorld
             var held = _held[i];
             if (held.Record.Id == 0) continue;
             if (tick > held.Until) { _held[i] = default; continue; }
-            if (!_replica.Accept(held.Record, tick)) continue;
+            if (!_replica.Accept(held.Record, tick, held.Record.Id == held.Header.OwnHull)) continue;
             held.Header.HullCount = 1;
             var writer = new NetWriter(_heldWire);
             held.Header.Write(ref writer);

@@ -33,6 +33,19 @@ public sealed class BlockReplicationTests
     }
 
     [Fact]
+    public void AReplacementRejectsLateRecordsAndThePilotCanAlwaysTakeAnotherSlot()
+    {
+        using var replica = new BlockReplica(GameContent.Load());
+        for (var i = 0; i < 256; i++)
+            Assert.True(replica.Accept(new HullRecord { Id = new HullHandle(i, 65535).Packed }, 1));
+        var next = new HullRecord { Id = new HullHandle(5, 1).Packed };
+        Assert.True(replica.Accept(next, 2));
+        Assert.False(replica.Accept(new HullRecord { Id = new HullHandle(5, 65535).Packed }, 3));
+        Assert.True(replica.Accept(new HullRecord { Id = new HullHandle(300, 1).Packed }, 4, own: true));
+        Assert.True(replica.Accept(next, 5));
+    }
+
+    [Fact]
     public void CollisionLossPast63ReplicatesThroughARealSession()
     {
         var content = LargeContent();

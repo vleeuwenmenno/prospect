@@ -48,7 +48,7 @@ internal sealed class BlockReplica : IDisposable
 
     internal ReadOnlySpan<int> Losses(uint id) => _states.Losses(_entries[Find(id)].State);
 
-    internal bool Accept(in HullRecord record, long tick)
+    internal bool Accept(in HullRecord record, long tick, bool own = false)
     {
         if (record.Id == 0 || record.Design >= _content.Designs.Length || record.HealthCount > HullRecord.MaxHealth
             || (!record.HasHealth && record.HealthCount != 0)) return false;
@@ -73,16 +73,32 @@ internal sealed class BlockReplica : IDisposable
         var slot = Find(record.Id);
         if (slot < 0)
         {
+            // Search past holes. A reused server slot supersedes its last occupant even during recovery.
+            var oldest = 0;
             for (var i = 0; i < _entries.Length; i++)
             {
-                if (_entries[i].Id != 0 && tick - _entries[i].Seen <= _content.BlockTransfers.TransferTicks) continue;
-                slot = i;
-                if (_entries[i].Id != 0) _states.Release(_entries[i].State);
-                _entries[i] = new Entry { Id = record.Id, Design = record.Design, State = _states.Create(design, false), SparkBaseline = record.Spark.Sequence };
-                break;
+                ref var candidate = ref _entries[i];
+                if (candidate.Id != 0 && (ushort)candidate.Id == (ushort)record.Id)
+                {
+                    if (HullHandle.Older(record.Id, candidate.Id)) return false;
+                    slot = i;
+                    break;
+                }
+                if (slot < 0 && (candidate.Id == 0 || tick - candidate.Seen > _content.BlockTransfers.TransferTicks)) slot = i;
+                if (candidate.Seen < _entries[oldest].Seen) oldest = i;
             }
+
+            // The pilot must be able to change hulls even if every entry is still awaiting expiry.
+            if (slot < 0 && own) slot = oldest;
+            if (slot < 0) return false;
+            var previous = _entries[slot].Id;
+            if (previous != 0)
+            {
+                foreach (var transfer in _transfers) if (transfer.Hull == previous) transfer.Clear();
+                _states.Release(_entries[slot].State);
+            }
+            _entries[slot] = new Entry { Id = record.Id, Design = record.Design, State = _states.Create(design, false), SparkBaseline = record.Spark.Sequence };
         }
-        if (slot < 0) return false;
         ref var entry = ref _entries[slot];
         if (entry.Design != record.Design) return false;
         entry.Seen = tick;

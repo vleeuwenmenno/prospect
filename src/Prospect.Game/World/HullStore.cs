@@ -8,6 +8,9 @@ public readonly record struct HullHandle(int Index, int Generation)
 {
     public bool IsValid => Generation != 0;
 
+    /// <summary>Whether an incoming generation of the same slot precedes the current one, allowing for wrap.</summary>
+    internal static bool Older(uint incoming, uint current) => (ushort)((incoming >> 16) - (current >> 16)) >= 0x8000;
+
     /// <summary>The handle as one number, for the wire.</summary>
     public uint Packed => (uint)Generation << 16 | (uint)Index & 0xFFFF;
 }

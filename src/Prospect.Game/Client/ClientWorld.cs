@@ -640,7 +640,7 @@ internal sealed partial class ClientWorld : IDisposable
 
             if (record.Id == 0 || record.Design >= _content.Designs.Length || !Visible(record.Id, header.ServerTick)) continue;
             if (!Observe(record, header.ServerTick)) continue;
-            if (!_replica.Accept(record, clientTick))
+            if (!_replica.Accept(record, clientTick, record.Id == header.OwnHull))
             {
                 HoldPose(record, header, clientTick);
                 continue;

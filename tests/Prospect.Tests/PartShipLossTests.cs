@@ -54,6 +54,30 @@ public class PartShipLossTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void ThePilotSeesTheDroneAtOnceEvenWhenEveryHullIsInView()
+    {
+        using var files = new ContentCopy();
+        using var rig = new PartShipRig(configure: PartShipRig.OpenSpace, content: FarSight(files));
+        var hulls = rig.Hulls;
+        var drone = (byte)rig.Server.Content.DroneDesign;
+        while (hulls.Count < 255)
+        {
+            var n = hulls.Count;
+            var hull = hulls.Create(0, drone, rig.Field.Designs[drone], rig.State.Position + new Double3(n % 16 * 20, 60 + n / 16 * 20, 0));
+            hulls.Info(hull.Index).Wreck = n <= 3;
+        }
+
+        rig.Step(60);
+        Hit(rig, rig.Slot, Tank);
+        rig.Step(18);
+        Hit(rig, rig.Slot, Cockpit);
+        rig.Step(12);
+        Assert.True(hulls.Info(rig.Slot).EscapeDrone);
+        Assert.True(rig.Snap().OwnIsDrone);
+        Assert.Equal(hulls.HandleAt(rig.Slot).Packed, rig.View().Id);
+    }
+
+    [Fact]
     public void ABranchKnockedOffInMidManoeuvreLeavesAsWrecksAndBothSidesFlyOnWithWhatIsLeft()
     {
         using var files = new ContentCopy();
