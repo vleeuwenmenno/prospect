@@ -7,8 +7,7 @@ namespace Prospect.Game.World;
 /// solids, each wherever it is turned on the hull, and <paramref name="Mask"/> is the <see cref="BlockSet"/> of the
 /// parts that can be picked, by a solid's owner, in memory the caller keeps. <paramref name="Stretch"/> draws it out
 /// along its local z (1 is not at all), and the part where <c>dot(p - Position - CutPoint, CutNormal) &gt; 0</c> is cut
-/// away. Both are in world axes; a zero <paramref name="CutNormal"/> cuts nothing. A wedge is picked only on its real
-/// faces, never in the empty half of its box. Only faces turned to the camera are drawn, and nothing caps a cut, so
+/// away. Both are in world axes; a zero <paramref name="CutNormal"/> cuts nothing. Only faces turned to the camera are drawn, and nothing caps a cut, so
 /// only those faces can be picked. <paramref name="Aperture"/>, for the pilot's own hull inside its own rift or
 /// wormhole, leaves out the samples its mesh pass leaves out: a point counts at the viewport pixel the ray through it
 /// lands in, as that pixel is drawn.
@@ -99,7 +98,7 @@ public static class TargetPicking
                     if (!BlockSet.Has(mask, box.Owner)) continue;
                     var block = box.Center;
                     block.Z *= stretch;
-                    if (NearFaces(direction / rayDepth, view, pixelsPerTangent, block - origin, box.Half, box.Shape, AllFaces, cut, cutAt, nearPlane,
+                    if (NearFaces(direction / rayDepth, view, pixelsPerTangent, block - origin, box.Half, AllFaces, cut, cutAt, nearPlane,
                         box.Orientation, stretch))
                         padded = Math.Min(padded, Math.Max(0, Vector3.Dot(block - origin, direction)));
                 }
@@ -153,7 +152,7 @@ public static class TargetPicking
         var inverse = Quaternion.Conjugate(item.Orientation);
         var center = Vector3.Transform(item.Position.RelativeTo(camera), inverse);
         var direction = Vector3.Transform(ray, inverse);
-        return Faces(center, direction, FreeContainers.Half(cargo, item.Size), BlockShape.Box, AllFaces,
+        return Faces(center, direction, FreeContainers.Half(cargo, item.Size), AllFaces,
             Vector3.Zero, 0, nearPlane, float.PositiveInfinity, default);
     }
 
@@ -187,7 +186,7 @@ public static class TargetPicking
             if (box.Orientation == Quaternion.Identity)
             {
                 size.Z *= stretch;
-                nearest = Faces(block - origin, direction, size, box.Shape, faces, cut, cutAt, start, nearest, shown);
+                nearest = Faces(block - origin, direction, size, faces, cut, cutAt, start, nearest, shown);
                 continue;
             }
 
@@ -196,7 +195,7 @@ public static class TargetPicking
             delta.Z /= stretch;
             var ray = direction;
             ray.Z /= stretch;
-            var t = Faces(box.Local(delta), box.Local(ray), size, box.Shape, faces, default, 0, start, nearest, default);
+            var t = Faces(box.Local(delta), box.Local(ray), size, faces, default, 0, start, nearest, default);
             if (t < nearest && Vector3.Dot(direction * t, cut) <= cutAt && shown.At(direction * t)) nearest = t;
         }
 
@@ -252,10 +251,8 @@ public static class TargetPicking
     /// from the camera, that the ray meets from <paramref name="start"/> on, on the drawn side of the cut. A face is
     /// only met from its outside, which is the side it is drawn from.
     /// </summary>
-    private static float Faces(Vector3 block, Vector3 ray, Vector3 half, BlockShape shape, int faces, Vector3 cut, float cutAt, float start, float nearest, in Shown shown)
+    private static float Faces(Vector3 block, Vector3 ray, Vector3 half, int faces, Vector3 cut, float cutAt, float start, float nearest, in Shown shown)
     {
-        if (shape != BlockShape.Box)
-            return WedgeFaces(block, ray, half, shape, faces, cut, cutAt, start, nearest, shown);
         for (var side = 0; side < 6; side++)
         {
             var axis = side >> 1;
@@ -273,91 +270,12 @@ public static class TargetPicking
     }
 
     /// <summary>
-    /// As <see cref="Faces"/> for a wedge: its rectangles, triangles and slant, each a convex polygon met from its
-    /// outside within its edges. A ray through the empty half of the box meets none of them.
+    /// Whether the pointer is within the grab of a solid's faces turned to the camera, each less what is past the cut
+    /// and nearer than the near plane. The solid is turned on its hull by <paramref name="turn"/>: its
+    /// <paramref name="half"/> is its own, not yet drawn out, and the hull's <paramref name="stretch"/> is applied
+    /// after the turn. Both planes can cut a face, so each is clipped as a polygon and its corners need not be the box's.
     /// </summary>
-    private static float WedgeFaces(Vector3 block, Vector3 ray, Vector3 half, BlockShape shape, int faces, Vector3 cut, float cutAt, float start, float nearest, in Shown shown)
-    {
-        Span<int> corners = stackalloc int[4];
-        Span<Vector3> polygon = stackalloc Vector3[4];
-        for (var side = 0; side < 6; side++)
-        {
-            if ((faces & 1 << side) == 0) continue;
-            var count = BlockShapes.Face(shape, side, corners);
-            if (count == 0) continue;
-            var normal = BlockShapes.FaceNormal(shape, half, side);
-            var facing = Vector3.Dot(normal, ray);
-            if (facing >= 0) continue;
-            for (var i = 0; i < count; i++)
-                polygon[i] = block + BlockShapes.Corner(corners[i], half);
-            var t = Vector3.Dot(normal, polygon[0]) / facing;
-            if (t < start || t >= nearest) continue;
-            var point = ray * t;
-            if (Inside(polygon[..count], normal, point) && Vector3.Dot(point, cut) <= cutAt && shown.At(point))
-                nearest = t;
-        }
-        return nearest;
-    }
-
-    /// <summary>Whether a point on a convex polygon's plane is within it; the corners run counter-clockwise about the normal.</summary>
-    private static bool Inside(ReadOnlySpan<Vector3> polygon, Vector3 normal, Vector3 point)
-    {
-        for (var i = 0; i < polygon.Length; i++)
-        {
-            var a = polygon[i];
-            var edge = polygon[(i + 1) % polygon.Length] - a;
-            // A small allowance, scaled to the edge, keeps the seam between two faces from letting a ray through.
-            if (Vector3.Dot(Vector3.Cross(edge, point - a), normal) < -1e-5f * edge.LengthSquared())
-                return false;
-        }
-        return true;
-    }
-
-    /// <summary>
-    /// Whether the pointer is within the grab of a block's drawn faces turned to the camera, each less what is past
-    /// the cut and nearer than the near plane. Both planes can cut a face, so each is clipped as a polygon and its
-    /// corners need not be the box's.
-    /// </summary>
-    private static bool NearFaces(Vector3 pointer, Vector3 forward, float focal, Vector3 block, Vector3 half, BlockShape shape, int faces,
-        Vector3 cut, float cutAt, float nearPlane)
-    {
-        var squared = GrabPixels * GrabPixels / (focal * focal);
-        // A quad clipped by two planes keeps at most six corners; a triangle five.
-        Span<Vector3> face = stackalloc Vector3[8];
-        Span<Vector3> clipped = stackalloc Vector3[8];
-        Span<int> corners = stackalloc int[4];
-        for (var side = 0; side < 6; side++)
-        {
-            if ((faces & 1 << side) == 0) continue;
-            // The face's own corners: a box's rectangle, or a wedge's rectangle, triangle or slant.
-            var sides = BlockShapes.Face(shape, side, corners);
-            if (sides == 0) continue;
-            for (var i = 0; i < sides; i++)
-                face[i] = block + BlockShapes.Corner(corners[i], half);
-            // The camera must be outside the face's plane to see it; the renderer culls it otherwise.
-            if (Vector3.Dot(BlockShapes.FaceNormal(shape, half, side), face[0]) >= 0) continue;
-            var count = Keep(face[..sides], clipped, forward, nearPlane);
-            count = Keep(clipped[..count], face, -cut, -cutAt);
-            // The pointer is on no drawn face, so its nearest point on one is on the edge of what is left of it.
-            for (var i = 0; i < count; i++)
-            {
-                var a = face[i] / Math.Max(nearPlane, Vector3.Dot(face[i], forward));
-                var next = face[(i + 1) % count];
-                var b = next / Math.Max(nearPlane, Vector3.Dot(next, forward));
-                var edge = b - a;
-                var length = edge.LengthSquared();
-                var t = length == 0 ? 0 : Math.Clamp(Vector3.Dot(pointer - a, edge) / length, 0, 1);
-                if (Vector3.DistanceSquared(pointer, a + edge * t) <= squared) return true;
-            }
-        }
-        return false;
-    }
-
-    /// <summary>
-    /// The same for a part ship's solid, turned on its hull by <paramref name="turn"/>: its <paramref name="half"/>
-    /// is its own, not yet drawn out, and the hull's <paramref name="stretch"/> is applied after the turn.
-    /// </summary>
-    private static bool NearFaces(Vector3 pointer, Vector3 forward, float focal, Vector3 block, Vector3 half, BlockShape shape, int faces,
+    private static bool NearFaces(Vector3 pointer, Vector3 forward, float focal, Vector3 block, Vector3 half, int faces,
         Vector3 cut, float cutAt, float nearPlane, Quaternion turn, float stretch)
     {
         var squared = GrabPixels * GrabPixels / (focal * focal);
@@ -367,17 +285,16 @@ public static class TargetPicking
         for (var side = 0; side < 6; side++)
         {
             if ((faces & 1 << side) == 0) continue;
-            var sides = BlockShapes.Face(shape, side, corners);
-            if (sides == 0) continue;
+            var sides = BoxShape.Face(side, corners);
             for (var i = 0; i < sides; i++)
             {
-                var vertex = HullRotation.Rotate(BlockShapes.Corner(corners[i], half), turn);
+                var vertex = HullRotation.Rotate(BoxShape.Corner(corners[i], half), turn);
                 vertex.Z *= stretch;
                 face[i] = block + vertex;
             }
 
             // A plane's normal is drawn out the other way to its points.
-            var normal = HullRotation.Rotate(BlockShapes.FaceNormal(shape, half, side), turn);
+            var normal = HullRotation.Rotate(BoxShape.FaceNormal(side), turn);
             normal.Z /= stretch;
             if (Vector3.Dot(normal, face[0]) >= 0) continue;
             if (NearFace(pointer, forward, squared, face, clipped, sides, cut, cutAt, nearPlane)) return true;

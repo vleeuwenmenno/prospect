@@ -72,7 +72,6 @@ public sealed class ShieldImpactTests
         for (var i = 0; i < solids.Length; i++)
         {
             ref readonly var solid = ref solids[i];
-            if (solid.Shape != BlockShape.Box) continue;
             for (var face = 0; face < 6; face++)
             {
                 var axis = Vector3.Zero;
@@ -132,7 +131,7 @@ public sealed class ShieldImpactTests
         {
             if (i == index) continue;
             var delta = Vector3.Transform(point - solids[i].Center, Quaternion.Conjugate(solids[i].Orientation));
-            if (Vector3.Distance(delta, BlockShapes.Closest(solids[i].Shape, solids[i].Half, delta)) < clear) return false;
+            if (Vector3.Distance(delta, BoxShape.Closest(solids[i].Half, delta)) < clear) return false;
         }
 
         return true;
@@ -141,9 +140,9 @@ public sealed class ShieldImpactTests
     [Fact]
     public void HullPatchNormalSurvivesPointQuantizationOntoTheFace()
     {
-        Assert.Equal(Vector3.UnitY, ShieldPatch.BlockNormal(new Vector3(0, 1, 0), Vector3.One, BlockShape.Box));
-        Assert.Equal(Vector3.UnitY, ShieldPatch.BlockNormal(new Vector3(0, 0.99f, 0), Vector3.One, BlockShape.Box));
-        Assert.Equal(Vector3.UnitY, ShieldPatch.BlockNormal(new Vector3(0, 1.01f, 0), Vector3.One, BlockShape.Box));
+        Assert.Equal(Vector3.UnitY, ShieldPatch.BoxNormal(new Vector3(0, 1, 0), Vector3.One));
+        Assert.Equal(Vector3.UnitY, ShieldPatch.BoxNormal(new Vector3(0, 0.99f, 0), Vector3.One));
+        Assert.Equal(Vector3.UnitY, ShieldPatch.BoxNormal(new Vector3(0, 1.01f, 0), Vector3.One));
     }
 
     /// <summary>
@@ -151,7 +150,7 @@ public sealed class ShieldImpactTests
     /// <paramref name="width"/> by 2 by 2 metres centred on the hull.
     /// </summary>
     private static HullDesign Box(int width) => Content.Designs[Content.DroneDesign].WithSolids(
-        [new HullCollider(0, 0, Vector3.Zero, new Vector3(width, 2, 2) * 0.5f, Quaternion.Identity, BlockShape.Box)]);
+        [new HullCollider(0, 0, Vector3.Zero, new Vector3(width, 2, 2) * 0.5f, Quaternion.Identity)]);
 
     [Theory]
     [InlineData(1, 0f, 2f)]

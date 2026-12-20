@@ -506,9 +506,9 @@ No rock is moved after acceptance. The frozen generation hash and live retuning 
 Profiles retain blueprint block indices; use the view's live block mask to hide destroyed blocks while a newer cosmetic revision is in flight.
 
 - `DentProfile.Point(design)` returns hull-local coordinates relative to the immutable design pivot.
-  `Face` uses `BlockShapes.Face` sides: +X, -X, +Y, -Y, +Z, -Z. Wedge slants use `BlockShapes.SlantSide`; absent faces are rejected.
+  `Face` uses `BoxShape.Face` sides: +X, -X, +Y, -Y, +Z, -Z; any other face is rejected.
 - `U/65535` and `V/65535` multiply the face edges from corner 0 to corner 1 and corner 0 to the last corner.
-  Triangles require U+V <= 65535. `BlockShapes.FaceNormal` supplies the outward normal.
+  Triangles require U+V <= 65535. `BoxShape.FaceNormal` supplies the outward normal.
 - `Depth/255 * Content.Rules.DentMaxDepth` is the inward fraction toward the original solid centroid; geometry, pivots and physics remain unchanged in this slice.
   Equal quantized strength keeps the earlier profile. Versions saturate at uint.MaxValue; all profile writes then stop; the live mask still hides destroyed blocks.
 - `Visual.Spark` carries independent sequence, authoritative world tick and localized contact/strength (`Contact.Depth`). Coalesced to the strongest hit per tick.

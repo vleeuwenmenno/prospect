@@ -90,7 +90,7 @@ public sealed class ContainerSimulation
             var hp = c.Hull;
             ref var flight = ref field.Hulls.Flight(h);
             if (!FreeContainers.BoxContact<PartFrame>(ref c, content.Cargo, position, box.In(state.Orientation), box.Half,
-                box.Shape, state.Velocity, flight.CollisionSafeSpeed, flight.CollisionDamagePerTonneSpeedSquared, out var normal)) continue;
+                state.Velocity, flight.CollisionSafeSpeed, flight.CollisionDamagePerTonneSpeedSquared, out var normal)) continue;
             var mass = (float)(c.Amount / 1000) + content.Cargo.SpaceShellKg * content.Cargo.Sizes[c.Size].Units / 1000;
             var fraction = flight.Mass / (flight.Mass + mass);
             var delta = (c.Velocity - before) * fraction;

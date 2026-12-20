@@ -18,37 +18,32 @@ public struct DentProfile
     public readonly Vector3 Point(HullDesign design)
     {
         Span<int> corners = stackalloc int[4];
-        var n = BlockShapes.Face(BlockShape.Box, Face, corners);
+        var n = BoxShape.Face(Face, corners);
         var half = design.BlockHalfExtents[Block];
-        var a = BlockShapes.Corner(corners[0], half);
-        return design.BlockOffsets[Block] + a + (BlockShapes.Corner(corners[1], half) - a) * (U / 65535f)
-            + (BlockShapes.Corner(corners[n - 1], half) - a) * (V / 65535f);
+        var a = BoxShape.Corner(corners[0], half);
+        return design.BlockOffsets[Block] + a + (BoxShape.Corner(corners[1], half) - a) * (U / 65535f)
+            + (BoxShape.Corner(corners[n - 1], half) - a) * (V / 65535f);
     }
 
     internal readonly bool Valid(HullDesign design)
     {
-        if ((uint)Block >= design.BlockCount || Face > 5 || Depth == 0) return false;
-        Span<int> corners = stackalloc int[4];
-        var n = BlockShapes.Face(BlockShape.Box, Face, corners);
-        return n >= 3 && (n != 3 || (uint)U + V <= 65535);
+        return (uint)Block < design.BlockCount && Face <= 5 && Depth != 0;
     }
 
     internal static DentProfile At(HullDesign design, int block, Vector3 point, Vector3 normal, byte depth)
     {
-        var shape = BlockShape.Box;
         var half = design.BlockHalfExtents[block];
         Span<int> corners = stackalloc int[4];
         var face = 0; var best = float.NegativeInfinity;
         for (var f = 0; f < 6; f++)
         {
-            if (BlockShapes.Face(shape, f, corners) < 3) continue;
-            var dot = Vector3.Dot(BlockShapes.FaceNormal(shape, half, f), normal);
+            var dot = Vector3.Dot(BoxShape.FaceNormal(f), normal);
             if (dot > best) { face = f; best = dot; }
         }
-        var n = BlockShapes.Face(shape, face, corners);
-        var a = BlockShapes.Corner(corners[0], half);
-        var u = BlockShapes.Corner(corners[1], half) - a;
-        var v = BlockShapes.Corner(corners[n - 1], half) - a;
+        var n = BoxShape.Face(face, corners);
+        var a = BoxShape.Corner(corners[0], half);
+        var u = BoxShape.Corner(corners[1], half) - a;
+        var v = BoxShape.Corner(corners[n - 1], half) - a;
         var p = point - design.BlockOffsets[block] - a;
         var uu = Vector3.Dot(u, u); var vv = Vector3.Dot(v, v); var uv = Vector3.Dot(u, v);
         var determinant = uu * vv - uv * uv;

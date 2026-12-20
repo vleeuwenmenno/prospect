@@ -21,7 +21,7 @@ public sealed class VisualDamageTests
     // collide as cubes of 2 m, 3 m apart along X.
     private static HullDesign Design(int count = 1, HullClass kind = HullClass.Ship) =>
         TestDesigns.Carrier(count, hull: 100).WithSolids(Enumerable.Range(0, count)
-            .Select(i => new HullCollider(i, 0, new Vector3(i * 3, 0, 0), Vector3.One, Quaternion.Identity, BlockShape.Box)).ToArray(), kind);
+            .Select(i => new HullCollider(i, 0, new Vector3(i * 3, 0, 0), Vector3.One, Quaternion.Identity)).ToArray(), kind);
 
     [Fact]
     public void StrongestCapPruningAndAllFacesAreBounded()
@@ -43,11 +43,11 @@ public sealed class VisualDamageTests
         var single = Design();
         for (var side = 0; side < 6; side++)
         {
-            var normal = BlockShapes.FaceNormal(BlockShape.Box, Vector3.One, side);
+            var normal = BoxShape.FaceNormal(side);
             var p = DentProfile.At(single, 0, new Vector3(100, -50, 20), normal, 255);
             Assert.True(p.Valid(single));
             var local = p.Point(single) - single.BlockOffsets[0];
-            Assert.True(Vector3.Distance(local, BlockShapes.Closest(BlockShape.Box, single.BlockHalfExtents[0], local)) < 0.001f);
+            Assert.True(Vector3.Distance(local, BoxShape.Closest(single.BlockHalfExtents[0], local)) < 0.001f);
         }
     }
 

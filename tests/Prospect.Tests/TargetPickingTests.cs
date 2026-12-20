@@ -15,7 +15,7 @@ public sealed class TargetPickingTests
 
     private static Asteroid Rock(float radius, Vector3 position) => new() { Radius = radius, LocalPosition = position, Rotation = Quaternion.Identity };
     private static PickHull Hull(float x = 0, float z = 8000) => new(1, new Double3(x, 0, z), Quaternion.Identity,
-        new[] { new HullCollider(0, 0, Vector3.Zero, Vector3.One, Quaternion.Identity, BlockShape.Box) }, BlockMasks.Set(1), 2);
+        new[] { new HullCollider(0, 0, Vector3.Zero, Vector3.One, Quaternion.Identity) }, BlockMasks.Set(1), 2);
     private static PickSector Sector(params Asteroid[] rocks) => new(default, default, rocks, rocks.Length, null);
     private static PickHit[] Pick(PickHull[] hulls, PickSector sector, Vector3? ray = null, Double3 camera = default)
     {

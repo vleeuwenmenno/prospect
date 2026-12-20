@@ -456,7 +456,7 @@ public sealed class OreChunkSimulation
                 if (c.Position.RelativeTo(position).LengthSquared() > reach * reach) continue;
                 budget--;
                 if (!BoxCollision.Rock(c.Position.RelativeTo(position), half, c.Orientation, rock, out var normal, out var depth, out _,
-                    BlockShape.Box, rocks.Edits is { } edits ? edits.CutOf(new RockRef(_coord, r)) : default)) continue;
+                    rocks.Edits is { } edits ? edits.CutOf(new RockRef(_coord, r)) : default)) continue;
                 c.Position += normal * depth;
                 var closing = -Vector3.Dot(c.Velocity - velocity, normal);
                 if (closing > 0) c.Velocity += normal * (closing * (1 + rules.ChunkRestitution));
@@ -484,7 +484,7 @@ public sealed class OreChunkSimulation
             var orientation = box.In(state.Orientation);
             var toBox = Quaternion.Conjugate(orientation);
             var between = HullRotation.Rotate(c.Position.RelativeTo(position), toBox);
-            if (!BoxCollision.Contact<PartFrame>(between, half, PartFrame.Compose(toBox, c.Orientation), box.Half, BlockShape.Box, box.Shape, out var normalLocal, out var depth)) continue;
+            if (!BoxCollision.Contact<PartFrame>(between, half, PartFrame.Compose(toBox, c.Orientation), box.Half, out var normalLocal, out var depth)) continue;
             var normal = HullRotation.Rotate(normalLocal, orientation);
 
             c.Position += normal * depth;

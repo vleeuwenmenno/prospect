@@ -69,22 +69,6 @@ public static class Facings
         vector[Axis(facing)] = Sign(facing);
         return vector;
     }
-
-    /// <summary>
-    /// The facing after a positive right-handed quarter turn about a grid axis: the same turn
-    /// <see cref="BlockShapes.Rotate"/> gives a shape, so a block's shape, size and facing turn together.
-    /// </summary>
-    public static BlockFacing Rotate(BlockFacing facing, int axis)
-    {
-        ArgumentOutOfRangeException.ThrowIfGreaterThan((uint)axis, 2u);
-        var own = Axis(facing);
-        if (own == axis) return facing;
-        var a = (axis + 1) % 3;
-        var b = (axis + 2) % 3;
-
-        // +a turns to +b and +b to -a.
-        return own == a ? (BlockFacing)(2 * b + ((byte)facing & 1)) : (BlockFacing)(2 * a + (((byte)facing & 1) ^ 1));
-    }
 }
 
 /// <summary>The propellants. A thrust part burns one of them and a tank holds one of them.</summary>

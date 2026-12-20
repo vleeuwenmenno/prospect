@@ -5,7 +5,7 @@ namespace Prospect.Game.World;
 /// <summary>Shared tractor visibility and cargo fit rules, in the hull's frame and metres about the command pivot.</summary>
 public static class TractorReach
 {
-    private static bool Crosses(Vector3 origin, Vector3 direction, Vector3 half, BlockShape shape)
+    private static bool Crosses(Vector3 origin, Vector3 direction, Vector3 half)
     {
         var near = 0f; var far = 1f; var hit = true;
         for (var axis = 0; axis < 3 && hit; axis++)
@@ -20,14 +20,6 @@ public static class TractorReach
                 if (near >= far) hit = false;
             }
         }
-        if (hit && shape != BlockShape.Box)
-        {
-            var normal = BlockShapes.Slant(shape, half);
-            var o = Vector3.Dot(normal, origin); var d = Vector3.Dot(normal, direction);
-            if (Math.Abs(d) < 1e-9f) { if (o >= 0) hit = false; }
-            else if (d < 0) near = Math.Max(near, -o / d);
-            else far = Math.Min(far, -o / d);
-        }
         return hit && near < far - 1e-6f && far > 1e-6f && near < 1 - 1e-6f;
     }
 
@@ -37,7 +29,7 @@ public static class TractorReach
         {
             if (box.Owner == except || box.Owner == emitter || !Live(alive, box.Owner)) continue;
             var inverse = Quaternion.Conjugate(box.Orientation);
-            if (Crosses(Vector3.Transform(start - box.Center, inverse), Vector3.Transform(end - start, inverse), box.Half, box.Shape)) return false;
+            if (Crosses(Vector3.Transform(start - box.Center, inverse), Vector3.Transform(end - start, inverse), box.Half)) return false;
         }
         return true;
     }

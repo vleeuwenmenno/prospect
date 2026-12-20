@@ -123,13 +123,13 @@ public sealed class FreeContainerTests
     {
         var c = Container(); c.Position = new(.6, 0, 0); c.Velocity = new(-20, 0, 0);
         Assert.True(FreeContainers.BoxContact(ref c, Content.Cargo, Double3.Zero, Quaternion.Identity,
-            new(.5f), BlockShape.Box, Vector3.Zero, 1, 1, out var normal));
+            new(.5f), Vector3.Zero, 1, 1, out var normal));
         Assert.True(normal.X > 0);
         Assert.True(c.Velocity.X > 0);
         Assert.True(c.Hull < 50);
         c.Position = new(.6, 0, 0); c.Velocity = new(-1000, 0, 0);
         Assert.True(FreeContainers.BoxContact(ref c, Content.Cargo, Double3.Zero, Quaternion.Identity,
-            new(.5f), BlockShape.Box, Vector3.Zero, 1, 1, out _));
+            new(.5f), Vector3.Zero, 1, 1, out _));
         Assert.Equal(0, c.Hull);
     }
 

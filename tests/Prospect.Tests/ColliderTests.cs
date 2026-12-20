@@ -30,7 +30,7 @@ public sealed class ColliderTests(ITestOutputHelper output)
 
     /// <summary>A cab colliding as one cube two metres a side about its pivot: the plain other hull of a contact.</summary>
     private static HullDesign Cube(float hull = 100) =>
-        Carrier(1, hull).WithSolids([new HullCollider(0, 0, default, new(1), Quaternion.Identity, BlockShape.Box)]);
+        Carrier(1, hull).WithSolids([new HullCollider(0, 0, default, new(1), Quaternion.Identity)]);
 
     private static PartTree Tree(params PartInstance[] parts)
     {
@@ -202,7 +202,6 @@ public sealed class ColliderTests(ITestOutputHelper output)
             {
                 var solid = solids[next++];
                 Assert.Equal((part, box), (solid.Owner, solid.Box));
-                Assert.Equal(BlockShape.Box, solid.Shape);
                 Assert.True(MathF.Abs(solid.Orientation.Length() - 1) < 1e-6f);
                 var local = tree.Resolved[part].Box(box);
                 var low = local.Min.Metres;
@@ -336,7 +335,7 @@ public sealed class ColliderTests(ITestOutputHelper output)
                 ref readonly var solid = ref collision.Boxes[box];
                 for (var sample = 0; sample < 12; sample++)
                 {
-                    var local = sample < 8 ? BlockShapes.Corner(sample, solid.Half) : solid.Half * draws.Vector(1);
+                    var local = sample < 8 ? BoxShape.Corner(sample, solid.Half) : solid.Half * draws.Vector(1);
                     var point = solid.Center + solid.Turn(local);
                     var visits = 64;
                     var cursor = 0;
@@ -525,12 +524,12 @@ public sealed class ColliderTests(ITestOutputHelper output)
         const int each = 4;
         var owners = (count - 2 + each - 1) / each + 2;
         for (var i = 0; i < count - 2; i++)
-            solids[i] = new(i / each, i % each, new Vector3(i % 15 - 7, i / 15 % 15 - 7, i / 225 - 7), new(0.5f), Quaternion.Identity, BlockShape.Box);
+            solids[i] = new(i / each, i % each, new Vector3(i % 15 - 7, i / 15 % 15 - 7, i / 225 - 7), new(0.5f), Quaternion.Identity);
         for (var i = 0; i < 2; i++)
         {
             var outward = Vector3.Normalize(up * 0.9f + side * (i == 0 ? 0.43f : -0.43f));
             var draws = new CollisionDraws(40 + (ulong)i);
-            solids[count - 2 + i] = new(owners - 2 + i, 0, Surface(rocks, outward, out _, 0).RelativeTo(origin), new(1), draws.Turn(), BlockShape.Box);
+            solids[count - 2 + i] = new(owners - 2 + i, 0, Surface(rocks, outward, out _, 0).RelativeTo(origin), new(1), draws.Turn());
         }
 
         var design = Carrier(owners, 1e6f).WithSolids(solids);
@@ -576,12 +575,12 @@ public sealed class ColliderTests(ITestOutputHelper output)
         var solids = new HullCollider[count];
         // Small solids about the pivot, then the two pads, each half in the rock.
         for (var i = 0; i < count - 2; i++)
-            solids[i] = new(i, 0, new Vector3(i % 8 - 3.5f, i / 8 - 3.5f, 0) * 1.5f, new(0.5f), Quaternion.Identity, BlockShape.Box);
+            solids[i] = new(i, 0, new Vector3(i % 8 - 3.5f, i / 8 - 3.5f, 0) * 1.5f, new(0.5f), Quaternion.Identity);
         for (var i = 0; i < 2; i++)
         {
             var outward = Vector3.Normalize(up * 0.9f + side * (i == 0 ? 0.43f : -0.43f));
             var draws = new CollisionDraws(40 + (ulong)i);
-            solids[count - 2 + i] = new(count - 2 + i, 0, Surface(rocks, outward, out _, 0).RelativeTo(origin), new(1), draws.Turn(), BlockShape.Box);
+            solids[count - 2 + i] = new(count - 2 + i, 0, Surface(rocks, outward, out _, 0).RelativeTo(origin), new(1), draws.Turn());
         }
 
         var least = 0;
@@ -647,8 +646,8 @@ public sealed class ColliderTests(ITestOutputHelper output)
         Assert.True(back.X is >= -1 and <= -0.75f && MathF.Abs(back.Y) < 1e-4f && MathF.Abs(back.Z) < 0.1f, $"{back}");
     }
 
-    /// <summary>How far a point lies outside a solid, in the solid's own axes: nothing inside it, a wedge's slant counted.</summary>
-    private static float Outside(BlockShape shape, Vector3 half, Vector3 point) => Vector3.Distance(point, BlockShapes.Closest(shape, half, point));
+    /// <summary>How far a point lies outside a box, in the box's own axes: nothing inside it.</summary>
+    private static float Outside(Vector3 half, Vector3 point) => Vector3.Distance(point, BoxShape.Closest(half, point));
 
     /// <summary>
     /// A graze is said to be where it is. A wide plate laid on the corner edge of a long box, five hundredths of a
@@ -669,28 +668,26 @@ public sealed class ColliderTests(ITestOutputHelper output)
         Assert.True(MathF.Abs(point.X - 1) < 1e-3f && MathF.Abs(point.Y) < 1e-3f && MathF.Abs(point.Z - 20) < 1e-3f, $"The graze is said to be at {point}.");
 
         // The last resort, which nothing above reaches: between the two solids' nearest points, and so at the touch too.
-        var nearest = BoxCollision.Nearest(between, a, x, y, z, b, BlockShape.Box, BlockShape.Box);
+        var nearest = BoxCollision.Nearest(between, a, x, y, z, b);
         Assert.True(MathF.Abs(nearest.X - 1) < 1e-3f && MathF.Abs(nearest.Y) < 1e-3f && MathF.Abs(nearest.Z - 20) < 1e-3f, $"The nearest points meet at {nearest}.");
     }
 
     /// <summary>
     /// The point of a contact lies in both solids, grown by no more than the depth of the contact and the room
     /// rounding is given, whatever the solids: cubes, rods and plates up to thirty metres long, some thinner than
-    /// that room, wedges among them, and half of the pairs drawn apart until only a graze is left, down to the
+    /// that room, and half of the pairs drawn apart until only a graze is left, down to the
     /// least depth that counts as a touch.
     /// </summary>
     [Fact]
     public void ThePointOfContactLiesInBothSolidsHoweverTheyGraze()
     {
         var draws = new CollisionDraws(417);
-        int touching = 0, grazing = 0, slanted = 0, thin = 0;
+        int touching = 0, grazing = 0, thin = 0;
         var worst = 0f;
         for (var i = 0; i < 200000; i++)
         {
             var a = Size(ref draws);
             var b = Size(ref draws);
-            var shapeA = draws.Below(5) == 0 ? (BlockShape)(1 + draws.Below(12)) : BlockShape.Box;
-            var shapeB = draws.Below(5) == 0 ? (BlockShape)(1 + draws.Below(12)) : BlockShape.Box;
             // Whole quarter turns, where edges run along faces, whole degrees as parts have them, and any turn at all.
             var turn = (i % 4) switch
             {
@@ -701,31 +698,30 @@ public sealed class ColliderTests(ITestOutputHelper output)
             HullRotation.Axes(turn, out var x, out var y, out var z);
             var reach = Vector3.Abs(x) * a.X + Vector3.Abs(y) * a.Y + Vector3.Abs(z) * a.Z + b;
             var between = draws.Vector(1) * reach;
-            if (!BoxCollision.Contact<PartFrame>(between, a, turn, b, shapeA, shapeB, out var normal, out var depth)) continue;
+            if (!BoxCollision.Contact<PartFrame>(between, a, turn, b, out var normal, out var depth)) continue;
             var graze = i % 2 == 0;
             if (graze)
             {
                 // Back along the way out until a little is left: from the least that touches to past the room for rounding.
                 var room = 2e-6f * (MathF.Abs(between.X) + MathF.Abs(between.Y) + MathF.Abs(between.Z) + a.X + a.Y + a.Z + b.X + b.Y + b.Z) + 1e-6f;
                 between += normal * (depth - draws.Between(1.1e-5f, Math.Max(3e-5f, 2 * room)));
-                if (!BoxCollision.Contact<PartFrame>(between, a, turn, b, shapeA, shapeB, out _, out depth)) continue;
+                if (!BoxCollision.Contact<PartFrame>(between, a, turn, b, out _, out depth)) continue;
                 grazing++;
             }
 
             touching++;
-            if (shapeA != BlockShape.Box || shapeB != BlockShape.Box) slanted++;
             var slack = 2e-6f * (MathF.Abs(between.X) + MathF.Abs(between.Y) + MathF.Abs(between.Z) + a.X + a.Y + a.Z + b.X + b.Y + b.Z) + 1e-6f;
             if (Math.Min(Math.Min(a.X, a.Y), a.Z) < slack || Math.Min(Math.Min(b.X, b.Y), b.Z) < slack) thin++;
-            var point = BoxCollision.Overlap(between, a, x, y, z, b, shapeA, shapeB);
+            var point = BoxCollision.Overlap(between, a, x, y, z, b);
             var tolerance = depth + 2 * slack + 1e-5f;
             var own = point - between;
-            var outside = Math.Max(Outside(shapeB, b, point), Outside(shapeA, a, new(Vector3.Dot(own, x), Vector3.Dot(own, y), Vector3.Dot(own, z))));
-            Assert.True(outside <= tolerance, $"pair {i}: {point} lies {outside} m outside a solid, the contact {depth} m deep; {a} {shapeA} at {between} turned {turn}, on {b} {shapeB}");
+            var outside = Math.Max(Outside(b, point), Outside(a, new(Vector3.Dot(own, x), Vector3.Dot(own, y), Vector3.Dot(own, z))));
+            Assert.True(outside <= tolerance, $"pair {i}: {point} lies {outside} m outside a solid, the contact {depth} m deep; {a} at {between} turned {turn}, on {b}");
             worst = Math.Max(worst, outside - depth);
         }
 
-        output.WriteLine($"{touching} pairs touch, {grazing} of them grazing, {slanted} with a wedge, {thin} with a solid thinner than the room for rounding; a point at most {worst:E2} m further out than the contact is deep");
-        Assert.True(touching > 20000 && grazing > 5000 && slanted > 5000 && thin > 500, $"{touching} touching, {grazing} grazing, {slanted} slanted, {thin} thin");
+        output.WriteLine($"{touching} pairs touch, {grazing} of them grazing, {thin} with a solid thinner than the room for rounding; a point at most {worst:E2} m further out than the contact is deep");
+        Assert.True(touching > 20000 && grazing > 5000 && thin > 500, $"{touching} touching, {grazing} grazing, {thin} thin");
 
         // A cube, a rod, a plate or a sheet thinner than the room rounding is given beside a long solid.
         static Vector3 Size(ref CollisionDraws draws)
@@ -776,8 +772,8 @@ public sealed class ColliderTests(ITestOutputHelper output)
     {
         var carrier = Carrier(1, 1e6f);
         var middle = carrier.Flight.CenterOfMass;
-        var bar = carrier.WithSolids([new HullCollider(0, 0, middle, new(1, 1, 10), Quaternion.Identity, BlockShape.Box)]);
-        var cube = carrier.WithSolids([new HullCollider(0, 0, middle, new(1), Quaternion.Identity, BlockShape.Box)]);
+        var bar = carrier.WithSolids([new HullCollider(0, 0, middle, new(1, 1, 10), Quaternion.Identity)]);
+        var cube = carrier.WithSolids([new HullCollider(0, 0, middle, new(1), Quaternion.Identity)]);
         var origin = Content.Galaxy.CenterOf(new(0, 100, 0));
         for (var seed = 0; seed < 8; seed++)
         {
@@ -839,7 +835,7 @@ public sealed class ColliderTests(ITestOutputHelper output)
     [InlineData("no turn")]
     public void ASolidWithoutThicknessOrOutOfOrderIsRefused(string fault)
     {
-        HullCollider Solid(int owner, int box) => new(owner, box, new(owner * 3, box * 3, 0), new(1), Quaternion.Identity, BlockShape.Box);
+        HullCollider Solid(int owner, int box) => new(owner, box, new(owner * 3, box * 3, 0), new(1), Quaternion.Identity);
         HullCollider[] solids = [Solid(0, 0), Solid(1, 0), Solid(1, 1), Solid(2, 0)];
         _ = new BoxCollision([.. solids]);
         solids[2] = fault switch
@@ -872,7 +868,7 @@ public sealed class ColliderTests(ITestOutputHelper output)
     [InlineData(int.MinValue, int.MaxValue)]
     public void AFirstSolidThatIsNotTheFirstOfOwnerZeroIsRefused(int owner, int box)
     {
-        var first = new HullCollider(owner, box, default, new(1), Quaternion.Identity, BlockShape.Box);
+        var first = new HullCollider(owner, box, default, new(1), Quaternion.Identity);
         Assert.Throws<ArgumentException>(() => new BoxCollision([first]));
         Assert.Throws<ArgumentException>(() => new BoxCollision([first, first with { Owner = owner + 1, Box = 0 }]));
     }
@@ -887,13 +883,13 @@ public sealed class ColliderTests(ITestOutputHelper output)
     {
         var carrier = Carrier(2, 1e6f);
         var single = Carrier(1, 1e6f);
-        var cube = single.WithSolids([new HullCollider(0, 0, default, new(1), Quaternion.Identity, BlockShape.Box)]);
+        var cube = single.WithSolids([new HullCollider(0, 0, default, new(1), Quaternion.Identity)]);
         var origin = Content.Galaxy.CenterOf(new(0, 100, 0));
         Span<HullState> ends = stackalloc HullState[4];
         for (var thin = 0; thin < 2; thin++)
         {
-            var far = new HullCollider(1, 0, new(0, 0, 60), thin == 1 ? new(0.05f, 0.05f, 2) : new(1, 1, 2), Quaternion.Identity, BlockShape.Box);
-            var ship = carrier.WithSolids([new HullCollider(0, 0, default, new(1), Quaternion.Identity, BlockShape.Box), far]);
+            var far = new HullCollider(1, 0, new(0, 0, 60), thin == 1 ? new(0.05f, 0.05f, 2) : new(1, 1, 2), Quaternion.Identity);
+            var ship = carrier.WithSolids([new HullCollider(0, 0, default, new(1), Quaternion.Identity), far]);
             Assert.Equal(thin == 1 ? 0.1f : 2f, ship.Collision.MinimumSide);
             using var hulls = new HullStore(2);
             var field = new HullField(hulls, [ship, cube]);
@@ -929,7 +925,7 @@ public sealed class ColliderTests(ITestOutputHelper output)
         var carrier = Carrier(2, 1e6f);
         var tilt = turned ? HullCollider.TurnOf(PartPose.Frame(default, new(0, 0, 37))) : Quaternion.Identity;
         // A plate each, and a thick solid a long way off that must not hide it: on opposite sides, so they never meet.
-        HullDesign Plated(float far) => carrier.WithSolids([new HullCollider(0, 0, default, new(0.05f, 2, 2), tilt, BlockShape.Box), new HullCollider(1, 0, new(0, far, 0), new(1), Quaternion.Identity, BlockShape.Box)]);
+        HullDesign Plated(float far) => carrier.WithSolids([new HullCollider(0, 0, default, new(0.05f, 2, 2), tilt), new HullCollider(1, 0, new(0, far, 0), new(1), Quaternion.Identity)]);
         var origin = Content.Galaxy.CenterOf(new(0, 100, 0));
         using var hulls = new HullStore(2);
         var field = new HullField(hulls, [Plated(40), Plated(-40)]);
@@ -955,8 +951,8 @@ public sealed class ColliderTests(ITestOutputHelper output)
     public void SolidsTooThinToCountStridesForStillStrike()
     {
         var carrier = Carrier(1, 1e6f);
-        var wall = carrier.WithSolids([new HullCollider(0, 0, default, new(1e-9f, 2, 2), Quaternion.Identity, BlockShape.Box)]);
-        var floor = carrier.WithSolids([new HullCollider(0, 0, default, new(2, 1e-9f, 2), Quaternion.Identity, BlockShape.Box)]);
+        var wall = carrier.WithSolids([new HullCollider(0, 0, default, new(1e-9f, 2, 2), Quaternion.Identity)]);
+        var floor = carrier.WithSolids([new HullCollider(0, 0, default, new(2, 1e-9f, 2), Quaternion.Identity)]);
         var origin = Content.Galaxy.CenterOf(new(0, 100, 0));
         using var hulls = new HullStore(2);
         var field = new HullField(hulls, [wall, floor]);

@@ -12,12 +12,11 @@ namespace Prospect.Game.World;
 /// <param name="Center">The solid's middle.</param>
 /// <param name="Half">Half its size along its own axes.</param>
 /// <param name="Orientation">Its own axes in the design's space: a unit quaternion.</param>
-/// <param name="Shape">A box, or a block's wedge: the slant is in the solid's own axes.</param>
-public readonly record struct HullCollider(int Owner, int Box, Vector3 Center, Vector3 Half, Quaternion Orientation, BlockShape Shape)
+public readonly record struct HullCollider(int Owner, int Box, Vector3 Center, Vector3 Half, Quaternion Orientation)
 {
     /// <summary>
     /// Where a ray first enters the solid from outside, and through which of its own faces (two an axis, the minus
-    /// side first; a wedge's slant counts as the face it stands in for). False when it misses or starts inside.
+    /// side first). False when it misses or starts inside.
     /// </summary>
     public bool Enter(Vector3 origin, Vector3 direction, out float distance, out int side)
     {
@@ -63,49 +62,10 @@ public readonly record struct HullCollider(int Owner, int Box, Vector3 Center, V
                 return false;
         }
 
-        if (Shape != BlockShape.Box)
-        {
-            // The solid half: dot(slant, p - middle) <= 0, with the slant normal of the solid's own half extents.
-            var slant = BlockShapes.Slant(Shape, Half);
-            var o = Vector3.Dot(slant, origin - center);
-            var d = Vector3.Dot(slant, direction);
-            if (MathF.Abs(d) < 1e-9f)
-            {
-                if (o > 0f)
-                    return false;
-            }
-            else if (d < 0f)
-            {
-                var t = -o / d;
-                if (t > near)
-                {
-                    near = t;
-                    side = SlantEntry();
-                }
-            }
-            else
-            {
-                far = Math.Min(far, -o / d);
-            }
-
-            if (near > far)
-                return false;
-        }
-
         if (near < 0f || side < 0)
             return false;
         distance = near;
         return true;
-    }
-
-    /// <summary>
-    /// The side a ray through a wedge's slant counts as: of the two the slant stands in for, the one with the larger
-    /// face, the first of the wedge's two axes when they are equal.
-    /// </summary>
-    public int SlantEntry()
-    {
-        BlockShapes.Decode(Shape, out _, out var u, out var v, out var su, out var sv);
-        return Half[v] >= Half[u] ? 2 * u + (su < 0 ? 1 : 0) : 2 * v + (sv < 0 ? 1 : 0);
     }
 
     /// <summary>A direction of the design's space in the solid's own axes.</summary>
@@ -118,7 +78,7 @@ public readonly record struct HullCollider(int Owner, int Box, Vector3 Center, V
     internal Quaternion In(Quaternion frame) => Orientation == Quaternion.Identity ? frame : Compose(frame, Orientation);
 
     /// <summary>How far the solid reaches from its middle along a direction of the design's space.</summary>
-    internal float Support(Vector3 direction) => BlockShapes.Support(Shape, Half, Local(direction));
+    internal float Support(Vector3 direction) => BoxShape.Support(Half, Local(direction));
 
     /// <summary>
     /// The turn that does <paramref name="b"/> and then <paramref name="a"/>, of unit length. Written out, so the
@@ -162,7 +122,7 @@ public readonly record struct HullCollider(int Owner, int Box, Vector3 Center, V
             var high = box.Max.Metres;
             var center = pose.Point((low + high) * 0.5);
             var half = (high - low) * 0.5;
-            boxes[next++] = new(owner, j, new((float)center.X, (float)center.Y, (float)center.Z), new((float)half.X, (float)half.Y, (float)half.Z), orientation, BlockShape.Box);
+            boxes[next++] = new(owner, j, new((float)center.X, (float)center.Y, (float)center.Z), new((float)half.X, (float)half.Y, (float)half.Z), orientation);
         }
         return next;
     }

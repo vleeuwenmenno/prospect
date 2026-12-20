@@ -96,9 +96,6 @@ public sealed class PartShieldSurface
     public float Fit(ReadOnlySpan<HullCollider> solids, ShellShape shape, int vertexLimit, int indexLimit, float minimumStep = 0, PartShieldGrid? grid = null)
     {
         if (!shape.IsValid) throw new ArgumentOutOfRangeException(nameof(shape));
-        foreach (ref readonly var box in solids)
-            if (box.Shape != BlockShape.Box)
-                throw new ArgumentException("Expected boxes.");
         Bounds = default;
         _work = default;
         vertexLimit = Math.Clamp(vertexLimit, 0, GeometryAdmission.MaxVertices);
@@ -151,8 +148,8 @@ public sealed class PartShieldSurface
         if (!shape.IsValid) throw new ArgumentOutOfRangeException(nameof(shape));
         indexCount = 0;
         foreach (ref readonly var box in solids)
-            if (box.Shape != BlockShape.Box || (uint)box.Owner / 64 >= alive.Length)
-                throw new ArgumentException("Expected boxes and an alive bit for every owner.");
+            if ((uint)box.Owner / 64 >= alive.Length)
+                throw new ArgumentException("Expected an alive bit for every owner.");
         if (admitted && !(minimumStep > 0))
             throw new ArgumentOutOfRangeException(nameof(minimumStep), "An admitted shell names the spacing it was admitted at.");
 

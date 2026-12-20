@@ -11,7 +11,7 @@ public sealed class PartShieldSurfaceTests
     private readonly ushort[] _indices = new ushort[GeometryAdmission.MaxIndices];
 
     private static HullCollider Box(int owner, Vector3 center, Vector3 half, float angle = 0) =>
-        new(owner, 0, center, half, Quaternion.CreateFromAxisAngle(Vector3.UnitZ, angle), BlockShape.Box);
+        new(owner, 0, center, half, Quaternion.CreateFromAxisAngle(Vector3.UnitZ, angle));
 
     internal static float Distance(Vector3 p, HullCollider box) =>
         Vector3.Max(Vector3.Abs(box.Local(p - box.Center)) - box.Half, Vector3.Zero).Length();

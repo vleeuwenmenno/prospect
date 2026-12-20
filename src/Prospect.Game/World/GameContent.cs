@@ -872,7 +872,7 @@ public static class HullSim
             var arm = PartFrame.Rotate(box.Center, state.Orientation);
             if (Clear(toHull + arm, box.Half, rock.Radius)) continue;
             tests--;
-            if (!BoxCollision.Rock<PartFrame>(toHull + arm, box.Half, box.In(state.Orientation), rock, out var direction, out var depth, out var point, box.Shape, cut))
+            if (!BoxCollision.Rock<PartFrame>(toHull + arm, box.Half, box.In(state.Orientation), rock, out var direction, out var depth, out var point, cut))
                 continue;
             deepest = Math.Max(deepest, depth);
             // Contact storage limits damage and effects, never which blocks need separation.
@@ -1000,7 +1000,7 @@ public static class HullSim
                 var at = local - rock.LocalPosition - rockOffset + PartFrame.Rotate(box.Center, state.Orientation);
                 if (Clear(at, box.Half, rock.Radius)) continue;
                 tests--;
-                if (!BoxCollision.Rock<PartFrame>(at, box.Half, box.In(state.Orientation), rock, out var outward, out var overlap, out _, box.Shape, cut) || overlap < 0.001f) continue;
+                if (!BoxCollision.Rock<PartFrame>(at, box.Half, box.In(state.Orientation), rock, out var outward, out var overlap, out _, cut) || overlap < 0.001f) continue;
                 var correction = outward * (overlap + 0.001f);
                 state.Position += correction;
                 local += correction;
@@ -1282,33 +1282,18 @@ public static class HullSim
         {
             ref readonly var first = ref design.Collision.Boxes[a];
             ref readonly var second = ref other.Collision.Boxes[b];
-            var boxes = first.Shape == BlockShape.Box && second.Shape == BlockShape.Box;
-            var cost = boxes ? 1 : 4;
-            if (tests < cost) break;
-            tests -= cost;
+            tests--;
 
             // The first solid's axes and middle in the other hull's frame, then in the second solid's own axes.
             SolidAxes(design.Collision, a, other.Collision, b, frame, centre, out var between, out var x, out var y, out var z, out var turned, out var bx, out var by, out var bz);
 
-            Vector3 normal;
-            float depth;
-            if (boxes)
-            {
-                if (!BoxCollision.Contact(between, first.Half, x, y, z, second.Half, out normal, out depth)) continue;
-            }
-            else
-            {
-                // A wedge: the test that knows slants takes a turn.
-                var facing = first.In(rotation);
-                var relative = turned ? HullCollider.Compose(Quaternion.Conjugate(second.Orientation), facing) : facing;
-                if (!BoxCollision.Contact<PartFrame>(between, first.Half, relative, second.Half, first.Shape, second.Shape, out normal, out depth)) continue;
-            }
+            if (!BoxCollision.Contact(between, first.Half, x, y, z, second.Half, out var normal, out var depth)) continue;
 
             // The point and the way out are in the second solid's own axes, where the first's axes are at hand: each
             // solid's surface point is found there, in its own axes, before anything is turned out into a hull's.
-            var point = BoxCollision.Overlap(between, first.Half, x, y, z, second.Half, first.Shape, second.Shape);
-            var mineSurface = BoxSurface(Into(point - between, x, y, z), first.Half, -Into(normal, x, y, z), first.Shape);
-            var otherSurface = BoxSurface(point, second.Half, normal, second.Shape);
+            var point = BoxCollision.Overlap(between, first.Half, x, y, z, second.Half);
+            var mineSurface = BoxSurface(Into(point - between, x, y, z), first.Half, -Into(normal, x, y, z));
+            var otherSurface = BoxSurface(point, second.Half, normal);
             if (turned)
             {
                 normal = bx * normal.X + by * normal.Y + bz * normal.Z;
@@ -1407,19 +1392,13 @@ public static class HullSim
     private static Vector3 Into(Vector3 v, Vector3 x, Vector3 y, Vector3 z) => new(BoxCollision.Dot(v, x), BoxCollision.Dot(v, y), BoxCollision.Dot(v, z));
 
     // A bounded visual contact estimate on the box, without changing the physical contact manifold.
-    private static Vector3 BoxSurface(Vector3 point, Vector3 half, Vector3 outward, BlockShape shape)
+    private static Vector3 BoxSurface(Vector3 point, Vector3 half, Vector3 outward)
     {
-        point = BlockShapes.Closest(shape, half, point);
+        point = BoxShape.Closest(half, point);
         var distance = float.PositiveInfinity;
         for (var axis = 0; axis < 3; axis++)
             if (MathF.Abs(outward[axis]) > 1e-6f)
                 distance = Math.Min(distance, (half[axis] - MathF.Sign(outward[axis]) * point[axis]) / MathF.Abs(outward[axis]));
-        if (shape != BlockShape.Box)
-        {
-            var n = BlockShapes.Slant(shape, half);
-            var rate = Vector3.Dot(n, outward);
-            if (rate > 1e-6f) distance = Math.Min(distance, Math.Max(0, -Vector3.Dot(n, point) / rate));
-        }
         return point + outward * (float.IsFinite(distance) ? distance : 0f);
     }
 

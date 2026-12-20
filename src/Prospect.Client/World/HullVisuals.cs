@@ -284,7 +284,7 @@ internal sealed class HullVisuals
         {
             // How far a block reaches from its centre towards the shown side, against the hidden direction. Drawn out
             // along z, it reaches as its unstretched shape does along that direction scaled the same way.
-            var reach = BlockShapes.Support(BlockShape.Box, design.BlockHalfExtents[b], -hidden * new Vector3(1f, 1f, visual.Stretch));
+            var reach = BoxShape.Support(design.BlockHalfExtents[b], -hidden * new Vector3(1f, 1f, visual.Stretch));
             var block = design.BlockOffsets[b];
             block.Z *= visual.Stretch;
             if (BlockSet.Has(alive, b) && Vector3.Dot(from + block, hidden) - reach <= 0f)

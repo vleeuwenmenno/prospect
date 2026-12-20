@@ -803,11 +803,11 @@ public sealed class RockEditTests
 
         Assert.True(BoxCollision.Rock(centre, half, Quaternion.Identity, rock, out _, out var depthWithout, out _), "without the cut the box is in solid rock");
         Assert.True(depthWithout > 0.3f);
-        Assert.False(BoxCollision.Rock(centre, half, Quaternion.Identity, rock, out _, out _, out _, BlockShape.Box, cut));
+        Assert.False(BoxCollision.Rock(centre, half, Quaternion.Identity, rock, out _, out _, out _, cut));
 
         // A box turned about its own axes is as clear: the turned box reaches farther at its corners.
         var turnedBox = Quaternion.CreateFromYawPitchRoll(0.5f, 0.3f, 0.2f);
-        Assert.False(BoxCollision.Rock(centre, half, turnedBox, rock, out _, out _, out _, BlockShape.Box, cut));
+        Assert.False(BoxCollision.Rock(centre, half, turnedBox, rock, out _, out _, out _, cut));
     }
 
     [Theory]
@@ -842,7 +842,7 @@ public sealed class RockEditTests
 
         // A tiny box, so every sample of it is about the point: the box's own extent is not what is measured.
         var centre = Vector3.Transform(point, rotation);
-        Assert.True(BoxCollision.Rock(centre, new Vector3(0.01f), Quaternion.Identity, rock, out var normal, out var depth, out _, BlockShape.Box, cut));
+        Assert.True(BoxCollision.Rock(centre, new Vector3(0.01f), Quaternion.Identity, rock, out var normal, out var depth, out _, cut));
         Assert.InRange(depth, 0.07f, 0.14f);
 
         // The way out is the wall's: minus the field's slope, which runs from the groove to the point, in the rock's own frame.
@@ -874,7 +874,7 @@ public sealed class RockEditTests
         var centre = away * (radius * AsteroidShape.RadiusAlong(0, away) - 0.5f);
         var half = new Vector3(0.3f, 0.2f, 0.4f);
         Assert.True(BoxCollision.Rock(centre, half, Quaternion.Identity, rock, out var plainNormal, out var plainDepth, out var plainPoint));
-        Assert.True(BoxCollision.Rock(centre, half, Quaternion.Identity, rock, out var cutNormal, out var cutDepth, out var cutPoint, BlockShape.Box, cut));
+        Assert.True(BoxCollision.Rock(centre, half, Quaternion.Identity, rock, out var cutNormal, out var cutDepth, out var cutPoint, cut));
         Assert.Equal((plainNormal, plainDepth, plainPoint), (cutNormal, cutDepth, cutPoint));
     }
 
@@ -1066,10 +1066,10 @@ public sealed class RockEditTests
 
         // Near the groove's floor, where the box reaches into the cut and the wall's slope is read.
         var centre = direction * (radius * AsteroidShape.RadiusAlong(0, direction) - 1.2f);
-        var hit = BoxCollision.Rock(centre, new Vector3(0.5f), Quaternion.Identity, rock, out _, out _, out _, BlockShape.Box, cut);
+        var hit = BoxCollision.Rock(centre, new Vector3(0.5f), Quaternion.Identity, rock, out _, out _, out _, cut);
         var probe = new AllocationProbe();
         while (probe.Measuring())
-            hit = BoxCollision.Rock(centre, new Vector3(0.5f), Quaternion.Identity, rock, out _, out _, out _, BlockShape.Box, cut);
+            hit = BoxCollision.Rock(centre, new Vector3(0.5f), Quaternion.Identity, rock, out _, out _, out _, cut);
         Assert.Equal(0, probe.Bytes);
         Assert.True(hit, "the box at the groove's floor should touch the wall");
     }

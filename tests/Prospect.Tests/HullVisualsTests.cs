@@ -230,7 +230,7 @@ public sealed class HullVisualsTests
             offset.Z *= jumping.Stretch;
             var centre = jumping.Position + Vector3.Transform(offset, jumping.Orientation);
             var past = Vector3.Dot(centre.RelativeTo(slot.Mouth), slot.Axis * slot.Clip);
-            var reach = BlockShapes.Support(BlockShape.Box, Content.Designs[design].BlockHalfExtents[b], -hidden * new Vector3(1f, 1f, jumping.Stretch));
+            var reach = BoxShape.Support(Content.Designs[design].BlockHalfExtents[b], -hidden * new Vector3(1f, 1f, jumping.Stretch));
             Assert.Equal(past - reach <= 0f, BlockSet.Has(jumping.PickBlocks.Span, b));
 
             // Picked through the same picker the world uses, with nothing in the way: a part whose centre is on the

@@ -17,19 +17,14 @@ internal readonly record struct ShieldPatch(Vector3 Normal, float Extent, float 
     }
 
     /// <summary>Nearest outward face, including a hit quantized onto or just inside a box.</summary>
-    public static Vector3 BlockNormal(Vector3 point, Vector3 half, BlockShape shape)
+    public static Vector3 BoxNormal(Vector3 point, Vector3 half)
     {
-        var offset = point - BlockShapes.Closest(shape, half, point);
+        var offset = point - BoxShape.Closest(half, point);
         if (offset.LengthSquared() > 1e-12f) return Vector3.Normalize(offset);
         var gap = half - Vector3.Abs(point);
         var axis = gap.X <= gap.Y && gap.X <= gap.Z ? 0 : gap.Y <= gap.Z ? 1 : 2;
         var normal = Vector3.Zero;
         normal[axis] = point[axis] < 0 ? -1f : 1f;
-        if (shape != BlockShape.Box)
-        {
-            var slant = Vector3.Normalize(BlockShapes.Slant(shape, half));
-            if (-Vector3.Dot(slant, point) < gap[axis]) normal = slant;
-        }
         return normal;
     }
 
@@ -46,10 +41,10 @@ internal readonly record struct ShieldPatch(Vector3 Normal, float Extent, float 
         {
             if (!BlockSet.Has(blocks, solid.Owner)) continue;
             var delta = Vector3.Transform(local - solid.Center, Quaternion.Conjugate(solid.Orientation));
-            var distance = Vector3.Distance(delta, BlockShapes.Closest(solid.Shape, solid.Half, delta));
+            var distance = Vector3.Distance(delta, BoxShape.Closest(solid.Half, delta));
             if (distance >= best) continue;
             best = distance;
-            var normal = Vector3.Transform(BlockNormal(delta, solid.Half, solid.Shape), solid.Orientation);
+            var normal = Vector3.Transform(BoxNormal(delta, solid.Half), solid.Orientation);
             normal = Vector3.Transform(normal, otherRotation);
             patch = new ShieldPatch(Vector3.Transform(normal, Quaternion.Conjugate(hullRotation)), Math.Min(2f * hullRadius, solid.Half.Length()), band);
         }

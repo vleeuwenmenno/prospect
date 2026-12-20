@@ -493,13 +493,10 @@ internal sealed class BoxCollision
     /// never further outside either than that room, however wide the face that is grazed.
     /// </para>
     /// </summary>
-    internal static Vector3 Overlap(Vector3 between, Vector3 a, Vector3 x, Vector3 y, Vector3 z, Vector3 b, BlockShape shapeA = BlockShape.Box, BlockShape shapeB = BlockShape.Box)
+    internal static Vector3 Overlap(Vector3 between, Vector3 a, Vector3 x, Vector3 y, Vector3 z, Vector3 b)
     {
-        if (shapeA != BlockShape.Box || shapeB != BlockShape.Box)
-            return OverlapSlanted(between, a, x, y, z, b, shapeA, shapeB);
-
-        // Two boxes, which is every pair of a part ship's own solids: the edges go four at a time, those that run
-        // the same way, so the divisions that cut them are made once a direction and not once an edge.
+        // The edges go four at a time, those that run the same way, so the divisions that cut them are made once a
+        // direction and not once an edge.
         var slack = Slack(between, a, b);
         var sum = Vector3.Zero;
         var weight = 0f;
@@ -590,7 +587,7 @@ internal sealed class BoxCollision
             if (weight > LeastWeight) return sum / weight;
         }
 
-        return Nearest(between, a, x, y, z, b, BlockShape.Box, BlockShape.Box);
+        return Nearest(between, a, x, y, z, b);
     }
 
     /// <summary>
@@ -631,247 +628,43 @@ internal sealed class BoxCollision
     }
 
     /// <summary>
-    /// <see cref="Overlap"/> where a solid is a wedge, which only a block has: an edge at a time, each cut by the
-    /// other solid's box and then by both slants. A wedge's edges are those of its box that it keeps and the two
-    /// across its ends where the slant cuts them. A graze that finds no piece is looked at again with room given to
-    /// both solids, their slants too, as <see cref="Graze"/> does for boxes.
-    /// </summary>
-    private static Vector3 OverlapSlanted(Vector3 between, Vector3 a, Vector3 x, Vector3 y, Vector3 z, Vector3 b, BlockShape shapeA, BlockShape shapeB)
-    {
-        Span<Vector3> axes = stackalloc Vector3[3];
-        axes[0] = x; axes[1] = y; axes[2] = z;
-
-        // The second's axes in the first's own: the rows of the first's.
-        Span<Vector3> rows = stackalloc Vector3[3];
-        rows[0] = new(x.X, y.X, z.X); rows[1] = new(x.Y, y.Y, z.Y); rows[2] = new(x.Z, y.Z, z.Z);
-        var slantA = shapeA == BlockShape.Box ? Vector3.Zero : BlockShapes.Slant(shapeA, a);
-        var slantB = shapeB == BlockShape.Box ? Vector3.Zero : BlockShapes.Slant(shapeB, b);
-        var lengthA = MathF.Sqrt(Dot(slantA, slantA));
-        var lengthB = MathF.Sqrt(Dot(slantB, slantB));
-        var slack = Slack(between, a, b);
-        var sum = Vector3.Zero;
-        var weight = 0f;
-        var liftA = 0f;
-        var liftB = 0f;
-
-        // The second's middle in the first's own axes.
-        var back = new Vector3(-Dot(between, x), -Dot(between, y), -Dot(between, z));
-        var room = 0f;
-        for (var pass = 0; pass < 5; pass++)
-        {
-            // The first look gives room for the rounding of the corners one way: an edge of the first lying on a
-            // face of the second is inside it, one of the second lying on a face of the first is not, and a slant
-            // is where it is. A graze that leaves nothing is given room both ways and on the slants, then four
-            // times as much, three times over.
-            var roomFirst = pass == 0 ? slack : room;
-            var roomSecond = pass == 0 ? -slack : room;
-            liftA = room * lengthA;
-            liftB = room * lengthB;
-            sum = Vector3.Zero;
-            weight = 0f;
-            for (var k = 0; k < 3; k++)
-            {
-                var u = (k + 1) % 3;
-                var v = (k + 2) % 3;
-                for (var corner = 0; corner < 4; corner++)
-                {
-                    var su = (corner & 1) * 2 - 1;
-                    var sv = (corner >> 1) * 2 - 1;
-
-                    // An edge of the first: plain in its own axes, turned in the second's.
-                    var own = Vector3.Zero;
-                    own[k] = -a[k]; own[u] = su * a[u]; own[v] = sv * a[v];
-                    var ownWay = Vector3.Zero;
-                    ownWay[k] = 2 * a[k];
-                    var there = between + axes[u] * (su * a[u]) + axes[v] * (sv * a[v]) - axes[k] * a[k];
-                    var thereWay = axes[k] * (2 * a[k]);
-                    Add(there, thereWay, b, roomFirst, there, thereWay, own, ownWay, a[k], true, true);
-
-                    // An edge of the second: plain in its own axes, turned in the first's.
-                    own = Vector3.Zero;
-                    own[k] = -b[k]; own[u] = su * b[u]; own[v] = sv * b[v];
-                    ownWay = Vector3.Zero;
-                    ownWay[k] = 2 * b[k];
-                    there = back + rows[u] * (su * b[u]) + rows[v] * (sv * b[v]) - rows[k] * b[k];
-                    thereWay = rows[k] * (2 * b[k]);
-                    Add(there, thereWay, a, roomSecond, own, ownWay, there, thereWay, b[k], true, true);
-                }
-            }
-
-            // The two edges a slant makes across its wedge's ends. They lie in their own slant, which rounding
-            // would put them on either side of, so that one does not cut them.
-            if (shapeA != BlockShape.Box)
-            {
-                BlockShapes.Decode(shapeA, out var e, out var u, out var v, out var su, out var sv);
-                for (var end = -1; end <= 1; end += 2)
-                {
-                    var own = Vector3.Zero;
-                    own[e] = end * a[e]; own[u] = su * a[u]; own[v] = -sv * a[v];
-                    var ownWay = Vector3.Zero;
-                    ownWay[u] = -2 * su * a[u]; ownWay[v] = 2 * sv * a[v];
-                    var there = between + axes[e] * own[e] + axes[u] * own[u] + axes[v] * own[v];
-                    var thereWay = axes[u] * ownWay[u] + axes[v] * ownWay[v];
-                    Add(there, thereWay, b, roomFirst, there, thereWay, own, ownWay, MathF.Sqrt(a[u] * a[u] + a[v] * a[v]), false, true);
-                }
-            }
-
-            if (shapeB != BlockShape.Box)
-            {
-                BlockShapes.Decode(shapeB, out var e, out var u, out var v, out var su, out var sv);
-                for (var end = -1; end <= 1; end += 2)
-                {
-                    var own = Vector3.Zero;
-                    own[e] = end * b[e]; own[u] = su * b[u]; own[v] = -sv * b[v];
-                    var ownWay = Vector3.Zero;
-                    ownWay[u] = -2 * su * b[u]; ownWay[v] = 2 * sv * b[v];
-                    var there = back + rows[e] * own[e] + rows[u] * own[u] + rows[v] * own[v];
-                    var thereWay = rows[u] * ownWay[u] + rows[v] * ownWay[v];
-                    Add(there, thereWay, a, roomSecond, own, ownWay, there, thereWay, MathF.Sqrt(b[u] * b[u] + b[v] * b[v]), true, false);
-                }
-            }
-
-            if (weight > LeastWeight) return sum / weight;
-            room = pass == 0 ? slack : room * 4;
-        }
-
-        return Nearest(between, a, x, y, z, b, shapeA, shapeB);
-
-        // One edge: cut by the other solid's box where its coordinates are (cut, cutWay), then by the slants asked
-        // for; the piece left counts by its length at its middle, in the second's axes (second, secondWay).
-        void Add(Vector3 cut, Vector3 cutWay, Vector3 half, float margin, Vector3 second, Vector3 secondWay, Vector3 first, Vector3 firstWay, float halfLength, bool underA, bool underB)
-        {
-            var from = 0f;
-            var to = 1f;
-            for (var axis = 0; axis < 3; axis++)
-            {
-                var at = cut[axis];
-                var way = cutWay[axis];
-                var limit = half[axis] + margin;
-
-                // A solid thinner than the room taken off it has no inside left.
-                if (limit < 0) return;
-                if (MathF.Abs(way) < 1e-12f)
-                {
-                    if (MathF.Abs(at) > limit) return;
-                    continue;
-                }
-
-                var one = (-limit - at) / way;
-                var other = (limit - at) / way;
-                from = Math.Max(from, Math.Min(one, other));
-                to = Math.Min(to, Math.Max(one, other));
-                if (from > to) return;
-            }
-
-            if (underA && shapeA != BlockShape.Box && !Under(slantA, liftA, first, firstWay, ref from, ref to)) return;
-            if (underB && shapeB != BlockShape.Box && !Under(slantB, liftB, second, secondWay, ref from, ref to)) return;
-            var length = (to - from) * halfLength;
-            sum += (second + secondWay * ((from + to) * 0.5f)) * length;
-            weight += length;
-        }
-
-        // The piece of an edge on the solid side of a wedge's slant, which passes through the wedge's middle, or
-        // of that slant lifted by some room.
-        static bool Under(Vector3 slant, float lift, Vector3 at, Vector3 way, ref float from, ref float to)
-        {
-            var start = Dot(slant, at) - lift;
-            var rate = Dot(slant, way);
-            if (MathF.Abs(rate) < 1e-12f) return start <= 0;
-            var cross = -start / rate;
-            if (rate > 0) to = Math.Min(to, cross);
-            else from = Math.Max(from, cross);
-            return from <= to;
-        }
-    }
-
-    /// <summary>
     /// The point midway between two solids' nearest points, in the second's axes: from the second's point nearest
     /// the first's middle, to the first's point nearest that, and back, a few times over. Each of the two points is
-    /// in its solid, a wedge's slant counted, and each step brings them nearer, so the middle lies between the
+    /// in its solid, and each step brings them nearer, so the middle lies between the
     /// solids where they are closest. What <see cref="Overlap"/> says when no edge of either lies in the other
     /// even with all the room a graze is given.
     /// </summary>
-    internal static Vector3 Nearest(Vector3 between, Vector3 a, Vector3 x, Vector3 y, Vector3 z, Vector3 b, BlockShape shapeA, BlockShape shapeB)
+    internal static Vector3 Nearest(Vector3 between, Vector3 a, Vector3 x, Vector3 y, Vector3 z, Vector3 b)
     {
-        var onSecond = BlockShapes.Closest(shapeB, b, between);
+        var onSecond = BoxShape.Closest(b, between);
         var onFirst = onSecond;
         for (var round = 0; round < 8; round++)
         {
             var own = onSecond - between;
-            var nearest = BlockShapes.Closest(shapeA, a, new Vector3(Dot(own, x), Dot(own, y), Dot(own, z)));
+            var nearest = BoxShape.Closest(a, new Vector3(Dot(own, x), Dot(own, y), Dot(own, z)));
             onFirst = between + x * nearest.X + y * nearest.Y + z * nearest.Z;
-            onSecond = BlockShapes.Closest(shapeB, b, onFirst);
+            onSecond = BoxShape.Closest(b, onFirst);
         }
 
         return (onFirst + onSecond) * 0.5f;
     }
 
-    internal static bool Contact(Vector3 between, Vector3 a, Quaternion rotation, Vector3 b,
-        BlockShape shapeA, BlockShape shapeB, out Vector3 normal, out float depth) =>
-        Contact<GridFrame>(between, a, rotation, b, shapeA, shapeB, out normal, out depth);
-
-    internal static bool Contact<T>(Vector3 between, Vector3 a, Quaternion rotation, Vector3 b,
-        BlockShape shapeA, BlockShape shapeB, out Vector3 normal, out float depth) where T : struct, IContactFrame
-    {
-        if (shapeA == BlockShape.Box && shapeB == BlockShape.Box)
-            return Contact<T>(between, a, rotation, b, out normal, out depth);
-        Span<Vector3> faces = stackalloc Vector3[8];
-        Span<Vector3> edgesA = stackalloc Vector3[4];
-        Span<Vector3> edgesB = stackalloc Vector3[4];
-        faces[0] = edgesB[0] = Vector3.UnitX; faces[1] = edgesB[1] = Vector3.UnitY; faces[2] = edgesB[2] = Vector3.UnitZ;
-        for (var i = 0; i < 3; i++) faces[3 + i] = edgesA[i] = T.Rotate(edgesB[i], rotation);
-        var count = 6; var na = 3; var nb = 3;
-        if (shapeA != BlockShape.Box)
-        {
-            var n = BlockShapes.Slant(shapeA, a);
-            faces[count++] = T.Rotate(n, rotation);
-            BlockShapes.Decode(shapeA, out var e, out _, out _, out _, out _);
-            var axis = Vector3.Zero; axis[e] = 1;
-            edgesA[na++] = T.Rotate(Vector3.Cross(n, axis), rotation);
-        }
-        if (shapeB != BlockShape.Box)
-        {
-            var n = BlockShapes.Slant(shapeB, b);
-            faces[count++] = n;
-            BlockShapes.Decode(shapeB, out var e, out _, out _, out _, out _);
-            var axis = Vector3.Zero; axis[e] = 1;
-            edgesB[nb++] = Vector3.Cross(n, axis);
-        }
-        normal = Vector3.UnitY; depth = float.PositiveInfinity;
-        var inverse = Quaternion.Conjugate(rotation);
-        for (var i = 0; i < count + na * nb; i++)
-        {
-            var axis = i < count ? faces[i] : Vector3.Cross(edgesA[(i - count) / nb], edgesB[(i - count) % nb]);
-            var length = axis.LengthSquared();
-            if (length < 1e-12f) continue;
-            axis /= MathF.Sqrt(length);
-            var local = T.Rotate(axis, inverse);
-            var along = Vector3.Dot(between, axis);
-            var positive = BlockShapes.Support(shapeB, b, axis) + BlockShapes.Support(shapeA, a, -local) - along;
-            var negative = BlockShapes.Support(shapeB, b, -axis) + BlockShapes.Support(shapeA, a, local) + along;
-            var overlap = Math.Min(positive, negative);
-            if (overlap <= 1e-5f) return false;
-            if (overlap < depth) { depth = overlap; normal = positive <= negative ? axis : -axis; }
-        }
-        return true;
-    }
-
     // shortcut: finite box samples can miss a narrow rock ridge between samples; refine adaptively in stage 3.
     // A scraped rock (cut) is what is inside the base shape and outside every cut: a sample inside a cut touches
     // nothing, and one nearer a cut's wall than the facet above it is pushed out through that wall.
-    internal static bool Rock(Vector3 center, Vector3 half, Quaternion orientation, in Asteroid rock, out Vector3 normal, out float depth, out Vector3 point, BlockShape shape = BlockShape.Box,
+    internal static bool Rock(Vector3 center, Vector3 half, Quaternion orientation, in Asteroid rock, out Vector3 normal, out float depth, out Vector3 point,
         RockEditing.RockCut cut = default) =>
-        Rock<GridFrame>(center, half, orientation, rock, out normal, out depth, out point, shape, cut);
+        Rock<GridFrame>(center, half, orientation, rock, out normal, out depth, out point, cut);
 
-    internal static bool Rock<T>(Vector3 center, Vector3 half, Quaternion orientation, in Asteroid rock, out Vector3 normal, out float depth, out Vector3 point, BlockShape shape = BlockShape.Box,
+    internal static bool Rock<T>(Vector3 center, Vector3 half, Quaternion orientation, in Asteroid rock, out Vector3 normal, out float depth, out Vector3 point,
         RockEditing.RockCut cut = default) where T : struct, IContactFrame
     {
         normal = Vector3.UnitY; depth = 0; point = default;
         var inverse = Quaternion.Conjugate(orientation);
-        var nearest = BlockShapes.Closest(shape, half, T.Rotate(-center, inverse));
+        var nearest = BoxShape.Closest(half, T.Rotate(-center, inverse));
         var toRock = Quaternion.Conjugate(rock.Rotation);
         Span<Vector3> vertices = stackalloc Vector3[8];
-        var count = BlockShapes.Vertices(shape, half, vertices);
+        var count = BoxShape.Vertices(half, vertices);
         for (var i = -2; i < count; i++)
         {
             var local = i == -2 ? Vector3.Zero : i == -1 ? nearest : vertices[i];

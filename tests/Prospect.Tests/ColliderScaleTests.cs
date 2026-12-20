@@ -32,7 +32,7 @@ public sealed class ColliderScaleTests(ITestOutputHelper output)
             twist = Quaternion.Normalize(twist);
             var corner = new Vector3((i & 1) - 0.5f, (i >> 1 & 1) - 0.5f, 0);
             var centre = Vector3.Transform(corner, twist) + new Vector3(0, 0, (ring - 124.5f) * 2);
-            solids[i] = new HullCollider(ring, i & 3, centre, aerial && i == 0 ? new(0.05f, 0.05f, 1) : new(0.5f, 0.5f, 1), twist, BlockShape.Box);
+            solids[i] = new HullCollider(ring, i & 3, centre, aerial && i == 0 ? new(0.05f, 0.05f, 1) : new(0.5f, 0.5f, 1), twist);
         }
 
         return TestDesigns.Carrier(count / 4).WithSolids(solids);

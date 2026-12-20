@@ -214,28 +214,28 @@ public sealed class FreeContainers
         Vector3 velocity, float safeSpeed, float damagePerTonne, RockEditing.RockCut cut = default)
     {
         if (!BoxCollision.Rock(c.Position.RelativeTo(position), Half(cargo, c.Size), c.Orientation, rock,
-            out var normal, out var depth, out _, BlockShape.Box, cut)) return false;
+            out var normal, out var depth, out _, cut)) return false;
         c.Position += normal * depth;
         Resolve(ref c, cargo, normal, velocity, safeSpeed, damagePerTonne);
         return true;
     }
 
-    /// <summary>Shared oriented box contact against one live hull block, including wedge geometry.</summary>
+    /// <summary>Shared oriented box contact against one live solid of a hull.</summary>
     /// <remarks>
     /// <paramref name="position"/>, <paramref name="orientation"/> and <paramref name="half"/> are the solid's own:
-    /// for a block the hull's orientation, for a part's box the hull's composed with the box's.
+    /// the hull's orientation composed with the part's box's.
     /// </remarks>
     public static bool BoxContact(ref FreeContainer c, CargoCatalog cargo, Double3 position, Quaternion orientation,
-        Vector3 half, BlockShape shape, Vector3 velocity, float safeSpeed, float damagePerTonne, out Vector3 normal) =>
-        BoxContact<GridFrame>(ref c, cargo, position, orientation, half, shape, velocity, safeSpeed, damagePerTonne, out normal);
+        Vector3 half, Vector3 velocity, float safeSpeed, float damagePerTonne, out Vector3 normal) =>
+        BoxContact<GridFrame>(ref c, cargo, position, orientation, half, velocity, safeSpeed, damagePerTonne, out normal);
 
     internal static bool BoxContact<T>(ref FreeContainer c, CargoCatalog cargo, Double3 position, Quaternion orientation,
-        Vector3 half, BlockShape shape, Vector3 velocity, float safeSpeed, float damagePerTonne, out Vector3 normal) where T : struct, IContactFrame
+        Vector3 half, Vector3 velocity, float safeSpeed, float damagePerTonne, out Vector3 normal) where T : struct, IContactFrame
     {
         var inverse = Quaternion.Conjugate(orientation);
         var between = HullRotation.Rotate(c.Position.RelativeTo(position), inverse);
         if (!BoxCollision.Contact<T>(between, Half(cargo, c.Size), T.Compose(inverse, c.Orientation), half,
-            BlockShape.Box, shape, out var local, out var depth)) { normal = default; return false; }
+            out var local, out var depth)) { normal = default; return false; }
         normal = HullRotation.Rotate(local, orientation);
         c.Position += normal * depth;
         Resolve(ref c, cargo, normal, velocity, safeSpeed, damagePerTonne);
