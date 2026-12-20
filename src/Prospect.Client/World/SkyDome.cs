@@ -205,6 +205,11 @@ internal sealed class SkyDome
                     if (!method.IsAbstract && !method.ContainsGenericParameters)
                         RuntimeHelpers.PrepareMethod(method.MethodHandle);
             }
+
+        // The exposure's reference sorts floats, and the runtime makes the sorter for a type the first time one is
+        // sorted: 24 bytes on the worker of the first bake, unless it is made here.
+        Span<float> sorted = [1f, 0f];
+        sorted.Sort();
     }
 
     /// <summary>
