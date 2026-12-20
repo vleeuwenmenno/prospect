@@ -599,7 +599,8 @@ Load rule, the whole save refused otherwise:
   capacity (the part's `ore` figure), nothing in a lost bin. Evaluator 31 and the catalogue change the save identity.
   Laser heat is not saved, as for blocks. `PartMiningReviewTests` flies a loaded Miner on to the bit and refuses six bad saves.
 - Excess hit points, hull points and battery charge refuse a part hull.
-- A hull saved as an escape drone must be of the drone's design: any other, of blocks or parts, is refused.
+- A hull saved as an escape drone must be of the drone's design or of one the drone may be edited into (the
+  edit's own rule: same name, class and colour, `ServerHost.DroneKind`). Any other is refused.
 - A part hull's live parts are one piece by its tree (`PartBranches.Whole`): the command part and what hangs on
   it, or for a hull with no owner one branch. Parts in several pieces refuse the save, and so does an owned ship
   without its command part. A tick never leaves either standing: a lost part takes its branch in the same tick.

@@ -341,6 +341,42 @@ public sealed class PartShipBuildTests(ITestOutputHelper output)
         }
     }
 
+    /// <summary>
+    /// An escape drone edited into another design is still the pilot's escape drone (docs/hosting.md, protocol 42),
+    /// and a world saved while it is flown loads again: the load rule takes an escape drone of any design the drone
+    /// may be edited into, the edit's own rule, not only the drone's design.
+    /// </summary>
+    [Fact]
+    public void AnEscapeDroneEditedIntoAnotherDesignIsSavedAndLoadsAgainAsTheEscapeDrone()
+    {
+        MemoryWorld folder;
+        byte[] bytes;
+        ulong entity;
+        using (var yard = new PartYard(world: content => SaveRig.NewWorld(content)))
+        {
+            var rig = yard.Rig;
+            folder = yard.World!;
+            var drone = yard.ToDrone(0);
+            Assert.Equal((EditorPhase.Open, EditorReason.None), (yard.Open(0).Phase, yard.Editor(0).Reason));
+            var edited = yard.Apply(0, yard.Skiff, yard.DesignOf(drone));
+            Assert.True(yard.Until(() => yard.Own(0) == edited && rig.Snap(0).OwnIsDrone), "the pilot flies the edited drone, still the escape drone");
+            Assert.NotEqual(rig.Server.Content.DroneDesign, rig.Hulls.Info(PartYard.Index(edited)).Design);
+            bytes = DesignBytes.Encode(yard.DesignOf(edited));
+            entity = rig.Hulls.Info(PartYard.Index(edited)).Entity;
+            yard.Close();
+        }
+
+        Assert.True(folder.Clean);
+        using (var yard = new PartYard(world: _ => folder))
+        {
+            var rig = yard.Rig;
+            Assert.Equal(entity, rig.Info.Entity);
+            Assert.True(rig.Info.EscapeDrone, "the edited drone is loaded as the escape drone");
+            Assert.Equal(bytes, DesignBytes.Encode(rig.Design));
+            Assert.True(yard.Until(() => rig.Snap(0).OwnIsDrone), "the client is told it flies its drone");
+        }
+    }
+
     // The Skiff with every bay's cover closed, as a player closes them in the workshop's draft.
     private static PartTree Covered(PartTree tree)
     {

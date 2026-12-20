@@ -373,10 +373,11 @@ public sealed partial class ServerHost
                 throw new InvalidDataException($"Saved hull {i} is of a design the catalogue does not have.");
             var design = _content.Designs[saved.Design];
 
-            // Only a hull of the drone design is ever a pilot's escape drone: one is made of it and nothing else. Any
-            // other ship that said it was one would be spared the room every other hull leaves, be refused ejecting,
-            // offer the drone's edit and new ship, and be destroyed when its owner took control of another ship.
-            if (saved.EscapeDrone && saved.Design != world.DroneDesign)
+            // Only a hull of the drone design, or of one the drone was edited into, is ever a pilot's escape drone:
+            // one is made of it and an edit keeps it by the same rule (DroneKind). Any other ship that said it was one
+            // would be spared the room every other hull leaves, be refused ejecting, offer the drone's edit and new
+            // ship, and be destroyed when its owner took control of another ship.
+            if (saved.EscapeDrone && !DroneKind(design, _content.Designs[world.DroneDesign]))
                 throw new InvalidDataException($"Saved hull {i} is a ship that calls itself an escape drone.");
             var owner = OwnerSlot(saved.Owner);
 

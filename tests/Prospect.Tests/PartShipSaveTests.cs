@@ -524,7 +524,8 @@ public class PartShipSaveTests(ITestOutputHelper output)
                     world.WorkDroneDesign = number;
                     break;
                 case "an escape drone":
-                    // Only the drone design is ever an escape drone. As one, the part ship would be spared the room
+                    // Only the drone design, or one the drone was edited into (its name, class and colour), is ever an
+                    // escape drone; the Skiff is neither. As one, the part ship would be spared the room
                     // other hulls leave, refuse ejecting, and be destroyed when its owner took another ship.
                     hull.EscapeDrone = true;
                     break;

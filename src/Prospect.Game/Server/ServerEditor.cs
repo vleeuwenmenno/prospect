@@ -714,7 +714,9 @@ public sealed partial class ServerHost
         info.Piloted = oldInfo.Piloted;
         info.OrderId = connection.OrderId;
         info.DamageTick = oldInfo.DamageTick;
-        info.EscapeDrone = oldInfo.EscapeDrone;
+        // An edited drone is still the pilot's escape drone (docs/hosting.md, protocol 42), by the one rule the load
+        // asks too.
+        info.EscapeDrone = oldInfo.EscapeDrone && DroneKind(_content.Designs[design], _content.Designs[_content.DroneDesign]);
         // Heat, a wait for power and the cold a hull is in go with it.
         CarryLaserHeat(oldInfo, ref info);
         CarryBays(old, next);
@@ -758,6 +760,13 @@ public sealed partial class ServerHost
     /// design the catalogue holds by its hash, and a player may give a ship any name. The colour is compared bit for
     /// bit: -0 equals +0 as a float, but it is other bytes and so another design.
     /// </summary>
+    /// <summary>
+    /// Whether a hull of <paramref name="design"/> may be a pilot's escape drone: the drone's own design, or one the
+    /// drone may be edited into (<see cref="SameKind"/> as the drone's). The edit keeps the flag by it and a saved
+    /// world is loaded by it, so nothing an edit leaves standing is a world that cannot be opened again.
+    /// </summary>
+    private static bool DroneKind(HullDesign design, HullDesign drone) => ReferenceEquals(design, drone) || SameKind(design, drone);
+
     private static bool SameKind(HullDesign design, HullDesign current) =>
         design.Class == current.Class && SameBits(design.Color, current.Color) && design.Name == current.Name;
 
