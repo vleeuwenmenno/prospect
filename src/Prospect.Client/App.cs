@@ -688,7 +688,7 @@ internal sealed class App : IDisposable
                 shaderJobs.Add(new ShaderJob(Path.GetFileName(file)));
         }
 
-        var meshJobs = new MeshJob?[WorldView.MeshCount()];
+        var meshJobs = new MeshJob[WorldView.MeshCount()];
 
         for (var shape = 0; shape < Galaxy.AsteroidShapes; shape++)
         {
@@ -707,8 +707,7 @@ internal sealed class App : IDisposable
         foreach (var job in shaderJobs)
             Jobs.Schedule(job, 6);
         foreach (var job in meshJobs)
-            if (job is not null)
-                Jobs.Schedule(job, 3);
+            Jobs.Schedule(job, 3);
         Jobs.Pump();
 
         if (!Glfw.Init())
@@ -769,9 +768,8 @@ internal sealed class App : IDisposable
         foreach (var job in shaderJobs)
             shaders[job.FileName] = job.Result!;
         var meshes = new MeshData[meshJobs.Length];
-        var emptyShipSlot = new MeshData();
         for (var i = 0; i < meshes.Length; i++)
-            meshes[i] = meshJobs[i]?.Result ?? emptyShipSlot;
+            meshes[i] = meshJobs[i].Result!;
         _scene = new SceneRenderer(_gpu, _swapchain, shaders, meshes, _options.GasFixture > 0);
         World = new WorldView(Devices, Actions, Settings, Jobs, _scene, Content.Designs);
 

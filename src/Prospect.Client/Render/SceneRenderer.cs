@@ -1149,9 +1149,9 @@ internal sealed unsafe class SceneRenderer : IDisposable
     public Span<MeshInstance> Instances(int frameIndex) => new((void*)_instanceBuffers[frameIndex].Mapped, MaxInstances);
 
     /// <summary>
-    /// Records the scene into the floating-point target: asteroids, then hulls. Call before the present pass is
-    /// opened. With <paramref name="lensing"/> (a rift or wormhole is open this frame) what was there before anything
-    /// solid, and before any hull, is kept for the lenses as well.
+    /// Records the scene into the floating-point target: asteroids (<paramref name="rocks"/>, one batch a mesh), then
+    /// the ships' parts. Call before the present pass is opened. With <paramref name="lensing"/> (a rift or wormhole is
+    /// open this frame) what was there before anything solid, and before any hull, is kept for the lenses as well.
     /// </summary>
     public void Render(
         CommandBuffer commands,
@@ -1159,7 +1159,6 @@ internal sealed unsafe class SceneRenderer : IDisposable
         in FrameConstants constants,
         in CompositeConstants composite,
         ReadOnlySpan<DrawBatch> rocks,
-        ReadOnlySpan<DrawBatch> hulls,
         bool drawGrid,
         int ftlMarks,
         bool lensing
@@ -1303,7 +1302,6 @@ internal sealed unsafe class SceneRenderer : IDisposable
         DrawRockPatches(commands, frameIndex);
         if (lensing)
             KeepScene(commands, _rocksImage, true, ref color, ref depth);
-        DrawMeshes(commands, frameIndex, hulls, _hullPipeline);
         ShipParts?.Record(commands, _hullPipeline);
         if (_dynamicCount > 0)
         {

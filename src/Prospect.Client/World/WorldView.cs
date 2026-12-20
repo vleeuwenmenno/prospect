@@ -195,7 +195,6 @@ internal sealed partial class WorldView
     private readonly SceneRenderer _scene;
     // The designs as the session's world evaluates them; the meshes built from them are the same in every world.
     private HullDesign[] _designs;
-    private readonly int _asteroidMeshBase;
     private readonly int _meshCount;
     private readonly SectorSlot[] _slots = new SectorSlot[SlotCount];
     private readonly record struct RockFrame(Double3 Camera, Vector3 Right, Vector3 Up, Vector3 Forward, float Tan, float2 Viewport, float2 Screen);
@@ -344,7 +343,6 @@ internal sealed partial class WorldView
         _sky = scene is null ? null : new SkyDome(_skyLook, jobs, scene.SkyStaging, FrameRenderer.FramesInFlight);
         _scanPulse = new ScanPulse(_pulseLook);
         _scanWaves = new ScanWaves(_pulseLook);
-        _asteroidMeshBase = AsteroidMesh(0, 0);
         _meshCount = MeshCount();
         _meshCounts = new int[_meshCount];
         _meshOffsets = new int[_meshCount];
@@ -365,19 +363,17 @@ internal sealed partial class WorldView
     private const int DetailCoarse = 3;
     private const int DetailSpeck = 4;
 
-    /// <summary>Ship slots are reserved for the largest admitted catalogue, keeping rocks and blocks stable.</summary>
-    public const int ShipMeshSlots = 255;
-
     /// <summary>
     /// How many of the catalogue's first designs have their meshes in the renderer. A hull of a later design is
     /// neither drawn nor picked until its mesh is there. The application sets it every frame; everything by default.
     /// </summary>
     public int InstalledDesigns { get; set; } = int.MaxValue;
 
-    /// <summary>Total reserved mesh slots.</summary>
-    public static int MeshCount() => ShipMeshSlots + Galaxy.AsteroidShapes * AsteroidDetail.Length;
+    /// <summary>How many meshes the renderer holds: every asteroid shape at every level of detail.</summary>
+    public static int MeshCount() => Galaxy.AsteroidShapes * AsteroidDetail.Length;
 
-    public static int AsteroidMesh(int shape, int detail) => ShipMeshSlots + detail * Galaxy.AsteroidShapes + shape;
+    /// <summary>The renderer's mesh of an asteroid shape at a level of detail.</summary>
+    public static int AsteroidMesh(int shape, int detail) => detail * Galaxy.AsteroidShapes + shape;
 
     public ViewMode Mode { get; private set; }
 
@@ -1421,26 +1417,15 @@ internal sealed partial class WorldView
                 RockExhaust.Include(ref _candidates[draw].Instance.RockMarks, i);
         }
 
-        // Group instances by mesh so each mesh is one draw call: asteroids first, then hulls, so the jump lenses can
-        // keep the world as it was before any hull was drawn over it.
+        // Group instances by mesh so each mesh is one draw call. Every mesh is a rock's: ships are drawn by their parts.
         var batchCount = 0;
-        var rockBatches = 0;
         var offset = 0;
-        for (var pass = 0; pass < 2; pass++)
+        for (var mesh = 0; mesh < _meshCount; mesh++)
         {
-            for (var mesh = 0; mesh < _meshCount; mesh++)
-            {
-                var rock = mesh >= _asteroidMeshBase;
-                if (rock != (pass == 0))
-                    continue;
-                _meshOffsets[mesh] = offset;
-                if (_meshCounts[mesh] > 0)
-                    _batches[batchCount++] = new DrawBatch { Mesh = mesh, FirstInstance = offset, InstanceCount = _meshCounts[mesh] };
-                offset += _meshCounts[mesh];
-            }
-
-            if (pass == 0)
-                rockBatches = batchCount;
+            _meshOffsets[mesh] = offset;
+            if (_meshCounts[mesh] > 0)
+                _batches[batchCount++] = new DrawBatch { Mesh = mesh, FirstInstance = offset, InstanceCount = _meshCounts[mesh] };
+            offset += _meshCounts[mesh];
         }
 
         var instances = _scene.Instances(frameIndex);
@@ -1532,7 +1517,7 @@ internal sealed partial class WorldView
         // queues none in either capture; hulls in view are drawn without shields in both.
         _scene.QueueShields(overlayCheck ? 0 : _shields.Draws.Length, _shields.Look.Constants);
         QueueScanPulse(galaxy, camera, frameIndex);
-        _scene.Render(commands, frameIndex, constants, composite, _batches.AsSpan(0, rockBatches), _batches.AsSpan(rockBatches, batchCount - rockBatches), !CaptureFixture && _scrapeScriptPasses == 0 && _commandBlend > 0.01f, markCount, lensing);
+        _scene.Render(commands, frameIndex, constants, composite, _batches.AsSpan(0, batchCount), !CaptureFixture && _scrapeScriptPasses == 0 && _commandBlend > 0.01f, markCount, lensing);
     }
 
     public float ExposureValue => Exposure;
@@ -2067,13 +2052,13 @@ internal sealed partial class WorldView
             && _rockPatches.Request(new RockRef(slot.Coord, i), rock.Shape, rock.Radius, surface * 2f * _tanHalfFov / _viewport.Y, surface, out var patch))
         {
             _rockExhaust.Offer(slot.Coord, i, rock.Shape, position, rock.Rotation, rock.Radius, tint, _thrust, PatchDrawBase + _patchDrawCount);
-            _patchDraws[_patchDrawCount++] = (MeshTransform(position, rock.Rotation, new Vector3(rock.Radius), tint, material, 1f), _asteroidMeshBase + DetailFine * Galaxy.AsteroidShapes + rock.Shape, patch);
+            _patchDraws[_patchDrawCount++] = (MeshTransform(position, rock.Rotation, new Vector3(rock.Radius), tint, material, 1f), AsteroidMesh(rock.Shape, DetailFine), patch);
             return;
         }
 
         if (detail == DetailFine)
             _rockExhaust.Offer(slot.Coord, i, rock.Shape, position, rock.Rotation, rock.Radius, tint, _thrust, candidateCount);
-        Add(ref candidateCount, _asteroidMeshBase + detail * Galaxy.AsteroidShapes + rock.Shape, position, rock.Rotation, rock.Radius, tint, material);
+        Add(ref candidateCount, AsteroidMesh(rock.Shape, detail), position, rock.Rotation, rock.Radius, tint, material);
     }
 
     /// <summary>
