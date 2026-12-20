@@ -13,7 +13,8 @@ public sealed class ShieldImpactTests
     public void EnergyCurveIsMonotonicAndDroneTapsAreFaint()
     {
         var drone = Content.Designs[Content.DroneDesign].Flight;
-        var pod = Content.Starter.Flight;
+        // The Skiff: the Starter carries no shield.
+        var pod = Content.WithPartShip().Designs[^1].Flight;
         byte Strength(float speed, FlightParams flight) => ShieldImpact.Strength(0.5f * flight.Mass * speed * speed, 0, flight.ShieldCapacity, flight.ShieldImpactEnergyFraction);
         Console.WriteLine($"Shield calibration: drone mass {drone.Mass}, capacity {drone.ShieldCapacity}, tap {Strength(0.3f, drone)}, ram {Strength(8, drone)}; pod mass {pod.Mass}, capacity {pod.ShieldCapacity}, ram {Strength(8, pod)}");
         Assert.InRange(Strength(0.3f, drone), (byte)1, (byte)12);
@@ -145,8 +146,11 @@ public sealed class ShieldImpactTests
         Assert.Equal(Vector3.UnitY, ShieldPatch.BlockNormal(new Vector3(0, 1.01f, 0), Vector3.One, BlockShape.Box));
     }
 
-    /// <summary>One solid of <paramref name="width"/> by 2 by 2 metres, centred on the hull.</summary>
-    private static HullDesign Box(int width) => TestDesigns.Carrier(1, hull: 10000).WithSolids(
+    /// <summary>
+    /// The escape drone, a craft of one part with a shield of its own, colliding as one solid of
+    /// <paramref name="width"/> by 2 by 2 metres centred on the hull.
+    /// </summary>
+    private static HullDesign Box(int width) => Content.Designs[Content.DroneDesign].WithSolids(
         [new HullCollider(0, 0, Vector3.Zero, new Vector3(width, 2, 2) * 0.5f, Quaternion.Identity, BlockShape.Box)]);
 
     [Theory]

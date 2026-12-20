@@ -36,6 +36,20 @@ internal static class TestFlight
         return ref _bodies![design].Hulls.Flight(0);
     }
 
+    /// <summary>
+    /// One tick of the jump rule alone (<see cref="HullSim.Jump"/>) under the figures the test gives, then the battery
+    /// refilled by what the generator has to spare over idle draw, as a hull at rest that fires nothing. A ship of
+    /// parts reads its power figures from its parts every step, so a test of the drive's arithmetic with figures of
+    /// its own runs the rule this way. Returns true while the hull is in the tunnel.
+    /// </summary>
+    public static bool Charge(ref HullState state, ref HullOrder order, in FlightParams flight)
+    {
+        var input = default(FlightInput);
+        if (HullSim.Jump(ref state, ref order, ref input, flight)) return true;
+        state.Energy = Math.Clamp(state.Energy + (flight.PowerGenerated - flight.IdlePower) * HullSim.Dt, 0, flight.EnergyStorage);
+        return false;
+    }
+
     private static HullField Body(HullDesign design)
     {
         _bodies ??= [];

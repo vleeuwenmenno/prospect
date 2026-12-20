@@ -60,7 +60,7 @@ public sealed class OreCollectionTests
         Assert.Equal(800, bins[0].OreKg, 3);
 
         // What a bin cannot take is not taken: only the room that is left.
-        Assert.Equal(capacity - 2000, OreBins.Add(bins, design.Bins, alive, 3, 5000, 0.4f), 6);
+        Assert.Equal(capacity - 2000, OreBins.Add(bins, design.Bins, alive, 3, capacity, 0.4f), 6);
         Assert.Equal(capacity, bins[0].Kg);
         Assert.Equal(0, OreBins.Add(bins, design.Bins, alive, 3, 10, 0.4f));
 
@@ -107,8 +107,9 @@ public sealed class OreCollectionTests
         predicted.RestoreFigures(b);
         Assert.Equal(design.Flight.Mass + 1.5f, server.Flight(a).Mass, 3);
         Assert.Equal(server.Flight(a), prediction.Flight(b));
-        // The ore sits in its bin, behind the cockpit: the centre of mass moves aft.
-        Assert.True(server.Flight(a).CenterOfMass.Z > design.Flight.CenterOfMass.Z);
+        // The ore sits in its bin: the centre of mass moves toward it.
+        var binZ = design.BlockOffsets[design.Bins[0].Block].Z;
+        Assert.True(MathF.Abs(server.Flight(a).CenterOfMass.Z - binZ) < MathF.Abs(design.Flight.CenterOfMass.Z - binZ));
         for (var tick = 0; tick < 30; tick++)
         {
             authoritative.Step(a, default);
@@ -141,22 +142,22 @@ public sealed class OreCollectionTests
         var capacity = Capacity(design, 0);
         OreBin Bin(double kg, int resource, float grade) => new() { Kg = kg, Resource = resource, Grade = grade };
 
-        Assert.True(hulls.BlockStates.TrySetOre(state, [Bin(capacity, 1, 1f), OreBin.Empty], resources));
+        Assert.True(hulls.BlockStates.TrySetOre(state, [Bin(capacity, 1, 1f), OreBin.Empty, OreBin.Empty], resources));
         Assert.Equal(capacity, hulls.BlockStates.Bins(state)[0].Kg);
         var revision = hulls.BlockStates.OreRevision(state);
         OreBin[][] refused =
         [
             [Bin(10, 1, 1f)],                                        // not one record a bin
-            [Bin(capacity + 1, 1, 1f), OreBin.Empty],                // more than the bin holds
-            [Bin(-1, 1, 1f), OreBin.Empty],
-            [Bin(double.NaN, 1, 1f), OreBin.Empty],
-            [Bin(10, resources, 1f), OreBin.Empty],                  // an ore the galaxy has not
-            [Bin(10, -1, 1f), OreBin.Empty],
-            [Bin(10, 1, 0f), OreBin.Empty],                          // no grade
-            [Bin(10, 1, 1.5f), OreBin.Empty],
-            [Bin(10, 1, float.NaN), OreBin.Empty],
-            [Bin(0, 1, 0f), OreBin.Empty],                           // an empty bin names no ore
-            [Bin(0, -1, 0.5f), OreBin.Empty],
+            [Bin(capacity + 1, 1, 1f), OreBin.Empty, OreBin.Empty],                // more than the bin holds
+            [Bin(-1, 1, 1f), OreBin.Empty, OreBin.Empty],
+            [Bin(double.NaN, 1, 1f), OreBin.Empty, OreBin.Empty],
+            [Bin(10, resources, 1f), OreBin.Empty, OreBin.Empty],                  // an ore the galaxy has not
+            [Bin(10, -1, 1f), OreBin.Empty, OreBin.Empty],
+            [Bin(10, 1, 0f), OreBin.Empty, OreBin.Empty],                          // no grade
+            [Bin(10, 1, 1.5f), OreBin.Empty, OreBin.Empty],
+            [Bin(10, 1, float.NaN), OreBin.Empty, OreBin.Empty],
+            [Bin(0, 1, 0f), OreBin.Empty, OreBin.Empty],                           // an empty bin names no ore
+            [Bin(0, -1, 0.5f), OreBin.Empty, OreBin.Empty],
         ];
         foreach (var bins in refused)
             Assert.False(hulls.BlockStates.TrySetOre(state, bins, resources));
@@ -165,8 +166,8 @@ public sealed class OreCollectionTests
 
         // Nothing in a bin whose block is gone.
         hulls.BlockStates.Lose(state, design.Bins[1].Block);
-        Assert.False(hulls.BlockStates.TrySetOre(state, [OreBin.Empty, Bin(10, 1, 1f)], resources));
-        Assert.True(hulls.BlockStates.TrySetOre(state, [Bin(10, 1, 1f), OreBin.Empty], resources));
+        Assert.False(hulls.BlockStates.TrySetOre(state, [OreBin.Empty, Bin(10, 1, 1f), OreBin.Empty], resources));
+        Assert.True(hulls.BlockStates.TrySetOre(state, [Bin(10, 1, 1f), OreBin.Empty, OreBin.Empty], resources));
     }
 
     [Fact]
@@ -213,7 +214,7 @@ public sealed class OreCollectionTests
         // leaves it to them.
         var design = Miner();
         var approach = Content.Cargo.Tractor.ApproachBrakeShare;
-        var spec = design.Mounts[0].Type.Tractor!;
+        var spec = design.Mounts.ToArray().First(mount => mount.Type.Tractor is not null).Type.Tractor!;
         // A chunk seven metres above the core's top face has about six metres of room; 20 m/s needs well over forty.
         Assert.InRange(20f * 20f / (2 * spec.Acceleration * approach), 40, 100);
         foreach (var direction in new[] { Vector3.UnitY, -Vector3.UnitY, Vector3.UnitX })
@@ -308,15 +309,16 @@ public sealed class OreCollectionTests
         var tractor = new TractorSimulation(); var scratch = new byte[8];
         var contact = new OreChunkSimulation(Content.Galaxy); var rocks = new RockField(Content.Galaxy);
         var state = hulls.Info(h.Index).BlockState;
-        var together = false; var filled = false;
+        var together = false; var filled = false; var put = 0.0;
         for (var tick = 0; tick < 1200; tick++)
         {
             field.BeginRound(); tractor.Plan(bodies, chunks, Content, field, scratch, tick);
-            together |= chunks.Items[0].TractorHull != 0 && chunks.Items[1].TractorHull != 0;
+            together |= chunks.Items.Length > 1 && chunks.Items[0].TractorHull != 0 && chunks.Items[1].TractorHull != 0;
             // While the first is on its way the bins fill behind its back: less room is left than the chunk needs.
             if (!filled && chunks.Items[0].TractorHull != 0 && tick > 30)
             {
-                Assert.Equal(Capacity(design, 0) * 2 - 500, hulls.BlockStates.AddOre(state, 0, Capacity(design, 0) * 2 - 500, 0.5f), 6);
+                put = hulls.BlockStates.OreRoom(state, 0) - 500;
+                Assert.Equal(put, hulls.BlockStates.AddOre(state, 0, put, 0.5f), 6);
                 filled = true;
             }
             field.Step(h.Index, default);
@@ -332,7 +334,7 @@ public sealed class OreCollectionTests
         Assert.Equal(2, chunks.Items.Length);
         Assert.Equal((800f, 0u), (chunks.Items[chunks.Find(first)].Mass, chunks.Items[chunks.Find(first)].TractorHull));
         Assert.Equal(0u, chunks.Items[1].TractorHull);
-        Assert.Equal(Capacity(design, 0) * 2 - 500, hulls.BlockStates.OreKilograms(state), 6);
+        Assert.Equal(put, hulls.BlockStates.OreKilograms(state), 6);
         Assert.Equal(0, hulls.Info(h.Index).TractorDemand);
     }
 
@@ -451,7 +453,7 @@ public sealed class OreCollectionTests
         flag[1 + 4 + 8 + 4 + 4] = 2;
         reader = new NetReader(flag.AsSpan(1));
         Assert.False(BayMessage.TryRead(ref reader, out _));
-        Assert.Equal(86u, ProtocolInfo.Version);
+        Assert.Equal(87u, ProtocolInfo.Version);
     }
 
     // From here on: a real server, its host on an in-process link.
@@ -568,7 +570,7 @@ public sealed class OreCollectionTests
         rig.Tick(2);
         // The bins are told once, empty, with the hull.
         Assert.Equal(1, rig.Link.OreMessages);
-        Assert.Equal(2, rig.Link.OreCount);
+        Assert.Equal(content.Designs[content.StarterDesign].Bins.Length, rig.Link.OreCount);
         Assert.True(rig.Link.Ore[0].IsEmpty && rig.Link.Ore[1].IsEmpty);
 
         Place(rig, content, new Vector3(0, 9, 0), resource: 1, mass: 400, grade: 0.25f);
@@ -645,10 +647,10 @@ public sealed class OreCollectionTests
         var content = Mining(secondBay: true);
         using var rig = Rig(content);
         var state = rig.Hulls.Info(Pod(rig).Index).BlockState;
-        var capacity = content.Designs[content.StarterDesign].Bins[0].Capacity;
+        var capacity = rig.Hulls.BlockStates.OreRoom(state, 1);
         // Room for two more chunks and four waiting: two fetches, never four, since the chunks on their way are
         // already promised the room.
-        Assert.Equal(capacity * 2 - 1000, rig.Hulls.BlockStates.AddOre(state, 1, capacity * 2 - 1000, 0.5f));
+        Assert.Equal(capacity - 1000, rig.Hulls.BlockStates.AddOre(state, 1, capacity - 1000, 0.5f));
         for (var i = 0; i < 4; i++) Place(rig, content, new Vector3(-150 - 20 * i, 20 * (i % 2) - 10, 40), resource: 1, mass: 500);
         Settings(rig, cargo: false, ores: true);
         var most = 0;
@@ -659,7 +661,7 @@ public sealed class OreCollectionTests
         }
         Assert.Equal(2, most);
         // What came in fills the bins to the kilogram, never past it; the other two chunks wait loose.
-        Assert.Equal(capacity * 2, Held(rig), 3);
+        Assert.Equal(capacity, Held(rig), 3);
         Assert.Equal(2, Chunks(rig).Items.Length);
         Assert.Null(rig.Server.Fault);
     }
@@ -777,10 +779,10 @@ public sealed class OreCollectionTests
         var content = Mining();
         using var rig = Rig(content);
         var state = rig.Hulls.Info(Pod(rig).Index).BlockState;
-        var capacity = content.Designs[content.StarterDesign].Bins[0].Capacity;
+        var capacity = rig.Hulls.BlockStates.OreRoom(state, 2);
 
         // The bins are full of another ore: no room, so nobody is sent and nothing is said.
-        Assert.Equal(capacity * 2, rig.Hulls.BlockStates.AddOre(state, 2, capacity * 2, 0.5f));
+        Assert.Equal(capacity, rig.Hulls.BlockStates.AddOre(state, 2, capacity, 0.5f));
         Place(rig, content, new Vector3(-150, 20, 40), resource: 1);
         Settings(rig, cargo: false, ores: true);
         rig.Tick(60 * 4);
@@ -818,12 +820,12 @@ public sealed class OreCollectionTests
         }
 
         var saved = folder.Decode();
-        Assert.Equal(24, WorldSnapshotCodec.Version);
-        Assert.Equal(2, saved.BinCount);
+        Assert.Equal(25, WorldSnapshotCodec.Version);
         var pod = -1;
         for (var i = 0; i < saved.HullCount; i++)
-            if (saved.Hulls[i].Bins > 0) pod = i;
+            if (saved.Hulls[i].PickUpOres) pod = i;
         Assert.True(pod >= 0);
+        Assert.Equal(content.Designs[content.StarterDesign].Bins.Length, saved.Hulls[pod].Bins);
         Assert.True(saved.Hulls[pod].PickUpOres);
         Assert.False(saved.Hulls[pod].AutoPickup);
         Assert.Equal((700.0, 3, 0.4f), (saved.OreBins[saved.Hulls[pod].BinStart].Kg, saved.OreBins[saved.Hulls[pod].BinStart].Resource, saved.OreBins[saved.Hulls[pod].BinStart].Grade));

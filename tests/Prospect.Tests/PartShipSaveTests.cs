@@ -404,9 +404,7 @@ public class PartShipSaveTests(ITestOutputHelper output)
     [Theory]
     [InlineData("design bytes")]
     [InlineData("design hash")]
-    [InlineData("design is blocks")]
-    [InlineData("pod is parts")]
-    [InlineData("fleet is parts")]
+    [InlineData("another design")]
     [InlineData("part count")]
     [InlineData("tank count")]
     [InlineData("tank over capacity")]
@@ -422,8 +420,6 @@ public class PartShipSaveTests(ITestOutputHelper output)
     [InlineData("drone bay")]
     [InlineData("drone is a ship", "not a small craft")]
     [InlineData("work drone is a ship", "not a small craft")]
-    [InlineData("drone is blocks", "a ship of blocks")]
-    [InlineData("work drone is blocks", "a ship of blocks")]
     [InlineData("an escape drone", "calls itself an escape drone")]
     [InlineData("in transit with no drive", "without a jump drive")]
     [InlineData("design the save lacks", "a design the catalogue does not have")]
@@ -464,15 +460,9 @@ public class PartShipSaveTests(ITestOutputHelper output)
                 case "design hash":
                     world.DesignHashes[number][5] ^= 1;
                     break;
-                case "design is blocks":
-                    // The hull's design number names the pod: its parts, hit points and tanks are of another ship.
-                    hull.Design = (byte)world.StarterDesign;
-                    break;
-                case "pod is parts":
-                    world.StarterDesign = number;
-                    break;
-                case "fleet is parts":
-                    world.StartingFleet = [number];
+                case "another design":
+                    // The hull's design number names the escape drone: its parts, hit points and tanks are of another ship.
+                    hull.Design = (byte)world.DroneDesign;
                     break;
                 case "part count":
                     hull.Blocks--;
@@ -532,13 +522,6 @@ public class PartShipSaveTests(ITestOutputHelper output)
                     break;
                 case "work drone is a ship":
                     world.WorkDroneDesign = number;
-                    break;
-                case "drone is blocks":
-                    // The shipped drones are ships of parts; their code reads no blocks for them.
-                    world.DroneDesign = world.StarterDesign;
-                    break;
-                case "work drone is blocks":
-                    world.WorkDroneDesign = world.StarterDesign;
                     break;
                 case "an escape drone":
                     // Only the drone design is ever an escape drone. As one, the part ship would be spared the room

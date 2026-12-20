@@ -468,6 +468,7 @@ public sealed partial class ServerHost
             // What the last look at the gas found, so the hull flies on by the heat rates it had; the next look,
             // at the tick it would have been made anyway, puts right whatever a save says.
             info.Cold = saved.Cold;
+            _hulls.Flight(handle.Index).Cold = saved.Cold;
             info.DamageTick = saved.DamageTick;
             info.Order = saved.Order;
             info.Visual = saved.Visual;

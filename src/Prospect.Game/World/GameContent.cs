@@ -638,7 +638,7 @@ public static class HullSim
     /// Returns true while the hull is in the tunnel, when it neither flies nor collides. A hull without a drive
     /// drops the order.
     /// </summary>
-    private static bool Jump(ref HullState state, ref HullOrder order, ref FlightInput input, in FlightParams flight)
+    internal static bool Jump(ref HullState state, ref HullOrder order, ref FlightInput input, in FlightParams flight)
     {
         if (state.Jump is JumpPhase.Align or JumpPhase.Charge && (flight.Ftl == FtlKind.None || flight.FtlPower <= 0))
             order.Kind = OrderKind.None;
