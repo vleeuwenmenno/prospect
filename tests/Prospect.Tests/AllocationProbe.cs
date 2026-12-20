@@ -41,6 +41,7 @@ public sealed class AllocationProbe
     private bool _doubtful;
     private int _attempt;
     private int _runs;
+    private long _clean;
 
     static AllocationProbe()
     {
@@ -93,9 +94,10 @@ public sealed class AllocationProbe
         if (_runs > 0 && !_doubtful)
             return false;
         if (_runs == Attempts)
-            Assert.Fail($"A garbage collection paused this thread during a measured step that read more than zero in each of {Attempts} runs, so none of them tells what the code allocates. The last run read {Bytes} bytes.");
+            Assert.Fail($"A garbage collection paused this thread during a measured step that read more than zero in each of {Attempts} runs, so none of them tells what the code allocates. The last run read {Bytes} bytes, of which the steps no pause touched took {_clean}: only that share is surely the code's.");
         _runs++;
         _doubtful = false;
+        _clean = 0;
         Bytes = 0;
         return true;
     }
@@ -106,8 +108,11 @@ public sealed class AllocationProbe
     /// <summary>Closes the measured step of a scenario and adds what it took to <see cref="Bytes"/>.</summary>
     public void Stop()
     {
-        Bytes += Close(out var doubtful);
+        var bytes = Close(out var doubtful);
+        Bytes += bytes;
         _doubtful |= doubtful;
+        if (!doubtful)
+            _clean += bytes;
     }
 
     private void Open()

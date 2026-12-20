@@ -11,6 +11,12 @@ namespace Prospect.Tests;
 /// it and the interface that shows its result. None of these tests warms the code first, since the first scan of a
 /// world must cost no more than the thousandth; what each of them found allocating is named beside it.
 /// </summary>
+/// <remarks>
+/// The repeated scans measure some hundreds of ticks a run. Beside the classes that run side by side, their
+/// collections paused one tick or another in each of ten runs (a pause adds up to 8 KiB the code never took), while the
+/// ticks no pause touched read nothing; so these run in <see cref="AllocationScenarios"/>, alone.
+/// </remarks>
+[Collection(AllocationScenarios.Name)]
 public sealed class ModuleScanAllocationTests
 {
     private static readonly GameContent Game = FleetContent.Value;
