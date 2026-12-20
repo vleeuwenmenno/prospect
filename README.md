@@ -122,7 +122,7 @@ The scripted view `--fly-parts --open drones` flies the Surveyor (`content/parts
   The workshop opens on it and warns of no engine or reactor it does not need. Older saved worlds are refused.
   A part is lost only when its hit points are gone: joints do not tear, and a wreck cannot be joined on again.
 - Not built: keys for pitch and yaw with the computer off. Plumes show only where the ship is pushed along its own
-  axes, so jets that only turn it show none. The Ship window lists its parts as "Blocks" and its volume as 0.
+  axes, so jets that only turn it show none.
 - A world saved before the Starter gains it when opened: its players keep the ships they had.
 - A local game has the Skiff only in a scripted run (`--open part-fly` or `--fly-parts`, with `--capture` or `--bench`). A ship of
   parts of your own you can build in any game, from the drone.
@@ -798,7 +798,7 @@ coordinates, rocks, server, players, richness and resources) in the pilot, comma
 game closed and stays as set when switching views. No closed-state hint is drawn. It takes no flight
 keys: `F` is still down and Follow. `F3` shows the
 performance overlay, `F11` toggles fullscreen, `F12` takes a screenshot. Bindings live in
-`content/input/bindings.json` and their tabs and labels in `content/input/controls.json`; block types and flight rules in `content/blocks`, hull designs in `content/ships`,
+`content/input/bindings.json` and their tabs and labels in `content/input/controls.json`; parts in `content/parts`, flight rules in `content/rules`, the ship list in `content/ships`,
 galaxy rules in `content/galaxy`, world settings in `content/rules`, the listing server's address in `content/net`.
 
 ## Ship modules
@@ -1055,9 +1055,6 @@ PROSPECT is built with BRUTAL, a game development framework by Ahwoo Limited, us
 `NOTICE.txt` ships beside the binaries, the BRUTAL logo is shown at startup and the copyright notice is on the
 credits screen. Third-party licence texts, including those of the bundled fonts, are in `LICENSES/`.
 
-
-Wedges are drawn, picked, collided, edited and shielded as their real shape; see
-[wedges](docs/blocks-at-scale.md#wedges-protocol-27).
 
 ### Visual collision damage
 

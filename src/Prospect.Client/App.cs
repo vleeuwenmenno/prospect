@@ -626,15 +626,15 @@ internal sealed class App : IDisposable
         // scanners for the drone and module views (a fetch too: it has a rack and a beam), else the plain one. A run
         // that builds a ship and gives its lasers groups (--part-groups) builds the one that mines.
         Content = GameContent.Load(AppPaths.Content(), options.OpenView switch
-            {
-                _ when options.PartGroups is not null => GameContent.MiningShipKey,
-                "cargo" when options.DroneFetchSeconds is not null || options.DroneAutoPickupSeconds is not null => GameContent.SurveyShipKey,
-                "drones" or "drone-scan" or "modules" or "gas" or "module-command" or "locator-popup" => GameContent.SurveyShipKey,
-                _ when options.ModuleRun is not null => GameContent.SurveyShipKey,
-                "cargo" or "cargo-window" => GameContent.CargoShipKey,
-                "laser" or "laser-command" or "ore" or "action-groups" or "action-groups-popup" => GameContent.MiningShipKey,
-                _ => GameContent.PartShipKey,
-            });
+        {
+            _ when options.PartGroups is not null => GameContent.MiningShipKey,
+            "cargo" when options.DroneFetchSeconds is not null || options.DroneAutoPickupSeconds is not null => GameContent.SurveyShipKey,
+            "drones" or "drone-scan" or "modules" or "gas" or "module-command" or "locator-popup" => GameContent.SurveyShipKey,
+            _ when options.ModuleRun is not null => GameContent.SurveyShipKey,
+            "cargo" or "cargo-window" => GameContent.CargoShipKey,
+            "laser" or "laser-command" or "ore" or "action-groups" or "action-groups-popup" => GameContent.MiningShipKey,
+            _ => GameContent.PartShipKey,
+        });
         // A capture can set the advanced locator's filter from the command line; it is still the client's own
         // preference, so it goes where the popup writes it.
         ApplyLocatorFilterOptions(options);

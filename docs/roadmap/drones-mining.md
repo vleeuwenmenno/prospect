@@ -1,5 +1,8 @@
 # Drones and mining
 
+> Ships of blocks were deleted in P11 ([ships rework](ships-rework.md), "P11 as built"). Where this page names block
+> parts, block code or block tests, those are gone; the part ship sections there say what replaced them.
+
 Product direction from the brainstorm on 2026-11-16. Built so far: D1 (orders, the bay, launch and recall), D2
 (fetching cargo), D3 (drone scans, see "D3 as built") and R1, the scrape foundation (see "R1 as built").
 

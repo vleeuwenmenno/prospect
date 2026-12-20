@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Text.RegularExpressions;
 using Brutal.GlfwApi;
 using Brutal.Numerics;
 using Prospect.Client.Input;
@@ -35,7 +36,9 @@ public sealed class JumpCameraTests : IDisposable
 
     public JumpCameraTests()
     {
+        // These visual fixtures exercise long transit independently of production drive range tuning.
         using var files = new ContentCopy(fleet: true);
+        files.Write("parts/industrial.json", Regex.Replace(files.Read("parts/industrial.json"), "\"ftlRange\":\\s*\\{\\s*\"fixed\":\\s*10\\s*\\}", "\"ftlRange\": {\"fixed\": 25}"));
         var content = files.Load();
         _client = new ClientSession(_link.Client, content, "Pilot");
         _server = new ServerHost(new ServerConfig { MaxPlayers = 1 }, content, [_link.Server]);
@@ -346,8 +349,16 @@ public sealed class JumpCameraTests : IDisposable
     {
         var design = snapshot.Content.Designs[snapshot.Hulls[snapshot.OwnHull].Design];
         var hull = _world.OwnDrawnPosition.RelativeTo(_world.CameraPosition);
-        foreach (var offset in design.BlockOffsets)
-            yield return hull + Vector3.Transform(offset, _world.OwnOrientation);
+        // The corners of every part's bounds, so the nose is the very tip of the ship and the stern its very tail.
+        for (var i = 0; i < design.BlockOffsets.Length; i++)
+        {
+            var half = design.BlockHalfExtents[i];
+            for (var corner = 0; corner < 8; corner++)
+            {
+                var sign = new Vector3((corner & 1) == 0 ? -1 : 1, (corner & 2) == 0 ? -1 : 1, (corner & 4) == 0 ? -1 : 1);
+                yield return hull + Vector3.Transform(design.BlockOffsets[i] + sign * half, _world.OwnOrientation);
+            }
+        }
     }
 
     [Theory]
@@ -475,7 +486,7 @@ public sealed class JumpCameraTests : IDisposable
             var deepest = float.MinValue;
             foreach (var at in OwnBlocks(snapshot))
                 deepest = Math.Max(deepest, Vector3.Dot(at - cut, axis));
-            // Well into it: the nose a block and a half through, the stern still out, the camera on the world's side.
+            // Well into it: the nose a metre and a half through, the stern still out, the camera on the world's side.
             if (_world.Own.Jump == JumpPhase.Charge && deepest > 1.5f && _world.JumpThrough < 0.01f)
                 break;
         }
@@ -630,8 +641,12 @@ public sealed class JumpCameraTests : IDisposable
         var target = _client.AcquireSnapshot().Galaxy!.CenterOf(new SectorCoord(12, 0, -7));
         _client.Input.IssueOrder(new HullOrder { Kind = OrderKind.Jump, Target = target });
         SessionSnapshot snapshot;
+        var frames = 0;
         do
+        {
             snapshot = Frame(false);
+            Assert.True(++frames < 60 * TickLoop.SimulationHz, $"no tunnel after a minute: {snapshot.Hulls[snapshot.OwnHull].Jump}");
+        }
         while (snapshot.Hulls[snapshot.OwnHull].Jump != JumpPhase.Tunnel);
 
         var designs = snapshot.Content.Designs;
@@ -655,7 +670,8 @@ public sealed class JumpCameraTests : IDisposable
 
                 var drawn = longest.OwnDrawnPosition.RelativeTo(longest.OwnPosition);
                 Assert.True(float.IsFinite(drawn.X) && float.IsFinite(drawn.Y) && float.IsFinite(drawn.Z), $"{left} s left: drawn {drawn}");
-                Assert.True((drawn - shortest.OwnDrawnPosition.RelativeTo(shortest.OwnPosition)).Length() < 0.01f, $"{left} s left");
+                // Hundreds of metres out a float carries about five significant figures: a hair, against the ship's size.
+                Assert.True((drawn - shortest.OwnDrawnPosition.RelativeTo(shortest.OwnPosition)).Length() < 0.01f + drawn.Length() * 1e-4f, $"{left} s left");
                 Assert.True(longest.OwnOpening.Centre.RelativeTo(shortest.OwnOpening.Centre).Length() < 0.01f, $"{left} s left");
                 // The two views read the tick's clock a moment apart, which moves things by a hair.
                 Assert.True(MathF.Abs(shortest.OwnOpening.Radius - longest.OwnOpening.Radius) < 0.01f, $"{left} s left");
@@ -708,9 +724,10 @@ public sealed class JumpCameraTests : IDisposable
                 devices.OnScroll(-3f);
             fresh.Update(snapshot, _client.Input, Dt, true, Screen, Screen, false);
 
-            // Never more than a step at the speed the hull moves into an opening.
+            // Never more than a step at the speed the hull moves into an opening, or the ease of the old passage out,
+            // which takes a twelfth of what is left a frame (five a second at 60 Hz).
             var offset = Offset(_world);
-            Assert.True(MathF.Abs(offset - previous) < 1.5f, $"{own.Jump}: jumped from {previous} to {offset} m");
+            Assert.True(MathF.Abs(offset - previous) < MathF.Max(1.5f, MathF.Abs(previous) / 12f), $"{own.Jump}: jumped from {previous} to {offset} m");
             previous = offset;
             restarted |= own.Jump == JumpPhase.Align || own.JumpCalculation < 1f;
 

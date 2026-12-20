@@ -83,7 +83,9 @@ internal static class MiningFixtures
         Assert.Equal("miningLaser", (string?)tree[3]!["type"]);
         JsonNode Laser(int at, string group) => new JsonObject
         {
-            ["type"] = "miningLaser", ["size"] = "S", ["parent"] = 1,
+            ["type"] = "miningLaser",
+            ["size"] = "S",
+            ["parent"] = 1,
             ["join"] = new JsonObject { ["on"] = "face:0:2", ["using"] = "base", ["v"] = Along[at] },
             ["options"] = new JsonObject { ["group"] = group },
         };

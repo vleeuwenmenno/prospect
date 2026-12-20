@@ -331,10 +331,8 @@ bench: need-dotnet ## Release benchmark: empty scene, resizing, editor panels, c
 	$(Q)$(RUN_ENV) "$(DOTNET)" $(BIN)/Prospect.Client/release/prospect.dll --bench 10 --size 1920x1080
 	$(call step,Benchmarking the same scene while the window is resized)
 	$(Q)$(RUN_ENV) "$(DOTNET)" $(BIN)/Prospect.Client/release/prospect.dll --bench 6 --bench-resize 6 --size 1920x1080
-	$(call step,Benchmarking editor cargo and fuel panels and mirror ghosts)
-	$(Q)for view in edit-cargo edit-menu edit-dump edit-mirror part-edit-full; do \
-	  $(RUN_ENV) "$(DOTNET)" $(BIN)/Prospect.Client/release/prospect.dll --bench 4 --size 1920x1080 --open $$view || exit $$?; \
-	done
+	$(call step,Benchmarking the workshop with 128 parts and mirror ghosts)
+	$(Q)$(RUN_ENV) "$(DOTNET)" $(BIN)/Prospect.Client/release/prospect.dll --bench 4 --size 1920x1080 --open part-edit-full
 	$(call step,Benchmarking cargo on the Freighter (jettison, drift, tractor pull and stow))
 	$(Q)$(RUN_ENV) "$(DOTNET)" $(BIN)/Prospect.Client/release/prospect.dll --bench 25 --size 1920x1080 --fly-parts --open cargo --jettison 5
 	$(call step,Benchmarking drones on the Surveyor (launch, hold station, recall and dock))

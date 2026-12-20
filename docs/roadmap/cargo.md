@@ -1,5 +1,8 @@
 # Cargo, containers and tractor beams
 
+> Ships of blocks were deleted in P11 ([ships rework](ships-rework.md), "P11 as built"). Where this page names block
+> parts, block code or block tests, those are gone; the part ship sections there say what replaced them.
+
 Steps 1–3 are built: holds, free containers and automatic tractor pickup.
 Temporary local debug loading is available. Mining output is not built.
 

@@ -24,8 +24,8 @@ internal static partial class PropulsionModels
         return .26f * h;
     }
 
-    // The capture freezes both axes at zero. The parts are already in +Z space, so only the
-    // collar and pivot offsets are needed. Live turrets can drop this bake and use DrawTurret.
+    // The turret is baked into the part's model at rest, both axes at zero: nothing poses the head in flight. The parts
+    // are already in +Z space, so only the collar and pivot offsets are needed.
     private static void BuildShipTurret(ShipKit kit, in ResolvedPart part)
     {
         var k = kit.Sized(part.Box(0).Max.X / 1000f);

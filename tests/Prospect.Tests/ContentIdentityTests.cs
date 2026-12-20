@@ -291,7 +291,7 @@ public sealed class ContentIdentityTests
     {
         // Both sides read a part design under the catalogue and fly it by its figures, so it is in the identity a
         // server lets a client in by. A saved world may hold a part ship, whose parts, hit points and tanks only fit
-        // the catalogue they were saved under: it is in the save identity too, as blocks.json is, and a retuned part
+        // the catalogue they were saved under: it is in the save identity too, as rules/ships.json is, and a retuned part
         // file refuses every saved world.
         using var copy = new ContentCopy();
         var changed = copy.Replace("parts/industrial.json", "\"hullPerTonne\": 100", "\"hullPerTonne\": 250").Load();

@@ -1,5 +1,8 @@
 # Scanning modules
 
+> Ships of blocks were deleted in P11 ([ships rework](ships-rework.md), "P11 as built"). Where this page names block
+> parts, block code or block tests, those are gone; the part ship sections there say what replaced them.
+
 ## Status
 
 The non-visual implementation is complete: face-mounted scanners, derived equipment, generated gas composition,

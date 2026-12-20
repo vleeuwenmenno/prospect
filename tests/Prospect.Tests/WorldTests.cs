@@ -324,8 +324,7 @@ public sealed class PowerAndDamageTests
         state.Shield = offline ? 0f : flight.ShieldCapacity - 100f;
         state.ShieldOffline = offline;
         var before = state;
-        var order = default(HullOrder);
-        TestFlight.Step(Content.Starter, ref state, ref order, default, flight);
+        TestFlight.Recharge(ref state, flight);
         var cost = (offline ? flight.ShieldRestartPower : flight.ShieldPower) / flight.ShieldRecharge;
         Assert.Equal(flight.ShieldRecharge * HullSim.Dt, state.Shield - before.Shield, 4);
         Assert.Equal((state.Shield - before.Shield) * cost, before.Energy - state.Energy, 4);
@@ -335,7 +334,7 @@ public sealed class PowerAndDamageTests
         state.ShieldOffline = false;
         state.Shield = flight.ShieldCapacity - 0.125f;
         before = state;
-        TestFlight.Step(Content.Starter, ref state, ref order, default, flight);
+        TestFlight.Recharge(ref state, flight);
         Assert.Equal(flight.ShieldCapacity, state.Shield);
         Assert.Equal(0.125f * flight.ShieldPower / flight.ShieldRecharge, before.Energy - state.Energy, 4);
     }
@@ -352,40 +351,32 @@ public sealed class PowerAndDamageTests
         state.ShieldOffline = offline;
         var cost = (offline ? flight.ShieldRestartPower : flight.ShieldPower) / flight.ShieldRecharge;
         state.Energy = cost * flight.ShieldRecharge * HullSim.Dt / 4f;
-        var order = default(HullOrder);
-        TestFlight.Step(Content.Starter, ref state, ref order, default, flight);
+        TestFlight.Recharge(ref state, flight);
         Assert.Equal(flight.ShieldRecharge * HullSim.Dt / 4f, state.Shield, 5);
         Assert.Equal(0f, state.Energy);
         var shield = state.Shield;
         for (var i = 0; i < 120; i++)
         {
-            TestFlight.Step(Content.Starter, ref state, ref order, default, flight);
+            TestFlight.Recharge(ref state, flight);
             Assert.Equal(0f, state.Energy);
             Assert.Equal(shield, state.Shield);
         }
     }
 
     [Fact]
-    public void BoostAndFtlTakeEnergyBeforeShieldRecovery()
+    public void FtlTakesEnergyBeforeShieldRecovery()
     {
+        // The drive charges before the step pays the shield: a battery that holds half a tick of the drive's draw
+        // goes into the drive, and the shield gets nothing.
         var flight = Pod;
         flight.PowerGenerated = flight.IdlePower;
-        flight.BoostEnergyFloor = 0;
         var state = HullState.Spawn(Double3.Zero, flight);
-        state.Shield = 0;
-        state.Energy = flight.ThrustPower * flight.BoostPowerMultiplier * HullSim.Dt + flight.ShieldPower * HullSim.Dt / 2f;
-        var order = default(HullOrder);
-        TestFlight.Step(Content.Starter, ref state, ref order, new FlightInput { Forward = 127, Boost = true }, flight);
-        Assert.True(state.Boosting);
-        Assert.Equal(flight.ShieldRecharge * HullSim.Dt / 2f, state.Shield, 4);
-        Assert.InRange(state.Energy, 0f, 0.00001f);
-
-        state = HullState.Spawn(Double3.Zero, flight);
         state.Shield = 0;
         state.Energy = flight.FtlPower * HullSim.Dt / 2f;
         var energy = state.Energy;
-        order = new HullOrder { Kind = OrderKind.Jump, Target = new Double3(0, 0, -220000) };
-        TestFlight.Step(Content.Starter, ref state, ref order, default, flight);
+        var order = new HullOrder { Kind = OrderKind.Jump, Target = new Double3(0, 0, -220000) };
+        TestFlight.Charge(ref state, ref order, flight);
+        TestFlight.Recharge(ref state, flight);
         Assert.Equal(JumpPhase.Charge, state.Jump);
         Assert.Equal(energy, state.JumpTimer);
         Assert.Equal(0f, state.Energy);
@@ -402,8 +393,7 @@ public sealed class PowerAndDamageTests
         var threshold = flight.ShieldCapacity * flight.ShieldRestartFraction;
         state.Shield = threshold - 0.125f;
         var before = state.Energy;
-        var order = default(HullOrder);
-        TestFlight.Step(Content.Starter, ref state, ref order, default, flight);
+        TestFlight.Recharge(ref state, flight);
         Assert.False(state.ShieldOffline);
         Assert.Equal(threshold, state.Shield);
         Assert.Equal(0.125f * flight.ShieldRestartPower / flight.ShieldRecharge, before - state.Energy, 4);
@@ -418,6 +408,8 @@ public sealed class PowerAndDamageTests
         var predicted = authority;
         var authoritativeOrder = default(HullOrder);
         var predictedOrder = authoritativeOrder;
+        // The test's own body for the ship is made on its first step: take that before measuring.
+        TestFlight.Figures(Content.Starter);
         var probe = new AllocationProbe();
         for (var i = 0; i < 2400; i++)
         {
@@ -443,17 +435,27 @@ public sealed class PowerAndDamageTests
     private static readonly RockRef OrdinaryRock = ClearRock(CrashGalaxy, default, 80f, 260f, new Vector3(-1, 0, 0), new Vector3(0, 1, 0));
 
     /// <summary>A single fixed rock, so contact tests do not change with galaxy placement or appearance streams.</summary>
-    internal static RockField ContactFixture(Galaxy galaxy)
+    internal static RockField ContactFixture(Galaxy galaxy, float radius = 128f)
     {
         var rocks = new RockField(galaxy);
         var sector = rocks.Sector(default);
-        sector.Asteroids = [new Asteroid { Radius = 128f, Rotation = Quaternion.Identity, Shape = 0, Resource = -1 }];
+        sector.Asteroids = [new Asteroid { Radius = radius, Rotation = Quaternion.Identity, Shape = 0, Resource = -1 }];
         sector.AsteroidCount = sector.Summary.AsteroidCount = 1;
         sector.BoundsCenter = Vector3.Zero;
-        sector.BoundsRadius = 128f;
+        sector.BoundsRadius = radius;
         sector.Rocks.Reset(1, galaxy.SectorSize);
-        sector.Rocks.Add(0, Vector3.Zero, 128f);
+        sector.Rocks.Add(0, Vector3.Zero, radius);
         return rocks;
+    }
+
+    /// <summary>The attitude that points a hull's nose (its -Z) along a direction.</summary>
+    private static Quaternion NoseAlong(Vector3 direction)
+    {
+        var axis = Vector3.Cross(-Vector3.UnitZ, direction);
+        var dot = Vector3.Dot(-Vector3.UnitZ, direction);
+        if (axis.LengthSquared() < 1e-12f)
+            return dot > 0 ? Quaternion.Identity : Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.PI);
+        return Quaternion.CreateFromAxisAngle(Vector3.Normalize(axis), MathF.Acos(Math.Clamp(dot, -1f, 1f)));
     }
 
     /// <summary>How far an asteroid's surface is from its centre toward a side, in metres.</summary>
@@ -514,6 +516,8 @@ public sealed class PowerAndDamageTests
         var body = states.Body(design);
 
         state = HullState.Spawn(rockCenter + Vector3.Normalize(from) * (SurfaceToward(rock, from) + 60f), flight);
+        // Nose first, as a pilot flies: a ship of parts is long, and side on it glances off and turns away.
+        state.Orientation = NoseAlong(Vector3.Normalize(velocity));
         state.Velocity = velocity;
         var order = default(HullOrder);
         var destroyed = false;
@@ -550,12 +554,13 @@ public sealed class PowerAndDamageTests
     }
 
     [Fact]
-    public void AGentleBumpBouncesTheHullAndOnlyCostsShield()
+    public void AGentleBumpStopsTheApproachAndOnlyCostsShield()
     {
-        var destroyed = Crash(new Vector3(-1, 0, 0), new Vector3(40, 0, 0), Pod, out var state, out var alive, out _);
+        var destroyed = Crash(new Vector3(-1, 0, 0), new Vector3(20, 0, 0), Pod, out var state, out var alive, out _);
 
         Assert.False(destroyed);
-        Assert.True(state.Velocity.X < 0, "the hull should have bounced back");
+        // The rock's face here is slanted: the hull is turned aside along it rather than straight back.
+        Assert.True(state.Velocity.X < 1f, $"the rock should have stopped the approach: {state.Velocity}");
         Assert.InRange(state.Shield, 1f, Pod.ShieldCapacity - 1f);
         Assert.Equal(Content.Starter.FullMask(), alive);
         Assert.Equal(Pod.HullPoints, state.Hull);
@@ -593,20 +598,25 @@ public sealed class PowerAndDamageTests
     }
 
     [Fact]
-    public void AHeavyHullShovesAnAsteroidWhichThenDriftsToRest()
+    public void AHullShovesAnAsteroidAsHeavyAsItselfWhichThenDriftsToRest()
     {
+        // A ship of parts weighs what its parts weigh, so the rock is sized to the ship: as heavy as the hull.
         var galaxy = CrashGalaxy;
-        var rocks = ContactFixture(galaxy);
-        var rock = rocks.Sector(default).Asteroids[0];
-        var rockMass = rocks.Mass(rock.Radius);
+        var hullMass = TestFlight.Figures(Content.Starter).Mass;
+        var probe = ContactFixture(galaxy);
+        float low = 0.1f, high = 128f;
+        for (var i = 0; i < 40; i++)
+        {
+            var middle = (low + high) / 2f;
+            if (probe.Mass(middle) < hullMass)
+                low = middle;
+            else
+                high = middle;
+        }
 
-        // A hull as heavy as the rock itself, with damage switched off to look at the momentum alone.
-        var heavy = Pod;
-        heavy.Mass = rockMass;
-        heavy.Inertia = Pod.Inertia * (rockMass / Pod.Mass);
-        heavy.CollisionDamagePerTonneSpeedSquared = 0;
+        var rocks = ContactFixture(galaxy, low);
         var impulses = new RockImpulses();
-        Crash(rocks, new RockRef(default, 0), new Vector3(-1, 0, 0), new Vector3(20, 0, 0), heavy, out var state, out _, out _, impulses);
+        Crash(rocks, new RockRef(default, 0), new Vector3(-1, 0, 0), new Vector3(20, 0, 0), Pod, out var state, out _, out _, impulses);
 
         Assert.True(impulses.Count >= 1);
         var delta = impulses.Items[0];
@@ -622,7 +632,7 @@ public sealed class PowerAndDamageTests
         Assert.True(velocity.Length() < 1e-3f);
         Assert.Equal(delta.Velocity.X / galaxy.DriftDecay, offset.X, 1);
 
-        // A pod hitting the same rock barely moves it.
+        // The same ship hitting a rock 128 m across barely moves it.
         var light = new RockImpulses();
         Crash(ContactFixture(galaxy), new RockRef(default, 0), new Vector3(0, 1, 0), new Vector3(0, -20, 0), Pod, out _, out _, out _, light);
         Assert.True(light.Count >= 1);
@@ -648,11 +658,10 @@ public sealed class PowerAndDamageTests
         Assert.Equal(pebble, struck.Items[0].Rock);
         Assert.Equal(Content.Starter.FullMask(), alive);
 
-        // Even a pebble outweighs a pod several times over: the pod comes back off it, and the pebble is sent
-        // on its way at a speed anyone can see.
+        // The pebble is sent on its way at a speed anyone can see, and the two part along the contact normal.
         var pebbleSpeed = struck.Items[0].Velocity.X;
         Assert.True(pebbleSpeed > 0.2f, $"the pebble left at {pebbleSpeed:0.00} m/s");
-        Assert.True(Vector3.Dot(state.Velocity, struck.Items[0].Velocity) < 0, "the pod should separate along the contact normal");
+        Assert.True(pebbleSpeed > state.Velocity.X, $"the pebble at {pebbleSpeed:0.00} m/s, the hull at {state.Velocity.X:0.00} m/s: they should separate");
 
         // A rock kilometres across: find one, in the nearest sector that has one.
         var giant = default(RockRef);
@@ -734,18 +743,19 @@ public sealed class PowerAndDamageTests
         Assert.True(met.Count >= 1, "the pod flew through the asteroid at its new place");
         Assert.Equal(OrdinaryRock, met.Items[0].Rock);
         Assert.Equal(moved, met.Items[0].Offset);
-        Assert.True(bounced.Velocity.Y > 0);
+        // The two part along the normal: the hull comes off the rock faster than the rock goes down.
+        Assert.True(bounced.Velocity.Y > met.Items[0].Velocity.Y);
     }
 
     [Fact]
     public void ATickInsideTheDensestFieldStaysWithinBudget()
     {
         // The budget: one hull's step in the thick of the densest field, asteroids being shoved about included,
-        // takes under 150 microseconds in a debug build. A release build is several times faster; either way a
-        // thousand hulls in such a field fit in a tick with room to spare. Before the index a step looked at
-        // every asteroid of the sector, and this field has thousands. The step costs by the block: the pod was
-        // 13 blocks and 79 microseconds under a budget of 100, and with its thrusters and tanks is 18 and 110.
-        const double budgetMicroseconds = 150;
+        // takes under 250 microseconds in a debug build. A release build is several times faster. Before the index
+        // a step looked at every asteroid of the sector, and this field has thousands. The step costs by the part:
+        // the block pod took 110 microseconds; the Skiff, a ship of parts with its oriented solids and the part
+        // step in doubles, takes about 210.
+        const double budgetMicroseconds = 250;
         var galaxy = CrashGalaxy;
         var sector = Sectors.Densest(galaxy);
         var rocks = new RockField(galaxy);

@@ -133,7 +133,7 @@ Product direction from the brainstorm on 2026-11-16. Built step by step; this sa
   Mark footprints follow the rendered surface and reject faces pointing away from the contact normal.
 - Candidate admission shares plume visibility and size limits. The nearest 16 candidate pairs are tested;
   excess candidates are dropped. Dust does not collide again after spawning; additive light needs no alpha sorting.
-- `--open exhaust-rock --exhaust-kind engine|hot|cold|ion` is an explicitly render-only two-block test hull,
+- `--open exhaust-rock --exhaust-kind engine|hot|cold|ion` (a block fixture, deleted in P11) was an explicitly render-only two-block test hull,
   with the real part model/nozzles above a fixed shape-0 rock. Its thrust is scripted, not server flight.
   It changes no live hull or generated rock. `--capture-count 3` records fixture ages 3, 8 and 25 s;
   the burn stops at 5 s. Logs report actual age and firing state.

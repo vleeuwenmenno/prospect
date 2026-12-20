@@ -50,6 +50,20 @@ internal static class TestFlight
         return false;
     }
 
+    /// <summary>
+    /// One tick of the shield's recharge alone (<see cref="FlightModel.Recharge"/>) under the figures the test gives,
+    /// with what the generator has spare over idle draw added to the battery first, as the step pays it. A ship of
+    /// parts reads its power figures from its parts every step, so a test of the recharge's arithmetic with figures of
+    /// its own runs the rule this way.
+    /// </summary>
+    public static void Recharge(ref HullState state, in FlightParams flight)
+    {
+        var available = state.Energy + (flight.PowerGenerated - flight.IdlePower) * HullSim.Dt;
+        var power = default(PowerFlow);
+        FlightModel.Recharge(ref state, flight, HullSim.Dt, ref available, ref power);
+        state.Energy = Math.Min(available, flight.EnergyStorage);
+    }
+
     private static HullField Body(HullDesign design)
     {
         _bodies ??= [];

@@ -1413,9 +1413,14 @@ Repair:
 
 ### Ships of parts only (P11, protocol 87)
 
+Where a section above for an older protocol says otherwise, this one holds.
+
 - **Design bytes.** Every design is a ship of parts. Its bytes start with the int32 -2 (`DesignBytes.Version`), then
   the name, class, colour and the tree (`PartBytes`). Block encodings, and the old part mark -1, are refused.
-- **Snapshot header.** The own tanks are doubles, at most `TankFuel.MaxTanks` (127): the header is 1,179 bytes at most.
+- **Snapshot header.** The own tanks are always doubles, at most `TankFuel.MaxTanks` (127): the header is 1,179 bytes
+  at most. The part-ship bit of the flags byte (bit 2, `OwnTanksExact`) is gone; a flags byte above 3 is refused.
+- **Limits** that were block figures in `rules/ships.json` (`maxTanks`, `maxBins`, `maxHoppers`, the ore density and
+  the hopper) are gone: tanks, bins and hoppers are held by `PartAdmission` and the part data.
 - **Sensors.** A hull's radius is its parts' (`HullDesign.SensorRadius`), never under the proximity radius.
   `rules/exploration.json`'s radius no longer applies to any hull.
 - **Editor.** Every edit is the workshop's: the limits under "Part ships built by players (protocol 83)" apply to all.

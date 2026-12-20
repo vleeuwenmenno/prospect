@@ -90,15 +90,13 @@ internal sealed partial class ScreenHost
         ImGui.Dummy(new float2(width, Kit.Px(26)));
 
         ShipSection(draw, width, "IDENTITY"u8, true);
-        // Points now against the blueprint's full strength: the sheet's own figure shrinks with lost blocks.
+        // Points now against the blueprint's full strength: the sheet's own figure shrinks with lost parts.
         ShipRow(draw, width, "Hull (now / built)"u8, Kit.F($"{FlightConsole.Shown(hull.Hull, float.MaxValue):0} / {design.Flight.HullPoints:0} hp"),
             hull.Hull < design.Flight.HullPoints ? Theme.Bad : Theme.Text);
         ShipRow(draw, width, "Mass"u8, Kit.F($"{stats.Mass:0.0} t"));
-        ShipRow(draw, width, "Volume"u8, Kit.F($"{stats.Volume:0} m³"));
         ShipRow(draw, width, "W x H x L"u8, Kit.F($"{stats.Size.X:0} x {stats.Size.Y:0} x {stats.Size.Z:0} m"));
-        ShipRow(draw, width, "Blocks"u8, stats.Blocks == design.BlockCount ? Kit.F($"{stats.Blocks}") : Kit.F($"{stats.Blocks} of {design.BlockCount}"),
+        ShipRow(draw, width, "Parts"u8, stats.Blocks == design.BlockCount ? Kit.F($"{stats.Blocks}") : Kit.F($"{stats.Blocks} of {design.BlockCount}"),
             stats.Blocks == design.BlockCount ? Theme.Text : Theme.Bad);
-        ShipRow(draw, width, "Crew"u8, Kit.F($"{stats.Crew}"));
 
         ShipSection(draw, width, "FLIGHT"u8);
         ShipRow(draw, width, "Max velocity"u8, Kit.F($"{stats.MaxSpeed:0} m/s"));

@@ -343,14 +343,10 @@ public struct HullStats
     /// <summary>Tonnes.</summary>
     public float Mass;
 
-    /// <summary>Cubic metres of hull.</summary>
-    public float Volume;
-
     /// <summary>Width, height and length in metres.</summary>
     public Vector3 Size;
     public int Blocks;
     public float CargoHold;
-    public int Crew;
     public float Acceleration;
     public float Deceleration;
     public float LateralAcceleration;

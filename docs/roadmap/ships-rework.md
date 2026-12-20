@@ -1725,12 +1725,11 @@ The rule "pod, drones and starting fleet are block designs" became "each role is
 
 ### The pod
 
-Kept, as a block design. The block New ship template (`ServerNewShip`), `FirstShipChoice.Pod` for block tests and
-the block editor's views still need it. It goes with the block editor in P11b.
+Kept until P11b, which deleted it with the block editor ("P11 as built").
 
 ### What flies what (scripted runs)
 
-- The Starter: every view not named below, `rock-scrape` and the populated scene (`--visual-scene`) among them.
+- The Starter: every view not named below, `rock-scrape` among them. The populated scene (`--visual-scene`) went in P11b.
 - The Skiff: `exhaust-shield*` (it has the shield the starter lacks), `--fly-parts`, `part-fly*`, the gas pilot line.
 - The example with the role: as in P10. `make bench` and `make bench-scans` fly only these and the Starter.
 - The Prospector: the block editor's views (`edit-*`, `new-ship*`, the bench's `edit-cargo`, `edit-menu`,

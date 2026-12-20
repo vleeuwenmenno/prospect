@@ -1,5 +1,8 @@
 # Propulsion and fuel
 
+> Ships of blocks were deleted in P11 ([ships rework](ships-rework.md), "P11 as built"). Where this page names block
+> parts, block code or block tests, those are gone; the part ship sections there say what replaced them.
+
 ## Status
 
 - **Built:** the simulation. Blocks face one of six ways, thrust is per direction, three fuels are burnt and saved.

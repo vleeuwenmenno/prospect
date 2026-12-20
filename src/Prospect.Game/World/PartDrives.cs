@@ -10,8 +10,8 @@ internal sealed class PartDrives
 
     /// <summary>The least lever about the dry centre, as a share of the longest in the layout, with which a nozzle
     /// answers a turn key while the computer is off. Any centred engine misses that centre by millimetres, and a
-    /// turn key must not light it. A constant and not a figure in <c>blocks.json</c> while no hull in play flies by
-    /// parts: that file is in the content identity, so a new figure there refuses every saved world for nothing.</summary>
+    /// turn key must not light it. A constant, not a content figure: the rules files are in the content identity, so a
+    /// new figure there would refuse every saved world for a number nobody tunes.</summary>
     internal const double LeastLever = .02;
 
     internal readonly record struct Jet(int Owner, Double3 Position, Double3 Push, Double3 Turn,

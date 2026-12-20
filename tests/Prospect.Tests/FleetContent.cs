@@ -1,7 +1,7 @@
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
-using Xunit;
 using Prospect.Game.World;
+using Xunit;
 
 namespace Prospect.Tests;
 

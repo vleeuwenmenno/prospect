@@ -27,7 +27,13 @@ internal static class TestDesigns
         var drives = new PartDrives(tree);
         var types = PartHull.Types(tree, drives, "test").Select((type, i) => new BlockType
         {
-            Id = type.Id, Name = type.Name, Mass = type.Mass, Hull = hull, Core = i == 0, Tank = type.Tank, FuelCapacity = type.FuelCapacity,
+            Id = type.Id,
+            Name = type.Name,
+            Mass = type.Mass,
+            Hull = hull,
+            Core = i == 0,
+            Tank = type.Tank,
+            FuelCapacity = type.FuelCapacity,
         }).ToArray();
         var collision = new BoxCollision(solids ?? HullCollider.Expand(tree));
         if (collision.Owners != types.Length) throw new ArgumentException("A design needs one owner of solids a part.", nameof(solids));

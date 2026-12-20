@@ -149,10 +149,10 @@ internal sealed class BoxCollision
 
             // A turned solid's bounds are rounded figures: one step outward, so no rounding puts a corner outside.
             for (var axis = 0; axis < 3; axis++)
-                {
-                    low[axis] = MathF.BitDecrement(low[axis]);
-                    high[axis] = MathF.BitIncrement(high[axis]);
-                }
+            {
+                low[axis] = MathF.BitDecrement(low[axis]);
+                high[axis] = MathF.BitIncrement(high[axis]);
+            }
 
             if (count > 1)
             {

@@ -9,7 +9,7 @@ Read `docs/*.md` before designing or building a feature. They say where the game
 to work.
 
 - `docs/direction.md`: what the game is, what is decided, what is still open, networking goals.
-- `docs/blocks-at-scale.md`: the plan for ships of thousands of blocks: data, network, collision, drawing, stages.
+- `docs/blocks-at-scale.md`: large ships of parts: data, limits, network, collision, shields.
 - `docs/listing-server.md`: the listing server: its HTTP contract for the game side, configuration, deployment.
 - `docs/hosting.md`: visibility, hosting a local game, the password handshake, the game's side of the listing server.
 - `docs/releasing.md`: release tags, the workflow, the container images and how to run them.
@@ -40,8 +40,8 @@ Use the Makefile, not raw `dotnet` commands.
 | --- | --- |
 | `make setup` | First run on a machine: system packages for the OS (Vulkan; MoltenVK on macOS), the .NET SDK into `~/.dotnet`, restore. `make doctor` checks the toolchain and GPU. |
 | `make check` | Formatting, warnings-as-errors build and all tests. Must pass before work is called done. Takes about two minutes. |
-| `make bench` | Release benchmarks: an empty scene and resizing (`--bench-resize`) in the Starter, then editor cargo, Fuel menu, fuel-on-apply and mirror ghosts (four measured seconds each, after four seconds for scripted edits and workers to settle). Then, on the Prospector (`--fly-blocks`: it carries tractor beams, racks and a drone bay), 25 s of cargo: jettison, drift, tractor pull and stow (`--fly-blocks --open cargo --jettison 5`); it also fails unless the container was seen loose and is back in the hold. Then 25 s of drones: launch, hold station, recall and dock (`--fly-blocks --open drones --drone-recall 12`); it also fails unless a drone was seen out and the bay is full again. Then the same 25 s on a ship of parts, the Surveyor (`--fly-parts --open drones --drone-recall 12 --sector -5,0,0`), failing on the same. Then 30 s of a drone scan (`--fly-blocks --open drone-scan`); it also fails unless the result arrived. Then 14 s of a rock being scraped thirty passes (`--open rock-scrape`): edits, bricks and patch rebuilds on every thread; it also fails unless all 480 edits came back from the server and the patch was rebuilt and is drawn. Last, again on the Prospector (its two lasers in group 1 face forward), 16 s of a laser cutting a 199 m rock (`--fly-blocks --open laser`); it also fails unless a beam was seen, eight scrapes came back and a chunk broke off. Then 20 s of ore collection (`--fly-blocks --open ore`): the same cut with the tractor beams leading chunks into the hopper; it also fails unless a beam held a chunk and a bin holds ore. Then 12 s of a ship built of parts under boost (`--open part-fly --thrust forward,boost`): the server's part step, the client's prediction, its parts and plumes drawn; it also fails unless every part was drawn from a built model and the ship moved. Then 38 s of that ship through a jump (`--bench-sky jump --open jump --fly-parts`; it charges for 12.5 s and is through about 33 s in): it also fails unless it arrived, drawn from its parts. Last, the sky in the Starter: 24 s of rebakes on one worker and 16 s on the machine's own (`--bench-sky drift`), then 38 s through its jump (`--bench-sky jump --open jump`; it charges for 12 s and is through about 35 s in, as the Skiff); see "The sky" for what they fail on. Fails under 144 fps or on any managed allocation in the frame loop. Run it after touching anything that executes every frame or every tick. |
-| `make bench-scans` | Release benchmark with each module scan type repeating (gas, asteroid, locator), on a copy of the build whose scans and cooldowns are short (`tools/prepare_scan_bench.py`, which shortens the block scanners and every scanner part) on the Prospector (`--fly-blocks`, which carries every scanner), then the same three on a ship of parts, the Surveyor (`--fly-parts`). Fails on any managed allocation on any thread, or under five completed scans. Run it after touching module scans, their server worker or the module interface. |
+| `make bench` | Release benchmarks: an empty scene and resizing (`--bench-resize`) in the Starter, then the workshop with 128 parts and mirror ghosts (`part-edit-full`, four measured seconds after four for scripted edits and workers to settle). Then, on the Freighter (`--fly-parts --open cargo --jettison 5`), 25 s of cargo: jettison, drift, tractor pull and stow; it also fails unless the container was seen loose and is back in the hold. Then 25 s of drones on the Surveyor: launch, hold station, recall and dock (`--fly-parts --open drones --drone-recall 12 --sector -5,0,0`); it also fails unless a drone was seen out and the bay is full again. Then 30 s of a drone scan (`--fly-parts --open drone-scan`); it also fails unless the result arrived. Then 50 s of a drone fetch on a copy fitted by `tools/prepare_drone_fetch_capture.py`. Then 14 s of a rock being scraped thirty passes (`--open rock-scrape`): edits, bricks and patch rebuilds on every thread; it also fails unless all 480 edits came back from the server and the patch was rebuilt and is drawn. Then, on the Miner (its two lasers in group 1), 16 s of a laser cutting a 199 m rock (`--fly-parts --open laser --rock-scrape-radius 100`); it also fails unless a beam was seen, eight scrapes came back and a chunk broke off. Then 25 s of ore collection (`--fly-parts --open ore`): the same cut with the tractor beams leading chunks into the hopper; it also fails unless a beam held a chunk and a bin holds ore. Then 12 s of the Starter under boost (`--open part-fly --thrust forward,boost`): the server's part step, the client's prediction, its parts and plumes drawn; it also fails unless every part was drawn from a built model and the ship moved. Then 38 s of the Skiff through a jump (`--bench-sky jump --open jump --fly-parts`; it charges for 12.5 s and is through about 33 s in): it also fails unless it arrived, drawn from its parts. Last, the sky in the Starter: 24 s of rebakes on one worker and 16 s on the machine's own (`--bench-sky drift`), then 38 s through its jump (`--bench-sky jump --open jump`; it charges for 12 s and is through about 35 s in, as the Skiff); see "The sky" for what they fail on. Fails under 144 fps or on any managed allocation in the frame loop. Run it after touching anything that executes every frame or every tick. |
+| `make bench-scans` | Release benchmark with each module scan type repeating (gas, asteroid, locator) on the Surveyor (`--fly-parts`), on a copy of the build whose scans and cooldowns are short (`tools/prepare_scan_bench.py`, which shortens every scanner part). Fails on any managed allocation on any thread, or under five completed scans. Run it after touching module scans, their server worker or the module interface. |
 | `make bench-gas` | Release benchmark inside gas clouds (ordinary from inside, pilot and command view, huge, lightning, cold, inside a pair). Fails under 144 fps or on any managed allocation. Run it after touching the gas shaders or how gas is drawn. |
 | `make run ARGS="..."` | The client. `make server` is the dedicated server. |
 | `make listing` | The listing server on 127.0.0.1:8080. `make listing-image` builds its container. |
@@ -87,35 +87,20 @@ scenario run with `Run`, `Start` and `Stop`. `TEST_ENV` in the Makefile keeps co
   Local map evidence: `--start local --open map-ftl --set ftlSpeedKmPerSecond=10`, capture 16–24 seconds.
 
 
-- **Wreckage:** `HullConnectivity` labels surviving bounding-face components in reserved memory. Wedges use all
-  bounding faces; mounts follow their block. `ServerHost.TickWreckage` runs after the hull round, uses `CreateHull`
-  with owner zero and the same design, and preserves HP, tanks and COM point velocity. `BoxHullSums` maintains live
-  first moments; `FlightModel` keeps the design origin while rotating about live COM, and collision lever arms
-  subtract that COM. Never change asteroid surface sampling as part of COM work. Core loss alone is not destruction.
-  Wrecks have no active systems. Codec 9 saves birth/age; protocol 55 uses owner zero and reliable setting message 35.
-  Cleanup settings apply through `FlightRules.Under`; host edits travel through `PlayerInputBridge`, are checked
-  after admission, broadcast reliably, and captured by setting index. Tests: `HullConnectivityTests`, `WreckageTests`,
-  `SaveLifecycleTests`, and the real-client split test in `EditorSessionTests`. Capture with `--cut-hull`.
-  A ship of parts comes apart by its tree instead (`SplitPartWreckage`; "Loss follows the tree (P4)"); both kinds
-  make a wreck through `ServerHost.MakeWreck`.
+- **Wreckage:** a ship of parts comes apart by its tree ("Loss follows the tree (P4)"). `ServerHost.TickWreckage`
+  runs after the hull round; every wreck is made through `ServerHost.MakeWreck` (`CreateHull` with owner zero and the
+  same design), keeping hit points, tanks and the velocity of the piece's mass centre. Wrecks have no active systems.
+  Codec 9 saves birth/age; protocol 55 uses owner zero and reliable setting message 35. Cleanup settings apply through
+  `FlightRules.Under`; host edits travel through `PlayerInputBridge`, are checked after admission, broadcast reliably,
+  and captured by setting index. Tests: `WreckageTests`, `PartShipLossTests`, `SaveLifecycleTests`. Capture with
+  `--cut-part`.
 
 - **Cargo holds:** `content/rules/cargo.json` is shared through `GameContent.Cargo`. `CargoPacking` owns
-  capacity and largest-first X/Z/Y fixed-orientation packing with caller buffers. The `cargo` block is box-only,
-  in Hull; its linear capacity stat is u and must match the grid. `PropulsionModels.Cargo.cs` builds racks and
-  reusable containers on workers, with the `rack` look in `visuals/propulsion.json`.
-  A rack is a closed box with ONE open face, the block's `DesignBox.Facing` (`BlockType.FacesOut`), chosen at
-  placement by `OpenFaces.Choose` (`Prospect.Game`, the one rule for racks, bay hatches and hopper intakes: away from
-  what it is set against; with nothing, up) through `ShipEditor.GhostFacing`, mirrored with it. Design file 10;
-  an older file's racks take that rule on load, or, when that face is touched or mounted, the first free face in face
-  order (`BoxDesign.OpenRacks`). The model (`BuildRack`): panelled walls on a recessed seam backing (`seamBed`, a share
-  of the wall's thickness) that shows through the seams between them, a rim band round the opening with hazard
-  stripes, light strips, accent corners and lit edges, rails and lights inside. The clearance is split
-  (`RackLook.RackBudget`, `RackLook.DetailShare`): rack parts take the outer half of a one-unit container's, a
-  container's details the inner half of its own; `RackModelTests` and `ContainerModelTests` hold both. No two faces
-  of a rack or a container lie in one plane facing the same way unless they are painted alike: those fight for the
-  pixel, which is what an empty rack's walls did in stripes. `ModelFaces.Fight` in the tests holds it.
-  Mag-lock jaws are per container (`PartModels.TryGetClamp`, keyed by the rack's back face), their lights a model of
-  their own lit by the container's stage (`CargoMotion`).
+  capacity and largest-first X/Z/Y fixed-orientation packing with caller buffers. A rack is the `cargoRack` part
+  ("Cargo on a ship of parts (P7)"): `PartRack` gives its clear grid, its one opening and the slot pose. Containers
+  are built on workers (`PropulsionModels.Cargo.cs`), with the `rack` look in `visuals/propulsion.json` (`RackLook`).
+  `ContainerModelTests` holds the container's budget. No two faces of a container lie in one plane facing the same
+  way unless they are painted alike: those fight for the pixel. `ModelFaces.Fight` in the tests holds it.
   A container (`PropulsionModels.ContainerModel`, one model for racked and free ones, per size and resource, built
   on workers) is a dark body chamfered along its long edges, orange corner caps, light strips, a panel with its size in
   units (`"16u"`, `ContainerSize.Units`), a plate in `Galaxy.Resources[i].Color` with the resource's name (its code from
@@ -130,16 +115,15 @@ scenario run with `Run`, `Start` and `Stop`. `TEST_ENV` in the Makefile keeps co
   ship is nearer, and fills `HoverContainer` from `ContainerHover` (font-free: fill, claim, pickup seconds). The
   tooltip is `ScreenHost.DrawContainerHover`. Shift already shows the pointer in flight (`ReleasePointer`), so no new
   binding. Own hull blocks in front of a stowed container do not hide it. Tests: `ContainerHoverTests`,
-  `ContainerModelTests`, `ResourceCodeTests`, `FrameOrderTests` (own-rack hover). `--open edit-rack` is a
-  capture-only sample, never inventory. `BlockStateStore.Cargo` holds at most 255 containers per hull without tick
+  `ContainerModelTests`, `ResourceCodeTests`, `FrameOrderTests` (own-rack hover). `BlockStateStore.Cargo` holds at most 255 containers per hull without tick
   allocations; adds validate payload/health and repack atomically. Density is shared cargo content. Payload is kg,
-  galaxy resource index (-1 for empty), size, HP and rack/slot. `CargoTransfer` repacks retained racks by type and grid
-  anchor; client `CanApply` and server preflight refuse cargo loss. Repair preserves cargo, wreck copies keep their
-  racks' containers, damage-only rack loss ejects them; generic loss and wreck splitting never eject. Shared `BoxHullSums` adds cargo mass and rack-distributed
-  moments on both simulation sides. Protocol 58 sends the own hold reliably on change (`CargoMessage`, 6135 B max),
+  galaxy resource index (-1 for empty), size, HP and rack/slot. `CargoTransfer` repacks retained racks by
+  `PartFuel.Match`; the server's preflight refuses cargo loss. Repair preserves cargo, wreck pieces keep their racks'
+  containers, damage-only rack loss ejects them; generic loss and wreck splitting never eject. Shared
+  `PartMassSums.Payload` adds cargo mass and rack-distributed moments on both simulation sides. Protocol 58 sends the own hold reliably on change (`CargoMessage`, 6135 B max),
   never in the full 255-hull snapshot. Codec 12 captures hold records and old cargo rules; corrupt originals refuse,
   current retunes repack and log drops. `GameContent.SaveIdentity` allows only cargo tuning/capacity retunes.
-  `PartModels` builds real container meshes on a worker; own holds draw in flight and editor. No drone rack.
+  Container meshes are built on a worker; own holds draw in flight and in the workshop. No drone rack.
   The Cargo window (`SocialPane.Cargo`, `ToggleCargo`, `U`, `--open cargo-window`) uses font-free `CargoHoldView` for hold totals, size-stepped tile layout, selection lifetime and FTL gating; `DrawCargoPane` renders tiles coloured by `Galaxy.Resources[i].Color` and calls `PlayerInputBridge.JettisonCargo` (`Abandon` / `KeepClaim`).
   The selected tile is called out on the ship by `CargoCallout` (font-free: follows `CargoHoldView.SelectedIndex` while the window is shown; hull or `OwnCargoTick` change, window closed, second click on the tile and Escape through `BackStep.CargoCallout` clear it). The box is `CargoSlots.Centre`/`Half`, the one rule `WorldView.DrawCargo` draws containers by, never a second packing rule. `DrawCargoCallout` (`Screens.CargoCallout.cs`) shares `BeginCalloutClip`, `DrawCalloutLabelFrame`, `DrawBlockOutline` and `FuelCalloutLayout.Place` with the fuel callout; figures are the `callout*` ones plus `cargoCalloutOutline*` in `power.json`. Check with `--open cargo-window --cargo-sample --capture ...` (first tile auto-selected). Tests: `CargoCalloutTests`.
   The window has two tabs, CONTAINERS (all of the above) and ORE. The tab is `FloatingWindow.Tab` (saved as `WindowState.Tab`
@@ -150,7 +134,7 @@ scenario run with `Run`, `Start` and `Stop`. `TEST_ENV` in the Makefile keeps co
   (held and capacity through `ShipSheet`, never a second sum), in fixed buffers. Figures are `content/visuals/cargo_window.json`
   (`CargoWindowLook`). Capture: `--open cargo-window --cargo-tab ore|containers`, or `--open ore --cargo-tab ore` (pinned,
   bins fill; scratch `XDG_CONFIG_HOME`, the tab is saved). Tests: `OreHoldViewTests`, `InterfaceWindowTests`, `FrameOrderTests`.
-  Tests: `CargoHoldTests`, `CargoFlightTests`, `CargoWireTests`, `CargoWindowTests`, `EditorSessionTests`, `WreckageTests`, `SaveLifecycleTests`, `FrameOrderTests`.
+  Tests: `CargoHoldTests`, `CargoWireTests`, `CargoWindowTests`, `PartCargoTests`, `WreckageTests`, `SaveLifecycleTests`, `FrameOrderTests`.
 
 
 - **Rock edits (scrapes):** the edit list is the truth (`RockEditLog`, `Prospect.Game/World/RockEditing`): it only
@@ -187,11 +171,11 @@ scenario run with `Run`, `Start` and `Stop`. `TEST_ENV` in the Makefile keeps co
   Ice shards cannot be scraped (`RockEditRules.Scrapable`). Tests: `RockEditTests`, `RockEditWireTests`,
   `RockEditSaveTests`, `RockEditSessionTests`, `SaveLifecycleTests`, `ContentIdentityTests`; `make bench` scrapes a rock.
   Cracks (R2) add a kind to `RockEditCodec` (3 is kept for it) and rocks past the generated list; nothing here builds them.
-- **Mining lasers, action groups and ore chunks (R3):** a laser is a face mount with `laser` data (`LaserSpec`,
-  `laserTiers`; only Common in the palette); `HullDesign.Lasers` lists them in mount order, and a laser's "part" on
-  the wire and in a save is its place there. Groups are `ActionGroups` (1 to 10, key `0` is 10; 0 is none; only
-  `Groupable` types may have one, checked by `FaceMounts.Validate`). The design's group is `DesignMount.Group`
-  (design file 7, `DesignBytes` 5); a hull's change without a rebuild is the server's override table
+- **Mining lasers, action groups and ore chunks (R3):** a laser is the `miningLaser` part (`LaserSpec` from its
+  `laser` data; "Mining on a ship of parts (P8)"); `HullDesign.Lasers` lists them in tree order, and a laser's "part"
+  on the wire and in a save is its place there. Groups are `ActionGroups` (1 to 10, key `0` is 10; 0 is none). The
+  design's group is `DesignMount.Group`, from the part's group option ("A part's options"); a hull's change without a
+  rebuild is the server's override table
   (`ServerLasers.cs`, `SetActionGroupMessage` 45, `ActionGroupsMessage` 48 to the flown hull, cleared by
   `CreateHull`); read a part's group only through `ServerHost.GroupOf` / `SessionSnapshot.GroupOf`.
   Input is `WorldView.Lasers.cs`: number keys (`ActionGroup1..0`) toggle groups the hull has; while any is on, the
@@ -213,8 +197,8 @@ scenario run with `Run`, `Start` and `Stop`. `TEST_ENV` in the Makefile keeps co
   `OreChunkSimulation` (bounded contacts, no damage); `OreChunkMessage` 47 every 6 ticks by `Covered`; beams
   `LaserBeamsMessage` 46 unreliable each tick by `MaySeeHull`, held 6 ticks on the client, which predicts its own
   laser draw from them (`ClientWorld.Lasers.cs`). Save codec 20 (`WorldSnapshotCodec.Mining.cs`, `RestoreMining`).
-  Nothing here takes memory in the tick or the frame. Captures: with `--fly-blocks` (the Prospector's two
-  nose lasers are in group 1), `--open laser` (hull over a rock, group 1 fires from `--fire-at`, default 3 s; `--fire-group <digit>` works in any
+  Nothing here takes memory in the tick or the frame. Captures: with `--fly-parts` (the Miner's lasers are in
+  group 1), `--open laser` (hull over a rock, group 1 fires from `--fire-at`, default 3 s; `--fire-group <digit>` works in any
   scripted view) or `--open laser-command` (command camera on the cut, `--rock-scrape-distance`); `make bench` runs
   `--open laser`. Tests: `MiningLaserTests` and friends. Gaps in `docs/roadmap/drones-mining.md`, "R3 as built".
 - **Laser heat and cold clouds:** a laser heats while it fires and shuts down at full heat; a cold gas cloud cools.
@@ -223,7 +207,7 @@ scenario run with `Run`, `Start` and `Stop`. `TEST_ENV` in the Makefile keeps co
   - The one rule is `LaserHeat.Step` (`World/LaserHeat.cs`), called by `HullField.Step` after the flight step, so the
     server and the predicted hull run the same lines. A laser heats in a step it was asked in and the hull paid its
     lasers (`PowerFlow.Laser`); else it cools. At 1 it locks; it unlocks at its `unlockHeat`. Never step heat elsewhere.
-  - Figures are the laser's own in `blocks.json` (`laser.heatSeconds`, `coolSeconds`, `unlockHeat`; `LaserSpec`).
+  - Figures are the laser part's own in `parts/industrial.json` (`laser.heatSeconds`, `coolSeconds`, `unlockHeat`; `LaserSpec`).
     No tier scales them. `PlanLasers` leaves a locked laser out: no beam, no demand.
   - Cold: `FlightParams.Cold` with `ColdHeating` / `ColdCooling` (rules `coldCloudHeating`, `coldCloudCooling`).
     Boost heat uses `HeatRateHere` / `CoolRateHere` in `FlightModel.Step`; laser heat takes the same figures.
@@ -232,7 +216,7 @@ scenario run with `Run`, `Start` and `Stop`. `TEST_ENV` in the Makefile keeps co
     the record's `HullEnvironment.InColdCloud`. Never read a cloud from the render side for this.
   - Wire: protocol 72. The snapshot header carries the flown hull's laser heat after its tanks
     (`SnapshotHeader.SetLasers` / `Lasers`: count, 16 bits a laser, a lock bit each; 137 bytes at most, the header
-    1,183). `ClientWorld` starts prediction from it (`_ownLasers`, `BuildNear`), takes the lasers that fire from its
+    1,179). `ClientWorld` starts prediction from it (`_ownLasers`, `BuildNear`), takes the lasers that fire from its
     own beams (`OwnLaserDemand`) and publishes `SessionSnapshot.LaserHeat` / `LaserHeatHull`. Nothing is sent for cold.
   - Not saved: a loaded world's lasers are cool. `ReplaceHull` calls `LaserHeat.Carry`: a repair keeps each laser's
     heat, an edit starts every laser at the old hull's hottest. `ContentIdentity.EvaluatorVersion` is 21 for this.
@@ -253,7 +237,7 @@ scenario run with `Run`, `Start` and `Stop`. `TEST_ENV` in the Makefile keeps co
     it elsewhere.
   - Whoever prepares a hull's lasers asks `LaserHeat.MayFire` and leaves every laser out while it waits: the
     server's `PlanLasers` (no beam, no demand) and the client's `OwnLaserDemand`. A new caller must ask it too.
-  - The floor is content: `rules.laserResumeBattery` in `blocks.json` (0.2, a share of the battery, 0 to 1;
+  - The floor is content: `laserResumeBattery` in `rules/ships.json` (0.2, a share of the battery, 0 to 1;
     `FlightRules.LaserResumeBattery`). A file without it has no floor. `ContentIdentity.EvaluatorVersion` is 23.
   - Wire: protocol 75. Bit 1 of the snapshot header's flags byte (`SnapshotHeader.OwnLasersAwaitingPower`; bit 0 is
     the drone flag). No byte added. A header that sets it for a hull with no laser is refused.
@@ -264,7 +248,7 @@ scenario run with `Run`, `Start` and `Stop`. `TEST_ENV` in the Makefile keeps co
     first. `DrawTip` adds "BATTERY n %   LASERS FIRE AGAIN AT n %"; the section rows say it too. Figures:
     `noPowerColor`, `noPowerAlpha`, `noPowerLabel`, `noPowerShortLabel` in `action_groups.json`. Tip `laserNoPower`.
   - Tests: `LaserHeatTests` (rule, field, carry, content, header flag, a session test in which server and
-    predicting client agree through the whole cycle), `ActionGroupStripTests`, `DefaultShipTests`.
+    predicting client agree through the whole cycle), `ActionGroupStripTests`, `PartMiningTests`.
   - Capture: `--open laser` or `--open ore` (each capture prints "waiting for power" and the battery). The battery
     is empty about 36 s in, the lasers fire again about 66 s in (the tractor beams take most of the spare power while
     they lead chunks in) and wait again about 71 s in. `--heat-tip 1` shows the tooltip.
@@ -302,21 +286,20 @@ scenario run with `Run`, `Start` and `Stop`. `TEST_ENV` in the Makefile keeps co
     never says "N CHUNKS NEAR". A saved or sent `PickUpOres` flag stays valid and is ignored: no wire, save or protocol change.
     Tests of the fetch path use `FleetContent.WithOreFetch` (a copy with the switch on); `--drone-ores` captures need the
     switch on in a copy of the build. The bullets on drones below describe the code that is disabled, not deleted.
-  - Blocks (`blocks.json`, Storage): `oreBin` (`BlockType.OreCapacity`, `oreKgPerCubicMetre`: capacity is that times
-    the box's volume) and `oreHopper` (`BlockType.Hopper`). Both box only. `HullDesign.Bins` (`DesignBin`: block,
-    capacity) and `Hoppers` list them in block order; limits `maxBins` 64, `maxHoppers` 16 (`OreBins.MaxBins`).
-  - A hopper's intake is its `DesignBox.Facing`, chosen at placement like a bay's hatch: `BlockType.FacesOut` (bay or
-    hopper) is the one flag `ShipEditor.GhostFacing` and `Mirroring` ask. Never copy the hatch rule.
+  - Parts (`parts/industrial.json`): `oreBin` (the `ore` figure, tonnes) and `oreHopper` (`"hopper"`); "Mining on a
+    ship of parts (P8)". `HullDesign.Bins` (`DesignBin`: part, capacity) and `Hoppers` list them in tree order, at
+    most `OreBins.MaxBins`.
+  - A hopper's intake is its part's face (`HullDesign.HopperFace`, turned by its solid). Never test it by the grid.
   - Bin state is block state (`BlockStateStore.Ore.cs`): one `OreBin` a design bin (kilograms of everything, the ore's
     index, the mass-weighted grade; empty is resource -1). `OreBins` is the one rule: `Room`, `Add` (bins of that ore
     first, then empty ones, spill to the next), `Valid` (wire and save), `Transfer` (an edit). `Lose` empties a lost
     bin. Read bins only through `Bins`, change them only through `AddOre` / `TrySetOre`, which bump `OreRevision`.
-  - Mass: `BoxHullSums.Evaluate` takes the bins beside the hold (`HullDesign.Figures(..., cargo, ore)`), spread through
-    each bin's box. `HullField.Refit` fits again when `OreRevision` moves. Any new call of `Figures` for a hull that
+  - Mass: `PartMassSums.Payload` takes the bins beside the hold (`HullDesign.PartFigures(..., cargo, ore)`), spread
+    through each bin's solid. `HullField.Refit` fits again when `OreRevision` moves. Any new call of `Figures` for a hull that
     flies must pass its bins. `ContentIdentity.EvaluatorVersion` is 20 for this.
   - Tractor: `TractorSimulation.Ore.cs`. A free mount scans containers first; only a mount that took none looks at
     chunks, and only on a hull with a hopper and a bin. A chunk is taken when the beam sees it, sees an intake
-    (`TractorReach.Intake`, the rack-face rule on the one face; `ChooseHopper`) and `OreRoom` less what the hull's
+    (`TractorReach.PartIntake`, the rack-opening rule on the one face; `ChooseHopper`) and `OreRoom` less what the hull's
     beams already hold fits the whole chunk. `TractorPath.TryGuideIntake` gives staging outside the face, then the
     glide in; the deposit is `AddOre` then `Refit`. Budgets: 256 containers and 256 chunks a tick, each scan reserved
     whole before a mount starts. `OreChunkSimulation` skips a powered held chunk against its own hull. Claim fields
@@ -352,15 +335,11 @@ scenario run with `Run`, `Start` and `Stop`. `TEST_ENV` in the Makefile keeps co
     it reaches the emitter, less the body's own half edge: a beam that took one dragged it out of its reach,
     dropped it after the stall and never saw it again, and the drones were never sent while it held it.
     Never work out a stopping distance a second way.
-  - Client: Ship window ORE section (`ShipSheet.Section.Ore`, `HullView.Ore`), cards and roles `PartRole.Bin` /
-    `Hopper`, models `PropulsionModels.BuildHopper` / `BuildBin` (`hopper` and `bin` in `visuals/propulsion.json`),
-    beams to held chunks in `WorldView.DrawTractorBeams`; the Cargo window's ORE tab shows the same bins as tiles (see "Cargo holds").
-  - Tests: `OreCollectionTests`, `OreModelTests`, the ore test in `EditorSessionTests`, `DefaultShipTests`,
-    `TractorGuideTests` (the approach rule).
-  - Capture: `--fly-blocks --open ore` (the laser view; each capture prints chunks, chunks in a beam and what
-    the bins hold; about 8.5 t at 40 s and 14.7 t at 60 s. The capture holds fire, so heat stops the lasers from
-    23 s to 34 s and the battery is empty from about 36 s: the lasers wait for power until about 66 s, cut for about
-    5 s and wait again). `--ore-window` (captures only, scratch `XDG_CONFIG_HOME`: a pinned window
+  - Client: Ship window ORE section (`ShipSheet.Section.Ore`, `HullView.Ore`), the parts' models in
+    `PropulsionModels.ShipParts.cs`, beams to held chunks in `WorldView.DrawTractorBeams`; the Cargo window's ORE tab shows the same bins as tiles (see "Cargo holds").
+  - Tests: `OreCollectionTests`, `PartMiningTests`, `PartMiningReviewTests`.
+  - Capture: `--fly-parts --open ore --rock-scrape-radius 100` (the Miner in the laser view; each capture prints
+    chunks, chunks in a beam and what the bins hold). `--ore-window` (captures only, scratch `XDG_CONFIG_HOME`: a pinned window
     is saved) pins the Ship window on its ORE section. Gaps in `docs/roadmap/drones-mining.md`, "R4 as built".
 - **Debug: scrape rock (temporary, local games only):** `MessageId.RockScrape` (42, `RockScrapeRequest`: rays in the
   rock's frame) through `PlayerInputBridge.DebugScrape`; `ServerHost.DebugScrape` checks `AllowDebugFill`, the
@@ -482,8 +461,8 @@ scenario run with `Run`, `Start` and `Stop`. `TEST_ENV` in the Makefile keeps co
   connection, and never while the address is locked out.
 - **Content both sides simulate from:** a new file goes through `Shared(...)` in `GameContent.Load`, which puts
   it in the content identity; list it in `docs/hosting.md` and give `ContentIdentityTests` a case. Bump
-  `ContentIdentity.EvaluatorVersion` when the arithmetic that turns blocks into figures (`BoxHullSums`, size
-  rules, `FlightRules.Under`) changes what comes out while the files stay the same.
+  `ContentIdentity.EvaluatorVersion` when the arithmetic that turns parts into figures (`PartHull.Figures`,
+  `PartDrives`, `FlightRules.Under`) changes what comes out while the files stay the same.
 - **What a server does before a player is let in:** the limits are in `ConnectionLimits` and
   `docs/hosting.md`; change both. Nothing may be read, allocated or logged for a connection before the limits
   are checked, and a refusal never allocates. `ConnectionLimitTests` runs a server by hand (`ScriptedServer`:
@@ -561,32 +540,16 @@ scenario run with `Run`, `Start` and `Stop`. `TEST_ENV` in the Makefile keeps co
   `AddRock` and the hull loop, largest on screen kept), uploaded per frame slot to set 2 of the pulse pass. `ScanPulseTests` holds when it starts. Check with
   `--open scan-pilot` (pulse about 6 s in; also with `--sector 127,-1,-127` and `133,0,-77` for gas) and
   `--open scan-command` (the command view pulled back over the ship).
-- **The part palette follows the craft:** `BlockType.Drone` (`"drone": true` in `blocks.json`) with `BlockType.FitsClass`
-  is the one rule. The draft refuses a part of the other kind (`DraftEdit.WrongCraft`, in `CanAdd` and `CanAddMount`),
-  and `EditorPalette` (`Craft`, `Shows`, `TabHasParts`, `KeepTabShown`) offers only what the draft would accept, search
-  included; a category with no part is not drawn, and the drone has no category of its own. `EditorTuning.Compact` is
-  that flag, not a mass. The categories are a vertical rail of icon buttons left of the list (`DrawCategoryRail`): name,
-  `icon`, `tip` and roles are data in `content/visuals/editor.json`; `EditorTuning.Load` refuses an unknown icon id or a
-  missing tip. An icon is one function in `EditorIcons` (draw-list strokes, no font or image); a new one is an
-  `EditorIcon` case, a draw function and an entry in `EditorIcons.Names`/`TryParse`. Hover shows the tooltip (name and
-  tip, pre-encoded at load; no allocation); `--open edit-palette-tip` holds the Thrust one open. The tank types share
-  ONE card (`EditorPalette.ShowsCard`, `TankCard`): it places the type of `EditorPalette.TankFuel`, the fuel is chosen
-  with the buttons in the details panel (`DrawTankFuelChoice`, `TankTypeOf`/`TankFuels` find the types from data by fuel
-  and `FitsClass`), and placing a tank any other way remembers its fuel. The block types, wire, saves and designs are
-  unchanged. `--open edit-tank-fuel` shows it. Paste, mirror and loading a
-  saved design keep their own refusals; the server does not check the kind. `EditorPanelTests` holds it.
 - **Orders and drones:** an order is a `TaskOrder` (`World/Orders.cs`): task, phase, issuer, actor, base hull and bay,
   point (base frame, metres from its pivot), subject, until. `ServerHost.TickDrones` (`ServerDrones.cs`) is the one
   executor: it runs a fixed table of 256 before the hull round, whoever issued the order, and turns each into the
   drone's `HullOrder` (`MoveTo`), so clients predict drones with the same autopilot. A new task (fetch, scan, charge,
-  a mining laser) is an `OrderTask` value and one executor case, never a new path. Bays: `BlockType.Bay` (`BaySpec`,
-  tiers in `bayTiers`, like tractors; only Common in the palette), box only, at most 16 a design (`limits.maxBays`),
-  listed in `HullDesign.Bays`. The hatch is the block's `DesignBox.Facing`, chosen at placement by
-  `OpenFaces.Choose` (the racks' and hoppers' rule too) through `ShipEditor.GhostFacing`, and mirrored like a thrust
-  part's. `DroneBayRules` holds the shared geometry (hatch, `HatchClear` through the collision tree, launch, staging,
+  a mining laser) is an `OrderTask` value and one executor case, never a new path. Bays: the `droneBay` part (`BaySpec`
+  from `PartBay`; "Drones and scanners on a ship of parts (P9)"), at most `DroneBayRules.MaxBays` a design, listed
+  in `HullDesign.Bays`. The hatch is the part's face (`PartBays.Hatch`). `DroneBayRules` holds the shared geometry (hatch, `HatchClear` through the collision tree, launch, staging,
   dock and hold points). The server keeps a page of `BayRecord`s per hull with bays (`HullInfo.BayPage`): stocked,
   out, pending, rebuild tick. `CreateHull` attaches it (full), `ReplaceHull` calls `CarryBays` before destroying the
-  old hull; lost bay blocks empty their bay. Drones are hulls of the `workDrone` design (`HullInfo.WorkDrone`):
+  old hull; lost bay parts empty their bay. Drones are hulls of the `workDrone` design (`HullInfo.WorkDrone`):
   never piloted, refused by `TakeControl` and fleet orders, left out of the fleet list, replicated as ordinary hulls
   and seen through `MaySeeHull`. Caps are `rules/drones.json` (shared): per player, and `HullReserve` below the
   255-hull ceiling. Wire: protocol 64, `DroneCommandMessage` (39, reliable, after admission, one command per
@@ -630,7 +593,7 @@ scenario run with `Run`, `Start` and `Stop`. `TEST_ENV` in the Makefile keeps co
   `tools/prepare_drone_fetch_capture.py` then `--open cargo --jettison 5 --drone-fetch 12` (jettisoned at 6 m/s, out of
   beam range before its pickup delay ends; delivered about 42 s in); `make bench` runs it for 50 s.
   Interface: `LaunchDrones` (`.`), `RecallDrones` (`,`), the DRONES chip in the module strip (`DroneUi`,
-  `DroneTracker`). Tests: `DroneBayTests`, `BayModelTests`.
+  `DroneTracker`). Tests: `DroneBayTests`, `PartDroneTests`.
   Drone settings popup and auto pickup: a click on the chip toggles `DronePopup` (font-free state: open, `Follow` the
   hull, `Press` outside closes, never the chip's own press) and `DrawDronePopup` (`Screens.Modules.cs`, fixed height,
   an ImGui window placed over the chip; Escape is `BackStep.DronePopup`). Its button is `DronePopup.LaunchOrRecall`
@@ -655,8 +618,8 @@ scenario run with `Run`, `Start` and `Stop`. `TEST_ENV` in the Makefile keeps co
   `DroneFetchTests` (auto pickup), `DronePopupTests`. Capture: `tools/prepare_drone_fetch_capture.py`, then
   `--open cargo --jettison 5 --drone-autopickup 3 --drone-popup` (scripted runs only); `--drone-ores <s>` turns
   "Pick up ores" on, for `--open ore`. Capture:
-  `--open drones` (launch 3 at 1.5 s, recall at `--drone-recall`, default 14 s) and `--open edit-bay` (a bay's ghost
-  on a top face, hatch up); `make bench` runs `--fly-blocks --open drones`.
+  `--fly-parts --open drones` (the Surveyor: launch 3 at 1.5 s, recall at `--drone-recall`, default 14 s); `make
+  bench` runs it.
 - **Drone scans (D3):** one scan, a group job: the true bulk composition at `scans.resolution` (0.1 %) and a map
   (veins as polylines with a radius per point, pockets with kind and ore, a 64-cell surface heat map: unstable pocket
   under a cell, how near rich ore is). There is no second level: never add a kind or a cheaper scan beside it.
@@ -688,27 +651,26 @@ scenario run with `Run`, `Start` and `Stop`. `TEST_ENV` in the Makefile keeps co
   stays READY that long, `--drone-scan-camera dist,yaw,pitch` with `--drone-scan-camera-at <s>` moves the command
   camera); `make bench` runs it for 30 s and fails unless the result arrived.
 - **Debug: add container (temporary, local games only):** `EditorRequestKind.AddContainer` asks for size/resource in
-  one existing selected rack. `ShipEditor.RequestContainer` sends through `PlayerInputBridge`; `ServerHost.AddContainer`
-  checks the edit token, owner, controlled hull, in-process transport, `AllowDebugFill`, rate and `HasRoom`, then uses
-  `TryAddCargo` and the shared packing rule. Empty is resource -1; other choices fill to content density. Capture with
-  `--open cargo` / `--open edit-cargo` and `--capture`; these use the real editor request. Remove with the debug fill feature.
+  one rack of the edited hull. Only scripted captures send it (`--open cargo`, through `PlayerInputBridge.AddContainer`);
+  `ServerHost.AddContainer` checks the edit token, owner, controlled hull, in-process transport, `AllowDebugFill`, rate
+  and `HasRoom`, then uses `TryAddCargo` and the shared packing rule; a ship with no rack answers `PartShip`. Empty is
+  resource -1; other choices fill to content density. Remove with the debug fill feature.
 - **Debug: fill tank (temporary, local games only):** `EditorRequestKind.FillTank` (protocol 54) asks the server to fill
-  the tanks in the listed design block indices of the edited hull; `ServerHost.FillTanks` checks everything first (edit
-  open and the sender's, token, each block in range and a live tank, a quarter second apart) and writes through
-  `BlockStateStore.TankLevels` and `TankFuel.Total`. `ServerConfig.AllowDebugFill` gates it: on for private local games
-  (`App`, `LocalWorlds`), off for hosted ones, a dedicated server needs `--debug-fill`; every `EditorState` carries the
-  flag (`EditorView.DebugFill`). The client maps draft tanks to the hull's with `EditorFill.Plan` (type, shape, cells;
-  a tank only in the draft is "Apply first") and answers come back as `EditorReason.FillDone`/`FillOff`/`FillRefused`,
-  kept out of the edit's own refusals (`ShipEditor.FillResult`) and posted as notices. Remove the button, request,
-  reasons, flag, notices and setting together when it is no longer needed.
+  the listed tank parts of the edited hull; `ServerHost.FillTanks` checks everything first (edit open and the sender's,
+  token, each part in range and a live tank, a quarter second apart) and writes through `BlockStateStore.TankLevels`
+  and `TankFuel.Total`. `ServerConfig.AllowDebugFill` gates it: on for private local games (`App`, `LocalWorlds`), off
+  for hosted ones, a dedicated server needs `--debug-fill`; every `EditorState` carries the flag
+  (`EditorView.DebugFill`). The workshop's Fill tanks button is `ShipEditor.CanFillParts` / `FillParts`; answers come
+  back as `EditorReason.FillDone`/`FillOff`/`FillRefused`, kept out of the edit's own refusals and posted as notices.
+  Remove the button, request, reasons, flag, notices and setting together when it is no longer needed.
 - **Part workshop:** private local game menu, `--start local --open part-edit` with a muted capture.
   Append `-fit`, `-refused`, `-mirror`, `-radial`, `-loose`, `-slide`, `-rotate`, `-length`, `-bay`, `-search`, `-load`, `-hover`, `-options` or `-groups`.
   `--part-covers` closes every bay's cover through the draft's own edit (part-edit and part-build views).
   Set `UiScale` to 2 in scratch settings for the large interface. `make bench` includes `part-edit-full` (128 parts, mirror).
   `PartWorkshop` drives `PartDraft` and emits poses for `ShipPartRenderer`. `JointOf` supplies the frame for handles;
   Slide draws double-ended U and V arrow handles on surface attachments, Rotate draws rings, Length draws a handle.
-  `Screens.Workshop.cs` shares `EditorLayout.Of`, the category rail, search field, card frame, equal button rows, `StatRow`
-  and bottom bar layout with `Screens.Editor.cs`, under `DrawTopBar` (which stays visible and leaves Settings active).
+  `Screens.Workshop.cs` draws with `EditorLayout.Of` and the shared pieces in `Screens.EditorKit.cs` (category rail, search
+  field, card frame, equal button rows, `StatRow`, bottom bar), under `DrawTopBar` (which stays visible and leaves Settings active).
   Left panel: vertical icon rail with tooltips, search, category caption, scrolling cards (rasterised part picture following the
   chosen or hovered size chip, falling back to the swatch when not ready; name, description, size chips, mass and real figures only),
   then TOOL, SYMMETRY and SNAP rows below. Right panel: SHIP, RAW ORE, HAND and wrapped WARNINGS in `Theme.Bad`.
@@ -728,177 +690,32 @@ scenario run with `Run`, `Start` and `Stop`. `TEST_ENV` in the Makefile keeps co
   `Radial` and `Copies` read the held group's mode. Only `Symmetry` may write the player's own setting.
   What an action did goes through `Tell` and stays for `feedbackSeconds`; `Result` is the aim's answer each frame.
 
-- **The ship editor:** the limits are in `EditorRules`, `content/net/editor.json` and `docs/hosting.md`;
-  change all three. A design reaches the catalogue only through `DesignBytes.Decode` on a worker, the catalogue
-  only grows (`DesignCatalogue.Append`, `GameContent.WithDesign`), and a hull never changes design: it is
-  replaced. A client is sent hulls of a new design only after `DesignReady`; never use `CatalogueReady` for
-  that, it stops everything else the client sends. A repair (`RepairEdit`) replaces the hull by the design it
-  already has: same number, nothing appended; `HullDesign.NeedsRepair` is the one test of damage for both
-  sides. A part that is never slanted (`"boxOnly"` in `blocks.json`: tanks, sensors, scanners) is asked of
-  one rule, `BoxDesign.ShapeAllowed`: the `BoxDesign` constructor (files and `DesignBytes.Decode`) refuses a wedge
-  of one, and the draft answers `DraftEdit.BoxOnly` from every edit that could make one; the editor keeps
-  `ShipEditor.PartShape` a box for it (`PartBoxOnly`, the Wedge button off). `BoxOnlyTests` holds it. A design need not fly: `DesignBytes.Decode` checks structure and finite figures, not capability, so
-  shared flight code must stay right at zero thrust, torque and power. `EditorSessionTests` ticks a server and clients by hand and
-  says a mesh is installed through `PlayerInputBridge.ReportInstalledDesigns`, as the renderer does. The
-  client side is `ShipEditor` (state, worker check of a frozen `DraftCopy`, never the live draft), its keys in
-  the shortcut phase (`ShipEditor.HandleKeys`) and the view in `WorldView`; `FrameOrderTests` drives it through
-  a real server, headless. The draft opens as the full blueprint (`BuildDraft.FromBlueprint`); lost blocks are
-  matched to draft boxes by value, not index. Selection, move, paste, merge and delete go through
-  `ShipEditor` and the draft's group edits, one undo step each; any edit that shifts indices resets the
-  selection itself. A press begun on a panel never reaches the world, except a part card's drag
-  (`EditorPalette.Card` hands it over, `WorldView.HoldsInterfacePress`, released by the raw button over
-  `PointerRouter.PointerOverWindow`); add no other. A mouse choice on the part list gives the keyboard back to
-  the world (`EditorPalette.HandBack`), so the ghost shows without a click away. A turn with `R` is never
-  confirmed: a press on the ghost ends it and becomes placing's press (`WorldView.UpdatePartRotation`). A part
-  that mounts on a face (`ShipEditor.PartIsMount`) has its own ghost (`HasMountGhost`, `GhostMount`, placed from
-  `DraftHit.Point` by `BuildDraft.SnapMount`), is never turned, is sized only when its type is made in several sizes
-  ("A mount's size"), and has its own selection
-  (`MountSelection`), which every edit clears; `EditorGeometry.Pick` with the draft's mounts says when the pointer
-  is on one (`DraftHit.Mount`). Warning thresholds and the part tabs are client data in
-  `content/visuals/editor.json`; warnings never block Apply.
-  Saved designs are client only (`Designs/DesignStore`, `DesignShelf`; dialogs `DesignDialog`, `DesignPanel`, wiring
-  `Screens.Designs.cs`): files are `BoxDesign` version 5 in `designs/` beside `settings.json`, never trusted (size
-  limit, no links, `BoxDesign.Read`, `BuildDraft.Check` on the worker), names only through `FileStem`, writes temp then
-  rename, disk work on workers, outcomes as notices (`designSaved`, `designSaveFailed`, `designLoaded`). Load replaces
-  the draft through `ShipEditor.ReplaceDraft` / `BuildDraft.Replace`: one undo step, and only a design of the draft's
-  block size. While a dialog is open `WorldInputEnabled` is false and `HandleEditorShortcut` hands Enter and Escape to
-  it. A scripted run has no folder unless `--designs`; check with `--open edit-save|edit-load|edit-load-confirm`.
-- **Box select in the editor:** `BoxSelect` (font-free: rectangle, `ModeOf`, `Contains`) and `WorldView.ApplyBoxSelect`:
-  a left press that is not on a selected block draws a box in the select tool, and with Ctrl while placing; release
-  selects every block whose projected centre is inside (hidden ones too), Shift adds, Alt removes. Blocks only: a
-  box clears `MountSelection`. `ShipEditor.BeginBulkSelect` sizes the selection buffers for the draft once, so
-  `BulkSelect`, `SelectAll` and `SelectSameType` take no memory per block. The rectangle is drawn in
-  `DrawEditorMarks`. A press begun on a panel never starts one (`pointerOverUi`). Ctrl+A / Ctrl+Shift+A read the
-  `EditorSelectAll` action; a double click is `WorldView.ClickEditor`. Selection is not an undo step. Check with
-  `--open edit-box-select` (rectangle from 1 s to 2.5 s into the edit, selection after; capture at 2 s and 4 s)
-  and `--open edit-select-all`; `FrameOrderTests` and `BoxSelectTests` hold the rules.
-- **Leaving the editor with changes:** every way the player ends an edit goes through `ShipEditor.Leave` (the editor
-  key and Escape in `ShipEditor.HandleKeys`, the Cancel button) or `AskDiscard` (the in-game menu's Leave and Quit,
-  `ScreenHost.AskDiscardBefore`): one rule, `ShipEditor.WouldLoseChanges` (`CanInspect && Dirty`; `Dirty` is the undo
-  depth since the blueprint, so an edit undone is no change). With changes they set `ShipEditor.ConfirmDiscard` and do
-  nothing else; without, `Cancel` runs at once. The question is a surface (`WorldInputEnabled` is false, the pointer is
-  shown): `DiscardPanel` (font-free helper, Discard and Keep editing) in the window of `Screens.Discard.cs`. Its keys are
-  read first in `ShipEditor.HandleKeys`, text field or not: Enter, Escape and the editor key all call `KeepEditing`.
-  Discard is `ShipEditor.Cancel` and then the menu's pending Leave or Quit (`DiscardThen`). `Close` (the server ended the
-  edit), `Reset` and `Enter` clear the flag, and the property is false without changes, so an ended edit takes the question
-  away. `Cancel` itself never asks: capture hooks and the discard answer call it. A close request from the window
-  itself, its close button or Alt+F4, asks the same way (`ScreenHost.CloseAsksFirst`, keeping the window open) and its
-  Discard quits through `App.Quit`, so a world is still saved on the way out.
-  Tests: the discard tests in `FrameOrderTests`. Check with `--open edit-discard` (a block grown one cell, then the key;
-  capture after 4.5 s).
-- **The editor's context menu, tank fuel, split and block resize:** a right press and release without moving
-  (`UpdateOrbit`: `_editRightMoved`) picks afresh (`PickUnderPointer`), calls `StopPlacing` and `ShipEditor.OpenMenu`,
-  which selects the block (or mount) unless it is already selected; `EditorMenu` (font-free state: where, what, which
-  flyout) lives on `ShipEditor.Menu` and every row's state is read from `ShipEditor` (`ResizeState`, `CanDelete`,
-  `MergeCheck`, `SelectionIsTanks`, `CanChangeFuel`, `SplitPieces`, `CanSplit`) so the window (`Screens.EditorMenu.cs`)
-  and the action cannot differ. A press outside it closes it and goes no further (`UpdateEditorControls`, as for
-  `CourseMenu`); Escape closes it first (`ShipEditor.HandleKeys`); any edit, `Cancel`, `Reset` and `Close` close it.
-  `ClearHover` must not (the pointer over the menu clears the hover). The window is `EditorMenuPanel` (the screens
-  hold one; `FrameOrderTests` draws the same class). A row acts on release, and the held press claims the keyboard,
-  which the frame loop reads as a surface over the world and which would close the menu first: the panel sets
-  `EditorMenu.Pressing` while a row is held and `WorldView.HoldsInterfacePress` lets the world run through it. The
-  flyout opens at once from none, but another row takes it over (or away) only after the pointer has rested on that
-  row `EditorMenuPanel.FlyoutSwitchSeconds`, so a diagonal path from Fuel to a fuel keeps it. `FrameOrderTests` clicks
-  Fuel, Split and Delete through the real pointer path. Fuel and Split are `BuildDraft.SwapTank` and
-  `Split`: the tank type of a fuel is found from the data (`TankType`: `BlockType.Tank` and `FitsClass`, never ids;
-  `TankFuels` lists them), a split keeps the first piece at the block's index and appends the rest, mounts follow the
-  piece they sit on or go (`DraftEdit.NotATank` for a block that is no tank). Neither, nor resize, is mirrored (as
-  copy, paste and move are not). The block resize is the ghost's face gesture (`WorldView.UpdatePartSizing`) pointed
-  at the selected block when there is no ghost to size (`ShipEditor.BeginBlockResize`, `ResizingBlock`, `SizeBlockFace`,
-  `CancelBlockResize`): each cell is a normal `BuildDraft.Resize` that stops at the last size `CanResize` accepts, then
-  `BuildDraft.JoinLatest` makes the drag one undo step; Escape is `BuildDraft.Retract` (undo, nothing to redo). The
-  gesture's own edits go through `Changed(gesture: true)`, which leaves it alone; any other edit ends it. Resized, split and merged tanks keep fuel through same-fuel overlap (`EditFuel.Transfer`). `FrameOrderTests` and `BuildDraftTests`
-  hold it. Check with `--open edit-menu` (the pod's first tank right-clicked, Fuel flyout out) and `--open edit-resize`
-  (a block grown one cell by the gesture at 2 s); capture after 4 s. `--open edit-dump` deletes a full tank
-  and arms the fuel-loss confirmation; capture after 4 s.
-- **A mount's action group in the editor:** the group is `DesignMount.Group` (`ActionGroups`: 1 to 10, 0 for none;
-  only a groupable part, today the mining laser, may have one). `BuildDraft.AddMount` and `AddMountMirrored` start a
-  groupable part in `ActionGroups.Default` (group 1, so a new laser fires with no further step); copy, paste, move and
-  mirror keep the group. `BuildDraft.SetMountGroup` / `SetMountGroups` is the one edit (one undo step; `DraftEdit.NoGroup`
-  for a part that may not have it, `Unchanged` for the group it has); it is never mirrored. `ShipEditor.SetSelectedGroup`
-  calls it and keeps the mount selection (no index moves), `SelectionIsGroupable`, `SelectionGroup` and `CanSetGroup`
-  are what the interface reads. The details panel's ACTION GROUP chips (`DrawGroupSelector`, `Screens.LaserGroups.cs`)
-  and the context menu's Group row and flyout (`EditorMenuRow.Group`, `EditorMenuSub.Group`) both go through it. The
-  laser's card is `DrawLaserCard` (Storage category, role `PartRole.Laser`). Tests: `MountGroupTests`, and the Group
-  click in `FrameOrderTests`. Check with `--open edit-laser` (the ghost on a top face, the card shown by a part search)
-  and `--open edit-laser-group` (a laser placed by the editor's click and selected; capture after 4 s).
-- **A mount's size (cold gas arrays):** a mount type may be made in several sizes.
-  - Data: `"mount": { "side": 2, "depth": 2, "sizes": [1, 2, 3], "defaultSize": 2 }` in `blocks.json` (`MountSpec.Sizes`,
-    `DefaultSize`). `side` is one unit's side; a part of size n is n by n units, `side * n` wide. Only a thrust part
-    may have sizes; any mount type can opt in later. Today only `coldGasThruster`: 1 x 1, 2 x 2, 3 x 3 nozzles.
-  - The size is `DesignMount.Size` (one byte, 1 for every part with one size). Read a footprint only through
-    `FaceMounts.Side(mount)` and a figure multiple only through `FaceMounts.Units(mount)` (size squared).
-  - Figures in `blocks.json` are per unit (one nozzle). `BoxHullSums.MountFigures` and the design's mass count them
-    `Units` times: thrust, burn, power and mass alike. `ContentIdentity.EvaluatorVersion` is 22 for this.
-  - `FaceMounts` stays the one rule: `Check` refuses a size the type is not made in (`DraftEdit.NoSize`) and holds the
-    whole footprint to the face and clear of blocks and mounts. `BuildDraft.Settle` and `Mirroring.Mount` use it.
-  - Files: design file 8 (`"size"`, written for a sizable part; a mount that names none has `DefaultSize`), `DesignBytes`
-    6 (a byte after the group), protocol 74. An old file's cold gas thruster is the 2 x 2 array: same thrust, burn,
-    power, mass and footprint, to the bit. Old saved worlds are refused (design encoding and content identity).
-  - Draft: `AddMount`, `CanAddMount`, `SnapMount` and `AddMountMirrored` take a size (0 is the default).
-    `SetMountSizes` / `CanSetMountSizes` resize placed ones about their middle, clamped to the face, all or none, one
-    undo step, never mirrored. Copy, paste, move, merge and mirror keep the size.
-  - Editor: `ShipEditor.MountSize` (kept per type, `MountSizeOf`), `SetMountSize`, `CycleMountSize` (the `S` key while
-    placing, `WorldView.UpdatePartSizing`); `SelectionSizes`, `SelectionSize`, `CanSetSize`, `SetSelectedSize`.
-    The ARRAY SIZE buttons are `DrawMountSizeChoice` and `DrawSizeSelector` (`Screens.MountSizes.cs`); the context
-    menu's Size row and flyout are `EditorMenuRow.Size` / `EditorMenuSub.Size`. All go through `ShipEditor`.
-  - A part card shows the figures of the size it would be placed in (`PartFigures.Times`).
-  - Tests: `MountSizeTests`, and the size click in `FrameOrderTests`. Check with
-    `--open edit-mount --mount-size 1|2|3` (the camera closes on the ghost, the performance overlay stays off so the
-    ARRAY SIZE buttons show; capture after 5 s).
-- **Blocks between cells and the editor's snap step:** a block's place is whole quarters of a cell, its size whole cells.
-  - The place is `DesignBox.At`, a `GridPoint`: `X4`, `Y4`, `Z4` are four times the coordinate. `new GridPoint(x, y, z)`,
-    a target-typed `new(x, y, z)` and a `GridSize` are **whole cells**; only `GridPoint.Quarters` names a place between.
-    `At.X`, `.Y`, `.Z` are the place in cells as floats (exact), for drawing and metres.
-  - Compare edges only through `DesignBox.Low4(axis)` / `High4(axis)` (quarter cells, whole numbers). Never
-    `At + Size`, never a float compare, never a cast of a place to `int`: that is how a block half a cell over gets lost.
-  - `FaceMounts` boxes are twentieths of a cell (`FaceMounts.Fine`: a quarter is 5, a mount's tenth is 2). A mount's
-    `U`/`V` stay tenths from its face's corner; `FaceMounts.Place` turns a box edge back into one.
-  - `Mirroring`: `centre2` is `Low4 + High4` of the core. A mount's mirrored place is its reflection across its own
-    face and needs no place of the block.
-  - `HullDesign.ExteriorFaces` / `TouchedFaces`, `HullConnectivity.SharesFace`, `OpenFaces.Touched`, the draft's
-    `Check`, `CheckGroup`, `CanMerge` (a box of whole cells, else `NotABox`) and `TractorReach.Covered` all work in quarters.
-  - `ShieldSurface`: the grid's corner is a whole cell; `_low`/`_high` are exact quarters. `Discover` keeps two ranges a
-    block (cells it reaches into, cells wholly inside); only the inner one may be left out. `Flats` takes faces on whole
-    cells only; a face between cells is sampled. Keep a whole-cell design's shell the same to the bit.
-  - `HullDesign.Cells` is the whole cell a place falls in (rounded down): for tests and tools, never for geometry.
-  - Files: design file 9 (`"at": [1, 0.5, -0.25]`, cells, a number of quarters; older files need no conversion),
-    `DesignBytes` 7 (quarter-cell integers), protocol 76. Evaluator 24, bumped for margin only: whole-cell designs come out the same.
-  - Snap step: `ShipEditor.SnapStep` (quarter cells: 4, 2, 1; `BuildDraft.SnapSteps`), `SetSnapStep`, `CycleSnapStep`
-    (action `EditorSnapStep`, `H`, read in `WorldView` beside `EditorSelectAll`), saved as `ClientSettings.EditorSnap` by
-    `DrawSnapRow` (`Screens.Editor.cs`, the SNAP buttons under the mirror row), never sent.
-  - `EditorGeometry.Pick` takes the step and gives `DraftHit.Cell` from `BuildDraft.FaceCell`: whole steps from the
-    target block's own corner; under a cell the place may reach half a cell past the face's edge. `BuildDraft.Snap`
-    takes the same step. `Move`, `Paste` and `CarryBy` are shifts in quarter cells (`GridPoint`).
-  - Nothing is refused for being between cells: racks, bays, hoppers and bins work there.
-  - Tests: `SubCellPlacementTests`, the snap test in `FrameOrderTests`, the session test
-    `ABlockSetBetweenCellsIsAdmittedFliesAndCollidesTheSameOnTheServerAndTheClient` in `EditorSessionTests`.
-  - Capture: `--open edit-turn --snap 0.5` (or `0.25`; scripted runs only): the engine is placed one step over on its
-    face by the editor's click and selected, the camera closes on it, the details panel shows its place; capture after
-    5 s. In flight: a copy of the build whose `prospector.json` is `"version": 9` with an engine at a place like
-    `[-1.5, 1, 3]`, then `--thrust forward --look 35 --look-height 7 --zoom 0.9`.
-- **Mirror in the editor:** `ShipEditor.Mirror` (`MirrorAxes`, saved as `ClientSettings.EditorMirror`, never sent) is
-  applied by `BuildDraft.AddMirrored`, `AddMountMirrored` and `DeleteMirrored`, each one undo step; the geometry (planes
-  through the first core's centre, `TryMirrorFrame`; facing of thrust parts, wedge slant, mount face and U/V) is
-  `Mirroring`, shared with the ghost (`MirrorBoxes`, `MirrorMounts`, `CheckBoxes`, `CheckMounts`: fixed buffers, no
-  memory per pointer move). A mount copy still goes through `FaceMounts.Check`. A copy that does not fit is skipped and
-  counted (`ShipEditor.MirrorSkipped`, notice `mirrorSkipped` through `EditorNoticeTracker`); a copy equal to the
-  original is not made. Copy, paste and move are not mirrored. Check with `--open edit-mirror` (capture after 4 s).
+- **Editing a ship:** every ship is edited in the workshop ("Built by the player (P3)"). The limits are in
+  `EditorRules`, `content/net/editor.json` and `docs/hosting.md`; change all three. A design reaches the catalogue
+  only through `DesignBytes.Decode` on a worker, the catalogue only grows (`DesignCatalogue.Append`,
+  `GameContent.WithDesign`), and a hull never changes design: it is replaced. A client is sent hulls of a new design
+  only after `DesignReady`; never use `CatalogueReady` for that, it stops everything else the client sends. A repair
+  (`RepairEdit`) replaces the hull by the design it already has: same number, nothing appended;
+  `HullDesign.NeedsRepair` is the one test of damage for both sides. A design need not fly: `DesignBytes.Decode` checks
+  structure and finite figures, not capability, so shared flight code must stay right at zero thrust, torque and
+  power. `EditorSessionTests` ticks a server and clients by hand and says a mesh is installed through
+  `PlayerInputBridge.ReportInstalledDesigns`, as the renderer does. The client side is `ShipEditor` (the edit's
+  protocol: grant, upload, answers) and `PartWorkshop` (the draft and the view).
 - **The New ship dialog and the drone's keys:** `NewShipDialog.HandleKeys` is the one place the editor key is
   read in the shortcut phase (`ScreenHost.HandleEditorShortcut` only calls it): in the escape drone
   (`SessionSnapshot.OwnIsDrone`, from the snapshot header's flag, protocol 42) the plain key opens the dialog and
   fires `TipTriggers.DroneEditHint` every time, `Ctrl` with it edits the drone through `ShipEditor.Request`; in a
-  ship, and with an edit open, it is `ShipEditor.HandleKeys` as before. The dialog is a surface:
+  ship, and with an edit open, the workshop reads it. The dialog is a surface:
   `WorldInputEnabled` is false while it is open, so the pointer is shown and no click or flight key reaches the
   world, and it keeps the caret in the name field (`NewShipPanel.DrawBody`). Enter and Escape are read in the
   shortcut phase, never from the field; a tip's Escape comes first (`_tipBack`). The name is checked as typed by
   `NewShipDialog.Check`, the server's own rules (`ShipName`); a server refusal comes back through
   `SessionSnapshot.NewShip` (`Serial` above the sent one) and is shown in the dialog. Cancel and Escape do nothing
   while the server works (`Busy`), so a grant is never left unclaimed. A created ship is handed to the editor
-  (`ShipEditor.AwaitCreated`), which opens only when that hull is in the snapshot, and then tracks the *granted*
-  hull, not the flown one: `WorldView.EditedPosition`, `EditedOrientation` and `EditedDesign` are the pose and
-  design the camera, the pointer ray and the draft work from; never read `Own*` in editor code.
-  Closing the edit of a ship just built, by Apply or Cancel only, hands control to it (`ShipEditor.FollowHull`,
+  (`ShipEditor.AwaitCreated`), which opens the workshop only when that hull is in the snapshot, and then tracks the
+  *granted* hull, not the flown one: `WorldView.EditedPosition` and `EditedOrientation` (`WorkshopAnchor`,
+  `WorkshopTurn`) are the pose the workshop draws at; never read `Own*` in editor code.
+  Closing the edit of a ship just built, by Launch or Leave only, hands control to it (`ShipEditor.FollowHull`,
   taken by `WorldView.FollowBuiltShip` with the usual control request; a refusal is `ShipEditor.FollowNotice`).
   No other edit, and no edit the server ended, ever does. A new ship's
   draft is never kept for "press the key to go on". `FrameOrderTests` runs the dialog headless with the
@@ -978,8 +795,8 @@ scenario run with `Run`, `Start` and `Stop`. `TEST_ENV` in the Makefile keeps co
   draw out a second way for the interface: the net figure, its arrow, the strip's shield mark (`FlightConsole.NetPower`,
   `ShieldDraw`, `Flow`) and the Energy tooltip (`ConsoleTip.Energy`) all read it. Look and thresholds are in
   `content/visuals/power.json` (`PowerReadout`). A shield emitter's `powerDraw` and `shieldRestartPowerMultiplier` are
-  tuning (`docs/direction.md`, "shield power must be felt and seen"); `PowerFlowTests` holds the rules every shipped
-  design must meet, so retuning a design or the content runs them. Check with `--break-shield` (below).
+  tuning (`docs/direction.md`, "shield power must be felt and seen"); `PartShipShieldTests` and `StarterShipTests` hold
+  the shipped designs' figures, so retuning a design or the content runs them. Check with `--break-shield` (below).
 - **The fuel readout:** `ConsoleFuel` (font-free) reads `HullView.Fuel` only: tank present, level (`FuelLevel`, low mark
   `fuelLowFraction` in `content/visuals/power.json`), signed flow (negative while burning, zero under
   `fuelSteadyKgPerSecond`), minutes left. The row is `ScreenHost.DrawFuelRow`, part of `FlightConsoleLayout`
@@ -987,7 +804,7 @@ scenario run with `Run`, `Start` and `Stop`. `TEST_ENV` in the Makefile keeps co
   hover target with its own tooltip (`ConsoleBar.Fuel` plus a `FuelPick`, `ConsoleTip.Fuel`); a gap between cells is
   none. A click on a cell opens that fuel's callout: `FuelCallout` (font-free state, `Point` reads the click the way
   `FlightConsole.Hovered` reads the hover, `Follow` keeps it to the flown hull), drawn by `ScreenHost.DrawFuelCallout`
-  in the pilot and command views from `HullView.Tanks` and the design's boxes (outlines are projected lines, never a
+  in the pilot and command views from `HullView.Tanks` and the tank parts' bounds (outlines are projected lines, never a
   mesh; clipped above the console in the pilot view). Grouping and label places are `FuelCalloutLayout` (fixed
   buffers, at most `MaxLabels` 8, grouped in the hull's frame); figures are `callout*` in `power.json`. Escape closes it
   through `BackStep.FuelCallout`. In the pilot view a shown pointer reaches no world button, so a click on the row needs
@@ -996,69 +813,36 @@ scenario run with `Run`, `Start` and `Stop`. `TEST_ENV` in the Makefile keeps co
   with no tank (the electric drone) shows one cell, "FUEL NO TANKS", and posts no fuel notice.
   Check with `--hold-thrust 1` (scripted runs only: holds the forward axis, as the window is never focused) at
   `"UiScale": 1` and `2`, and the callout with `--fuel-callout <fuel>` and `--fuel-tip <fuel>` (scripted runs only;
-  add `--open command` for the command view) on a copy of the build whose `prospector.json` has extra
-  `bipropellantTank` blocks (more than eight to see groups), with `--hurt-fleet 1 --hurt-kind tank` to lose the last tank.
-- **Face mounts:** a thruster, the tractor beam and a module scanner are each a `DesignMount` on a block's face
-  (`BoxDesign.Mounts`, `HullDesign.Mounts`), never a block: a type has `BlockType.Mount` or it has not. Every rule of where one may sit is `FaceMounts` (whole
-  tenths of a cell, exact), asked by design files, `DesignBytes.Decode` and `BuildDraft` alike; never check a mount
-  a second way. A hull has a mount exactly while it has the mount's block: there is no alive bit, hit point, wire
-  field or save field for one, and none may be added without the wire, the save codec and a load rule.
-  `BoxHullSums.Add` adds a block's mounts with the block; collision, the shield shell and picking know blocks
-  only. A draft keeps its mounts valid: an edit takes away, in its own undo step, each mount it leaves without
-  room (`BuildDraft.Settle`), and never fails for one. Old design files are converted on load
-  (`BoxDesign.ConvertLegacy`, `mount.legacyBlock`; `mount.blockThrough` is the last file version in which the part was a
-  block: 4 for thrusters, 5 for scanners). A thruster block becomes plating with four thrusters a cell; a scanner block
-  becomes plating with ONE scanner centred on the first face with room (top, right, left, back, front, bottom), and a
-  scanner with no room is refused with its block named, never dropped. Old saved worlds are refused by layout (save
-  layout 16), not converted. A new mount type needs `mount` in `blocks.json`, a model in
-  `propulsion.json` and nothing else. Rules in `docs/roadmap/propulsion.md`, "Face mounts"; `PropulsionTests`,
-  `BuildDraftTests`, `PropulsionVisualTests` and the mount tests in `FrameOrderTests` and `EditorSessionTests`
-  hold them. Check with `--open edit-mount` and the `--thrust` captures.
-- **Thrust, facing and fuel:** a thrust part pushes the hull the opposite way to its `DesignBox.Facing` (a mounted
-  one, to the face it sits on) and burns its `BlockType.Fuel`; `BoxHullSums` keeps thrust and burn per push direction and fuel (`ThrustTable`), tank room
-  and pump power per fuel, and `FlightModel.Step` is the one place that moves a hull and spends fuel,
-  dampener braking included. Rated speed caps thrust there (`speedBefore`, `speedCap`): thrust never raises speed past
-  the limit (boost: twice), only the dampeners shed speed above it, and dampeners off keep it (`FlightLimitTests`; this
-  arithmetic is why `ContentIdentity.EvaluatorVersion` went to 19). Fuel is kept per tank: a design lists its tanks in block order (`HullDesign.Tanks`,
-  at most 255: `limits.maxTanks`, `TankFuel.MaxTanks`), a hull keeps the kilograms in each with its block state
-  (`BlockStateStore.Tanks`, doubles; a lost tank holds nothing), and `HullState.Fuel` is only their sum per fuel
-  (`TankFuel.Total`): whoever changes a tank writes the sum again, and nothing sends or saves it. A burn draws
-  from every tank of the fuel in proportion to what it holds (`TankFuel.Drain`); never spend or add fuel another
-  way, and keep the arithmetic plain and in tank order, as the client predicts with it. A hull stepped without a
-  block state (`HullSim.Step` with no body) is flown from `HullState.Fuel` as one tank per fuel. The step also
-  fills `FuelFlow` (`HullBody.Fuel`, `HullInfo.Fuel`, `HullView.Fuel`, like `PowerFlow`) and writes
-  `HullState.Thrust` (`ThrustState`: which way the hull is pushed and which kinds of part fire), which every hull
-  record carries, so effects read it for any hull and never work thrust out a second way. Only the own hull's
-  tanks are sent, in the snapshot header (`SnapshotHeader.OwnTanks`: a count and a float a tank, at most 1,046
-  bytes; the header also carries the own lasers' heat, 1,183 bytes in all): 255 records and that header just fit a
-  snapshot, with no byte a record to spare (`ProtocolTests`, `PropulsionTests`). The client reads them through `HullView.Tanks` (`SessionSnapshot.OwnTanks`); the fuel row
-  reads only `HullView.Fuel`. A fuel a hull has none of gives no thrust; never add thrust that skips the tanks.
-  The one exception is an ion part (`BlockType.Ion`, `"ion": true`): it names no fuel, burns none, needs no tank and
-  pushes on power alone. Its thrust is `ThrustTable`'s ion column (`IonIndex`), its draw is kept per push direction
-  (`FlightParams.IonPower`) and billed for each direction's throttle, the dampeners' included, and it is cut with all
-  thrust when the battery is flat (`FlightModel.Step`, which also cuts the dampeners then). Never give an ion part a
-  fuel, a burn or a tank, and never put fuel on the wire or in a save for it; `ThrustState` bit 4 says it fires.
-  The escape drone is all ion and has no tanks.
-  Flight turns the velocity into the hull's frame and back with `HullRotation` (exact, keeps zero at zero), never
-  `Vector3.Transform`, which on .NET 10 returns about 7.5e-9 for a zero vector: a hull that had turned never came to
-  rest, and its dampeners fired on both sides forever. The dampeners take a drift under `FlightModel.RestSpeed`
-  (1e-4 m/s per axis) to zero without firing; `PropulsionTests` and `PropulsionVisualTests` hold that a hull steered
-  about at rest fires, burns, draws and shows nothing.
-  Nothing refuels. Fuel moves between tanks only during an applied refit: keep same-fuel overlap first,
-  then pump spill into remaining same-fuel capacity in design block order. Only capacity shortage dumps fuel. `ServerHost.CreateHull` says whether tanks start full: a
-  first spawn (`SpawnFleet`) and an escape drone are full; a ship built new from the drone starts empty; a hull
-  that replaces another (edit or repair, `ReplaceHull`) preserves fuel first where it overlapped, then pumps spill
-  (`CarryFuel` calls shared `EditFuel.Transfer`: same-fuel cell overlap, proportional shares capped at capacity).
-  Grow keeps fuel, split shares it, merge sums it; excess, deleted, switched or nonoverlapping fuel is pumped
-  into other same-fuel tanks before any remainder is dumped.
-  A repaired lost tank stays empty. The editor worker previews per-fuel loss; Apply asks twice when loss is known.
-  FUEL ON APPLY shows before/after, moved and dumped kilograms. Fuel/Delete menu hints preview the selected
-  tanks through that same worker plan. Unknown remote-hull levels show capacities and a warning without confirmation. A save holds each tank (`WorldSnapshot.TankFuel`, load rule `BlockStateStore.TryRestoreTanks`). A new
-  facing-dependent figure goes through
-  `ScaledFigures` and bumps `ContentIdentity.EvaluatorVersion`; a new fuel needs a `FuelKind`, a slot in
-  `FuelTanks` and `ThrustTable`, the wire, the save codec and a load rule. Size limits per type are `maxSide` in
-  `blocks.json` (`BoxDesign.MaxSide`). Figures and rules in `docs/roadmap/propulsion.md`; `PropulsionTests` holds
-  them, and `PowerFlowTests` the electric side, so retuning a design or the content runs both.
+  add `--open command` for the command view), with `--hurt-fleet 1 --hurt-kind tank` to lose the last tank.
+- **Thrust and fuel:** a jet part pushes the hull along its nozzles and burns its part's fuel (only bipropellant
+  today); `PartDrives` lists jets and tanks once a design, `ThrustTable` keeps thrust and burn per push direction and
+  fuel, `PartAllocator` shares the pilot's demand out among the jets, and `FlightModel.Step` and `PartFlight.Step`
+  (through `PartHull.Step`) are the one place that moves a hull and spends fuel, dampener braking included. Rated
+  speed caps thrust there: thrust never raises speed past the limit (boost: twice), only the dampeners shed speed
+  above it, and dampeners off keep it (`FlightLimitTests`).
+  - Fuel is kept per tank: a design lists its tank parts in tree order (`HullDesign.Tanks`, at most
+    `TankFuel.MaxTanks` 127), a hull keeps the kilograms in each with its block state (`BlockStateStore.Tanks`,
+    doubles; a lost tank holds nothing), and `HullState.Fuel` is only their sum per fuel (`TankFuel.Total`): whoever
+    changes a tank writes the sum again, and nothing sends or saves it. Never spend or add fuel another way, and keep
+    the arithmetic plain and in tank order, as the client predicts with it.
+  - The step fills `FuelFlow` (`HullBody.Fuel`, `HullInfo.Fuel`, `HullView.Fuel`, like `PowerFlow`) and writes
+    `HullState.Thrust` (`ThrustState`: which way the hull is pushed and which kinds of part fire), which every hull
+    record carries, so effects read it for any hull and never work thrust out a second way.
+  - Only the own hull's tanks are sent, in the snapshot header (`SnapshotHeader.OwnTanks`: a count and a double a
+    tank; the header with the own lasers' heat is 1,179 bytes at most): 255 records and that header fit a snapshot
+    (`ProtocolTests`). Other part ships' tanks follow the records ("Other part ships' tanks (protocol 82)").
+  - An ion jet names no fuel, burns none and pushes on power alone: `ThrustTable`'s ion column (`IonIndex`), its draw
+    kept per push direction (`FlightParams.IonPower`), cut with all thrust when the battery is flat. Never give it a
+    fuel or a tank; `ThrustState` bit 4 says it fires. The drones are all ion and have no tanks.
+  - Flight turns the velocity into the hull's frame and back with `HullRotation` (exact, keeps zero at zero), never
+    `Vector3.Transform`, which on .NET 10 returns about 7.5e-9 for a zero vector: a hull that had turned never came
+    to rest. The dampeners take a drift under `FlightModel.RestSpeed` (1e-4 m/s per axis) to zero without firing.
+  - Nothing refuels. `ServerHost.CreateHull` says whether tanks start full: a first spawn (`SpawnFleet`) and an escape
+    drone are full; a ship built new from the drone starts empty; a hull that replaces another (edit or repair) keeps
+    fuel by `PartFuel.Transfer` ("Built by the player (P3)"). A repaired lost tank stays empty. A save holds each
+    tank (`WorldSnapshot.TankFuel`, load rule `BlockStateStore.TryRestoreTanks`).
+  - A new fuel needs a `FuelKind`, a slot in `FuelTanks` and `ThrustTable`, the wire, the save codec and a load rule.
+    Tests: `PartFlightTests`, `FlightLimitTests`, `PartShipTests`, `PartFuelTests`.
 - **Exhaust on rock:** `RockExhaust` uses the exact drawn plume and its shield clip, with at most 16 nearest
   candidate ray/rock pairs per frame. `RockExhaustSurface` caches bounds over shared finest facets; ice uses
   its exact eight planes. Only fine-detail drawn rocks participate. The 4,096 dust slots and 64 rock-local
@@ -1067,56 +851,24 @@ scenario run with `Run`, `Start` and `Stop`. `TEST_ENV` in the Makefile keeps co
   faded by 30 s. Marks shade the actual rock in `mesh.frag`, selected by four exact 16-bit masks in `MeshInstance`;
   frame binding 3 holds 64 three-vector records. No tangent quads or scene-depth copy. `rock_effect` draws only
   additive, depth-tested dust; it never darkens the existing scene. No wire or save changes.
-- **Thrust part models and plumes:** look and proportions are `content/visuals/propulsion.json` (`PropulsionLook`),
-  keyed by block type id. A model is a pure function of the part's box (`PartBox`: centre, half extents, facing,
-  cell size), so a cell part and a thin face-mounted one take the same code (`PropulsionModels.Build`). It is built
-  with the hull mesh (`MeshBuilder.Hull`, `DamageMesh.Build`, both on workers), which also lists each design's nozzles
-  (`MeshData.Nozzles`); the editor's draft and ghost and far hulls drawn block by block take single part models from
-  `PartModels` (worker-built, fixed table, drawn through `SceneRenderer.AddTriangles`). Never build one in a frame.
-  A cold gas array (`array` in its entry, `ArrayLook`, `PropulsionModels.ColdGas.cs`) is a stepped chamfered plate
-  with painted corner caps and a glowing slot a side, carrying one cup a unit of its footprint (`ArrayGrid`: `perCell`
-  units a cell), so the model is a pure function of the box and every cup has its own `ThrustNozzle` and plume. The
-  bands on its cups brighten with thrust: their facets have a normal 5.5 or over long (`PropulsionModels.Lit`) that
-  points the way the nozzle does (`Geometry.Lit`), `ThrustEffects.Glow` reads `HullView.Thrust` as the plumes do and
-  the hull's `MeshInstance.RockMarks` carries which way its array parts fire and the gain (`glowFiring`);
-  `mesh.vert` turns that into `thrustLit` for hulls only. Never use `RockMarks` of a hull instance for anything else.
-  Keep a lit band's wall straight: its normal only leans 0.06 to its own side.
-  A mounted thruster gets the same model in its thin box (`PropulsionModels.AddMount`), its nozzles under the
-  block it sits on; anything that lists a design's thrust parts must list its mounts too. Plumes read only `HullView.Thrust` and the hull's blocks (`ThrustEffects`, fixed tables, no memory in a
-  frame) and are drawn by `plume.vert`/`plume.frag` after the solid scene, nothing when nothing fires. An ion part
-  ends in a grid emitter (`grid` in its entry, `PropulsionModels.AddGrid`), its nozzles have `FuelKind.None`, its
-  group in `ThrustEffects` is the fourth, and its plume kind is `ion`: a steady glow and a beam worked out from the
-  ray's closest approach, with no sparks, shock nodes, flicker or burst (`PlumeLook.Check` refuses them). Rules in
-  `docs/roadmap/propulsion.md`; `PropulsionVisualTests` holds them. Check with `--thrust` captures (below).
-  A main engine (`bell` in its entry, `BellLook`; `engine` and `microengine`) is built by `PropulsionModels.BuildEngine`
-  (`PropulsionModels.Engine.cs`) instead: a square bolted mount plate over the whole face, and a nozzle a ring collar
-  (accent bands, a light on each side) and an eight-sided bell whose lining is lit near the throat. The bell is not
-  gimballed: the model is static. Its nozzle still ends on the box's outer face (`MeshData.Nozzles`), so plumes leave
-  the bell. The throat glows brighter with thrust: `ThrustNozzle.Glow` names the look (`PropulsionLook.GlowModels`),
-  `ThrustEffects.Add` notes each firing nozzle's bell (`Glows`, `Bells`; none under `glowPixels` on screen), and
-  `WorldView.DrawNozzleGlow` draws one worker-built unit model a plume (`PartModels.TryGetNozzleGlow`,
-  `BuildEngineGlow`), scaled to the nozzle, as light at `BellLook.GlowLight(Strengths[i])`. Never work thrust out for it.
-  Paint and light colours in these looks are linear values, as `mesh.vert` reads them: a colour taken from a picture
+- **Plumes:** a part ship's catalogue mesh lists one `ThrustNozzle` a jet (`MeshBuilder.PartHull`), so plumes read
+  only `HullView.Thrust` and the design's nozzles (`ThrustEffects`, fixed tables, no memory in a frame) and are drawn by
+  `plume.vert`/`plume.frag` after the solid scene, nothing when nothing fires. An ion jet's plume kind is `ion`: a
+  steady glow and a beam worked out from the ray's closest approach, with no sparks, shock nodes, flicker or burst.
+  Looks are `content/visuals/propulsion.json` (`PropulsionLook`). Check with `--thrust` captures (below).
+  Paint and light colours in the looks are linear values, as `mesh.vert` reads them: a colour taken from a picture
   must be converted from sRGB first, or it comes out pale.
   Shield exhaust reads those same drawn plumes (`ThrustEffects.Capsules`), never recalculates thrust or nozzle geometry.
   `ShieldExhaust` ray-tests the actual cached shell triangles, rejecting own hull ids and bounding spheres first.
-  Cached groups of 64 triangles, and a bound round every eight groups (`ExhaustParentGroups`), reject most work, so a
-  ray past a part ship's fine shell costs what one past a block ship's does; at most 262,144 triangle tests a frame. An incomplete search
-  installs neither a clip nor a splash. Queries read CPU caches, never write-combined GPU upload memory.
+  Cached groups of 64 triangles, and a bound round every eight groups (`ExhaustParentGroups`), reject most work; at
+  most 262,144 triangle tests a frame. An incomplete search installs neither a clip nor a splash. Queries read CPU
+  caches, never write-combined GPU upload memory.
   First foreign entry supplies one tangent clipping plane to `plume.vert/.frag` (gas, ion beam and sparks) and a
   splash at that exact point. Its radius follows the drawn plume profile there, multiplied by `shieldSpread`;
   `shieldStrength` and `shieldColor` tune the response. Reach is the plume's own grown length, with no second reach.
   Each shell keeps eight nearest splashes in fixed per-frame storage (25 vec4s, set 0 binding 2, `gl_InstanceIndex`).
   Zero strength disables both clipping and splash for comparisons. The mask pass never reads the data.
   No scene-copy, pass-order or frame.glsl change.
-  Tanks are models too (`PropulsionModels.BuildTank`, `PropulsionModels.Tanks.cs`; figures and per-fuel paint in the
-  `tanks` entry of `propulsion.json`, keyed by fuel): an open frame round round vessels laid out by `TankLayout`. A
-  vessel's radius comes from the smallest side, never the longest: a cube holds a sphere (poles along the facing), a
-  longer box a capsule along its longest side, a slab parallel capsules side by side. Never make one an ellipsoid.
-  Paint reaches `mesh.vert` in the normal's length (`PropulsionModels.Paint`, 3.5 and over; bare metal stays below 3).
-  A face a neighbour touches (`HullDesign.TouchedFaces`) or that carries mounts gets a plate inside the frame, since a
-  neighbour leaves out a face the tank wholly covers. They go through the same paths as thrust parts (`HasModel`,
-  `BuildPart`, `PartModels`); collision, the shield and picking stay block-based. `TankModelTests` holds the rules.
 - **Interface mode and the windows:** `InterfaceMode` is the latch and its key; `ScreenHost` treats it as the old
   social workspace (a surface: pointer shown, `WorldInputEnabled` false). Every window is a `SocialPane` drawn
   through `BeginPane`, pinned and placed by `FloatingWindow`, kept in `SocialPanes` and saved by `WindowLayout`
@@ -1125,12 +877,10 @@ scenario run with `Run`, `Start` and `Stop`. `TEST_ENV` in the Makefile keeps co
   `ChartCatalogue` (font-free, allocation-free); its jump goes through `ChartActions` and `JumpPlan`, never a
   second range check. Rules in `docs/windows.md`; `InterfaceWindowTests` and the interface tests in
   `FrameOrderTests` hold them.
-- **Module interface:** the scanners are face mounts (see "Face mounts"): `HullStats.Module(family)` is the equipment, chosen
-  by `BoxHullSums.AddMount` from the mounts of the blocks a hull still has (best quality, mark, then lowest mount index),
-  and `ModuleEquipment.Mount` is the mount's index plus one in `BoxDesign.Mounts`, never a block index; a scan ends when
-  that equipment changes, which losing the block does. Their model is `PropulsionModels.BuildScanner`, a look in the
-  `scanners` entry of `visuals/propulsion.json` (`ScannerLook`: dome, dish or array on a round plate, rim in the tier's
-  colour). The sector scanner and the passive sensor are still blocks (open in `docs/roadmap/modules.md`). What the player sees of a scan is `SessionSnapshot.Modules` and nothing generated: the target panel
+- **Module interface:** the scanners are parts ("Drones and scanners on a ship of parts (P9)"): `HullStats.Module(family)`
+  is the equipment, chosen by `PartHull.Figures` from the parts a hull still has (best quality, mark, then tree
+  order), and `ModuleEquipment.Mount` is the part's index plus one; a scan ends when that equipment changes, which
+  losing the part does. Charting is the cockpit's (`Charting`). What the player sees of a scan is `SessionSnapshot.Modules` and nothing generated: the target panel
   never reads ore or mass from the sector (`FindAnalysis`), gas shows only resolved shares (`GasLedger`), the locator draws
   observations (`DrawLocatorVision`), never live positions. A key or chip asks through `ModuleRules.Request`, which sends
   only when `ModuleRules.Gate` says Ready; the server still decides. The gas scanner's target is `GasTargeting`, which uses
@@ -1141,15 +891,12 @@ scenario run with `Run`, `Start` and `Stop`. `TEST_ENV` in the Makefile keeps co
   (`ModuleEquipment.Equals`) and finds a connection by reference, and the interface keeps no cache that the first mark or
   gas bar would build (`ModuleLook.ClassOf`, `GasColor`, `GasLedger`'s fixed kind table). Do not add a `Dictionary`, a
   lazy table or an `EqualityComparer`-backed compare to these paths; `ModuleScanAllocationTests` and `make bench-scans`
-  hold it. Check with `--open modules|gas|module-command`, `--target-rock`, `--module`
-  on the shipped ship, which carries two of each scanner (`tools/prepare_scan_bench.py` makes a copy with short scans,
-  and `--open edit-scanner` holds a scanner's mount ghost on a face).
-- **The advanced locator:** the second locator part, a face mount of the same `asteroidLocator` family with
-  `"filter": true` and variant `advanced` in `blocks.json` (`ModuleSpec.Filter`, `ModuleEquipment.Filter`), so
-  cooldowns, chips, `HullStats.Module` and the equipment selection stay one locator.
-  - One kind a ship: `BoxDesign.RequireOneLocatorKind` (beside the one drive kind) is the one rule, asked by design
-    files (`BoxDesign.Parse`), by `DesignBytes.Decode` and by the draft's `Export`; the draft answers
-    `DraftEdit.MixedLocators` from `CanAddMount`, from a paste and from a loaded design that carries both. Several of
+  hold it. Check with `--fly-parts` and `--open modules|gas|module-command`, `--target-rock`, `--module` on the
+  Surveyor (`tools/prepare_scan_bench.py` makes a copy with short scans).
+- **The advanced locator:** the `advancedLocator` part, of the same `asteroidLocator` family with `"filter": true`
+  (`ModuleSpec.Filter`, `ModuleEquipment.Filter`), so cooldowns, chips, `HullStats.Module` and the equipment selection
+  stay one locator.
+  - One kind a ship: `PartRefusal.MixedLocators` from `PartAdmission.Check` (beside the one drive kind). Several of
     one kind stay allowed.
   - The filter is `LocatorFilter` (shared, font-free): a smallest and a largest diameter in whole metres and one bit a
     resource. A zero diameter is no bound; an empty mask is no ore narrowing (bare rock included), and with bits set
@@ -1164,11 +911,10 @@ scenario run with `Run`, `Start` and `Stop`. `TEST_ENV` in the Makefile keeps co
     keep one (save layout unchanged). `DrawLocatorVision` words the diameter (`ScreenHost.DiameterWords`).
   - Interface: an advanced locator's chip opens `LocatorPopup` over it (Escape, `BackStep.LocatorPopup`) with the two
     diameter steps, every resource as a checkbox in its colour, All and None, and the pulse button; the key pulses with
-    the filter. Figures are `locatorFilter` in `visuals/modules.json` (`LocatorFilterLook`); the part's look is a
-    two-ring array (`ScannerLook.Rings`).
-  - Tests: `AdvancedLocatorTests`. Check with `tools/prepare_locator_capture.py`, then `--open locator-popup`,
-    `--module locator --locator-ores <ids|all|none> --locator-diameter <min>,<max>`, and on the shipped build
-    `--open edit-advanced-locator` (the ghost is refused on a ship that carries basic locators).
+    the filter. Figures are `locatorFilter` in `visuals/modules.json` (`LocatorFilterLook`).
+  - Tests: `AdvancedLocatorTests`, `PartScannerTests`. Check with `--fly-parts --open locator-popup` (the Surveyor
+    carries an advanced locator) and `--fly-parts --module locator --locator-ores <ids|all|none>
+    --locator-diameter <min>,<max>`.
 
 - **Action groups (interface):** the strip above the console shows only groups the flown hull has a part in.
   - State is `ActionGroupStrip` (font-free, no memory): cells in key order (1 to 9, then 0), on, firing, cutting.
@@ -1233,49 +979,36 @@ scenario run with `Run`, `Start` and `Stop`. `TEST_ENV` in the Makefile keeps co
   `--open rock-interior --rock-interior-size small|medium|giant [--rock-interior-resource <id>]`, captures only
   (render-only fixture `RockInteriorCapture`). Rules in `docs/roadmap/drones-mining.md`, "I1".
 
-- **A new hull design:** add it to `content/ships/fleet.json`. Stats are derived from blocks; do not add stat
-  fields to the design file.
+- **A new hull design:** a part design file under `content/parts/`, named in `content/ships/fleet.json`. Figures are
+  derived from the parts; do not add stat fields to the design file.
 - **The starting ship:** every new owner gets one ship, the Starter, a ship of parts (`content/parts/starter.json`,
   `starter` in `fleet.json`), and no starting fleet. Rules and figures: docs/roadmap/ships-rework.md, "P10 as built"
   and "XS and skins as built".
   - It only flies: 9 XS parts in the sleek skin (cockpit with reactor, battery and gyro built in, drive unit, a
     clip-on hyperspace drive, six thrusters), no shield and no role. Never resize or retune a part for it.
-  - The server's choice is `ServerConfig.FirstShip` (`FirstShipChoice`: `Starter`, the default; `Example`; `Pod`).
-    Every server gives `Starter`; tests and scripted runs may ask for the others. `--part-ships` is gone.
-  - It is appended as any part design (`GameContent.WithPartShip(content.Starter)`); a saved world finds it by its
-    bytes or appends it once (`WithWorldPartShip`). It is no role: the pod and starting fleet stay blocks, the
-    drones are parts ("The drones").
-  - Content with no `starter` (the `FleetContent` fixtures) gives the pod. A test of block behaviour asks for `Pod`.
+  - The server's choice is `ServerConfig.FirstShip` (`FirstShipChoice`: `Starter`, the default; `Example`).
+    Every server gives `Starter`; tests and scripted runs may ask for the example.
+  - Its design is the catalogue's starter role (`GameContent.StarterDesign`, saved as the world's starter role byte);
+    the drones are the other two roles ("The drones").
   - `StarterShipTests` prints its figures (`STARTER` lines) and holds them, and flies it through a real server.
   - Which ship a scripted run flies is `AppOptions.ScriptedShip`: role views (cargo, mining, drones, scans) fly the
-    example with the role; `exhaust-shield*`, `--fly-parts` and `part-fly*` an example (the Skiff where no role is
-    needed); the block editor's views (`edit-*`, `new-ship*`), the populated scene's `repair` and any run with
-    `--fly-blocks` the Prospector; every other view the Starter (`rock-scrape` and `--visual-scene` among them).
-    No benchmark flies the Prospector. A capture below that says "the shipped build" or "the Prospector" for a role
-    view now flies the example with the role; for a block-only feature (`--cut-hull`, `--fuel-callout`) it needs
-    `--fly-blocks`.
+    example with the role (the Freighter, the Miner, the Surveyor); `exhaust-shield*`, `--fly-parts` and `part-fly*`
+    an example (the Skiff where no role is needed); every other view the Starter (`rock-scrape`
+    among them). A capture below written for a role flies the example with the role.
 - **The drones** are ships of one part each, a craft (`"craft"` in `industrial.json`: `escapeDrone`, `workDrone`;
   ship files `content/parts/escape_drone.json`, `work_drone.json`; `drone` and `workDrone` in `fleet.json` are
   objects naming them). Rules and figures: docs/roadmap/ships-rework.md, "P11a as built".
   - A craft carries its own torque, power, battery and shield (`PartDrives`, the craft case), no tank, and is the
     whole tree (`PartRefusal.CraftPart`). Only the escape drone may have a drive. The workshop hides both.
   - No flight computer switch: `HullDesign.ComputerSwitch` is false for a craft, and `PartHull.Step` ignores the bit.
-  - Roles are held to their kind by one rule, `GameContent.RoleKinds` (content, save load, catalogue download):
-    pod and starting fleet of blocks, the drones of the content's kind and small crafts, the work drone with no drive.
-  - The fixture fleet (`FleetContent`) keeps block drones for block tests. Never give the shipped content one.
+  - Roles are held to their kind by one rule, `GameContent.RoleKinds` (content, save load, catalogue download): the
+    drones small crafts, the work drone with no drive, the starter no small craft.
   - Tests: `EscapeDroneTests`, `PartDroneTests`, `PartDroneModelTests`, `StarterShipTests`, `PartShipLossTests`.
-- **The Prospector** (`content/ships/prospector.json`, the `pod` of `fleet.json`) is the ship of blocks: the block
-  editor's template and the ship of its views and of block-only captures until P11b. It carries every part a ship of blocks can take (FTL drives of one kind
-  only: hyperspace), two mining lasers in group 1 among them, and an ore hopper on the stern deck (intake up, in
-  view of both tractor beams) with four 1 x 1 x 2 ore bins under the keel. `DefaultShipTests` holds that, its tractor
-  reach, the hopper's intake, bay hatch and lasers (straight ahead within the gimbal and clear of the hull; both firing net -6.8 MW at rest, so the 240 MJ battery lasts about 35 s of cutting and a laser overheats after 20 s; emptied, the lasers wait for 48 MJ, about 9 s at rest, for about 7 s more), and
-  prints its figures (`SHIP` lines); `PowerFlowTests`, `PropulsionTests` and `EditorPanelTests` (its one warning: braking with its ion parts
-  overloads, as the drone's strafing does) hold its balance. Its spare power is pinned between 4.8 and 5.45 MW by the
-  scan tests (a scan must turn the net flow negative), which is why it has twelve cells of gyros. Ship files are not
-  in the save identity: a saved world keeps the catalogue it was made with, old ships included.
-- **Tests that need a fleet** (several owned hulls, every drive kind, the small pod's layout) use `FleetContent`
-  (`tests/Prospect.Tests/fixtures/ships`: the old command pod, mining vessel and survey vessel, catalogue order pod 0,
-  mining 1, survey 2, drone 3, work drone 4) or `new ContentCopy(fleet: true)`, never the shipped content.
+- **Tests that need a fleet** (several owned hulls, every drive kind) use `FleetContent` (the Skiff as the starting
+  ship and two vessels beside it, a mining vessel with a wormhole drive and a survey vessel with a rift drive; catalogue
+  order drone 0, work drone 1, Skiff 2, mining 3, survey 4) or `new ContentCopy(fleet: true)`, never the shipped
+  content. `FleetContent.SeeingFar` is a copy whose sensing parts reach the catalogue's limit. Small ships for one
+  test are `TestShips` (`Chain`, `Example`, `Starting`).
 - **A new world setting:** one entry in `content/rules/settings.json`, its number applied in `FlightRules.Under` (flight) or `Galaxy.Under` / `AsteroidFieldsModule.Under` (generation),
   a unit test in `WorldSettingsTests.cs`, a row in the README table. Read setting ids only in those shared application paths, never in generation or simulation loops.
 - **README:** keep the Status and Controls sections true. Say what is not there.
@@ -1295,13 +1028,12 @@ The client opens a real window on the developer's desktop, and they are usually 
   special workspace still renders, and a capture still saves its image (scripted runs present without vsync).
   Do not create a headless output: a monitor manager such as hyprmoncfg adopts it and moves the developer's
   workspaces. Without such a rule (GNOME, macOS, Windows), tell the developer windows will appear first.
-- Which ship a run flies: the Starter, unless its view needs a role or blocks ("The starting ship"). The Starter has
-  no rack, laser or block; its shield is one S emitter. A capture below written for the Prospector's parts (`--break-shield`,
-  `--hurt-fleet`, `--cut-hull`, `--fuel-callout`, `--coast`, a `--thrust` that names its engines or cold gas arrays)
-  needs `--fly-blocks`; `--fly-parts` gives the Skiff, which has a shield.
+- Which ship a run flies: the Starter, unless its view needs a role ("The starting ship"). The Starter has no rack,
+  laser or shield. A capture that needs a shield (`--break-shield`, `--hurt-fleet`) takes `--fly-parts`, which gives
+  the Skiff.
 - `--break-shield <seconds>` (0 to 600) makes the server break the own shield that many seconds into the run, as a
   hit that empties it would (`ServerConfig.ScriptedShieldBreakSeconds`): only with `--capture` or `--bench`, in an
-  unsaved private local game (refused with `--worlds`, `--join`, `--host`). The pod restarts after the 8 s delay and
+  unsaved private local game (refused with `--worlds`, `--join`, `--host`). The shield restarts after the 8 s delay and
   takes about 12 s with the battery draining: `--start local --break-shield 1 --capture f.png --capture-after 11
   --capture-count 4 --capture-every 7` shows the energy readout while the restart drains the battery (about 11 s),
   runs it dry (18 s) and recharges the shield (25 s and later); a `"UiScale": 2` settings copy checks the console at
@@ -1318,7 +1050,7 @@ The client opens a real window on the developer's desktop, and they are usually 
   private local game. With `--open ore --hover-chunk --notices-sample on` it shows the blocked marks, the tooltip's
   reason, the DRONES chip's warning and the notice; check at `"UiScale": 2` too.
 - `make run ARGS="--start local --open <view> --capture /path/shot.png --capture-after 2.5"` saves a screenshot
-  and exits. Views: `command`, `edit` (asks to edit the own ship; the editor opens on the grant), `edit-turn` (the same on the Thrust category, with the ghost of an engine held on the ship and turned to face right: its nozzle side in orange; capture after 3 s; with `--snap 0.5` or `0.25` the engine is placed that step over and selected, capture after 5 s), `edit-ion` (the same with an ion drive's ghost: its grid side in orange; capture after 3 s), `edit-rings` (the `edit-turn` engine ghost with its three rotation rings out, x red, y green, z blue; capture after 4 s), `edit-palette-tip` (the Thrust category with its rail tooltip held open), `edit-tank-fuel` (the Storage category, a hydrazine tank to place: the details panel shows the fuel buttons), `edit-tank`, `edit-tank-long` and `edit-tank-slab` (a bipropellant tank's ghost at 1 x 1 x 1, 2 x 1 x 1 and a 2 x 1 x 2 slab, chosen after a wedge: it stays a box and the Wedge button is off; capture after 3 s), `edit-scanner` (the ghost of an asteroid scanner, a face mount, held on the top face of the first block that has room, Sensors category; capture after 4 s), `edit-laser` (the ghost of a mining laser held on a top face, its card in view; capture after 4 s), `edit-laser-group` (a mining laser placed and selected, so the details panel's group selector shows; capture after 4 s), `edit-drone` (steps out into the drone, then edits it: drone parts only; capture after 5 s), `edit-fill` and `edit-fill-done` (the pod's first tank selected, so the debug FILL TANK button shows; the second asks the server to fill it 1.5 s in, and `--notices-sample on` shows the notice; capture after 4 s), `edit-box-select` and `edit-select-all` (the select tool with a scripted box drag, or Ctrl+A; see "Box select in the editor"), `edit-menu` and `edit-resize` (the pod's first tank right-clicked with its menu and Fuel flyout out, or a block selected and grown one cell by the face-drag resize; capture after 4 s; see "The editor's context menu"), `edit-mirror` (the `edit-turn` engine ghost with the X and Z mirror planes on: copies and planes show; capture after 4 s), `edit-mount` (the same with the ghost of a cold gas thruster mounted on a top face, its exhaust line pointing out of it; capture after 4 s; `--mount-size 1|2|3` holds it in that size and closes the camera on it, capture after 5 s), `drone` (steps out of the hull into the escape drone), `map`, `map-hover` (the map with the pointer on your own sector, a preview card), `map-card` (your own sector's card pinned), `map-card-near` (a sector 144 km away: a blind jump with risk) and `map-card-far` (460 km: out of drive range), `command-menu` (the command view's right-click menu on a blind jump 60 km ahead for the ship being flown: Plot jump), `command-menu-fleet` (the same for the other ships: Jump here), `command-menu-close` (3 km, too close) and `command-menu-far` (450 km, too far), `new-ship` (leaves the pod in the drone and opens the New ship dialog empty; `--tips-sample on` shows the drone-edit tip beside it), `new-ship-refused` (the same with a refusal shown, put there by the hook rather than sent by a server) `new-ship-editor` (builds a ship through the real dialog and server: the editor opens on its single block, drone still flown; capture after 4 s) and `new-ship-closed` (the same, then cancels that edit: you fly the new ship; capture after 6 s), `map-tilt` (the same, tilted), `map-reach` and `map-reach-tilt` (zoomed in on the own position to show the shape of sensor reach), `scan` (pinned card and a scan started: capture after 2.5 s for progress, after 7 s for the charted result; add `--map-cell 190` to see field and cloud outlines, `scan-command` (the command view 9 km back with a scan started: the pulse from outside, capture after 6.2 s), `scan-pilot` (the flight view with a scan started: capture after 2.5 s for the bar, 6.5 s for result and cooldown, 12 s for the cooldown alone; `--tips-sample on` shows the scan tip), `--map-tilt`, `--map-hover` to rest the pointer on the own ship), `command-fog` (the command view pulled back to show sensor rings and fog, all owned ships selected), `command-fog-one` (only the flown ship selected), `command-fog-pair` and `command-fog-far` (it and another ship that jumps 6 km or 14 km away along -x, selected; capture after 28 s), `galaxy`, `info`, `jump`, `jump-wormhole`, `jump-rift`, `world-settings`, `menu`,
+  and exits. Views: `command`, `edit` (asks to edit the own ship; the workshop opens on the grant; the `part-edit*` and `part-build*` views are in "Part workshop" and "Built by the player (P3)"), `drone` (steps out of the hull into the escape drone), `map`, `map-hover` (the map with the pointer on your own sector, a preview card), `map-card` (your own sector's card pinned), `map-card-near` (a sector 144 km away: a blind jump with risk) and `map-card-far` (460 km: out of drive range), `command-menu` (the command view's right-click menu on a blind jump 60 km ahead for the ship being flown: Plot jump), `command-menu-fleet` (the same for the other ships: Jump here), `command-menu-close` (3 km, too close) and `command-menu-far` (450 km, too far), `new-ship` (leaves the pod in the drone and opens the New ship dialog empty; `--tips-sample on` shows the drone-edit tip beside it), `new-ship-refused` (the same with a refusal shown, put there by the hook rather than sent by a server) `new-ship-editor` (builds a ship through the real dialog and server: the workshop opens on its lone cockpit, drone still flown; capture after 4 s) and `new-ship-closed` (the same, then cancels that edit: you fly the new ship; capture after 6 s), `map-tilt` (the same, tilted), `map-reach` and `map-reach-tilt` (zoomed in on the own position to show the shape of sensor reach), `scan` (pinned card and a scan started: capture after 2.5 s for progress, after 7 s for the charted result; add `--map-cell 190` to see field and cloud outlines, `scan-command` (the command view 9 km back with a scan started: the pulse from outside, capture after 6.2 s), `scan-pilot` (the flight view with a scan started: capture after 2.5 s for the bar, 6.5 s for result and cooldown, 12 s for the cooldown alone; `--tips-sample on` shows the scan tip), `--map-tilt`, `--map-hover` to rest the pointer on the own ship), `command-fog` (the command view pulled back to show sensor rings and fog, all owned ships selected), `command-fog-one` (only the flown ship selected), `command-fog-pair` and `command-fog-far` (it and another ship that jumps 6 km or 14 km away along -x, selected; capture after 28 s), `galaxy`, `info`, `jump`, `jump-wormhole`, `jump-rift`, `world-settings`, `menu`,
   `players`, `social`, `friends`, `chat`, `hud` (the world with the party list and recent chat only). The social views and
   `hud` leave the performance overlay off. Screens
   without a session: `--start menu|join|settings|newgame|credits|account|load`; `--set id=value` shows on `newgame`, and so
@@ -1363,15 +1095,6 @@ The client opens a real window on the developer's desktop, and they are usually 
   These replace the old sub-minimum-distance capture jumps. Their openings are farther from the watcher.
 - Scan across the map and a cancel: `--open scan --close-map-at 0.8 --capture-after 0.5 --capture-count 4 --capture-every 1.2` shows the strip
   after leaving the map mid-scan; add `--cancel-scan-at 2.5` for the "SCAN CANCELLED" readout and its cooldown line.
-- `--open exhaust-rock --exhaust-kind engine|hot|cold|ion` is a render-only capture fixture: a two-block
-  hull with the real part model and nozzles, held over shape 0 at finest detail. No server state changes.
-  It starts firing 1 s after its first world draw and stops at 5 s. Capture at 3 s, 8 s and 25 s for
-  burn, cooled glow and old scorch; with `--capture-count 3` these times are automatic and measured from
-  the fixture clock, independent of loading. Count 4 adds a pre-burn control at 0.8 s. Separate runs with
-  `--capture-after 5`, `5.5`, through `8` capture cooling at exact 0.5 s steps without screenshot-write latency
-  stretching the intervals. The fixture is front-lit so soot is visible against the rock.
-  Fixture age is reported with each capture. Normal gameplay uses every
-  visible hull's actual `HullView.Thrust`. Crops must keep native pixels and report the actual window size.
 - `--open rock-scrape` (scripted runs only, unsaved private local game): two seconds in the server puts the hull above
   the spawn sector's rock nearest `--rock-scrape-radius <m>` (default 10; the home sector has rocks of 20 m, 199 m and
   1,897 m: use 10, 100, 1000), nose to it, `--rock-scrape-standoff <m>` off its surface (default 25); the client then
@@ -1387,16 +1110,14 @@ The client opens a real window on the developer's desktop, and they are usually 
   heading; each capture then prints the own hull's thrust and the plumes drawn. `--zoom <0.5..8>` sets the pilot
   camera's distance as the scroll wheel does. Both only with `--capture` or `--bench`. The chase camera sits
   opposite the look: `--look 75` shows the hull's left side and its back-facing plumes from the side, `--look 100
-  --thrust right` the left-facing puffs. Ignition sparks last 0.3 s: capture about 0.1 s after `--thrust-at`. The
-  shipped ship has no front-facing engine or large one: put them in a copy of the build's `prospector.json`. Its two
-  engines and the hot thrusters face back; cold gas thrusters sit on the racks' fronts (braking) and outer sides
-  (sideways), under the gyros (up) and on the deck (down); the ion drive (nose) and two ion thrusters face front.
-- `--open exhaust-shield` holds the ship and an escort (a copy of it) box behind box, 0.8 m apart, and holds forward
+  --thrust right` the left-facing puffs. Ignition sparks last 0.3 s: capture about 0.1 s after `--thrust-at`.  The
+  Starter's drive unit faces back and its six XS thrusters push every way; a plume kind the Starter lacks needs a
+  `--fly-parts` example or a copy of the build with its ship file changed.
+- `--open exhaust-shield` holds the Skiff and an escort (a copy of it) one behind the other, 0.8 m apart, and holds forward
   thrust; `exhaust-shield-cold` places the escort 1 m to the left and holds right thrust. Scripted runs only, unsaved private local server.
   These fixtures pin poses/velocities each tick, but normal flight computes thrust and spends fuel; they inject no hits.
   Engine: `--look 110 --look-height 1 --zoom 1.2`; cold/hot: `--look 170 --look-height 1.5 --zoom 1.3`.
   Capture at 4 s, three frames 0.6 s apart. Oblique engine: `--look 145 --look-height 1 --zoom 1.3`.
-  The ship's ion drive and hot thrusters fire with `--thrust back` and `--thrust forward`.
   Compare with a second copy whose plume entries all have `shieldStrength: 0`. Own-shield control:
   `--thrust forward --look 150`, without the fixture. Crop original pixels; report actual capture times.
 - `--ram <speed>` (0–100 m/s) sets the own hull against the largest rock of the spawn sector at simulation
@@ -1442,7 +1163,7 @@ The client opens a real window on the developer's desktop, and they are usually 
     snapshot: to 0.30 of itself each second. Red is over 0.05 m.
   - A fixture that sets the hull down elsewhere shows as its whole move, for about ten seconds. The rock placement
     of `rock-scrape`, `laser`, `laser-command`, `ore` and `drone-scan` (2 s in) moves it 4.8 km in the home sector:
-    1.5 m is still shown seven seconds after the splash, for the Prospector and the Miner alike.
+    1.5 m is still shown seven seconds after the splash, for the Starter and the Miner alike.
   - That is not a fault. Judge prediction from a capture 14 s or more in, or from a series: the mining views' `laser`
     line prints `tick` and `predict off by` with each capture. A tail falls by the same share each second; a fault
     does not.
@@ -1510,22 +1231,20 @@ The client opens a real window on the developer's desktop, and they are usually 
 ## Known limits to design around
 
 - Wreck creation has a 255-total-hull ceiling plus saved-world growth bounds. Old wrecks are evicted for room;
-  when owned hulls fill the budget, excess detached fragments are discarded. Each fragment keeps original-design
-  block storage. Sector caps evict even near players; lifetime alone pauses within connected-player sensor range.
+  when owned hulls fill the budget, excess detached fragments are discarded. Each fragment keeps the original
+  design's part storage. Sector caps evict even near players; lifetime alone pauses within connected-player sensor range.
 
-- Runtime designs obey shared surface/work and catalogue budgets; see docs/blocks-at-scale.md.
-  The old 64-block and unit-cell restrictions are removed; 150,000-block play remains future work.
+- A design holds at most `PartAdmission.MaxParts` parts (the catalogue's limit for player designs is lower);
+  see docs/blocks-at-scale.md.
 - A server's design catalogue only grows: an edited ship takes a design number (255 at most) and catalogue
-  bytes for as long as the server runs, and a full catalogue refuses every new design. The editor screen has no
-  shapes other than boxes and wedges, stock parts or drag handle on a placed block yet; a placed block's resizing is numeric.
+  bytes for as long as the server runs, and a full catalogue refuses every new design.
 - Snapshots are full state, not delta-compressed. Personal sensor filtering is the first interest management; see docs/hosting.md for disclosure and scale limits.
 - Server charts persist per owner. The existing map discovery UI remains session-local until it consumes SessionSnapshot.Exploration.
 - Asteroids do not collide with each other.
-- A shield shell is the smooth closing of the blocks (`ShieldSurface`), indexed, at most 32,768 vertices and
-  196,608 indices; separate box-shaped parts use triangulated rounded boxes with analytic normals. Admission builds
-  the intact shell off the tick and keeps it with the design; a design whose intact shell does not fit is refused.
-  Damaged shells are built one at a time on a client worker and fall back to the hull's earlier or intact shell;
-  nothing builds a shell in a frame or a tick. Some four hundred or more separate parts do not fit.
+- A shield shell is the smooth closing of the parts' solids (`PartShieldSurface`), indexed, at most
+  `GeometryAdmission.MaxVertices` vertices and `MaxIndices` indices. Admission answers whether it fits at some
+  spacing (see "Shields (P5)"); a design whose shell does not fit is refused. Shells are built on client workers and
+  damaged ones fall back to the hull's earlier or intact shell; nothing builds a shell in a frame or a tick.
 - A shell is copied to the renderer once, not once a frame. The renderer keeps one vertex and one index buffer of
   `ShieldVisuals.Pages` pages (128: a shell a page, for every shell a frame may draw and each frame in flight) and
   `ShieldPages` keeps the book (`SceneRenderer.BeginShields`, handed to `ShieldVisuals.Begin`): a shell is named by a
@@ -1533,7 +1252,7 @@ The client opens a real window on the developer's desktop, and they are usually 
   page, and a page is written again only when no frame slot reads it. Never copy a shell into a frame's own memory
   again (0.06 ms a frame for the Skiff's), never write shell vertices anywhere but `Store`, and never hand out a page
   a frame in flight reads. A shell no page is free for is left out of that frame whole. `ShieldPagesTests` and the
-  page tests in `SmoothShieldTests` hold it.
+  page tests in `ShieldVisualsTests` hold it.
 - A hull with no shield capacity whose collapse is over has no shell at all (`HullShield.Bare`, decided at the top of
   `ShieldVisuals.Update`): none is looked up, kept in a slot or built on the worker. That is every wreck, each piece
   of a ship of parts that came apart among them. Anything new that reads a hull's shell asks `Bare` first: its
@@ -1541,7 +1260,7 @@ The client opens a real window on the developer's desktop, and they are usually 
 - A shield's ripple shows the newest hit a snapshot reports; hits between two snapshots of a remote hull (three
   ticks) show as the last of them, and impacts in one tick are one event. A client keeps four ripples per hull.
   `ShieldImpact` maps max(contact energy, absorbed shield charge) through a square root; full strength is
-  `shieldImpactEnergyFraction` times capacity (blocks.json). No wire or save field changed.
+  `shieldImpactEnergyFraction` times capacity (`rules/ships.json`). No wire or save field changed.
   New hits query loaded rocks and nearby hull blocks once (`WorldView.ContactPatch`, `ShieldPatch`; a struck ship
   of parts is asked by its oriented solids, lost parts left out: `ShieldPatch.Hull`, the one rule for both kinds); a tangent
   disk lights the touching side and starts the ring. Both flash and ring stay in the plane band; the ring
@@ -1570,7 +1289,8 @@ The client opens a real window on the developer's desktop, and they are usually 
   First contact on a resident sector never allocates. Unsaved servers use the default save bounds too.
 - A pushed asteroid still belongs to the sector it was generated in. One that drifts across the sector's edge is
   not hit by a hull that is wholly in the next sector.
-- Box collision prunes a per-design tree with live branch counts and content budgets. Asteroids use
+- Collision prunes a per-design tree of the parts' oriented solids with live branch counts and content budgets.
+  Asteroids use
   centre, nearest-point and corner samples against the finest shared mesh facets (`AsteroidMesh`, six subdivisions), with facet normals;
   narrow ridges between samples can be missed. Large-hull tick
   performance is not yet established.
@@ -1639,34 +1359,20 @@ How to apply it:
 
 ## Mining laser visuals (R3)
 
-- The laser is a turret (look only; reach, `LaserSpec.WithinGimbal` and the mount box are unchanged). Figures are the
-  `laser` entry of `visuals/propulsion.json` (`LaserLook`, validated: the head must fit between the yoke's arms and turn
-  clear of the turntable and the brace at every pitch), all shares of the base ring's radius:
-  - Base: `PropulsionModels.BuildLaser`, in the hull mesh, wired through `AddMount`, `HasModel` and `BuildPart` (hull
-    meshes, damage meshes, the editor, far hulls). It is the shared turret base (below): a twelve-sided ring, cyan glow
-    slots, orange accent panels, the collar in the tier's colour.
-  - Yoke, head and lens: `BuildTurretYoke`, `BuildLaserHead`, `BuildLaserLens`, worker-built per mount size
-    (`PartModels.TryGetTurret(TurretKind.Laser, ...)`), posed each frame by `WorldView.DrawLaserTurrets`
-    (`WorldView.LaserTurrets.cs`; three draws a turret, state in the shared `_turrets` table, no memory).
-  - Aim: the head lies along the beam the snapshot lists for its laser (`FindLaserBeam`, toward `drawn position + End`)
-    and rests straight out of the face, its top toward the nose (`LaserRestAzimuth`). `LaserTurretAim` is the rule: the
-    head pitches either way, so the yoke never turns more than a quarter circle, and an aim within `LaserAimDeadband` of
-    the normal turns nothing. Never make the head pitch one way only: a laser aims near its normal, where that spins the yoke.
-  - The lens is light (`MaterialLight`): `LaserLook.LensLight` (idle, firing with a flicker, and hotter and redder with
-    `SessionSnapshot.LaserHeat`, which a client has for the flown hull only; other hulls' lenses show no heat).
-- The shared turret (tractor beam and mining laser): `TurretFrame` (base radius, height, sides, slots, yoke, colours;
-  `TractorLook.Turret`, `LaserLook.Turret`) is what `PropulsionModels.BuildTurretBase` and `BuildTurretYoke` take;
-  `WorldView.Turrets.cs` holds the seat (`SeatTurret`), the remembered angles (`AcquireTurretSlot`, `SlewTurret`), the
-  three draws (`DrawTurret`), where a beam starts (`TurretLens`) and the editor's idle turret (`DrawIdleTurret`). A new
-  turret is a `TurretKind`, a head and a light builder, and a draw that calls those; never copy the yoke or the posing.
-- Beams: `WorldView.DrawLaserBeams` writes one `LaserInstance` a beam (`LaserBeamLook.Instance`) from the turret's lens as
-  drawn this frame (`TurretLens`; `LaserAim.World` on the drawn hull pose for a turret not drawn) to `drawn position + End`; `laser.vert`/`laser.frag` make everything (ribbon, pulses, the cut's glow, sparks)
-  from time and a seed, so nothing is pooled or allocated. A free beam fades toward its end, a cutting one has glow and sparks.
-- Check the turret with `--laser-camera <metres>,<yaw>,<pitch>` (scripted runs only: the command camera held on the
-  flown hull's first laser, angles in the hull's frame, yaw 180 from straight ahead, the command plane's mark left out;
-  with `--open laser` it waits for the beam): `--laser-camera 2.2,125,-18` idle, with `--open laser --capture-after 7`
-  firing and `--capture-after 25` overheated. `--open edit-laser --zoom 3.2` puts the editor's camera that many metres
-  from the held ghost. Tests: `LaserVisualTests`.
+- The laser and the tractor beam are turrets baked into their part's model at rest (look only; reach and
+  `LaserSpec.WithinGimbal` are the part's). `PropulsionModels.BuildShipTurret` (`PropulsionModels.Instruments.cs`)
+  builds the shared base and yoke (`BuildTurretBase`, `BuildTurretYoke`, figures `TurretFrame`: `LaserLook.Turret`,
+  `TractorLook.Turret`), then the head and its light (`BuildLaserHead` and `BuildLaserLens`, or `BuildTractorHead` and
+  `BuildTractorBars`). Figures are the `laser` and `tractor` entries of `visuals/propulsion.json` (`LaserLook`,
+  `TractorLook`, validated). Nothing poses the head in flight: that is listed as not built in the rework page.
+- Beams: `WorldView.DrawLaserBeams` writes one `LaserInstance` a beam (`LaserBeamLook.Instance`) from the emitter
+  `LaserAim.World` gives on the drawn hull pose to `drawn position + End`; `laser.vert`/`laser.frag` make everything
+  (ribbon, pulses, the cut's glow, sparks) from time and a seed, so nothing is pooled or allocated. A free beam fades
+  toward its end, a cutting one has glow and sparks.
+- Check with `--laser-camera <metres>,<yaw>,<pitch>` (scripted runs only: the command camera held on the flown hull's
+  first laser, angles in the hull's frame, yaw 180 from straight ahead, the command plane's mark left out; with
+  `--open laser` it waits for the beam): `--fly-parts --open laser --laser-camera 2.2,125,-18 --capture-after 7`.
+  Tests: `LaserVisualTests`.
 - The cut itself (client look only, no wire or save field): `WorldView.CutMarks.cs` reads the session's `RockEditLog`
   as it grows and gives each new scrape a hot mark in the same 64-mark pool the exhaust uses (`RockExhaust.HeatCut`),
   centred on the scrape's own point and `edit.Radius * cut.markRadius` wide, so the rock round the rim of the hole
@@ -1701,7 +1407,7 @@ A work drone is drawn as one model of its own. It is a ship of one part ("The dr
 shield and the server know the part's solids. The fixture fleet's block work drone takes the same model.
 
 - Model: `PropulsionModels.BuildWorkDrone` (`PropulsionModels.Drone.cs`), a pure function of the drone's bounds
-  (`DroneBounds`: the part's first box, or a block design's blocks) and the `workDrone` entry of
+  (`DroneBounds`: the part's first box) and the `workDrone` entry of
   `visuals/propulsion.json` (`WorkDroneLook`, validated). Lengths are shares of the bounds, so the model stays about
   the box that is picked and collided. A craft part's model is `BuildCraft` (the escape drone takes the same frame
   with its own look, `escapeDrone`: no tray, "ESC").
@@ -1810,7 +1516,7 @@ A ship built of parts is a real hull in a session and in a saved world. The plan
   `BlockOffsets` / `BlockHalfExtents` (the part's real bounds in the hull's frame, `PartHull.Bounds`), nozzles, drawing.
   Never read a part design's `Boxes` for geometry: they are stand-ins on a grid. Ask `design.Parts is not null`.
 - **Collision** is the tree's hidden boxes as oriented solids (`BoxCollision(HullCollider.Expand(tree), oriented: true)`,
-  `Collide<PartFrame>`). A block ship's path (`GridFrame`) is untouched, and its records pass unchanged: keep it so.
+  `Collide<PartFrame>`).
 - **The step** is `PartHull.Step`, reached only through `HullSim.Step` with a `HullBody` whose `Parts` is set
   (`HullField.Body`): `HullState` in, `PartFlight` in doubles, rounded back once. Server and client run the same lines.
   - Figures are read again from the alive bits and the tank kilograms at the start of every `HullField.Step`
@@ -1833,7 +1539,7 @@ A ship built of parts is a real hull in a session and in a saved world. The plan
     times": single precision has pairs that swap for ever, and 27 of 3,600 turning ticks ended on one.
     `HullRecord.TryRead` is unchanged. An attitude written outside a step (a scripted fixture) is settled by the
     hull's next step, not before.
-  - A wreck's data sheet is inert too, for ships of blocks and of parts alike: `HullStats.MakeWreck` is the one
+  - A wreck's data sheet is inert too: `HullStats.MakeWreck` is the one
     place that says what it shows (no shield, power, thrust, turning, drive or scanner; hull points, mass, size and
     tank room stay). A client calls it with `FlightParams.MakeWreck` in `ClientWorld.Inert`, after every time it
     works a hull's figures out. Never zero a single figure of a wreck's sheet anywhere else.
@@ -1841,13 +1547,12 @@ A ship built of parts is a real hull in a session and in a saved world. The plan
     then drifts (`PartFlight.Drift`): no reactor, battery, wheel or jet works, whatever the input asks; it keeps its
     speed, turns freely, cools and burns nothing. A block wreck needs no flag, its figures being zero; a part hull
     flies by its parts' figures, so any new part system must be off in `Drift` too.
-  - Any hull flown forward outside `HullField.Step` goes through `HullField.AgeParts` when `HullField.IsPartHull`
-    says so (`ClientWorld.BuildNear`, `RefitNear`: nearby hulls brought from their sample to the snapshot's tick).
+  - Any hull flown forward outside `HullField.Step` goes through `HullField.AgeParts` (`ClientWorld.BuildNear`, `RefitNear`: nearby hulls brought from their sample to the snapshot's tick).
     The five-argument `HullSim.Step` is block arithmetic: on the Skiff it was 0.026 m and 0.28 m/s off in 12 ticks.
   - Tanks are doubles (`BlockStateStore.TankLevels`); the own hull's go out to the last bit
-    (`SnapshotHeader.SetTanks(..., exact: true)`, at most `TankFuel.MaxPartTanks` 127).
+    (`SnapshotHeader.SetTanks(..., exact: true)`, at most `TankFuel.MaxTanks` 127).
 - **The flight computer's switch** is `FlightInput.ComputerOff`: bit 2 of the pilot record's flags, seven bytes as
-  before (protocol 82). `PartHull.Step` hands it to `PartFlight.Step`; a block ship never reads it.
+  before (protocol 82). `PartHull.Step` hands it to `PartFlight.Step`.
   - Off: no dampening, no rate control, and `PartAllocator.Direct` fires the key groups. On: the computer as in P1.
   - Only a pilot's record sets it. `InputTimeline.Fallback`, `Autopilot.Steer` and a jump's input keep the computer
     on, so an order, the drone and a hull nobody flies are flown with it. A new source of input must say which it is.
@@ -1862,14 +1567,12 @@ A ship built of parts is a real hull in a session and in a saved world. The plan
   apart by its tree ("Loss follows the tree (P4)" below). Both catalogues require an admitted intact shell.
   - With a saved world (`WithWorldPartShip`) the ship is found in the world's catalogue by its bytes, or appended
     once. The flag is asked at every start and nothing in a save says it: it only decides what a new owner is given.
-  - Kinds never cross: no edit turns a ship of blocks into one of parts or back. "Built by the player (P3)"
-    below has every place that asks.
-- **Bytes.** A part design's bytes start with `DesignBytes.PartsVersion` (-1) and carry the tree (`PartBytes`).
-  `Decode` takes them only with `parts: true`: from a server's catalogue (`DesignDownload`, `DesignAppend`), a
-  saved world's (`ServerSave.RestoreContent`), or an editor upload for a hull that is of parts.
-- **Saved worlds (codec 24).** A part hull is saved as any hull: no field of its own. What changed is around it.
-  - Roles are held to their kind (`GameContent.RoleKinds`): pod and starting fleet of blocks, the drones of the
-    content's kind (parts). A save that gives a role the wrong kind is refused.
+- **Bytes.** A design's bytes start with `DesignBytes.Version` (-2) and carry the tree (`PartBytes`). There is no
+  other kind: `Decode` refuses any other first int32, from a server's catalogue (`DesignDownload`, `DesignAppend`), a
+  saved world's (`ServerSave.RestoreContent`) or an editor upload.
+- **Saved worlds (codec 24, now 25).** A part hull is saved as any hull: no field of its own. What changed is around it.
+  - Roles are held to their kind (`GameContent.RoleKinds`): the drones small crafts, the starter no small craft. A
+    save that gives a role the wrong kind is refused.
   - `SaveCompatibility.DesignEncoding` is `DesignBytes.SaveEncoding` (block encoding, part encoding and
     `PartBytes.Version` in one number). A change to the tree's records must bump `PartBytes.Version`.
   - `SavedHull.Cold` keeps `HullInfo.Cold` (bit 1 of the hull's flags byte): the server looks at the gas once in a
@@ -1877,7 +1580,7 @@ A ship built of parts is a real hull in a session and in a saved world. The plan
   - A loaded server and one that never saved must agree to the bit (`PartShipSaveTests`, two servers side by
     side). Anything a part step reads that a save does not hold breaks that: save it, or work it out again.
 - **Content.** `parts/industrial.json` goes through `Shared(...)` into the network identity and the save identity:
-  a retuned part file refuses saved worlds, as `blocks.json` does.
+  a retuned part file refuses saved worlds, as `rules/ships.json` does.
   Its `hullPerTonne` (100 hit points a tonne) stays until the damage stage, as decided in the rework page. Ship
   files are not in the identity, the Skiff included.
 - **Client.** `PartShowcase.Share(Content.Parts)` makes one catalogue instance the renderer, the workshop and a
@@ -1933,14 +1636,13 @@ A ship built of parts is a real hull in a session and in a saved world. The plan
 - **Not built** is listed in the rework page and README. A role reaches a part design only through a part that has
   it: the Skiff carries no laser, drone bay, hopper, bin or module scanner, and `PartShipSessionTests` asks for each
   and gets nothing. Ships that carry them: "Cargo on a ship of parts (P7)" and the two sections after it.
-- **Tests:** `PartShipSaveTests` (round trip to the bit, two servers side by side, twenty-three refusals, a ship
-  of blocks in transit without a drive, a real client), `PartShipComputerTests` (the bit, agreement off, on and
+- **Tests:** `PartShipSaveTests` (round trip to the bit, two servers side by side, its refusals, a real client), `PartShipComputerTests` (the bit, agreement off, on and
   thrown in mid-manoeuvre, a lost thruster, an order, the drone, another player's ship with it off), `PartShipTankWireTests` (entries, a full world of 255
   hulls, the turn where room is short, in a snapshot sent in pieces, with ships of mixed sizes and with a piece
   that has no room, a section a client cannot trust), `TankTurnTests` (the turn's rule over random worlds),
   `PartShipTests` (design, figures, step, bytes, header, settled attitudes, a hull with no owner),
   `PartShipSessionTests` (a real server and clients ticked by hand: a long manoeuvre with no correction, a knock
-  corrected, a rock, a block ship, a lost part, parts lost in mid-manoeuvre with the client ahead, the drone and back
+  corrected, a rock, a lost part, parts lost in mid-manoeuvre with the client ahead, the drone and back
   with an order between, the client's copy of a nearby part ship against the server's (`NearWatch`: its own under an
   order, another player's coasting, one with no owner), a commit that names the part ship's bytes, every role
   refused, a second client, no memory), `PartShipDrawTests`, `ContentIdentityTests`, `DedicatedWorldTests`.
@@ -1976,7 +1678,7 @@ built by players (protocol 83)". What the player sees and every figure: the rewo
   255-byte name (`PartDesigns.MaxBytes`: 3,869 shipped), or loading refuses.
   Change all three places with `docs/hosting.md`.
 - **Server** (`ServerEditor.cs`, `ServerNewShip.cs`). `EditorRequestKind.NewPartShip` (8) makes the lone command
-  part through `CreateHull`, by the block path's checks (`CheckNewShip`). `BeginEdit` opens a part hull, damaged
+  part through `CreateHull`, by the new-ship checks (`CheckNewShip`). `BeginEdit` opens a part hull, damaged
   or not; `AddContainer` on one with no rack answers `PartShip`. Repair is in "Loss follows the tree (P4)" below.
   - `CommitEdit` finds a hash the catalogue has first, then holds the announced size to `partDesignBytes` for a
     part hull before it takes a buffer. `ReceiveEditorData` holds it to `PartDesigns.MaxBytes(catalog, name)` once
@@ -2000,12 +1702,11 @@ built by players (protocol 83)". What the player sees and every figure: the rewo
   - A part put in before a chain of its own kind still shifts the chain: two trees cannot tell which is new.
   - Tests: `PartEditMatchTests` (a copy of the path-only rule beside it, and a Miner, a tanker and a Freighter with
     a segment put in through a real server edit), `PartFuelTests`.
-- **A replaced hull's first tick** runs on the fallback input (computer on, dampeners on), as a block ship's does.
+- **A replaced hull's first tick** runs on the fallback input (computer on, dampeners on).
   With fuel aboard it burns a little and changes velocity. A test of an exact carry uses a dry ship.
 - **Client: the editor keeps the protocol.** `ShipEditor.Parts.cs`: `Parts` (the hull's tree), `Building`,
   `BuildingNew`, `CanBuild`, `PartsProblem`, `ApplyParts`, `Unchanged`, `CanFillParts`, `FillParts`.
-  `ShipEditor.Enter` goes there when the design has parts. There is no block draft then, and `Shown` is false, so
-  no block editor code runs. Grant, commit, answers, notices and `FollowHull` are the block path's own.
+  `ShipEditor.Enter` opens it. Grant, commit, answers, notices and `FollowHull` are the edit protocol's.
 - **Client: the workshop has the draft and the view.** `PartWorkshop.Bind` / `Unbind` / `Bound` / `Fresh`. Bound,
   `Saved` is the hull's tree, so `Dirty` and the leave question measure against the ship; a file save or load does
   not move it. The free-standing draft is set aside and comes back.
@@ -2017,11 +1718,11 @@ built by players (protocol 83)". What the player sees and every figure: the rewo
   - While a tree is being sent the draft takes no input. `App.Run` reads no editor key while a workshop is shown;
     a bound workshop reads the editor key itself, as Escape.
 - **The dialog.** `NewShipDialog.Parts` / `Choose`; the buttons are in `NewShipPanel.DrawBody`. Everything after
-  the name is the block path: `AwaitCreated`, then `Enter` finds the design is of parts.
+  the name is the edit protocol: `AwaitCreated`, then `Enter`.
 - **Saved worlds:** no codec change. A player-built design is catalogue bytes; `PartShipBuildTests` saves and loads one.
 - **Tests:** `PartAdmissionTests` (with `HostileParts`, which writes design bytes by hand), `PartFuelTests`,
   `PartShipBuildTests` (with `PartYard`, the rig: drone, new ship, raw uploads, apply, levels), `PartShipUploadTests`,
-  and `ThePartsChoiceBuildsACockpit...` in `FrameOrderTests`.
+  and the New ship tests in `FrameOrderTests`.
 - **Capture** (scripted runs only, unsaved private local game; `--sector -5,0,0` is open space):
   - `--open new-part-ship --capture-after 5`: the dialog with Parts chosen.
   - `--open part-build --capture-after 7`: the workshop on the new cockpit, the example ship loaded, Launch lit.
@@ -2056,9 +1757,8 @@ player sees and every figure: the rework page, "P4 as built". Wire: `docs/hostin
   - `Kept` is the piece the hull keeps: 0 when the root lives or the hull is a wreck, -1 when an owned ship has lost
     its root. `Whole` is the load rule. One forward pass, fixed storage sized by `PartAdmission.MaxParts`.
   - The command part is the tree's root. A cockpit lower down is an ordinary part (Open 10 in the rework page).
-  - Never ask `HullConnectivity` of a part design: its stand-in blocks' places mean nothing.
-- **Server.** `ServerHost.SplitWreckage` hands a part design to `SplitPartWreckage` (`ServerWreckage.cs`), after
-  the hull round like the block rule. Both kinds use `MakeRoomForWreck` for ceilings and eviction, and
+- **Server.** `ServerHost.SplitWreckage` (`ServerWreckage.cs`) runs after
+  the hull round. It uses `MakeRoomForWreck` for ceilings and eviction, and
   `StartWreck` for the velocity of the piece's mass centre.
   - Part ships reserve slots, generations, entity numbers and block budgets in piece order before shedding.
     The server keeps one copy of the parent's labels, hit points, loss log and fuel. Only reservations that
@@ -2066,11 +1766,11 @@ player sees and every figure: the rework page, "P4 as built". Wire: `docs/hostin
     Never read a reserved slot's block state. Block wrecks still go through `MakeWreck` immediately.
   - The root lost: every piece is a wreck, then `EndHull`. `LoseHull` sets the pilot’s drone at
     the lost cockpit (`design.BlockOffsets[0]`), its own radius further from the old mass centre, going as that
-    point went. Total destruction and collision use the same rule. Block ships keep the pivot and half speed.
+    point went. Total destruction and collision use the same rule.
   - A wreck made under boost has `Boosting` cleared: nothing of a wreck works.
 - **Shedding is shared.** `HullField.ShedBranches(index)`: `Refit`, lose every part of a piece above 0
   (`BlockStateStore.ShedParts`: the sums built once, the same bits as one loss at a time), `Refit`, hull points
-  summed again. It does nothing for a block ship, a hull whose revision it has seen
+  summed again. It does nothing for a hull whose revision it has seen
   (`HullInfo.ConnectivityRevision`), or a ship that lost its root: only the server ends a ship.
 - **Prediction.** `ClientWorld.StepNear` calls `ShedBranches` on every hull of its isolated field after its round,
   so a hull it saw lose a part flies on without the branch in the same tick the server's does. `BuildNear` and
@@ -2081,15 +1781,15 @@ player sees and every figure: the rework page, "P4 as built". Wire: `docs/hostin
   - `BlockReplica.Accept`: a newer generation takes the older one's entry and clears its transfers; a late record
     of the older one is refused. The own hull's record takes the least recently seen entry when none is free.
   - `ClientWorld.StoreRemote`: the same, for the remote table, also when the table is full.
-  - `SwitchHull` forgets a remote in the own hull's slot. This is for every hull, of blocks too: without it an
+  - `SwitchHull` forgets a remote in the own hull's slot. This is for every hull: without it an
     ended ship stood beside its own wreck for `RemoteExpiryTicks`, and in a full world its pilot flew it on.
 - **Repair.** `BeginEdit` opens a damaged part hull; `CommitEdit` on it answers `RepairFirst`; `RepairEdit` goes
   through `Publish` to `ReplacePartHull` with the hull's own design (`PartFuel.Transfer`: a surviving tank keeps
-  its level, a lost one is empty). `EditorReason.PartDamaged` is gone. `AddContainer` answers `PartShip` only for a ship with no rack (P7).
+  its level, a lost one is empty). `AddContainer` answers `PartShip` only for a ship with no rack (P7).
   - Client: `ShipEditor.CanRepairParts` / `RepairParts`, `PartBuildLink.Repair` (refuses with a changed draft),
     and `ScreenHost.WorkshopBuildButtons` draws Repair in the place of Launch or Apply while `editor.Damaged`. `CanFillParts` waits for repair.
   - A repair is a commit: within `commitSeconds` of the last one it is `TooSoon`; within `quietSeconds` (30)
-    of damage the edit does not open (`Quiet`), and damage ends an open one (`Damaged`), as for blocks.
+    of damage the edit does not open (`Quiet`), and damage ends an open one (`Damaged`).
 - **Saved worlds.** No codec change. `RestoreWorld` refuses a part hull that is not `PartBranches.Whole`
   (`wreck:` owner zero): a tick never leaves one standing, so a save that holds one is not ours.
 - **Tests:** `PartBranchesTests` (the rule on three trees, random losses against a second copy, no memory),
@@ -2110,7 +1810,7 @@ player sees and every figure: the rework page, "P4 as built". Wire: `docs/hostin
 
 ### Sensors and FTL (P6)
 
-A part ship senses, charts its sector and jumps, by the rules a ship of blocks has. What the player sees and every
+A part ship senses, charts its sector and jumps. What the player sees and every
 figure: the rework page, "P6 as built". No wire or save layout changed: protocol 84 and codec 24 stay.
 
 - **Data.** `parts/industrial.json`: a part's `sensor` figure (km), `"charts": true`, an `ftl` module's
@@ -2122,9 +1822,9 @@ figure: the rework page, "P6 as built". No wire or save layout changed: protocol
   charts is `PartDefinition.Charts` alone, read where the stand-in block is made).
   `PartAdmission.Check` refuses two kinds of drive (`PartRefusal.MixedDrives`).
 - **The drive is figures.** `PartHull.Figures` fills `FlightParams.FtlKind`, `FtlMaxDistance`, `FtlPower` and
-  `FtlEnergy` from the live drives each tick, as `BoxHullSums` does for blocks: the first live one says kind and
+  `FtlEnergy` from the live drives each tick, the first live one says kind and
   range, every live one adds power, the energy is `ftlEnergyPerTonne` times the mass now. A wreck has none.
-  Everything after that is the block path: `JumpRules.Evaluate`, `HullSim.Jump`, `PowerFlow.Ftl`, the order.
+  Everything after that is the one jump path: `JumpRules.Evaluate`, `HullSim.Jump`, `PowerFlow.Ftl`, the order.
   Never add a jump rule for a part hull; give it the figure.
 - **The tunnel's attitude.** `HullSim.Jump` writes the attitude at the end of the charge and no part step runs in
   the tunnel. `HullSim.Step` puts a part hull's through `PartHull.Settle` there: 339 of 2,000 drive attitudes are
@@ -2132,18 +1832,18 @@ figure: the rework page, "P6 as built". No wire or save layout changed: protocol
 - **The sensor is a radius a hull.** `PartHull.SensorReach` (`HullDesign.PartSensorReach(alive)`): the longest
   reach among live sensing parts, in metres. The stand-in blocks carry `BlockType.Sensor` and `Charting`, so
   "has a live sensor" and "can chart" are asked as of any hull.
-  - One rule, `HullDesign.SensorRadius(alive, hasSensorBlock, rules)`: a block design's radius is the content's, a part
-    design's its own, and no hull's is under the proximity radius. The server, `SensorCoverage.RangeOf` and
+  - One rule, `HullDesign.SensorRadius(alive, rules)`: the longest reach of a live sensing part,
+    and no hull's is under the proximity radius. The server, `SensorCoverage.RangeOf` and
     `SensorCoverage.Collect` all call it; never clamp or choose a radius a second way.
   - Server: `ServerHost.SensorRadius(slot)` applies it to a hull (`ServerVisibility.cs`). The cleanups a nearby
     pilot pauses (loose containers, ore chunks, wrecks) read the pilot's own reach through `GatherPilots`, one
-    pass over the connections and never over the bodies; a block ship's pilot still pauses by the content's radius.
+    pass over the connections and never over the bodies.
     `GasSensors.Covers` / `Reach` take the radius; gas costs a share of it. Never read `rules.SensorRadius` for a
     hull anywhere else. The gas cache is sized for the longest reach any catalogue part has (`RangeFor`).
   - Client: `SensorCoverage.RangeOf` (the Ship window's row too), `RadiusOf` and `SetReach` for rings, fog and
     the map. Never draw a sensor by `rules.SensorRadius` without asking them. `SensorCoverage.Collect(snapshot,
     galaxy, ownPosition)` is the form a test gives a real session's snapshot.
-- **Sector scans** need a live charting part (`Charting`), as a block ship needs its sector scanner. Module scans
+- **Sector scans** need a live charting part (`Charting`). Module scans
   need a scanner part: "Drones and scanners on a ship of parts (P9)".
 - **Drawing.** `ShipPartRenderer.Draw` takes the hull's material and stretch; `Instance` stretches a part about
   its ship's length, never its own. A jump's effects read the hull, so they need nothing else.
@@ -2151,7 +1851,7 @@ figure: the rework page, "P6 as built". No wire or save layout changed: protocol
 - **Tests:** `PartShipJumpTests`, `PartShipSensorTests`, the mid-jump theory in `PartShipSaveTests` (saved while
   aligning, charging and in the tunnel; two servers to the bit), `PartShipDrawTests`.
 - **Capture:** the Starter flies these views by default, its escorts copies of it
-  (`ServerConfig.ScriptedEscortsAsFirstShip`). `--fly-parts` (scripted runs only, private local game) gives the
+  (`ServerConfig.ScriptedEscorts`). `--fly-parts` (scripted runs only, private local game) gives the
   Skiff for any of them. A scripted run's escorts are always copies of the ship it flies. All with
   `--sector -5,0,0`:
   - `--open jump --fly-parts --capture-after 6 --capture-count 60 --capture-every 0.55` (charge to 19 s, tunnel
@@ -2199,7 +1899,7 @@ Rules the second reading added. Each has a test in `PartCargoReviewTests`.
   `PartMassSums.Payload` (bins in tree order) through `HullBody.Ore`, `PartHull.Figures` and `PartFlight.Restore`.
   `HullField.ReadFigures` keeps figures only while the hold is empty and no bin holds ore (`HoldsOre`).
 - Lasers are paid by `FlightModel.PayLasers`, after the beams, in both steps. Never bill them anywhere else.
-- Loss: `SplitPartWreckage` copies the parent's bins once (`_splitOre`) and `SetBranch` gives each piece its bins.
+- Loss: `SplitWreckage` copies the parent's bins once (`_splitOre`) and `SetBranch` gives each piece its bins.
   Edit and repair: `CarryOre` calls `PartOre.Transfer` (the same part first, by `PartFuel.Match`, then `OreBins.Add`,
   then dump and log);
   `ReplacePartHull` calls `CarryLaserHeat`, as `ReplaceHull` does.
@@ -2210,9 +1910,9 @@ Rules the second reading added. Each has a test in `PartCargoReviewTests`.
 - Tests: `PartMiningTests`, `PartMiningReviewTests`. `make bench` runs `--fly-parts --open ore`.
 - Prediction: a Miner that mines at rest is corrected by no snapshot, through chunks landing, an overheat and a flat
   battery. Under way, the snapshot of the tick a chunk lands turns it by a few thousandths of a degree (the pilot
-  flew its three ticks ahead without that weight) and no other does. A ship of blocks is told its bins the same way.
-- A laser's group is chosen in the workshop: "A part's options", the group. In flight the override table is as for blocks.
-- Not built: the laser head is not posed (`DrawLaserTurrets` skips part designs), other players are not sent a part
+  flew its three ticks ahead without that weight) and no other does.
+- A laser's group is chosen in the workshop: "A part's options", the group. In flight the server's override table changes it.
+- Not built: the laser head is not posed (the turret is baked at rest), other players are not sent a part
   ship's ore.
 
 ### Drones and scanners on a ship of parts (P9)
@@ -2222,18 +1922,18 @@ Rules the second reading added. Each has a test in `PartCargoReviewTests`.
   the family, `PartScanner.FamilyOf`; `"filter": true` on `advancedLocator` and nothing else) and `sensorMast` (a
   `sensor` figure). `PartCatalog.Load` refuses a role without its data, data on another role and a figure out of bounds.
 - A bay is the stand-in's `BlockType.Bay` (`PartHull.Carrier`): `HullDesign.Bays`, the bay page, the wire and the save
-  are the block ship's. Its geometry is never the stand-in grid. `DroneBayRules` (`Normal(design, block)`,
+  are as before P9. Its geometry is never the stand-in grid. `DroneBayRules` (`Normal(design, block)`,
   `HatchPoint`, `HatchClear`, `HoldSlot(design, block, ...)`, launch, staging, dock) asks `PartBays.Hatch` and
   `PartBays.HatchClear` of the bay's turned solid (`HullDesign.CargoSolids`, `BayFace`). A new caller takes the forms
   that take the design, never `Normal(Hatch(design, block))`: a bay may be rolled onto its side.
 - Drones and what they carry keep out of `ServerHost.KeepOut(hull, pad)` (`HullDesign.KeepOut`, the capsule along
   the ship), never a part hull's `Flight.Radius`: that is measured from the nose, nearly the ship's whole length. On
   the Surveyor it is 4.4 m round a core 16.6 m either way of the box's middle.
-- A fetch's hand-over is `DroneFetch.Handover` / `HandoverGrid` (the beam part's `MountOffsets` along
+- A fetch's hand-over is `DroneFetch.Handover` (the beam part's `MountOffsets` along
   `PartMining.Outward`); `TractorSimulation.Receiver` hands the design to `ChooseRack` for the part racks.
 - Equipment: `PartDrives.Scanners` (part order), chosen each tick in `PartHull.Figures`: quality, then mark, then the
   first in tree order; `ModuleEquipment.Mount` is the part's index plus one. A scanner's `power` figure is idle draw.
-  After that it is the block path (`StartModuleScan`, `TickModules`). Never add a scan rule for a part hull.
+  After that it is the one scan path (`StartModuleScan`, `TickModules`). Never add a scan rule for a part hull.
 - Admission: `PartRefusal.TooManyBays` (`DroneBayRules.MaxBays` and the block limit) and `MixedLocators`. The
   workshop's words are in `ShipEditor.RefusalText`, which has a case for every refusal.
 - Edit and repair: `ReplacePartHull` calls `CarryBays`. A bay is the same bay by `PartBays.Match`: `PartFuel.Match`
@@ -2254,8 +1954,7 @@ Rules the second reading added. Each has a test in `PartCargoReviewTests`.
   neighbour sector with fewer rocks is ready first.
 - Tests: `PartDroneTests`, `PartScannerTests`, `PartDroneReviewTests`. `make bench` runs `--fly-parts --open drones`;
   `make bench-scans` runs each module scan on the Surveyor.
-- Not built: no hatch, scan range or sensor reach preview in the workshop; no sector scanner part; the work drone and
-  the escape drone are block designs.
+- Not built: no hatch, scan range or sensor reach preview in the workshop; no sector scanner part.
 
 ### A part's options (bay covers, laser groups)
 
@@ -2299,7 +1998,7 @@ Whole ship button is `PartWorkshop.ChooseEverywhere`, one `PartDraft.SetOptionEv
   - `CheckMeaning` admits it only on a part with `laser` data and only with exactly those choices in that order:
     the place of a choice is the group. `PartOption.GroupOf(resolved)` reads it (no option: group 1).
   - One reader: the part branch of `HullDesign` gives the laser's mount that group (`DesignMount.Group`); a beam's
-    mount has none. The server's plan, both `GroupOf`s, the strip and the popup's DESIGN read the mount, as for blocks.
+    mount has none. The server's plan, both `GroupOf`s, the strip and the popup's DESIGN read the mount.
   - Never read the choice anywhere else, and never draw by it: `Shows` is false, so lasers in every group share a model.
   - No version moved (protocol 85, `PartBytes.Version` 2, codec 24, evaluator 31). `industrial.json` changed, so the
     content identity did: older worlds and older clients are refused.
@@ -2329,8 +2028,8 @@ Whole ship button is `PartWorkshop.ChooseEverywhere`, one `PartDraft.SetOptionEv
   shared rock/box contacts with rotating bounded work. `rules/cargo.json` owns cap, contact and release tuning.
 - `BlockStateStore.Hit` invokes `CargoEjection` only on positive-to-zero rack HP, before generic `Lose`.
   Never eject inside `Lose`: wreck splitting copies racks with cargo and removes generic source blocks.
-- `ServerCargoEjection` validates jettison token, owner, controlled hull, rack, slot and the hold tick/revision.
-  `PlayerInputBridge.JettisonContainer` accepts `JettisonMode.Abandon` (default) or `KeepClaim`, locally and remotely.
+- `ServerHost.ReleaseCargo` (`ServerCargoEjection.cs`) validates jettison token, owner, controlled hull, rack, slot and the hold tick/revision.
+  `PlayerInputBridge.JettisonCargo` accepts `JettisonMode.Abandon` (default) or `KeepClaim`, locally and remotely.
   KeepClaim uses the hull owner identity, saved and restored like hull ownership. Destroyed racks are unclaimed.
   Every release waits `pickupDelaySeconds` (default 10, finite 0–3600) before any tractor can acquire it.
 - Flight release uses `PlayerInputBridge.JettisonCargo(hull, rack, index, tick, mode)` without an editor token.
@@ -2371,44 +2070,18 @@ Whole ship button is `PartWorkshop.ChooseEverywhere`, one `PartDraft.SetOptionEv
     (`CargoMotion.Hides`, only on frames the hold was drawn).
   - Durations and lock light colours are the `motion` entry of the `rack` look (`CargoMotionLook`, validated).
   - Readers: `DrawCargo` (pose and lock light per container), the Cargo window tiles (TRANSFERRING, POSITIONING,
-    LOCKED). Tests: `CargoMotionTests`, `FreeContainerEjectionTests`, `TractorReachTests`, `RackModelTests`.
+    LOCKED). Tests: `CargoMotionTests`, `FreeContainerEjectionTests`, `PartCargoTests`.
 - Capture: `--open cargo --jettison 6 --zoom 2` releases through the flight path once the editor has closed (about
   7 s: the slide out), the beam takes it back from about 17 s and it is stowed about 26 s in.
 
 ## Tractor beams: cargo step 3
 
-- `tractorBeam` is a freely placed face mount: both `mount` and `tractor` data in `blocks.json`, turret model and
-  client beam/reach/warning appearance in `visuals/propulsion.json`. No drone variant or filter yet.
-- Tractor quality uses `ModuleQuality` on `TractorSpec.Quality`, with `tractorTiers` in `blocks.json`.
-  Only Common `tractorBeam` ships, as only Common sensors do; never add one block type per tier to the palette.
-  Its editor card is `DrawTractorCard` (badge from `ModuleLook` tiers, like `DrawModuleCard`).
-  Load applies range, acceleration, maxMass and power multipliers once; power scales both base and per-tonne draw.
-  Every shared reach, acquisition, pull, prediction and preview consumer reads the evaluated mount spec.
-  Evaluator 17 prevents older code from accepting the same files while ignoring tiers.
-- The turret (look only; reach, view rules and the mount box are unchanged). Three parts, all shares of the mount's
-  half width, figures `turret*` in the `tractor` entry (`TractorLook`, validated: the head must fit between the arms
-  and swing clear of the turntable):
-  - Base: `PropulsionModels.BuildTractorBase`, in the hull mesh. Octagonal ring, glow slots on its flats, accent panels
-    on its corners, the collar banded in the tier's colour.
-  - Yoke, head and bars: `BuildTractorYoke`, `BuildTractorHead`, `BuildTractorBars`, worker-built per mount size
-    (`PartModels.TryGetTurret(TurretKind.Tractor, ...)`), posed each frame by `WorldView.DrawTractorTurrets` through
-    `SceneRenderer.AddTriangles` (three draws a turret; state in the fixed `_turrets` table, no memory).
-  - Base, yoke and posing are the shared turret the mining laser uses too (`TurretFrame`, `WorldView.Turrets.cs`; see
-    "Mining laser visuals (R3)").
-  - The head aims at what its beam holds (`FindHeldContainer`: a container or an ore chunk, where it is drawn) and
-    otherwise rests by `WorldView.TurretRest`: along the hull's nose, `turretRestPitch` off the face normal. The
-    editor's draft uses the same rest (`DrawIdleTractorTurret`). The beam starts at the bars (`TractorLensOffset`).
-  - The bars are light, not paint: drawn with `MaterialLight` (material below zero: `mesh.frag` writes the instance's
-    colour unlit, as for sparks), `turretIdleGlow` idle, `turretActiveGlow` and a pulse while the beam holds.
-  - Tests: `TractorTurretModelTests`. Check with `--open edit-cargo` (idle), `--open cargo --jettison 6 --zoom 1`
-    from 17 s (aiming at a container) and `--open ore --zoom 0.5 --look 150 --look-height 4` (ore chunks).
-- `TractorReach` is the shared range, rack-face view, live-block segment and packing rule. A rack is in view
-  only through its one open face, the block's facing, by the same rule as a hopper's intake (`TractorReach.Opening`;
-  evaluator 27): the emitter outside it, the face unmounted, its part in the mount's outward half-space (parent block's
-  face plane) with a clear line: aim is that part's middle, else its nearest point (`Rack`'s `nearest`, `Aim`, kept by
-  `TractorPreview` and drawn by the editor); never test only the nearest face centre. Its points use
-  grid-edge metres; hull-local points subtract `(design.CenterOfMass + 0.5) * BlockSize`. Wedges use their slant.
-  Both mount-to-container and mount-to-rack paths must be clear. Never load by contact.
+- `tractorBeam` is a surface part (`tractor` data in `parts/industrial.json`, `TractorSpec` from the part), beam,
+  reach and warning look in `visuals/propulsion.json`. One quality ships; there are no tiers.
+- The turret is baked into the part's model at rest; see "Mining laser visuals (R3)".
+- `TractorReach` is the shared range, view and opening rule. A rack is in view only through its one open face
+  (`PartOpening`), by the same rule as a hopper's intake (`PartIntake`): the emitter outside it, a clear line from the
+  mount (`Clear`, `Sees`). Both mount-to-container and mount-to-rack paths must be clear. Never load by contact.
 - `TractorSimulation.Plan` preserves existing exclusive claims, then acquires in hull/mount/body order from the
   fixed 256-body pool, rejecting distant positions before geometry. At most 256 candidate positions per tick;
   the next tick resumes at the deferred mount so unsuitable cargo cannot starve later hulls.
@@ -2441,8 +2114,7 @@ Whole ship button is `PartWorkshop.ChooseEverywhere`, one `PartDraft.SetOptionEv
   measures a body where it will be at the end of the tick (`Position + Velocity * Dt`) against the hull's new pose;
   the stale position sat `hull speed * Dt` astern (4 m at 240 m/s), lost sight behind the hull and stowed metres
   off. Above a hull's rated speed `FlightModel` sheds speed faster than the beam's 4 m/s² can follow, so at boost
-  speed a held body can still be outrun. Tests: `TractorGuideTests`, `TractorSpeedTests` (coasting at 240 m/s, and
-  closing at 10 m/s on a body 100 m ahead).
+  speed a held body can still be outrun. Tests: `PartCargoTests`, `PartCargoReviewTests`, `OreCollectionTests`.
 - A held body goes along with its ship (containers and chunks, one code: `TractorSimulation.Carry`, `Stalled`,
   `Wanted`, `Steer`). The player's words: "the tractor beam barely works when the ship slightly moves".
   - Cause: the pull is 4 m/s²; the ship thrusts at 11.6, brakes at 9 and a turn's onset moves a rack at 15 and more.
@@ -2464,22 +2136,15 @@ Whole ship button is `PartWorkshop.ChooseEverywhere`, one `PartDraft.SetOptionEv
     holding a chunk asks 2.27 MW of the 5.2 MW the ship has spare, full thrust takes 4.8 MW, full reverse 8.6 MW; a
     beam unpaid for `stallSeconds` lets go). Measured on the shipped ship: full yaw, pitch and roll, full thrust and
     boost all stow in under 12 s; only a container 30 m out from a ship rolling at its full 119°/s takes 53 s.
-  - Tests: `TractorManoeuvreTests` (the shipped ship drifting, thrusting, turning and nudged about; a container, an
-    iron one, a jettisoned one, a chunk, and a mining run with the battery run flat; `TheScenarioTable` prints the
-    `MOVE` lines). The client draws a held body between sets by its velocity, so it may trail a hard-turning hull
-    by a fraction of a metre on screen; that is drawing, not the simulation.
+  - The client draws a held body between sets by its velocity, so it may trail a hard-turning hull by a fraction of a
+    metre on screen; that is drawing, not the simulation.
 - Protocol 62 replicates pickup ownership and ready tick as well as transient pulls for beams and prediction;
   redact only transient pulls whose hull/design is unavailable to a client.
-  Codec 15 preserves pickup ownership and ready tick; restore clears only transient pulls and restarts acquisition. `TractorPreview` caches the shared
-  reach rule in fixed storage with a content-defined per-frame budget. Tests: `TractorTests`, `TractorReachTests`,
-  `TractorSimulationTests`, `TractorPreviewTests`, free-container wire/save tests and `EditorSessionTests`.
-  `ShipEditor.CheckJob` reuses frozen geometry and packing scratch for cargo/fuel-only updates; automatic
-  pickup must never copy/re-export the unchanged draft. `FrameOrderTests` probes that path.
+  Codec 15 preserves pickup ownership and ready tick; restore clears only transient pulls and restarts acquisition.
+  Tests: `PartCargoTests`, `PartCargoReviewTests`, free-container wire/save tests and `EditorSessionTests`.
 
-Capture: the shipped ship has two racks, each under a tractor beam. Run `--open cargo --jettison 6 --capture ...` for
-pickup, or `--open edit-cargo --capture ...` for reach guidance (both close the editor camera on the first rack after
-0.3 s). Keep `agent.prospect` hidden as for other captures.
+Capture: the Freighter (`--fly-parts`) has its rack under a tractor beam. Run `--fly-parts --open cargo --jettison 6
+--capture ...` for pickup. Keep `agent.prospect` hidden as for other captures.
 At speed: add `--coast <m/s>` (0–400; scripted, unsaved private game: dampeners off, the server sets the own hull
-flying along its nose at 2 s) and `--sector -5,0,0` (no rocks), with `--look 60 --look-height 2 --zoom 1.5`; the
-ship is rated 205 m/s, so for 240 raise `speedPerRootAcceleration` in a copy's `blocks.json` to 71. Each
+flying along its nose at 2 s) and `--sector -5,0,0` (no rocks), with `--look 60 --look-height 2 --zoom 1.5`. Each
 capture prints the container's offset from the own hull and the own speed.
