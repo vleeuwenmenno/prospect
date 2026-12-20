@@ -115,6 +115,75 @@ public sealed class PartCargoTests(ITestOutputHelper output)
         Assert.Equal(Load(design), Assert.Single(rig.Hulls.BlockStates.Cargo(rig.Hulls.Info(PartYard.Index(changed)).BlockState).ToArray()));
     }
 
+    // The smallest empty container just released from the Freighter's rack, where the hull in a store's slot holds it: in view of
+    // the beam, in reach, and ready to be taken.
+    private static FreeContainer Released(HullStore hulls, HullField field, int slot)
+    {
+        var design = field.Designs[hulls.Info(slot).Design];
+        var shell = new HoldContainer(Rack(design), 0, -1, 0, Content.Cargo.Sizes[0].Hull, default);
+        var free = CargoEjection.Make(Content.Cargo, design, shell, hulls.State(slot), hulls.Flight(slot).CenterOfMass, 0, 0, false);
+        free.PickupReadyTick = 0;
+        free.ClaimOwner = 0;
+        return free;
+    }
+
+    /// <summary>
+    /// Two beams of one ship each take a body of their own in the same plan: the first's claim is not taken again,
+    /// and the rack's room is held for both.
+    /// </summary>
+    [Fact]
+    public void TwoMountsReserveDifferentBodiesInParallel()
+    {
+        // The Freighter with its beam moved to port on the fuselage's top and a second one beside it to starboard:
+        // both stand above the rack's opening and see it.
+        var parts = new List<PartInstance>(Content.PartShip!.Tree.Parts.ToArray());
+        var beam = parts.FindIndex(part => part.Type == "tractorBeam");
+        parts[beam] = parts[beam] with { Join = new("face:0:2", "base", U: -500) };
+        parts.Add(parts[beam] with { Join = new("face:0:2", "base", U: 500) });
+        Assert.True(PartRules.TryCreate(Content.Parts, parts.ToArray(), preorder: false, out var tree, out _, out var error), error);
+        var design = HullDesign.OfParts("Two beams", HullClass.Ship, Vector3.One, tree!, Content.Rules, Content.ShipRules.Limits);
+        Assert.Equal(2, design.Tractors.Length);
+        using var hulls = new HullStore();
+        var hull = hulls.Create(1, 0, design, Double3.Zero);
+        var field = new HullField(hulls, [design]);
+        var bodies = new FreeContainers();
+        for (var i = 0; i < 2; i++)
+            Assert.True(bodies.Add(Content, Released(hulls, field, hull.Index), out _));
+
+        new TractorSimulation().Plan(bodies, Content, field, new byte[1024]);
+        Assert.Equal(hull.Packed, bodies.Items[0].TractorHull);
+        Assert.Equal(hull.Packed, bodies.Items[1].TractorHull);
+        Assert.NotEqual(bodies.Items[0].TractorMount, bodies.Items[1].TractorMount);
+        Assert.True(hulls.Info(hull.Index).TractorDemand > 0, "both beams bill their pull");
+    }
+
+    /// <summary>
+    /// A plan looks at a bounded number of bodies. When the budget runs out before a beam, the next plan starts at
+    /// that beam: beams that see nothing to take do not starve the one after them for ever.
+    /// </summary>
+    [Fact]
+    public void AFullAcquisitionBudgetResumesAtTheNextMountInsteadOfStarvingIt()
+    {
+        var ship = Content.PartShip!;
+        var design = HullDesign.OfParts(ship.Name, ship.Class, ship.Color, ship.Tree, Content.Rules, Content.ShipRules.Limits);
+        using var hulls = new HullStore();
+        // Four ships far off take the whole budget looking at every body and taking none: all are out of reach.
+        for (var i = 0; i < 4; i++) hulls.Create((uint)(i + 1), 0, design, new Double3(0, 0, 10_000 * (i + 1)));
+        var receiver = hulls.Create(5, 0, design, Double3.Zero);
+        var field = new HullField(hulls, [design]);
+        var bodies = new FreeContainers();
+        var count = FreeContainers.Capacity / 4;
+        for (var i = 0; i < count; i++)
+            Assert.True(bodies.Add(Content, Released(hulls, field, receiver.Index), out _));
+
+        var tractor = new TractorSimulation();
+        var scratch = new byte[1024];
+        tractor.Plan(bodies, Content, field, scratch);
+        Assert.All(bodies.Items.ToArray(), body => Assert.Equal(0u, body.TractorHull));
+        tractor.Plan(bodies, Content, field, scratch);
+        Assert.Equal(receiver.Packed, bodies.Items[0].TractorHull);
+    }
+
     [Fact]
     public void AFullRackRejectsAnotherShellAndABeamBehindTheOpeningCannotReachIt()
     {
