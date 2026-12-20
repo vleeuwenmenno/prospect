@@ -27,7 +27,8 @@ public sealed class HullVisualsTests
     {
         for (var i = 0; i < Content.Designs.Length; i++)
         {
-            if (Content.Designs[i].Flight.Ftl == drive)
+            // A ship of many parts: a craft of one part is never partly through its opening.
+            if (Content.Designs[i].Flight.Ftl == drive && Content.Designs[i].BlockCount > 1)
                 return i;
         }
 
@@ -190,7 +191,7 @@ public sealed class HullVisualsTests
     {
         var design = DesignWith(drive);
         var flight = Content.Designs[design].Flight;
-        var full = Content.Designs[design].FullMask();
+        var full = Content.Designs[design].FullSet;
         var visuals = new HullVisuals();
 
         // Late in the charge the hull goes into its opening: find a moment it is partly through.
@@ -198,8 +199,8 @@ public sealed class HullVisualsTests
         for (; progress < 1f; progress += 0.002f)
         {
             Update(visuals, [Hull(1, design, JumpPhase.Charge, progress)]);
-            var through = BlockMasks.Word(visuals.Hulls[0].PickBlocks.Span);
-            if (through != full && through != 0)
+            var through = visuals.Hulls[0].PickBlocks.Span;
+            if (!through.SequenceEqual(full) && through.ContainsAnyExcept(0UL))
                 break;
         }
 
@@ -213,27 +214,31 @@ public sealed class HullVisualsTests
         var beside = visuals.Hulls[1];
         Assert.True(jumping.Clip >= 0);
         Assert.Equal(-1, beside.Clip);
-        Assert.Equal(full, BlockMasks.Word(beside.PickBlocks.Span));
+        Assert.True(beside.PickBlocks.Span.SequenceEqual(full));
         Assert.True(beside.Visible);
 
         // A block stays pickable while any of it is on the shown side of the plane the mesh pass cuts at.
         var slot = visuals.Passages[jumping.Clip];
         var blocks = Content.Designs[design].BlockOffsets;
-        var half = 0.5f;
+        var hidden = Vector3.Transform(slot.Axis * slot.Clip, Quaternion.Conjugate(jumping.Orientation));
         var camera = jumping.Position + new Double3(2000, 0, 0);
         var picks = new PickHit[4];
         var hull = visuals.Pick(1, jumping, jumping.Position, Content.Designs[design]);
         for (var b = 0; b < blocks.Length; b++)
         {
-            var centre = jumping.Position + Vector3.Transform(blocks[b], jumping.Orientation);
+            var offset = blocks[b];
+            offset.Z *= jumping.Stretch;
+            var centre = jumping.Position + Vector3.Transform(offset, jumping.Orientation);
             var past = Vector3.Dot(centre.RelativeTo(slot.Mouth), slot.Axis * slot.Clip);
-            Assert.Equal(past - half <= 0f, (BlockMasks.Word(jumping.PickBlocks.Span) & 1UL << b) != 0);
+            var reach = BlockShapes.Support(BlockShape.Box, Content.Designs[design].BlockHalfExtents[b], -hidden * new Vector3(1f, 1f, jumping.Stretch));
+            Assert.Equal(past - reach <= 0f, BlockSet.Has(jumping.PickBlocks.Span, b));
 
-            // Picked through the same picker the world uses, with nothing in the way: the cut part of a block is
-            // not a target, even when the rest of it is. Seen from the side, the blocks along the ray through its
-            // centre are as far along the axis as this one, cut or shown alike.
+            // Picked through the same picker the world uses, with nothing in the way: a part whose centre is on the
+            // shown side is a target. (A ray through a cut part's centre may still meet another part that is shown:
+            // parts do not lie on a grid, so nothing is said of those.)
             var ray = Vector3.Normalize(centre.RelativeTo(camera));
-            Assert.Equal(past <= 0f ? 1 : 0, TargetPicking.Pick(ray, camera, ray, 1e6f, [hull], [], picks));
+            if (past <= 0f)
+                Assert.Equal(1, TargetPicking.Pick(ray, camera, ray, 1e6f, [hull], [], picks));
         }
     }
 
@@ -242,7 +247,6 @@ public sealed class HullVisualsTests
     {
         var design = DesignWith(FtlKind.Hyperspace);
         var blocks = Content.Designs[design].BlockOffsets;
-        var half = 0.5f;
         var visuals = new HullVisuals();
         Update(visuals, [Hull(1, design, JumpPhase.Charge, 0.99f)]);
         var visual = visuals.Hulls[0];
@@ -253,7 +257,8 @@ public sealed class HullVisualsTests
         // The block furthest along the nose (-z), drawn out the way the mesh pass draws it.
         var nose = 0;
         for (var b = 1; b < blocks.Length; b++)
-            nose = blocks[b].Z < blocks[nose].Z ? b : nose;
+            nose = blocks[b].Z - Content.Designs[design].BlockHalfExtents[b].Z < blocks[nose].Z - Content.Designs[design].BlockHalfExtents[nose].Z ? b : nose;
+        var half = Content.Designs[design].BlockHalfExtents[nose].Z;
         var tip = blocks[nose] with { Z = (blocks[nose].Z - half) * visual.Stretch };
         var plainTip = blocks[nose].Z - half;
 

@@ -711,9 +711,8 @@ public sealed partial class ServerHost : ITickHandler, ITransportHandler, IDispo
                     throw new InvalidDataException("A saved world's limits leave it no room.");
                 _content = RestoreContent(config, content, world.World);
 
-                // A world keeps the ship of parts its new owners are given in its own catalogue from then on: the one
-                // it has already, or one more at the end, which the next save writes down with the rest.
-                // The starting ship the files give: the one the world has, or one more at the end.
+                // The starting ship the files give: the one the world's catalogue has already (found by its bytes),
+                // or one more at the end, which the next save writes down with the rest.
                 _content = WithWorldPartShip(_content, world.World, _content.StarterFile, out var starter).WithStarter(starter);
                 _firstShip = starter;
                 if (config.FirstShip == FirstShipChoice.Example)

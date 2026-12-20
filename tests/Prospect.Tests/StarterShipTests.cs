@@ -72,9 +72,8 @@ public sealed class StarterShipTests(ITestOutputHelper output)
             Assert.Equal(0, ship.Stats.Module(family).Mount);
         Assert.InRange(DesignBytes.Encode(ship).Length, 1, Shipped.Editor.PartDesignBytes);
 
-        // It is the smallest ship a player is given: lighter than the example ship and the ship of blocks.
+        // It is the smallest ship a player is given: lighter than the example ship.
         Assert.True(ship.Flight.Mass < Shipped.WithPartShip().Designs[^1].Flight.Mass, "lighter than the Skiff");
-        Assert.True(ship.Flight.Mass < Shipped.Designs[Shipped.StarterDesign].Flight.Mass, "lighter than the Prospector");
     }
 
     [Fact]

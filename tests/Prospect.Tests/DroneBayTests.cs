@@ -200,9 +200,12 @@ public sealed class DroneBayTests
         }
 
         var saved = folder.Decode();
-        Assert.Equal(1, saved.BayCount);
-        Assert.Equal(3, saved.BayStocked[0]);
-        Assert.InRange(saved.BayRebuild[0], left - 2, left + 2);
+        // The starting fleet's survey vessel has a bay of its own; the Surveyor flown is the starting ship.
+        var own = Array.FindIndex(saved.Hulls, 0, saved.HullCount, h => h.Design == content.StarterDesign);
+        Assert.Equal(1, saved.Hulls[own].Bays);
+        var bay = saved.Hulls[own].BayStart;
+        Assert.Equal(3, saved.BayStocked[bay]);
+        Assert.InRange(saved.BayRebuild[bay], left - 2, left + 2);
         for (var i = 0; i < saved.HullCount; i++)
             Assert.NotEqual((byte)content.WorkDroneDesign, saved.Hulls[i].Design);
 

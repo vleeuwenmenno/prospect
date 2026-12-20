@@ -157,59 +157,6 @@ public sealed class PartShipSessionTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public void APartShipAndABlockShipStrikeEachOtherAndBothClientsSeeIt()
-    {
-        using var rig = new PartShipRig(configure: (clock, players) => new ServerConfig { MaxPlayers = players, Clock = clock, FirstShip = FirstShipChoice.Example, ScriptedEscorts = 1 });
-        var escort = rig.Escort();
-        var other = rig.Hulls.HandleAt(escort).Packed;
-        Assert.Null(rig.Field.Designs[rig.Hulls.Info(escort).Design].Parts);
-
-        // The block ship is set at rest beside the part ship's middle, a gap of ten metres between their spheres'
-        // nearest boxes at most, and the part ship is thrown at it and thrusts that way.
-        var right = Vector3.Transform(Vector3.UnitX, rig.State.Orientation);
-        var middle = rig.State.Position + Vector3.Transform(rig.Hulls.Flight(rig.Slot).CenterOfMass, rig.State.Orientation);
-        rig.Hulls.State(escort).Position = middle + right * 18f;
-        rig.Hulls.State(escort).Velocity = Vector3.Zero;
-        rig.State.Velocity = right * 5f;
-        rig.Step(6);
-        rig.Reset();
-        var placed = rig.Hulls.State(escort).Position;
-        var pushed = 0f;
-        for (var n = 0; n < 420 && (rig.Contacts == 0 || n < 30); n++)
-        {
-            rig.Fly(new PlayerControls { Strafe = 1 }, 1);
-            pushed = Math.Max(pushed, Vector3.Dot(rig.Hulls.State(escort).Velocity, right));
-        }
-
-        Assert.True(rig.Contacts > 0, "the two hulls touched");
-        for (var n = 0; n < 30; n++)
-        {
-            rig.Fly(new PlayerControls { Strafe = 1 }, 1);
-            pushed = Math.Max(pushed, Vector3.Dot(rig.Hulls.State(escort).Velocity, right));
-        }
-
-        // An unpiloted hull brakes itself, so it is the push at its strongest and the way it was moved that tell.
-        Assert.True(pushed > 0.2f, $"the block ship was pushed away at {pushed:0.00} m/s");
-        Assert.True((rig.Hulls.State(escort).Position - placed).Length > 0.05, "and moved from where it lay");
-        Assert.True(Vector3.Dot(rig.State.Velocity, right) < 5f, "and the part ship gave up speed for it");
-        Assert.True(rig.Hulls.IsAliveAt(rig.Slot) && rig.Hulls.IsAliveAt(escort));
-        output.WriteLine($"block ship: {rig.Contacts} contact ticks, pushed to {pushed:0.00} m/s, part ship at {Vector3.Dot(rig.State.Velocity, right):0.00} m/s; {rig.Figures}");
-
-        // The pilot's client shows the block ship moving as the server has it.
-        rig.Fly(new PlayerControls { Strafe = -1 }, 240);
-        rig.Fly(default, 300);
-        var seen = rig.Seen(other);
-        Assert.NotNull(seen);
-        Assert.True((seen.Value.Position - rig.Hulls.State(escort).Position).Length < 0.5, "the client has the block ship where the server has it");
-
-        // And apart again the part ship is predicted as before.
-        rig.Reset();
-        rig.Fly(new PlayerControls { Forward = 1 }, 180);
-        rig.Fly(default, 300);
-        rig.AssertNeverCorrected("after the block ship");
-    }
-
-    [Fact]
     public void TwoPlayersPartShipsStrikeEachOtherAndBothFlyOnAgreed()
     {
         using var rig = new PartShipRig(clients: 2);

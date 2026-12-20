@@ -10,16 +10,7 @@ namespace Prospect.Tests;
 /// <summary>Manual real-session ticks exercise the authoritative and predicted jump gates without windows.</summary>
 public sealed class JumpCalculationSessionTests
 {
-    private static GameContent ReplicationContent()
-    {
-        using var files = new ContentCopy(fleet: true);
-        files.Replace("rules/exploration.json", "5000", "2000000");
-        // These replication fixtures deliberately see across the whole jump, independent of gas.
-        files.Replace("rules/exploration.json", "\"gasOpticalPenalty\": 1.0", "\"gasOpticalPenalty\": 0.0");
-        var blocks = Path.Combine(files.Root, "rules", "ships.json");
-        File.WriteAllText(blocks, File.ReadAllText(blocks).Replace("\"ftlMaxSectors\": 10", "\"ftlMaxSectors\": 25"));
-        return files.Load();
-    }
+    private static GameContent ReplicationContent() => FleetContent.SeeingFar(ftlSectors: 25);
 
     [Theory]
     [InlineData(3)]
@@ -229,31 +220,42 @@ public sealed class JumpCalculationSessionTests
         Step(570);
         Assert.Equal(JumpPhase.Charge, Own().Jump);
         Assert.InRange(Own().JumpCalculation, 10.3f, 10.6f);
-        Assert.Equal(content.Starter.Flight.FtlEnergy, Own().JumpTimer);
-        Assert.Equal(JumpPhase.Tunnel, Seen(client, fleet.Id).Jump);
-        Step(100);
+        // The drives are still charging when the calculation ends: each goes into the tunnel once it is full.
+        Assert.InRange(Own().JumpTimer, 1, content.Starter.Flight.FtlEnergy);
+        // A hull in the tunnel crosses a sensor's reach in seconds, so each is looked at as it goes in: the own
+        // ship first, while the observer and a player who joins now still see it, then the fleet's.
+        for (var i = 0; i < 600 && Own().Jump != JumpPhase.Tunnel; i++) Step(1);
+        Step(10);
         Assert.Equal(JumpPhase.Tunnel, Own().Jump);
         Assert.Equal(12, Own().JumpCalculation);
         Assert.Equal(12, Seen(observer, own.Id).JumpCalculation);
         Assert.InRange(Own().JumpTunnelSeconds, 25.02f, 25.03f);
         Assert.Equal(Own().JumpTunnelSeconds, Seen(observer, own.Id).JumpTunnelSeconds);
-        Assert.Equal(25, Seen(client, fleet.Id).JumpTunnelSeconds);
-        Assert.Equal(25, Seen(observer, fleet.Id).JumpTunnelSeconds);
         using var late = new ClientSession(lateLink.Client, content, "Late");
-        for (var i = 0; i < 30; i++)
+        void StepAll(int count)
         {
-            Step(1);
-            ((ITickHandler)late).Tick(0);
+            for (var i = 0; i < count; i++)
+            {
+                Step(1);
+                ((ITickHandler)late).Tick(0);
+            }
         }
+        StepAll(30);
         Assert.Equal(JumpPhase.Tunnel, Seen(late, own.Id).Jump);
         Assert.Equal(Own().JumpTunnelSeconds, Seen(late, own.Id).JumpTunnelSeconds);
-        Assert.Equal(25, Seen(late, fleet.Id).JumpTunnelSeconds);
 
         var before = Seen(observer, own.Id).Position;
-        Step(30);
+        StepAll(30);
         var after = Seen(observer, own.Id);
         Assert.InRange((after.Position - before).Length, 19000, 21000);
         Assert.Equal(replacement.Target, after.Order.Target);
+
+        for (var i = 0; i < 600 && Seen(client, fleet.Id).Jump != JumpPhase.Tunnel; i++) StepAll(1);
+        StepAll(10);
+        Assert.Equal(JumpPhase.Tunnel, Seen(client, fleet.Id).Jump);
+        Assert.Equal(25, Seen(client, fleet.Id).JumpTunnelSeconds);
+        Assert.Equal(25, Seen(observer, fleet.Id).JumpTunnelSeconds);
+        Assert.Equal(25, Seen(late, fleet.Id).JumpTunnelSeconds);
         Assert.True(Own().Position.RelativeTo(replacement.Target).Length() > 800000);
     }
 }

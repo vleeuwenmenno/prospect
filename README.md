@@ -49,11 +49,10 @@ The server places a lone cockpit ahead of the drone and the part workshop opens 
   rebuilds the lost parts where the ship is, and a rebuilt tank is empty. As for any ship, the edit opens only
   30 s after the last damage.
 - Not built: a warning before Apply dumps fuel, and a mark on the parts a damaged ship has lost.
-- A ship of blocks never becomes one of parts, nor the other way round.
 
 **Ships built of parts fly and are saved.** Every new player starts in one, the Starter (see "The starting ship").
 The example part ship is the Skiff (`content/parts/skiff.json`: a cockpit, a fuselage, three service
-bays with a reactor, a gyro, a battery and a shield emitter, eight thruster blocks of five nozzles each, a tank, a main engine
+bays with a reactor, a gyro, a battery and a shield emitter, eight thruster pods of five nozzles each, a tank, a main engine
 and a hyperspace drive; 21 parts, 66.8 t full). A part ship is a hull the server owns like any other.
 
 - It flies on the ordinary flight keys: thrust pushes where each jet sits, fuel has mass, and the client predicts it
@@ -68,7 +67,7 @@ and a hyperspace drive; 21 parts, 66.8 t full). A part ship is a hull the server
 
 **Sensor and jump drive**
 
-- Its cockpit senses 5 km, as a block ship's sensor does: what you are sent, the ring and fog of the command view
+- Its cockpit senses 5 km: what you are sent, the ring and fog of the command view
   and the map all follow it. The cockpit also charts its sector (`K`), with the usual cooldown.
 - Its drive is a hyperspace drive: 100 MJ at 8 MW, about 12.5 s to charge, 800 km at the default sector size.
   Plot a jump or order one as for any ship; the range, risk and refusals are the same.
@@ -80,7 +79,7 @@ and a hyperspace drive; 21 parts, 66.8 t full). A part ship is a hull the server
 - The Skiff starts with 1,500 shield points. The shield absorbs impacts before the hull takes damage.
   After a break it waits eight seconds, then draws extra power until it reaches 25% and comes online.
   The flight computer switch leaves it running. Losing the last emitter removes it.
-- It strikes rocks and block ships and takes damage part by part. A part at zero is gone, and what hung on it
+- It strikes rocks and other ships and takes damage part by part. A part at zero is gone, and what hung on it
   breaks off: each branch drifts away as one unowned wreck with its hit points and fuel. The ship flies on with
   what is left. A wreck that loses a part splits again.
 - Losing the cockpit the ship was built from ends the ship: all of it is wreckage and you are in the escape drone.
@@ -96,14 +95,14 @@ The scripted view `--fly-parts --open cargo --jettison 6` uses the Freighter, a 
 **Mining on part ships.** In the workshop, fit mining lasers on surfaces, an ore hopper and ore bins between stack
 nodes, and a tractor beam with a view of the hopper's top face. A laser starts in group 1; right-click it in the workshop to give it
 another group or none. Press the group's key (`1`), then hold the left mouse button to cut. The beam leads loose chunks into the hopper and the bins fill. Lasers overheat and wait
-for power as a block ship's do; the action group strip shows both. The scripted view `--fly-parts --open ore` flies
+for power; the action group strip shows both. The scripted view `--fly-parts --open ore` flies
 the Miner (`content/parts/miner.json`).
 
 **Drones and scanners on part ships.** In the workshop, fit a drone bay between stack nodes (its top face is the
 hatch: keep the 3 m above it clear) and the scanners on surfaces: gas scanner, asteroid scanner, and an asteroid
 locator or an advanced one, never both. `.` launches the drones, `,` recalls them, `/` sends them for a loose
 container, which they hand to a tractor beam, and `;` starts a drone scan of the targeted rock. `C`, `X` and `Y` are
-the module scans, as on a ship of blocks. A sensor mast reaches 8 km (S) or 12 km (M) where the cockpit reaches 5 km.
+the module scans. A sensor mast reaches 8 km (S) or 12 km (M) where the cockpit reaches 5 km.
 The scripted view `--fly-parts --open drones` flies the Surveyor (`content/parts/surveyor.json`).
 
 **Limits of part ships**
@@ -128,17 +127,16 @@ The scripted view `--fly-parts --open drones` flies the Surveyor (`content/parts
 - A local game has the Skiff only in a scripted run (`--open part-fly` or `--fly-parts`, with `--capture` or `--bench`). A ship of
   parts of your own you can build in any game, from the drone.
 
-Ships of blocks split into unowned wrecks when block loss disconnects shared faces (a ship of parts splits by its
-tree, above). Wrecks retain HP, fuel and spin,
+A ship that loses a part splits by its tree (above). Wrecks retain HP, fuel and spin,
 collide, split again, and survive saves. Cleanup is configurable; salvage and reclaiming fuel are not built.
 
-Cargo racks are closed boxes with one open face (chosen like a bay's hatch: away from what the rack is set against), a framed,
+A cargo rack is a part with one open face, a framed,
 lit rim with hazard stripes and rails inside; content-defined container sizes and shared deterministic packing. Containers
 go in and out only through the open face, and are seen doing it: the beam brings one to the opening, it slides in to its
 slot and its mag-locks light up; a repack slides containers to their new slots; a jettisoned one slides out to where it
 floats free. The Cargo window's tiles say TRANSFERRING, POSITIONING or LOCKED meanwhile. No sounds yet.
 Cargo payload mass affects flight and client prediction through the same shared simulation.
-Own hull cargo is held by the server, saved, replicated and drawn; local debug loading is available in the editor.
+Own hull cargo is held by the server, saved, replicated and drawn.
 Open the Cargo window (U), select a container and jettison it, in local or remote games.
 Destroyed racks eject intact containers; wreck splits retain cargo. Free containers drift, collide, take damage,
 and persist in saves. Middle-click a free container to see its size, resource, amount and HP.
@@ -146,23 +144,22 @@ Containers are drawn the same racked or loose: a dark chamfered body with orange
 in units ("16u"), and a plate in the resource's colour with its name, or its code (FE, CU, NI, TI, AG, AU, ICE, set in
 `galaxy.json`) where the name does not fit, over hazard stripes; an empty one says EMPTY.
 Put the cursor on one (hold `Shift` in flight; the command view and interface mode already show it) for a tooltip: resource,
-kg and fill, size and u, HP and, for a loose one, who claims it and the pickup delay left. A rack's own hull blocks in front
+kg and fill, size and u, HP and, for a loose one, who claims it and the pickup delay left. A ship's own parts in front
 of a stowed container do not hide it from the cursor yet.
 Cleanup defaults to 60 unattended minutes (`containerLifetimeMinutes`, 0 means never).
-Place a Tractor beam face mount from the editor's Hull tab. It automatically pulls nearby free containers into
+Fit a tractor beam on a surface in the workshop. It automatically pulls nearby free containers into
 racks it can see and fit them in. Every release waits 10 seconds before pickup; unclaimed cargo is open to anyone.
 The Cargo window (`U` or the Cargo tab) shows the flown ship's hold on its CONTAINERS tab and lets you jettison containers (`Jettison` or `Jettison, keep claim`). Its ORE tab shows the ore bins; the window remembers the tab.
 Six tractor qualities scale range, pull, maximum mass and power: Common starts at 40 m; Alien Tech reaches 100 m.
 Power rises with load mass. The mount is a turret: an octagonal base, a yoke and a head with three glowing bars that
 turns and tilts toward what its beam holds, and rests looking along the hull. One size only; tier badges are not built yet.
-Editor lines show reachable racks; amber racks have no tractor access. Move the ship for blocked or distant cargo.
+Move the ship for blocked or distant cargo.
 The energy tooltip lists TRACTORS. No pickup key or pickup by touch; no allow-list/block-list filter yet.
 
-Drone bays (editor, Storage tab) are box blocks with one hatch: it faces away from the face the bay is placed on,
-and the model shows it (frame, orange doors, a light). A Common bay keeps 4 drones, launches 2 at once and rebuilds
-a lost one in 90 s; tiers are content, only Common is in the palette. `.` launches every drone inside; they leave through the hatch and hold station 14 m out in front of it. `,` calls
+A drone bay is a part fitted between stack nodes; its top face is the hatch. An S bay keeps 4 drones, launches 2 at
+once and rebuilds a lost one in 90 s. `.` launches every drone inside; they leave through the hatch and hold station 14 m out in front of it. `,` calls
 them home: they line up in front of the hatch, fly in and dock. A blocked hatch
-(a block or a part of the ship in front of it) refuses a launch, and the chip says why. Drones are small real hulls
+(a part of the ship in front of it) refuses a launch, and the chip says why. Drones are small real hulls
 (drawn as the MD-7 utility drone, a model of their own: while a drone carries a container or an ore chunk, the tractor
 array under its nose brightens and a beam, drawn as a ship's tractor beam is, runs from that array to the body)
 flown by the server: they collide, can be destroyed (the bay rebuilds them) and use power. A player has at most 12
@@ -203,19 +200,16 @@ rich ore lies near the surface (green) or an unstable pocket lies under it (red)
 with the world; the drones come home and are used again. Not built: giants (they need over a hundred drones), drone
 power use for a scan, and checking places against other rocks or ships.
 
-Rocks can be mined with a mining laser: a small turret mounted on a block's face (a base ring, a yoke and a head with
-an octagonal barrel that turns and tilts to lie along its beam, and rests pointing straight out; its lens brightens
-while it fires and reddens as it heats), in an action group (1 to 9 and 0)
-chosen per part in the editor. The number keys turn groups on and off; while any group is on, the left mouse button
+Rocks can be mined with a mining laser: a turret fitted on a surface, in an action group (1 to 9 and 0) chosen per
+laser in the workshop. The number keys turn groups on and off; while any group is on, the left mouse button
 fires every group that is on at the view's centre, and with all off it turns the hull onto the view as before. A
 laser reaches 60 m, turns at most 40° off its face, draws 6 MW while it fires, and cuts a groove 1 m wide into the
 first rock its beam meets, seen by everyone who has the rock in view and saved with the world. A laser heats while
 it fires: after 20 s it has overheated and shuts down until it has cooled to 30 %, about 10 s (figures per laser in
-`blocks.json`: `heatSeconds`, `coolSeconds`, `unlockHeat`). Heat is per laser, so lasers in two groups can take
-turns. The Prospector's two lasers take about 7 MW more than its generators spare, so its battery lasts about 35 s
-of cutting, less while the tractor beams pull chunks. Lasers that run the battery empty shut off and wait: they fire
-again once it has refilled to 20 % (`laserResumeBattery` in `content/rules/ships.json`), about 9 s on the
-Prospector at rest, longer while its tractor beams draw. Laser heat and that wait are not saved: a loaded world's
+`content/parts/industrial.json`: `heatSeconds`, `coolSeconds`, `unlockHeat`). Heat is per laser, so lasers in two groups can take
+turns. Lasers that run the battery empty shut off and wait: they fire again once it has refilled to 20 %
+(`laserResumeBattery` in `content/rules/ships.json`); the Miner's reactor pays for its lasers, so its battery does
+not run flat. Laser heat and that wait are not saved: a loaded world's
 lasers are cool and ready. What it cuts away
 yields ore from the rock's interior; every 300 kg of one ore breaks off as a loose ore chunk that drifts and bounces
 off rocks and ships. Each chunk in sensor cover wears a diamond in its ore's colour, fading with distance (chunks off
@@ -229,57 +223,42 @@ Cargo window's ORE tab when clicked. The temporary debug scrape (`F10`, held in 
 still exists. Not there: cracks, scraping ice shards, beams blocked by other ships, and the pointer
 and exhaust marks following a groove.
 
-Ore is collected into ore bins through an ore hopper. A bin is a box block of any size (2,400 kg of raw ore a cubic
-metre) that holds one ore at a time, with the grade of everything put in it, weighted by mass; an empty bin takes
-any ore, and a lost bin loses what it held. A hopper is a box block with one intake face, chosen when it is placed
-like a drone bay's hatch. A tractor beam that sees the intake takes loose chunks by itself, after any loose
+Ore is collected into ore bins through an ore hopper. A bin is a part made in lengths (9.6 t of raw ore a metre at
+S) that holds one ore at a time, with the grade of everything put in it, weighted by mass; an empty bin takes
+any ore, and a lost bin loses what it held. A hopper is a part whose top face is the intake. A tractor beam that sees the intake takes loose chunks by itself, after any loose
 container: it leads a chunk to a point outside the intake and then in, and the chunk's kilograms go into a bin of
 that ore, else an empty one. A chunk is taken only when the bins have room for all of it, so a full ship stops
 pulling. Ore in the bins weighs the ship down. The Ship window (`I`) lists each bin's ore, grade and kilograms
 under ORE, and the Cargo window's ORE tab (`U`) shows a totals row per ore (kilograms, grade weighted by mass, bins used of all
 bins) and a tile per bin in the ore's colour with a fill bar; an empty bin reads EMPTY. Bins are saved with the world, and an edit or repair keeps the ore where
-its bins remain. Drones do not haul ore chunks (switched off, `oreFetch` in `content/rules/drones.json`); tractor beams take them into the hopper. Not there: selling, moving or dumping ore and a preview in the editor of ore an
+its bins remain. Drones do not haul ore chunks (switched off, `oreFetch` in `content/rules/drones.json`); tractor beams take them into the hopper. Not there: selling, moving or dumping ore and a preview in the workshop of ore an
 edit would dump. A rock holds at most 2,048 scrapes and a world 65,536
-(`content/rules/rock_edits.json`); laser and chunk figures are in `content/rules/mining.json` and `blocks.json`. See
+(`content/rules/rock_edits.json`); laser and chunk figures are in `content/rules/mining.json` and `content/parts/industrial.json`. See
 [drones and mining](docs/roadmap/drones-mining.md).
 
-Propulsion burns fuel and is directional: engines, hot thrusters and cold gas thrusters each push the opposite way
-to the way they face, and burn bipropellant, hydrazine and nitrogen from tank blocks. Engines are blocks of any
-size; thrusters are small parts mounted on the faces of blocks, several to a face, that fill no cell and point out
-of the face they sit on. A thruster is lost with the block it sits on; it has no hit points of its own and is left
-out of collisions. A part with no fuel of its
-kind gives no thrust. Ion parts (an ion drive block and ion thrusters) are the exception: they burn no fuel and push
-on power alone, weakly and at a high draw, so only light craft gain from them; with no power they give nothing. The
-escape drone is all ion and has no tanks, so fuel can never strand it. Fuel is spent by the shared flight code, predicted by the client and saved with the world.
-Fuel is kept tank by tank: thrust draws from every tank of its fuel in proportion to what each holds, and a tank
-that is destroyed loses what it held. Nothing refuels a ship yet: only a first spawn starts with full tanks. An edit
-keeps the fuel of every tank that is still there and a new tank starts empty; a repair restores blocks, not fuel,
-so a tank it builds again is empty; a ship built new from the drone starts empty. A design has at most 255 tanks. Engines and both
-thruster kinds have low-poly models of their own: an engine fills its block flush (a square bolted mount plate, a ring collar
-with orange bands and a cyan light on each side, and an eight-sided bell whose cyan-lit throat glows brighter with thrust; the
-bell does not gimbal), a hot thruster is a pod on a faceted plate,
-and a cold gas thruster is an array: a stepped grey plate with orange corner caps and a cyan slot in each side, carrying
-one, two by two or three by three short flared nozzle cups, whichever size it was placed in. Thrust, fuel burn, power
-draw and mass follow the nozzle count (25 kN a nozzle; the two by two array is what the old single thruster was). The cyan
-bands on its cups brighten while it fires. Models show in flight and in the ship editor (placed parts and mounts, and the ghost). They show what they fire: an engine ignites with a few sparks and
-opens a wide, soft, blue-violet vacuum plume, a hot thruster a small one with an orange core, every nozzle of a cold gas array a
-faint, streaked cone of expanding gas lit by the star that bursts as its valve opens and clears when it closes, and an
-ion part (a flat grid in a short ring) a faint, steady blue-violet glow with a thin straight beam; boost makes plumes longer and
-brighter without burning out to white, for every hull in view. Tanks have low-poly models too: an open frame of beams
-round painted round vessels (a sphere in a cube, a capsule in a longer block, capsules side by side in a slab; never an
-oval), held by clamp bands and struts, with a pipe stub toward the way the tank faces. Nitrogen is pale with a blue stripe,
-hydrazine yellow with a dark one, bipropellant orange with a white one. The pilot console shows each fuel's amount and flow.
-With `Shift` held, each fuel's cell of the fuel row has its own tooltip (stored, burn, minutes left, its tanks and how
-many are lost), and a click on it calls that fuel's tanks out on the hull: each tank block outlined in the fuel's
-colour, a label with what it holds (`BIPROP 340 / 1000 KG`, a lost one `LOST` in red) and a thin line to it. More than
-eight tanks share labels by where they sit (`4 TANKS · 1200 KG`). The callout stays open after `Shift` is let go and
-in the command view; the same fuel again, or `Esc`, closes it, another fuel switches.
-Not there: thruster torque, fuel transfer between tanks, refineries and stations. The figures are a first balance. See
-[propulsion](docs/roadmap/propulsion.md).
+Propulsion burns fuel and is directional: engines, drive units and thrusters each push the opposite way to the way
+they face, from where they sit, and burn bipropellant from the ship's tanks. A jet lost with its part gives nothing,
+and a jet with no fuel of its kind gives no thrust. The escape drone and the work drone push on power alone and have no
+tanks, so fuel can never strand them. Fuel is spent by the shared flight code, predicted by the client and saved with
+the world. Fuel is kept tank by tank: thrust draws from every tank of its fuel in proportion to what each holds, and a
+tank that is destroyed loses what it held. Nothing refuels a ship yet: only a first spawn starts with full tanks. An
+edit keeps the fuel of every tank that is still the same part and pumps the rest into the room other tanks have; a
+repair rebuilds a lost tank empty; a ship built new from the drone starts empty. A design has at most 127 tanks.
+Plumes show what fires, for every hull in view: an engine a wide, soft, blue-violet vacuum plume, a thruster a small
+one; boost makes plumes longer and brighter without burning out to white.
+The pilot console shows each fuel's amount and flow. With `Shift` held, each fuel's cell of the fuel row has its own
+tooltip (stored, burn, minutes left, its tanks and how many are lost), and a click on it calls that fuel's tanks out
+on the hull: each tank outlined in the fuel's colour, a label with what it holds (`BIPROP 340 / 1000 KG`, a lost one
+`LOST` in red) and a thin line to it. More than eight tanks share labels by where they sit. The callout stays open
+after `Shift` is let go and in the command view; the same fuel again, or `Esc`, closes it.
+Not there: fuel kinds other than bipropellant on parts, fuel transfer between tanks, refineries and stations. The figures are a first balance. See [propulsion](docs/roadmap/propulsion.md).
 
-Scanning modules have a non-visual backend: four Common Mk I face-mounted scanners (a small part on a block face, like a thruster), gas composition, targeted asteroid analysis, bounded locator pulses (a basic locator and an advanced one that filters by diameter and ore), and personal saved observations. The interface is wired: a **Module** tab in the ship editor, keys and chips for the three scanners, the asteroid analysis on the target panel, the **Gas** window and the locator's vision over the flight and command views (see *Ship modules* below). No ship in the shipped fleet carries a module: build one in the editor. Mining, upgrades and sharing knowledge are not there. See [module contract](docs/roadmap/modules.md).
-
-New ships from a drone: server/session creation, remote editor grant, persistence, the New ship dialog and its keys are implemented. Closing the editor of a ship just built puts you in control of it.
+Scanning modules: four Common Mk I scanner parts fitted on surfaces (gas scanner, asteroid scanner, asteroid locator
+and an advanced locator that filters by diameter and ore), gas composition, targeted asteroid analysis, bounded locator
+pulses and personal saved observations. Keys and chips for the three scanners, the asteroid analysis on the target
+panel, the **Gas** window and the locator's vision over the flight and command views (see *Ship modules* below). The
+Surveyor (`content/parts/surveyor.json`) carries them; build your own in the workshop. Upgrades and sharing knowledge
+are not there. See [module contract](docs/roadmap/modules.md).
 
 Exploration has a server/client backend: personal saved charts, manual scan intent, owned-ship sensors and dynamic visibility filtering.
 The galaxy map shows it: fog over uncharted space, charted sectors, live sensor coverage, lost contacts, a sector card
@@ -296,7 +275,7 @@ Gas clouds are lopsided and self-shadowed, with billowy edges and wisps. They ar
 
 Explicit private local claims have a nonvisual API backed by account-service tickets and an exact durable save commit. No player-facing claim UI exists; remote saved-world admission remains missing. Linked local owners still play offline. Save layout 3 refuses older layouts without migration.
 
-In-game tips: the first time the map, the command view or the ship editor opens, or a shield goes down or the
+In-game tips: the first time the map, the command view or the workshop opens, or a shield goes down or the
 battery runs low, a small panel explains it. Several at once stack with a counter and Next; Close shows the tip again
 next time, "Don't show this again" hides it on this client, and Settings, Tips, **Reset tips** shows all again and puts panels back in place.
 Drag a tip by its title bar (hold Shift in flight) and the next tip at that spot appears where you left it.
@@ -360,162 +339,13 @@ Not there yet: whether a friend is online or on your server, adding a friend fro
 alliances. The sign-in lasts while the game runs; after a restart, sign in again. Names and player ids in a game
 last only for the session, and presence covers only the server you are on.
 
-Stage 1 of blocks at scale exists in tooling and tests: versioned boxes, content limits and size rules,
-with seeded 4,096-block and 150,000-block fixtures. Its solid-box evaluation and running sums are how every
-hull's figures are now worked out. Stage 2 supports mixed-size designs of hundreds of boxes through loading,
-network transfer, collision and drawing. Shared resource budgets replace the old 64-block restriction.
-See [docs/blocks-at-scale.md](docs/blocks-at-scale.md#final-admission-evidence-and-limits) for current limits,
-measurements and the remaining stages.
-
-**New ships from the drone.** In the escape drone, `B` opens a **New ship** dialog: choose Blocks or Parts, type a
-name (1 to 32 characters, different from your other ships; the field checks it as you type), then `Enter` or Build
-ship. For Parts see "Build a ship of parts and fly it" above. For Blocks the
-server places a one-block ship just ahead of the drone and the ship editor opens on it. When you close that editor
-you are put in control of the new ship, the way `T` takes control of a target (the drone is removed): Apply rebuilds
-the ship from your design and you fly the result; Cancel, `Esc` or `B` leaves the ship as a single block and you fly
-that (with changes in the draft, each of those asks "Discard changes?" first; see below). If the switch cannot be made (the ship is gone or in another sector) the editor's notice says why and you stay
-in the drone. Editing an ordinary ship, or the drone with `Ctrl`+`B`, never moves you.
-If the server refuses (name already used, ship limit, no clear space ahead, full design catalogue, ...) the dialog
-says why and you can try another name. Cancel is off while the server is working. `Ctrl`+`B` in the drone edits the
-drone itself.
-
-**Ship editor (second slice).** In a ship, `B` asks the server to edit the ship you fly; it opens only when the server says
-yes (no damage for 30 seconds, no jump ordered or running). The world keeps running around you and other players
-are never blocked. The editor works in space, around your ship:
-
-- Leaving with changes asks first. `B`, `Esc` and the Cancel button, and Leave Session or Quit in the in-game menu while
-  an edit is open, show **Discard changes?** with **Discard** and **Keep editing** when the draft differs from the ship
-  as it is. `Enter`, `Esc` and `B` all choose Keep editing. With no changes (or every change undone) they leave at once.
-  An edit the server ends is not asked about. Closing the window (its close button, or Alt+F4) asks the same, and only
-  Discard quits.
-- The part list has a search at the top and a rail of icon buttons down its left side, one per category: All, Hull,
-  Power, Thrust, Tanks, Shield, Jump and Sensors. Hover an icon for its name and what is in it. It lists only parts that
-  fit the craft: editing a ship shows no drone parts, editing the drone shows only drone parts (a category with none is
-  not shown), and the search obeys the same rule. The fuel tanks are one **Tank** card; the details panel beside the
-  ship has a button per fuel the craft has a tank for (the choice is kept for the next tank). A part of the other kind is also
-  refused if placed some other way. Each card shows the part's figures at the size parts are placed at (whole cells on X, Y, Z).
-- Click a card, then click a block face; or drag the card onto the ship. The ghost shows green where the part
-  fits and red with the reason where it does not. Let go over a panel, or press `Esc`, and nothing changes.
-- Size the part before placing it: hold `S` with its ghost on a face. The ghost holds still; the face of the
-  ghost under the pointer is highlighted, with an arrow along the axis it moves on and the size on X, Y and Z
-  beside the pointer. Left-drag that face: it moves out or in by whole cells, 1 to the largest box side, and the
-  opposite face stays where it is. The pointer is followed along the face's axis as it shows on screen; a face
-  pointing nearly straight at the camera is dragged up (grow) and down instead. A wedge's slant moves the box
-  side it stands for, and the wedge stays the same wedge. Let go of the button or `S`: nothing is placed; the
-  size and place stay, and a new click while the pointer is still or on the ghost places it there. `Esc` puts
-  back the size and place from before `S`. The right button still orbits while `S` is held.
-- Turn the part before placing it: `R` with its ghost on a face shows three rings around the ghost, about the
-  grid's x (red), y (green) and z (blue). Left-drag a ring round: the ghost follows the pointer, and the part itself turns
-  in exact quarter turns (90 degrees) as the drag passes each half way. Let go, and the ghost glides onto the
-  quarter turn; nothing else happens. The wheel over a ring turns a quarter either way; a click on it a quarter
-  forward, `Shift`+click back. The x and y rings alone reach all twelve wedge orientations; z saves the detour. Each turn glides over
-  `turnSeconds` in `content/visuals/editor.json`; the glide is only drawn, the part placed is always the quarter
-  turn. The right button orbits the camera without ending the turn. Every turn counts at once; nothing confirms
-  it. A click on the ghost places it as it is drawn and ends the turn. `R` again, or a left or middle click
-  anywhere else (the sidebar included), ends the turn and keeps it, without placing: the ghost then follows the
-  pointer as usual, so the next click places. `Esc`, or choosing another part, shape or the select tool, puts
-  back the shape and size from before `R`.
-- A ship takes FTL drives of one kind: several hyperspace drives, say, but not a hyperspace drive and a rift
-  cutter. The editor refuses a part of another kind at once, and the server and the design files refuse such a
-  design.
-- The middle button selects a block, also while placing; `Shift` adds or removes one; a middle drag still pans.
-  Every selected block is outlined blue. A middle click on empty space clears the selection.
-- Box select: with the **Select blocks** tool, drag the left button over empty space or over blocks (not from a
-  selected block, which moves the selection) and every block whose centre falls inside the rectangle is selected,
-  hidden ones behind other blocks too. While placing, hold `Ctrl` for the same drag; a plain drag still does
-  nothing. A plain drag replaces the selection, `Shift` adds, `Alt` removes (the rectangle is red). Only blocks are
-  box selected: mounted parts keep their own selection (middle click) and a box clears them. `Shift`+left click
-  with the select tool adds or removes one block. `Ctrl+A` selects every block; `Ctrl+Shift+A` (or a double click
-  on a block with the select tool) selects every block of that block's type, which is how to select the tanks
-  of one kind before **Merge**. Selecting is not an undo step.
-- Drag a selected block with the left button to move the whole selection onto another face. `Ctrl+C` and
-  `Ctrl+V` copy and paste it; `Delete` deletes it; **Merge** joins blocks of one type that fill a box exactly,
-  and shows how the figures change. Each is one step to undo. Undo and redo clear the selection.
-- Right-click a placed block or a mounted part (a click without moving; a right drag still orbits) for its menu.
-  A click while placing also leaves placing. If the block is in the selection the menu acts on the whole selection,
-  otherwise the block becomes the selection first. Rows: **Resize** (`S`), **Copy**, **Merge** (two or more blocks),
-  **Select same type**, **Delete**; for tanks also **Fuel** and **Split**. A row that cannot apply stays and says why.
-  `Esc`, or a click anywhere else, closes it. A mounted part's menu has Select same type and Delete only.
-  - **Fuel** lists the fuels this craft has a tank for (a ship: bipropellant, hydrazine, nitrogen; the drone: its
-    own bipropellant and nitrogen tanks), the current one checked. Choosing one turns every selected tank into that
-    fuel's tank, with the same place, size and facing. One undo step.
-  - **Split** lists the axes along which a selected tank is over one cell long ("Along X (3 pieces)") and cuts each
-    selected tank into one-cell-thick tanks of the same type. Mounted parts stay on the piece they sit on where they
-    still fit; one that would span a cut is removed. One undo step.
-  - A changed or split tank starts empty when the edit is applied (fuel carries over only for the same type, shape
-    and cells). Fuel, Split and Resize are not mirrored.
-- Resize a placed block: with exactly one block selected and no ghost to size, hold `S` and left-drag a face of it
-  (the face under the pointer is highlighted, as for a ghost): the face moves by whole cells, 1 to the type's
-  largest side, the opposite face stays, and it stops at the last size that fits, never overlapping. Let go of `S`
-  to keep it; `Esc` while held puts the block back. The whole drag is one undo step. The menu's **Resize** starts
-  the same gesture without `S`: it ends when the drag is let go, with `Enter`, or on a click away from the block;
-  `Esc` puts it back. With several blocks selected `S` does nothing; a mounted part is never sized.
-- `F` (the Follow key) turns the camera to the selection, or to the whole draft with nothing selected, keeping
-  its angle. The camera's range grows with the draft.
-- The draft is the ship's full blueprint: blocks the ship lost are in it, outlined red, and the panel shows hull
-  points now against built. A damaged ship (lost blocks or hull points; a shield that is down does not count) is
-  repaired first: the editor opens on it to look, select and **Repair**, and nothing can be changed or applied
-  until it is whole. The server refuses a design for a damaged hull too. **Repair** rebuilds the ship as built,
-  for free. Changes kept from before the damage hold it back until **Discard changes** throws them away.
-- Fuel carries over tank by tank: applying a change keeps what each tank holds as long as the tank stays where it
-  is (a new, moved or resized tank starts empty), and a repair leaves the tanks as they are, building a lost tank
-  again empty. A ship built new from the drone starts with empty
-  tanks. Nothing refuels a ship yet.
-- The right panel shows the checked figures, with braking, sideways and vertical acceleration and the room in each
-  kind of tank. Low power, no battery for the shield, low or no forward acceleration, a direction with no part
-  pushing that way, thrust parts with no tank of their fuel, low top speed and slow turning show in red with the
-  reason. These warnings never stop Apply.
-  Figures of an older version are labelled as such. Thresholds are in `content/visuals/editor.json`.
-- The shield shape's complexity is shown against its limit. Over the limit the draft cannot be applied, and the
-  panel says why.
-- Apply sends the design, shows its progress, and the server rebuilds the ship; you fly the new design at once.
-- Damage, a jump or leaving the ship closes the edit and says why; your changes are kept for the next `B`
-  on the same hull and design, including after block loss. `B`, `Esc` or Cancel throws the draft away.
-
-- **Facing.** Every block faces one of six ways, and turns with `R` like its shape and size. An engine pushes the
-  ship the opposite way to its facing: its ghost, and a selected one, show the side the nozzle is on in orange with
-  a line out of it, and the part list says which way it pushes (FACES BACK: PUSHES FORWARD). A new part faces back.
-  Engines and tanks take any size. Engines and thrusters are under **Thrust**, tanks under **Tanks**.
-- **Thrusters mount on faces.** With a cold gas or hot thruster chosen, the ghost is only the thruster, on the
-  face under the pointer, snapped to tenths of a cell, with a line the way it points: out of that face. A click
-  mounts it; four fit a one-cell face. It has no turn, so `R` does nothing for it, and only a cold gas array has a
-  size. A middle
-  click selects it, Delete removes it, and copying it picks it as the part to place. It belongs to its block: a
-  moved block takes its thrusters along, a deleted one takes them with it in the same undo step, and a block put
-  where a thruster stands removes that thruster in the same step. A turned block drops its thrusters.
-- **A cold gas array has three sizes:** 1 x 1, 2 x 2 or 3 x 3 nozzles (0.2, 0.4 or 0.6 of a cell wide). While placing,
-  choose with the **ARRAY SIZE** buttons in the details panel or step with `S`; the ghost, the part card's figures and
-  the footprint follow. A placed one is resized with the same buttons when selected, or with **Size** in its
-  right-click menu: it keeps its middle, is one undo step, and a size with no room on the face is off. Older designs
-  load every cold gas thruster as a 2 x 2 array, so they fly as they did. The Prospector carries only 2 x 2 arrays.
-
-- **Wedges.** Part shape Box or Wedge sits under the part list, with the size, the shape and the sizing and
-  turning keys. A wedge fills half its box, with half the box's figures; the part cards show them. A selected
-  block turns with its own Turn X/Y/Z, keeping
-  its low corner; a turn that would overlap is refused. Copy, paste, move and undo keep each block's shape.
-  Merge joins boxes only. A part placed on a slope snaps against the wedge's box, on the larger box side.
-  Tanks, cargo racks, the sensor and the sector scanner are never slanted (a module scanner is a face mount, not a block): with one chosen the Wedge button is off ("NEVER SLANTED: NO WEDGE"),
-  it is placed and turned as a box, and a design file or a received design with a slanted one is refused.
-
-- **Snap step.** Three buttons under the mirror boxes, **1**, **1/2** and **1/4** of a cell, or `H` to step through
-  them. It is the step a placed, pasted or moved block snaps to across the face it is laid against, so with **1/2** an
-  engine can sit half a cell over and centre on a side two cells wide, or across two blocks standing side by side.
-  Steps are counted from the corner of the block under the pointer: at **1** a part lines up with that block even
-  when the block itself sits between cells. Only the place changes; a block's size stays whole cells. The details
-  panel shows a selected block's place ("AT 0.5 1 -6"). A client preference, never sent. Everything works on a block
-  between cells: touching, overlap, mounts, racks, bays, hoppers, mirror, the shield, collision and damage.
-- **Mirror.** Three checkboxes under the part list, X, Y and Z, in any mix (all three: up to eight copies). The planes
-  pass through the centre of the draft's core, drawn faintly while on. Placing a block or a mounted part, and
-  deleting, act on the mirrored copies too: a thrust part's facing and a wedge's slant are mirrored, a mount goes on
-  the mirrored block, face and place. The ghost shows every copy, green or red. One action is one undo step. A copy with
-  no room is left out and a notice counts them; a copy on a plane is not doubled. A client preference, never sent.
-  Painting does not exist yet, so nothing mirrors it; copy, paste and move are not mirrored.
-
-**Not there in the editor:** other shapes, stock or custom meshes,
-dragging a face of a placed block with the mouse (its resize is numeric), saved designs, renaming or recolouring a ship,
-a block size that is part of a cell (only a block's place snaps to 1/2 or 1/4), a snap step for mounted parts (they keep their tenths of a cell). Ships stay at
-the current limits of a few hundred boxes. A server's design catalogue only grows, so it can fill up until it
-restarts; the editor then says so. The editor has not been checked on screen by a person yet.
+**New ships from the drone.** In the escape drone, `B` opens a **New ship** dialog: type a name (1 to 32 characters,
+different from your other ships; the field checks it as you type), then `Enter` or Build ship. The server places a
+lone cockpit just ahead of the drone and the part workshop opens on it (see "Build a ship of parts and fly it"
+above). If the server refuses (name already used, ship limit, no clear space ahead, full design catalogue, ...) the
+dialog says why and you can try another name. Cancel is off while the server is working. `Ctrl`+`B` in the drone
+opens the workshop on the drone itself. Every ship is built of parts: the block ships and their editor are gone, and
+worlds saved before that are refused.
 
 Milestone 1 (skeleton) is complete. On top of it, the first slice of the world is in:
 
@@ -553,19 +383,16 @@ Milestone 1 (skeleton) is complete. On top of it, the first slice of the world i
 - **Rogue giants.** About one sector in 60 near home holds a lone asteroid 10–12 km across, far from fields
   and gas. Chart the sector to see its diameter on the map card. Scan the rock to see what makes up its
   65–70% ore. Try sector `-21,0,10` with the default seed.
-- **Hulls from blocks.** A hull is a list of typed blocks (engine, fuel tanks, gyro, generator, battery, shield
-  emitter, cargo, quarters, plating), each facing one of six ways, and of hot and cold gas thrusters mounted on
-  their faces. Mass, moments of
-  inertia, acceleration in each direction, turn rates, top speed, hull and shield points, tank room and the power
-  budget are all computed from them and shown on the ship's data sheet.
-- **Flight.** A ship of blocks such as the Prospector flies with inertia: thrust on all three axes, roll, dampeners, and a boost that heats
-  up and locks out. Each direction is pushed by the parts that face away from it: two engines and four hot thrusters
-  face back and push forward; cold gas thrusters push every other way, and the ion drive in the nose and two ion
-  thrusters brake on power alone. It accelerates at about 12.1 m/s², brakes at 9.3 and strafes at 6.5. Thrust burns fuel, boost four and a half times as much, and the dampeners burn it while they brake;
-  with a tank dry its parts give nothing, and with every tank dry the hull drifts and can still turn. The shipped
-  ship carries about 83 minutes of full engine thrust (34 boosting whenever the drive allows). The drone is electric: its ion drive holds full forward thrust on
-  its two generators, while pushing sideways too, or the shield recharging, runs its battery down in tens of seconds and
-  boost empties it in about three. Once moving, the pilot view marks the direction of travel
+- **Hulls from parts.** A hull is a tree of parts from `content/parts/industrial.json` (cockpits, fuselages, tanks,
+  engines, thrusters, bays with reactors, gyros, batteries and shield emitters, racks, bins, beams, lasers,
+  scanners, drives), each joined to its parent at a node. Mass, moments of inertia, acceleration in each direction,
+  turn rates, top speed, hull and shield points, tank room and the power budget are all worked out from the parts the
+  hull still has and shown in the Ship window.
+- **Flight.** A ship flies with inertia: thrust on all three axes, roll, dampeners, and a boost that heats
+  up and locks out. Each jet pushes where it sits, the opposite way to the way it faces, and the flight computer
+  balances a push that is off the centre of mass. Thrust burns fuel, boost four and a half times as much, and the
+  dampeners burn it while they brake; with a tank dry its jets give nothing, and with every tank dry the hull drifts
+  and can still turn. The escape drone is electric: its jets push on power alone. Once moving, the pilot view marks the direction of travel
   (prograde: a circle with three ticks) and its opposite (retrograde: a circle with a cross), where to point the
   engine to stop; Settings, Steering turns both off. Thrust, boost and shield recharge also draw
   power; the generator refills the battery with the
@@ -585,12 +412,13 @@ Milestone 1 (skeleton) is complete. On top of it, the first slice of the world i
   recharge or restart, jump drive), net flow and boost floor; heat, heating and cooling rates, boost draw and why boost is unavailable. A window covering a bar keeps
   it from the cursor. Heads-up panels share the unit list's look: a muted dark panel, a
   thin quiet border and a small tick in the colour of their state. Nothing glows.
-- **Collisions and damage.** Hulls collide block by block against each asteroid's real surface, and block
-  against block with each other. An impact bounces and turns the hull; damage grows with the square of the speed
-  over a safe limit and lands on the blocks that touched, after the shield. A block at zero is gone, and the hull
-  flies on what is left. Losing the core destroys the hull; its pilot gets out in a drone.
+- **Collisions and damage.** Hulls collide part by part (each part's boxes, turned with it) against each asteroid's
+  real surface, and with each other. An impact bounces and turns the hull; damage grows with the square of the speed
+  over a safe limit and lands on the parts that touched, after the shield. A part at zero is gone with what hung on
+  it, and the hull flies on what is left. Losing the cockpit at the tree's root ends the ship; its pilot gets out in
+  a drone.
 - **Shields break and restart.** A shield that pays out everything it had breaks and goes offline. Offline it
-  takes no hits, even with charge in it: every hit lands on the blocks. After 8 s without damaging hits it
+  takes no hits, even with charge in it: every hit lands on the parts. After 8 s without damaging hits it
   charges back at its normal rate on 4.5 times its normal power, and comes online only at 25% of its capacity
   (`shieldRestartFraction` and `shieldRestartPowerMultiplier` in `content/rules/ships.json`). Online it tops up
   using energy proportional to points restored. FTL and propulsion take priority; insufficient energy slows or
@@ -600,12 +428,11 @@ Milestone 1 (skeleton) is complete. On top of it, the first slice of the world i
   countdown is shown: the delay after the last hit is not published. Target and fleet gauges dim too,
   and the party list shows a broken shield as empty. Snapshots carry the offline state and the newest shield contact
   (where, how hard, how long ago), so every client agrees on both.
-- **Shield looks.** Every hull with a shield shows a faint, neutral translucent shell a margin off its blocks: the
-  blocks grown round, with gaps of about a block bridged, slopes followed, and the same shell however the shape
-  is split into blocks (`shieldRoundness` and `shieldBlend` in `content/rules/ships.json`, shared). A damaged hull's
-  shell is built on a worker from the blocks it still has; until then, or if it would not fit, it keeps the shell
-  it had or its intact one, so heavy damage can keep the original outline. A design whose intact shell does not fit
-  is refused before Apply: some four hundred or more separate parts need more than the room. It shimmers and bends what is
+- **Shield looks.** Every hull with a shield shows a faint, neutral translucent shell a margin off its parts: the
+  parts' boxes grown round, with small gaps bridged (`shieldRoundness` and `shieldBlend` in
+  `content/rules/ships.json`, shared). A damaged hull's shell is built on a worker from the parts it still has; until
+  then it keeps the shell it had or its intact one, so heavy damage can keep the original outline. A design whose
+  shell does not fit is refused when it is launched or applied. It shimmers and bends what is
   behind it by a few pixels, most at its rim. A contact lights a tangent patch along the touching side and paired fading ripples
   whose brightness follows impact energy (a tap is faint), on the pilot's hull and everyone else's, aged from the server event (old hits never
   restart on joining). Another hull's exhaust stops at the shield and makes a bright, soft splash where its axis enters;
@@ -634,7 +461,7 @@ Milestone 1 (skeleton) is complete. On top of it, the first slice of the world i
   and a heavy ship shoves a boulder aside. A pushed asteroid drifts and settles. The server tells clients only
   when an asteroid is hit; its motion from then on is a formula, and new players are sent the displaced ones. The server is authoritative; the client predicts its own hull with the same
   flight code and reconciles against snapshots; other players' hulls are interpolated.
-- **Faster-than-light.** A drive is a block. There are three kinds, each with its own look: hyperspace (the stars
+- **Faster-than-light.** A drive is a part. There are three kinds, each with its own look: hyperspace (the stars
   stretch into lines that stream back from the hull's nose and become a tunnel), wormhole (a sphere that bends
   the stars around it) and rift (an orange window torn into space). With a wormhole or a rift the pilot sees their
   hull fly into the opening, rides through the throat behind it and comes out of a second opening that closes
@@ -657,7 +484,7 @@ Milestone 1 (skeleton) is complete. On top of it, the first slice of the world i
   `ftlSpeedKmPerSecond` sets that speed for the world; there is no distance energy cost.
   Visible travelling ships have an FTL marker, destination line and fading trail; transit has no collision.
   The server requires at least 5 km and at most the live drive’s derived range (ten sectors, 800 km by default). Blind jumps through one sector width (80 km by default) are safe; farther ones risk
-  proportional block damage, never below 10% intact hull HP. Personal destination charts remove blind risk.
+  proportional part damage, never below 10% intact hull HP. Personal destination charts remove blind risk.
   The map card, the map's course menu and the command view's right-click menu show the distance against the
   drive's range, charted or blind, and a blind jump's hit chance and damage, from the same function the server checks
   with; too close, too far or driveless is greyed out with the reason, and the server's refusal of a plot or a jump
@@ -681,19 +508,7 @@ Milestone 1 (skeleton) is complete. On top of it, the first slice of the world i
   drive unit that is tank and engine in one, a clip-on hyperspace drive and six thrusters), 2.5 t full, 4.2 m long. It
   pushes 8.8 m/s² forward, 4.8 back, 4.0 up and down, 3.2 sideways; 2 MW made, a 12 MJ battery, 550 kg fuel (17 minutes
   of the engine), an 800 km jump, no shield. No lasers, cargo, drones or scanners: build a ship that has them from the drone.
-- **The Prospector.** The ship of blocks (`content/ships/prospector.json`), still the block editor's template and
-  the block captures' ship (`--fly-blocks`). It carries every part a ship of blocks can take: 45 blocks (boxes and wedges) and 80 mounted parts, 192.6 t,
-  7 x 4 x 10 m. Rated 205 m/s (409 boosting), turning 68 to 119 degrees a second. Two generators make 12 MW against
-  6.8 MW idle (twelve cells of gyros, six scanners), four batteries hold 240 MJ, one shield emitter gives 1,500 points.
-  Fuel: 2,000 kg bipropellant (two engines), 450 kg nitrogen (52 cold gas arrays of 2 x 2 nozzles), 300 kg hydrazine (four hot
-  thrusters); the ion drive and ion thrusters need none. Two 2 x 2 x 2 cargo racks (128 units, up to XXL containers),
-  a tractor beam over each, a drone bay (four drones) opening upward, the passive sensor and sector scanner, two of
-  each scan module, a hyperspace drive, an ore hopper on the stern deck (intake up, in view of both tractor beams)
-  with four ore bins under the keel (19.2 t of raw ore), and two mining lasers in the nose, either side of the ion
-  drive, facing ahead in action group 1 (key `1`). Firing both draws 6 MW: at rest with the shield full that is 0.8 MW more than the
-  generators spare, about five minutes on a full battery. A ship takes FTL drives of one kind only, so it has no wormhole generator
-  or rift cutter; those can still be built.
-- **Fleet.** More hulls come from the ship editor (New ship). Hulls nobody is flying are flown by the server under
+- **Fleet.** More hulls come from the drone (New ship). Hulls nobody is flying are flown by the server under
   their standing orders.
 - **Command view.** One key pulls the camera back from the ship into a free orbiting view over the same space.
   Click or drag a box to select hulls, right-click a point for a menu: **Move here** (in formation), and **Plot jump**
@@ -722,7 +537,7 @@ Milestone 1 (skeleton) is complete. On top of it, the first slice of the world i
   dotted route from the ship you fly to its NAV point until the jump is made, replaced or cleared.
 - **Scanning.** Press `K` (D-pad left; rebindable) in the flight or command view, or pin your own sector's card and
   press **Scan sector**: 5 seconds, flight continues. Press `K` again, or the card's button (it reads **Cancel scan**
-  while scanning), to cancel: the progress is lost. Leaving the sector or losing the charting block cancels it too;
+  while scanning), to cancel: the progress is lost. Leaving the sector or losing the charting part (the cockpit) cancels it too;
   the card and the top of the flight view say which (the reason is inferred on the client, the server only says
   cancelled). Switching ship ends it without a word. A scan belongs to the ship that began it: a small muted readout
   under the top of the flight and command views shows its bar, then "SCAN CANCELLED" or the result, then
@@ -777,14 +592,10 @@ Not there yet: NAT traversal or automatic port forwarding (a host needs a UDP po
 saving hosted games (an unlisted or public game is not saved: a saved world cannot yet tell who a returning player
 is), playable saved multiplayer, deleting or renaming a world from the game, restoring a recovery copy
 from the game. Stations are not generated yet; gas reduces passive sensor reach; asteroids do not crack into pieces, and ore shows only as
-a tint. Asteroids come in a shared set of shapes until mining gives each one its own body. Every asteroid has a fixed interior from the seed (crust, mantle, veins of high-grade ore, sometimes a core pocket of its rarer mix-in, and unstable ice or gas pockets), but only as shared data: no scan, drill or crack reads it yet, and only `--open rock-interior` captures show it. Mixed-size designs of hundreds of blocks now load, transfer, fly and take replicated damage.
-Shared admission bounds geometry work, the intact shield shell and total catalogue resources before play.
-The default shell budget is 32,768 vertices and 196,608 indices per hull, and at most 910 blocks. A separate
-box-shaped part uses a triangulated rounded box of 80 surface vertices, so about four hundred separate boxes fit; separate
-non-box parts cost more. The catalogue is limited to 192 KiB encoded data
-and a conservative 8,192-box decoded budget. These are practical stage 2 limits, not unlimited scale.
-Client meshes, damaged transforms, picking and smooth shields have headless integration coverage.
-Full-scale geometry and performance remain stages 3–5.
+a tint. Asteroids come in a shared set of shapes until mining gives each one its own body. Every asteroid has a fixed interior from the seed (crust, mantle, veins of high-grade ore, sometimes a core pocket of its rarer mix-in, and unstable ice or gas pockets), but only as shared data: no scan, drill or crack reads it yet, and only `--open rock-interior` captures show it.
+Shared admission bounds the intact shield shell and total catalogue resources before play.
+The default shell budget is 32,768 vertices and 196,608 indices per hull. A server's design catalogue is limited
+to 192 KiB of encoded designs and 8,192 decoded boxes (`content/net/blocks.json`).
 
 ## Controls
 
@@ -799,7 +610,7 @@ action remappable. Click a control, press the new key, mouse button or gamepad b
 cancels); `x` removes one, `+` adds one (up to four), Reset puts a row back, Reset all controls puts everything back.
 A control another action already uses in the same view asks: Swap, Clear the other, or Cancel. Changes apply at
 once and are saved per client in `settings.json` (`ControlOverrides`, only what differs from the defaults).
-Limits: mouse gestures, Ctrl chords and the editor's `S` and `R` are fixed; Escape and the left mouse button cannot
+Limits: mouse gestures and Ctrl chords are fixed; Escape and the left mouse button cannot
 be bound; Menu / back always keeps one control; sticks, triggers and the roll bumpers stay as they are (invert
 pitch is its own setting); one capture takes one control, so a chord cannot be bound. A gamepad-only player cannot
 cancel a capture with the pad. Rules: `docs/controls.md`.
@@ -816,10 +627,9 @@ The cursor is hidden only in the pilot view. The command view, the map and every
   something is open.
 - **Menus, map, Controls, the Social workspace, Chat while typing:** the cursor shows until they
   close, and the world gets no mouse. Pinned windows do not count: they leave the cursor hidden.
-- **Ship editor:** the cursor is shown and the mouse works on the ship, except over the editor's panels. The ship
-  gets no controls while it is open. A press on a panel never reaches the ship, with one exception: a part card
-  dragged out of the part list. When the editor closes, flight keys still held from it do nothing until they are
-  let go.
+- **Workshop:** the cursor is shown and the mouse works on the draft, except over the workshop's panels. The ship
+  gets no controls while it is open. When the workshop closes, flight keys still held from it do nothing until they
+  are let go.
 
 Notices take no key. In the pilot view they take no input either: hold `Shift` to click one's X or body.
 
@@ -866,8 +676,8 @@ This works with middle mouse in pilot view and left-click in command view; movin
 | Social: Party window | `O` | |
 | Chat: open, send, close | `Enter`; `Enter` sends, `Esc` closes | |
 | Leave interface mode (hides the windows that are not pinned) | `Esc` (never closes a pinned window) | |
-| Ship editor: ask to edit / cancel (in the drone: `B` is New ship, `Ctrl`+`B` edits the drone) | `B`; `Esc` also cancels | |
-| New ship dialog (drone only): build / close; Blocks or Parts with the mouse | `Enter` / `Esc` | |
+| Workshop on the ship you fly: open / leave (in the drone: `B` is New ship, `Ctrl`+`B` edits the drone) | `B`; `Esc` also leaves | |
+| New ship dialog (drone only): build / close | `Enter` / `Esc` | |
 | Part workshop on a ship (New ship, Parts; or `B` in a ship of parts): leave | `Esc` or `B`; Launch, Apply and Repair are buttons | |
 
 On menu screens the arrow keys or the D-pad move between rows, left and right change the focused setting, and
@@ -936,31 +746,15 @@ Part workshop (private local game, `Esc`, **Part workshop**; or on a ship of par
 - Save asks for a name: `Enter` saves, and `Enter` again overwrites a name that is taken.
 - Ctrl with `A` selects the same type, `C/V` copies and pastes a branch, `Z/Y` undoes and redoes. Delete discards or removes.
 
-Ship editor (`B` in a ship, `Ctrl`+`B` in the drone, or the New ship dialog's `Enter`; the cursor is always shown):
+The workshop on a ship (`B` in a ship, `Ctrl`+`B` in the drone, or the New ship dialog's `Enter`) takes the keys
+above, and:
 
 | | |
 | --- | --- |
-| Place the chosen part | Left-click a block face, or drag a part card onto one; new and pasted blocks are not automatically selected |
-| Size the part to place | Hold `S` over a face, then left-drag a highlighted face of the ghost (the opposite face stays); click again to place, `Esc` puts it back |
-| Snap step for placing and moving: 1 cell, 1/2, 1/4 | `H` (remappable action `EditorSnapStep`), or the **SNAP** buttons under the part list |
-| Turn the part to place | `R` over a face, then left-drag a ring round (exact quarter turns), or the wheel or a click on it (`Shift`+click back); click the ghost to place it, `R` keeps the turn, `Esc` puts it back |
-| Select a block / add or remove one | Middle-click / `Shift` + middle-click (left-click too after a right-click stops placing) |
-| Move the selection | Left-drag a selected block onto a face; `Esc` or right-click drops it unchanged |
-| Copy / paste the selection | `Ctrl` + `C` / `Ctrl` + `V`, then click a face |
-| Delete the selection | `Delete` |
-| Focus the camera on the selection, or the whole ship | `F` or `Space` (the Follow key) |
-| Orbit / pan / zoom the camera | Right-drag / middle-drag / mouse wheel |
-| Undo / redo | `Ctrl` + `Z` / `Ctrl` + `Y` or `Ctrl` + `Shift` + `Z` |
-| Save the draft as a design on this computer / load a saved one into it | The bar's **Save...** and **Load...** buttons (no key). Save asks for a name and asks again before it overwrites. Load lists your designs (name, blocks, block size), greys out the ones that are unreadable or built on another block size than your ship's, and asks before it replaces the draft (`Ctrl` + `Z` brings the old draft back). The ship changes only on Apply, which the server checks as ever |
-| Put back a turn, drop what is carried, then cancel the edit | `Esc`; `B` or Cancel ends the edit at once |
-| Debug: fill tank | The details panel's **FILL TANK (DEBUG)**, with a tank selected: the server fills it (or each selected tank, up to 32) to capacity. Debug: fill tank, local games only (private games on this computer; a dedicated server needs `--debug-fill`). A tank that is only in the unapplied draft says to apply first. Temporary: remove with `EditorRequestKind.FillTank` |
-| Debug: scrape rock | `F10` held in the pilot view (remappable action `DebugScrape`): scrapes the rock at the view's centre, a metre-wide groove that deepens with every pass. Private local games only; temporary, until the mining laser |
-
-Saved designs are version 5 design files (the format of `content/ships`) in a `designs` folder beside `settings.json`
-in the user config folder (`$XDG_CONFIG_HOME/prospect/designs`, `%APPDATA%/prospect/designs`). They stay on your
-computer: the server and saved worlds never see them. A captured or benchmarked run has no folder unless given
-`--designs <folder>`. Not there yet: sharing designs between players, deleting or renaming one in the game (delete the
-file), loading one built on another block size.
+| Launch, apply or repair | The bar's **Launch** (a new ship), **Apply** or **Repair** (a damaged ship) |
+| Leave the edit | Leave, `Esc` or `B`; with changes it asks "Discard changes?" first |
+| Debug: fill tanks | The bar's **Fill tanks**: the server fills the ship's tanks. Private local games only (a dedicated server needs `--debug-fill`). Temporary: remove with `EditorRequestKind.FillTank` |
+| Debug: scrape rock | `F10` held in the pilot view (remappable action `DebugScrape`): scrapes the rock at the view's centre, a metre-wide groove that deepens with every pass. Private local games only; temporary |
 
 Galaxy map:
 
@@ -1009,11 +803,10 @@ galaxy rules in `content/galaxy`, world settings in `content/rules`, the listing
 
 ## Ship modules
 
-Four modules exist, each a small part you mount on a block face in the ship editor (**Sensors** tab; a card shows the family, the quality
-as a coloured badge, the mark, range, scan time, power draw and cooldown). All are Common Mk I today; the six
+Four modules exist, each a scanner part you fit on a surface in the workshop (its card shows the figures). All are Common Mk I today; the six
 qualities (Common, Uncommon, Rare, Epic, Legendary, Alien Tech) and their colours are content
-(`content/visuals/modules.json`, `moduleTiers` in `content/rules/ships.json`). A ship carries locators of one kind
-only, the basic one or the advanced one; the editor refuses the other kind and says why.
+(`content/visuals/modules.json`). A ship carries locators of one kind
+only, the basic one or the advanced one; the workshop and the server refuse the other kind and say why.
 
 - **Chips.** Over the flight console, one chip for each module the ship you fly carries (none otherwise): its key,
   name, tier colour and what it would do now: READY, the seconds left while it runs, COOL while that module's
@@ -1069,7 +862,7 @@ the generation cap does not mean every rock in every visible sector draws simult
 | `jumpChargeSpeed` | 0.25 to 4 | 1 | Multiplies how fast a jump drive charges. A jump takes the same energy. |
 | `wreckLifetimeMinutes` | 0 to 1440 | 30 | Unattended wreck lifetime; 0 never expires. Local host can change it live. |
 | `wreckMaxPerSector` | 1 to 255 | 64 | Sector wreck cap; oldest removed first. Local host can change it live. |
-| `hullStrength` | 0.25 to 4 | 1 | Multiplies every block's hit points. |
+| `hullStrength` | 0.25 to 4 | 1 | Multiplies every part's hit points. |
 | `asteroidAmount` | 0 to 5 | 1 | Requested asteroid counts, including home; 0 disables rocks. |
 | `asteroidCap` | 0 to 20480, integer | 20480 | Per-sector upper count limit, never above shared content. |
 | `asteroidSize` | 0.25 to 5 | 1 | Radius multiplier, limited by field fit. |
@@ -1268,12 +1061,10 @@ Wedges are drawn, picked, collided, edited and shielded as their real shape; see
 
 ### Visual collision damage
 
-Authoritative collision contacts now retain up to 16 strongest block dents per hull and recent spark metadata.
-State replicates independently of poses and block losses; repair clears it. Shields prevent dents until damage reaches the hull.
-Collision shapes and asteroids stay unchanged. Far clients retain state; the renderer culls detail by distance.
-Nearby surviving blocks draw inward dents at the replicated contact point; recent hull/hull and hull/asteroid contacts emit short sparks.
-Detail fades between 400 and 800 metres from the hull bounds and between 8 and 16 projected pixels.
-Repair restores dents too, and a dent-only ship must repair before editing.
+Authoritative collision contacts retain up to 16 strongest dents per hull and recent spark metadata.
+State replicates independently of poses and part losses; repair clears it. Shields prevent dents until damage reaches the hull.
+Recent hull/hull and hull/asteroid contacts emit short sparks. Dents are replicated but not drawn: a ship of parts has
+no dented model yet. A dent-only ship must repair before editing.
 Physics, picking and shield geometry retain the original surfaces.
 
 Client budgets and current rendering limits: [collision visuals](docs/collision-visuals.md).
@@ -1283,7 +1074,7 @@ Appearance and GPU performance have not yet been checked in a running client.
 Pilot networking uses protocol 33: controls target explicit world intervals, and every hull advances once per interval.
 Missing controls brake while standing orders, jumps and recharge continue.
 Prediction replays intervals from authoritative snapshots, including missing controls; input batches no longer create extra pilot steps.
-Snapshot block health lets prediction reproduce losses on isolated copies; reconciliation restores them without changing authoritative published blocks.
+Snapshot part health lets prediction reproduce losses on isolated copies; reconciliation restores them without changing authoritative published parts.
 The client schedules controls 3–16 intervals ahead based on RTT and predicts them immediately.
 Unknown remote intent and omitted state can still cause corrections. Timing limits are in [hosting.md](docs/hosting.md).
 
@@ -1322,7 +1113,6 @@ integration.
 ### Cargo holds and tractor pickup (steps 1–3)
 
 - Own hulls carry server-owned containers: shared packing, payload mass in flight and prediction, reliable updates.
-- Local editor: select an applied rack, choose size/resource, then **ADD CONTAINER (DEBUG)**. Empty is available.
-- Flight and editor draw the contents; ship data shows used/capacity u and cargo kg.
+- Flight and the workshop draw the contents; the Ship window shows used/capacity u and cargo kg.
 - Apply refuses cargo loss; repair and wreck splits retain surviving racks' contents. Rack destruction ejects intact free containers.
-- Protocol 60 shows active tractor beams; save codec 14 keeps bodies and holds, restarting interrupted pulls on load.
+- Save and protocol carry bodies and holds; interrupted pulls restart on load.

@@ -130,7 +130,7 @@ public sealed class DroneCarryTests
 
         // On its way out to the container the drone pulls nothing, so nothing is told as carrying.
         var orders = Field<TaskOrder[]>(server, "_orders");
-        for (var i = 0; i < 600 && !Attached(orders); i++) Step();
+        for (var i = 0; i < 1800 && !Attached(orders); i++) Step();
         var carriers = Carriers(orders);
         Assert.Single(carriers);
 

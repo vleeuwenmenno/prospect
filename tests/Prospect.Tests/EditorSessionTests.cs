@@ -600,20 +600,31 @@ public sealed class EditorSessionTests
 
     /// <summary>
     /// The own hull's design with <paramref name="extra"/> more fuselage segments put in behind its command part:
-    /// a new design, as long as asked, of the same parts otherwise.
+    /// a new design, as long as asked, of the same parts otherwise. <paramref name="dressed"/> puts four hardpoints on
+    /// each segment, so a design of nearly the catalogue's most parts stays within its depth and its nozzles.
     /// </summary>
-    private static byte[] Edited(SessionSnapshot snapshot, int extra = 1)
+    private static byte[] Edited(SessionSnapshot snapshot, int extra = 1, bool dressed = false)
     {
         var own = snapshot.Hulls[snapshot.OwnHull];
         var design = snapshot.Content.Designs[own.Design];
-        var parts = design.Parts.Parts.ToArray().ToList();
+        var old = design.Parts.Parts.ToArray();
+        var nodes = dressed ? new[] { "portFore", "starboardFore", "roof", "belly" } : [];
+        // In tree order: the command part, each segment with its thrusters, then the rest of the ship, whose first
+        // part hangs on the last segment.
+        var parts = new List<PartInstance> { old[0] };
+        var last = 0;
         for (var added = 0; added < extra; added++)
         {
-            for (var i = 1; i < parts.Count; i++)
-                if (parts[i].Parent >= 1) parts[i] = parts[i] with { Parent = parts[i].Parent + 1 };
-            parts.Insert(1, new PartInstance("fuselage", "S", 2, 0, new PartAttachment("tail", "nose")));
-            parts[2] = parts[2] with { Parent = 1 };
+            var segment = parts.Count;
+            parts.Add(new PartInstance("fuselage", "S", 2, last, new PartAttachment("tail", "nose")));
+            foreach (var node in nodes)
+                parts.Add(new PartInstance("hardpoint", "S", 0, segment, new PartAttachment(node, "base")));
+            last = segment;
         }
+
+        var shift = parts.Count - 1;
+        for (var i = 1; i < old.Length; i++)
+            parts.Add(i == 1 ? old[i] with { Parent = last } : old[i].Parent >= 1 ? old[i] with { Parent = old[i].Parent + shift } : old[i]);
         Assert.True(PartRules.TryCreate(design.Parts.Catalog, [.. parts], out var tree, out var error), error);
         return DesignBytes.Encode(design.Name, design.Class, design.Color, tree!);
     }
@@ -767,7 +778,7 @@ public sealed class EditorSessionTests
     {
         using var rig = new Rig(peerWait: 0);
         var startup = rig.Content.Designs.Length;
-        var bytes = Edited(rig.Snap(0), 100);
+        var bytes = Edited(rig.Snap(0), 19, dressed: true);
         Assert.True(bytes.Length > rig.Content.BlockTransfers.BytesPerTick);
         rig.Wires[1].DesignChunksBeforeRefusal = 1;
         var token = rig.Open(0);
@@ -824,7 +835,7 @@ public sealed class EditorSessionTests
         // Damage while the design is being checked: the check's result is thrown away and its buffer freed.
         var token = rig.Open(0);
         // A design large enough that its check takes far longer than the rest of the tick it starts in.
-        var bytes = Edited(rig.Snap(0), 200);
+        var bytes = Edited(rig.Snap(0), 19, dressed: true);
         Assert.True(rig.Input(0).CommitEdit(token, bytes));
         Assert.True(rig.Until(() => rig.Wires[0].LastPhase == EditorPhase.Checking), "the design should arrive");
         rig.Hulls.Info(own).DamageTick = rig.Tick;
@@ -878,7 +889,8 @@ public sealed class EditorSessionTests
         rig.Input(0).CancelEdit();
         Assert.True(rig.Until(() => rig.Editor(0).Phase == EditorPhase.Closed && rig.Editor(0).Reason == EditorReason.Cancelled));
         token = rig.Open(0);
-        var garbage = new byte[4096];
+        // Within what a ship of parts may announce (partDesignBytes), so the server takes a buffer for it.
+        var garbage = new byte[3000];
         rig.Raw(0, NetChannel.Reliable, Request(EditorRequestKind.Commit, token, garbage.Length, SHA256.HashData(garbage)));
         Assert.True(rig.Until(() => rig.Editor(0).Phase == EditorPhase.Receiving));
         Assert.True(Held());
@@ -1221,8 +1233,8 @@ public sealed class EditorSessionTests
         TestNet.WaitFor(watcher, s => s.State == SessionState.Active && s.OwnHull >= 0);
         var startup = first.Content.Designs.Length;
         var old = first.Hulls[first.OwnHull].Id;
-        var bytes = Edited(first, 100);
-        Assert.True(bytes.Length > 4 * EditorDataMessage.MaxChunk);
+        var bytes = Edited(first, 19, dressed: true);
+        Assert.True(bytes.Length > 2 * EditorDataMessage.MaxChunk);
 
         builder.Client.Input.RequestEdit(old);
         var open = TestNet.WaitFor(builder, s => s.Editor.Serial != 0);

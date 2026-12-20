@@ -241,6 +241,7 @@ public sealed class ShieldVisualsTests
     [Fact]
     public void TheShellIsDrawnOutAndCutWithItsHull()
     {
+        Assert.True(GeometryAdmission.Shell(Pod));
         _shields.Update([Hull(1)], Content.Designs, 1, Dt);
         _shields.Begin(_draws);
         var material = 1f + 4f * (5 + 1);
@@ -250,7 +251,7 @@ public sealed class ShieldVisualsTests
         Assert.Equal(3f, drawn.Row2.Z, 4);
         Assert.Equal(1f, drawn.Row0.X, 4);
 
-        // Its vertices are the intact shell its design was admitted with.
+        // Its vertices are the intact shell its design was admitted with, built where it is drawn.
         var shell = Pod.IntactShell.Span;
         Assert.True(shell.Length > 0);
         Assert.Equal(shell.Length, _shields.Draws[0].VertexCount);

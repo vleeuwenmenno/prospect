@@ -113,12 +113,12 @@ Then the player is let in, or, with a password, challenged.
 ## Content must match
 
 A client joins only with the same shared content as the server. The same version is not enough.
-Both sides simulate from their own `content/`: with other block figures the same hull flies differently on each.
+Both sides simulate from their own `content/`: with other part figures the same hull flies differently on each.
 
 The identity covers:
 
 - `content/rules/cargo.json`: container unit edge, sizes, shapes and hull points.
-- `content/rules/ships.json`: block types, flight rules, size rules, design limits and fixed collision budgets.
+- `content/rules/ships.json`: flight rules, design limits, shield and collision budgets.
 - `content/rules/drones.json`: how drones leave a bay, hold, come home, fetch containers, and how many a player may have out.
 - `content/rules/settings.json`: which world settings exist, their ranges and defaults.
 - `content/rules/exploration.json`: jump, sensor and scan rules.
@@ -164,7 +164,7 @@ What it does **not** give:
 - It is not part of the password proof. It is not secret, and the proof protects the password only.
 - Shared rules are not sent. Ship designs are sent by canonical SHA-256 hash after welcome.
 
-Bump `ContentIdentity.EvaluatorVersion` when the arithmetic that turns blocks into figures changes what comes
+Bump `ContentIdentity.EvaluatorVersion` when the arithmetic that turns parts into figures changes what comes
 out and the files stay the same.
 
 ## Password
@@ -374,11 +374,12 @@ Transfer deadline: timeoutTicks + 4 * transfers * maxBytes / min(bytesPerTick - 
 Integer divisions round down; timeoutTicks provides additional slack. Headers are included in the throughput
 allowance. These fixed deadlines never extend with peer progress, so stalled peers cannot hold admission forever.
 
-## Ship editor (protocol 26)
+## Ship editor (protocol 26; parts only since protocol 87)
 
-A player edits the hull they fly, in space. The server decides when, checks the design and replaces the hull.
-`content/net/editor.json` holds the server's limits. It is not part of the content identity.
-The client's editor (`B`) drives it through `PlayerInputBridge` and reads `SessionSnapshot.Editor`.
+A player edits the hull they fly, in space, in the part workshop. The server decides when, checks the design and
+replaces the hull. `content/net/editor.json` holds the server's limits. It is not part of the content identity.
+The client drives it through `PlayerInputBridge` and reads `SessionSnapshot.Editor`. Every design is a ship of
+parts; the rules of a part design are in "Part ships built by players (protocol 83)" below.
 
 The edit:
 
@@ -388,69 +389,38 @@ The edit:
   Other players do not block an edit. The hull is not protected while it is edited.
 - **Commit** announces a design: its byte count and SHA-256. Chunks of at most 1,024 B follow on the bulk lane,
   each at exactly the offset the server has reached.
-- **A damaged hull is refused** (`RepairFirst`, protocol 28) before a buffer, a check or the catalogue is
-  touched, cached designs included: lost blocks or hull points, by `HullDesign.NeedsRepair`. The edit stays open
-  for a repair. Asked again before a checked design is published.
-- **Checked off the tick** by `DesignBytes.Decode`, the proof admission uses: hash, canonical form, limits,
-  one kind of FTL drive, geometry admission, finite figures. Name, class, block size and colour must be the
-  edited hull's.
+- **A damaged hull is refused** (`RepairFirst`) before a buffer, a check or the catalogue is touched, cached
+  designs included: lost parts or hull points, by `HullDesign.NeedsRepair`. The edit stays open for a repair.
+- **Checked off the tick** by `DesignBytes.Decode`, the proof admission uses: hash, canonical form, the part
+  rules and `PartAdmission.Check`, geometry admission, finite figures. Name, class and colour must be the edited
+  hull's.
 - **Applied** when the owner's client can show the design. Every stage is checked again before it.
-
-What a design need not have:
-
-- **Thrust, torque or power.** A design needs a core. Without thrusters it lies still, without a gyro it does not
-  turn, without a generator nothing runs. The server builds it all the same; the editor warns.
-- **Thrust every way, or a tank for every part.** A direction no part faces away from cannot be pushed, and a part
-  with no tank of its fuel never fires. Built all the same; the editor warns of both.
-- **A shield with nothing to feed it** has a capacity and no charge. Nothing makes energy or shield from no power.
-- **An FTL drive.** Without one the hull does not jump. Any number of drives of one kind (hyperspace, wormhole,
-  rift) is fine, normal and compact alike; drives of two kinds are refused, in design files and the editor too.
-- **A size the part's type allows** is required: `maxSide` in `content/rules/ships.json`, where a type has one.
-  A larger block is refused like any size over the limits.
-- **Room for every mounted thruster** is required: each on a whole face of a block that is there, clear of every
-  block and every other mount, at most `maxMounts` (1,024) a design. A thruster sent as a block, or a block sent
-  as a mount, is refused. Rules: [propulsion](roadmap/propulsion.md), "Face mounts".
-- **At most 255 tanks** (`maxTanks`): a snapshot tells the pilot of every tank. One more is refused. A tank can
-  be any size, so this bounds separate tanks, not fuel. Rules: [propulsion](roadmap/propulsion.md), "Fuel per tank".
-- **At most 64 ore bins and 16 ore hoppers** (`maxBins`, `maxHoppers`): the pilot is told of every bin. One more is
-  refused. A bin can be any size, so this bounds separate bins, not ore.
-- Shipped design files still must fly (`HullDesign.Parse`): that check is for content, not for players.
-
-Saved designs (client only):
-
-- **Nothing on the wire.** A design saved on the player's computer is loaded into the draft and goes through Apply
-  and every check above as any draft does.
-- **Files are not trusted.** At most 8 MiB each, no links, at most 200 listed; anything wrong is "unreadable".
-- **Names** become file names through `DesignStore.FileStem` only; writes go to a temporary file, then a rename.
+- **A design need not fly.** Without jets it lies still, without a gyro it does not turn, without a reactor
+  nothing runs. The server builds it all the same; the workshop warns.
 
 Repair:
 
 - **`Repair` names an open edit by its token** and carries nothing else. The server has the design.
-- **The hull is rebuilt as the design it has**: every block back and whole, at the blueprint's hull points.
-- **Same design number.** No upload, no check, no catalogue entry, no `DesignNotice`.
-- **Same gates as a commit**, except that it is the one request a damaged hull is allowed: stale token, damage
-  since the edit began, a jump, leaving the hull, `commitSeconds`.
-- **A whole hull is refused** (`NoChange`). A shield that is down is not hull damage. `HullDesign.NeedsRepair`
-  is the one test, for the server and for a client asking beforehand.
-- **Free for now**, as building is. Shield and battery charge is kept, not refilled.
-- The game side is `PlayerInputBridge.RepairEdit(token)`, behind the editor's **Repair ship** button. On a
-  damaged ship the editor only shows, selects and repairs until the ship is whole.
+- **The hull is rebuilt as the design it has**: every part back and whole. Same design number, no upload.
+- **Same gates as a commit**, except that it is the one request a damaged hull is allowed.
+- **A whole hull is refused** (`NoChange`). A shield that is down is not hull damage.
+- **Free for now**, as building is. A rebuilt tank is empty.
 
 What a server holds:
 
 - `uploads` (2) designs at a time, over all players, in buffers taken at start: within `heldBytes`.
-- Size, room in the catalogue and a free buffer are checked before a byte is copied.
+- Size (`partDesignBytes`), room in the catalogue and a free buffer are checked before a byte is copied.
 - Chunks count against the sender's unreliable allowance. A dropped or misplaced chunk fails that upload.
 - One check per held design on the thread pool. An edit that ends keeps its buffer until its check is done.
   Shutdown waits for the checks.
-- `commitSeconds` (2) between a player's accepted commits, including cached designs; `uploadSeconds` (20) to arrive, `readySeconds` (20) for
-  the owner's client, `peerWaitSeconds` (3) more for the other clients.
+- `commitSeconds` (2) between a player's accepted commits, including cached designs; `uploadSeconds` (20) to arrive,
+  `readySeconds` (20) for the owner's client, `peerWaitSeconds` (3) more for the other clients.
 
 The catalogue grows:
 
 - **Append-only.** A new design takes the next number, 255 at most. A number's bytes never change.
 - **Same bytes, same number.** A design the catalogue has is not sent again and takes no number.
-- **The hull's own design again is refused** (`NoChange`): it is no edit. A repair is asked for by name.
+- **The hull's own design again is refused** (`NoChange`): it is no edit.
 - **A full catalogue refuses the whole design** (`CatalogueFull`). The budgets are `catalogueBytes`,
   `catalogueBoxes` and the 255 numbers; every entry counts.
 - **Nothing is removed** until the server stops, used or not.
@@ -458,62 +428,31 @@ The catalogue grows:
 Clients:
 
 - `DesignNotice` (number, size, hash) goes to every admitted client, in order. A refused send is repeated.
-- Missing bytes are asked for with `DesignRequest` and come on the existing bulk slots and budget. A client
-  does not fetch the design it committed, or one in its own files. A partial download with no progress for
-  `AdmissionTicks` restarts through the same rate-limited request path.
+- Missing bytes are asked for with `DesignRequest` and come on the existing bulk slots and budget.
 - One worker checks and decodes. The design goes at the end; known designs keep their numbers and objects.
-- `DesignReady` is sent when the design is decoded **and** the renderer has installed its mesh
-  (`PlayerInputBridge.ReportInstalledDesigns`). A client that could do neither says so.
-- Until then the server sends that client no hull of the design. Nobody is paused and nothing reconnects.
-
-Joining meanwhile:
-
-- A manifest lists the designs of the moment the client asked for it, and never changes afterwards.
-- Designs added later are announced after admission, like to anyone else.
+- `DesignReady` is sent when the design is decoded **and** the renderer has installed it
+  (`PlayerInputBridge.ReportInstalledDesigns`). Until then the server sends that client no hull of the design.
 
 The replacement:
 
 - **A new hull with a new id.** The old one is removed only after the new one exists.
-- Owner, pilot, heading, velocity and spin are kept. The grid stays where it was in space.
-- Blocks are new and whole: building is free. Shield and battery keep their charge, up to the new capacity.
-- A repair is this same replacement, by the design the hull already has.
+- Owner, pilot, heading and spin are kept; the command part stays where it was, and the new mass centre takes
+  the velocity the old hull had at that point. Fuel, ore and cargo follow the same part (`PartFuel.Match`).
 - A jump order effective in this interval cancels the edit before replacement. Otherwise queued inputs are dropped.
-  `EditorState` gives the old and the new id.
-- The time without damage carries over, also into a drone a player steps out in. Editing an escape drone
-  preserves its temporary identity: no further ejection, cleanup on leaving, and respawn at the spawn point.
+- The time without damage carries over, also into a drone a player steps out in.
 
-Debug fill (protocol 54, temporary): `EditorRequestKind.FillTank` names up to 32 block indices of the edited hull's design
-(`Editor`, at most 135 B) and the server fills each tank among them to capacity, then adds the hull's fuel up again.
+Debug fill (protocol 54, temporary): `EditorRequestKind.FillTank` asks the server to fill the edited hull's tanks.
 It is on only when `ServerConfig.AllowDebugFill` is: a private local game sets it, a dedicated server needs
-`--debug-fill`, and a hosted (unlisted or public) game from the client never has it. Every `EditorState` carries the flag, so
-the editor shows the button only where it works. The edit must be the sender's and open, the token current, and every
-block in range and a live tank, or nothing is filled (`FillRefused`); a player may fill once per quarter second
+`--debug-fill`, and a hosted game from the client never has it. A player may fill once per quarter second
 (`TooSoon`); where it is off the answer is `FillOff`. Remove with the button.
-
-Sizes (protocol 54): `Editor` 135 B at most (a repair is 6 B), `EditorData` 11 B and its chunk, `EditorState` 19 B, `DesignNotice` 38 B,
-`DesignReady` 3 B. A client sends one editor request and one `DesignReady` a tick; both are reserved in its
-reliable allowance.
 
 Known limits:
 
-- The catalogue fills up. About 190 kB of designs fit beside the shipped ones, and then every new design is
-  refused until the server restarts. Numbers are not reused.
+- The catalogue fills up, and then every new design is refused until the server restarts. Numbers are not reused.
 - One client can fill it alone: nothing counts designs per player, only one commit every `commitSeconds`.
-- The commit cooldown is kept per connection. A client that leaves and joins again may commit at once.
-- A session without a renderer never reports a mesh, so it is sent no edited hull and cannot edit.
+- A session without a renderer never reports a design installed, so it is sent no edited hull and cannot edit.
 - A client that cannot take one design takes none after it: designs are numbered by their place.
-- Inputs already on their way when the hull is replaced fly the new hull, as after a change of hull.
 - For `peerWaitSeconds` at most, a client that is not ready does not see the rebuilt ship; it can still be hit by it.
-
-
-### Internal shape encoding (protocol 27)
-
-Canonical design bytes version 2 append one shape byte per block (0 box, 1–12 canonical wedges).
-The minimum record is now 27 bytes; catalogue allocation checks use that bound.
-Evaluator identity 4 includes half-volume statistics and shape-aware collision.
-JSON version 3 carries canonical shape names; old JSON 1/2 files remain boxes.
-Wedges are playable through the editor and take the smooth shield like any block; see
-[wedges](blocks-at-scale.md#wedges-protocol-27).
 
 ## World generation settings (protocol 33)
 
@@ -711,12 +650,11 @@ This status is an observation at open, not hosting authorization. Saved multipla
 The server owns scans and charts and filters dynamic live state by personal sensor coverage.
 `rules/exploration.json` is shared content and participates in content identity.
 The provisional values are in `roadmap/exploration.md`; extra equipment gives redundancy only.
-The Prospector, the ship of blocks, has separate sensor and charting blocks; the Starter's cockpit senses and charts.
-Equipment has the plating mass and hit points it replaces, preserving stock flight figures and geometry.
+A cockpit senses and charts; a sensor mast senses farther and does not chart.
 
 ### Simulation and save contract
 
-- A scan runs on the controlled hull while flight continues. Sector change or loss of its last charting block cancels it
+- A scan runs on the controlled hull while flight continues. Sector change or loss of its last charting part cancels it
   (`Cancelled`). A change of the controlled hull (or its loss) ends it as `Idle`: the scan belongs to the ship that
   began it (`ScanView.Hull`), and the player is told nothing of a ship they no longer fly.
 - `CancelScan` (protocol 45) is the player's own cancel: it ends the sender's running scan as `Cancelled`. It only
@@ -756,9 +694,9 @@ a sector still cooling down (`ScanState.NoEquipment`, `ChartLimit`, `Cooldown`).
   It returns `Reason`, `CanIssueOrder`, `Charted`, `Blind`, distance, hit probability `Risk` and `MaximumDamageFraction`.
 
 A station-class hull uses an indefinite stale marker; this repository has no generated station gameplay system.
-The client map reads only this contract: charts (`ChartIndex`), contacts, scan state and owned hulls' sensor blocks.
+The client map reads only this contract: charts (`ChartIndex`), contacts, scan state and owned hulls' sensing parts.
 The old session-local neighbour discovery is gone; a sector's name, star and fields show only from a chart.
-The server reports a cancelled scan without its reason; the client infers it (sector, charting block; with neither changed the player cancelled).
+The server reports a cancelled scan without its reason; the client infers it (sector, charting part; with neither changed the player cancelled).
 The client draws coverage from owned hulls in `SessionSnapshot.Hulls` only: owned hulls past the 64 views are missed.
 
 ### Visibility and disclosure
@@ -818,7 +756,7 @@ Validation layers were inactive; Windows/macOS and interactive party presentatio
 
 `JumpRules.Evaluate` in Prospect.Game is the shared range/risk function; the server checks every pilot and fleet jump.
 Bounds are inclusive Euclidean XYZ distances, independent of sector walls and chart ownership.
-`FlightParams.FtlMaxDistance` comes from the selected surviving drive block, following existing drive selection.
+`FlightParams.FtlMaxDistance` comes from the first surviving drive part, following existing drive selection.
 `rules/exploration.json` holds minimum, safe band and maximum blind damage; both files already participate in content identity.
 Content evaluator version is 5. Snapshot codec stays 3: existing per-block HP stores damage; plots are transient.
 
@@ -864,7 +802,7 @@ A test checks every world default and parses the server options without warnings
 The container ships it at `/app/content/server/server-settings.jsonc`; use an explicit `--settings` argument to opt in.
 CLI-only startup options are documented at the top; passwords are better supplied through `PROSPECT_PASSWORD`.
 Sector size and gas ranges are saved world settings; they cannot change when reopening a world.
-Drive blocks specify range in sectors, converted to metres by the shared hull evaluator (version 8).
+Drive parts give their range in sectors, converted to metres by the shared hull evaluator (version 8).
 
 ## Decided (provisional, tunable): gas sensor contract
 
@@ -912,8 +850,8 @@ while other tests were running; earlier runs reached 1,456/885 FPS. Vulkan valid
   `newShipNameChars` to 32, `newShipDistance` to 50 m and `newShipClearance` to 5 m.
 - Names are trimmed, 1–32 printable Unicode scalar values, unique among the owner's living ships,
   compared ordinally without case. Controls, formatting characters, invalid Unicode and unassigned characters are refused.
-- The initial blueprint contains one unit-sized `newShipRoot` (`core`), with the pod's class, cell size and colour.
-  A ship of parts starts as one `newPartShipRoot` instead: "Part ships built by players (protocol 83)".
+- A new ship starts as one `newPartShipRoot` (an S cockpit): "Part ships built by players (protocol 83)". Since
+  protocol 87 there is no ship of blocks to start.
 - One candidate is tested 50 m ahead of the drone. It must fit wholly within the current sector and clear
   hull and asteroid bounding spheres by 5 m, including displaced rocks. No clear spot means refusal.
 
@@ -951,8 +889,8 @@ wait for power" below). Other bits must be zero.
   Enter builds, Esc and Cancel close it; while the server works neither does, so a grant is never left unclaimed.
 - Each press of the key in the drone brings up the `drone-edit` tip beside the dialog (hidden for good only if the
   player ticked "Don't show this again").
-- Once created, the editor opens on the new hull (one root block) when that hull is in the snapshot. Apply rebuilds
-  it.
+- Once created, the workshop opens on the new hull (its lone cockpit) when that hull is in the snapshot. Launch
+  rebuilds it.
 - **Control after closing (decided).** When the player closes the edit of a ship just built, by Apply or by Cancel
   (editor key, Esc or the Cancel button), the client asks for control of that ship with the usual `Control` message:
   after Apply the replacement hull, after Cancel the ship as it was made. The same rules apply as to any switch: the
@@ -993,9 +931,9 @@ An advanced pulse's observations carry the rock's radius for its marks; a basic 
 Each publication is filtered by owner on the server; clients also reject any foreign-owner record.
 No party sharing, live tracking or additional generated-data disclosure is implied by retained knowledge.
 
-Shared `rules/ships.json` contains all six tier multipliers and the three Common Mk I blocks.
-`BoxHullSums` selects surviving equipment by quality, mark and block index; evaluator version is 10.
-Each block draws 0.1 MW standby. Active scan power (6, 9 and 12 MW for Common Mk I) consumes stored energy after ordinary flight and shield spending.
+Shared `rules/ships.json` contains all six tier multipliers; the scanner parts are in `parts/industrial.json`.
+`PartHull.Figures` selects surviving equipment by quality, mark and tree order (evaluator 10 when it began).
+Each scanner draws its part's standby power. Active scan power (6, 9 and 12 MW for Common Mk I) consumes stored energy after ordinary flight and shield spending.
 Preparation/generation runs on a worker; active ticks, publication and capture allocate no managed memory.
 
 One operation per owner and one cooldown per owner and family; loss/control change/jump/power failure can cancel it.
@@ -1038,15 +976,6 @@ Active module spending is shared with client prediction through `ModuleScanRules
 - Content identity: evaluator 12, unchanged. No figure a design is evaluated to moved.
 - Rules: [propulsion](roadmap/propulsion.md), "Fuel per tank".
 
-## Face mounts (protocol 51)
-
-- Canonical design bytes are version 4: after the blocks, a count of mounts and for each its type, its block, its
-  face and two positions on the face. Nothing else on the wire changed.
-- A hull has a mount exactly while it has the mount's block: no message, snapshot field or loss record names one.
-- `DesignBytes.Decode` refuses a mount that has no room, mounts out of order, and more than `maxMounts`.
-- Content identity: evaluator 12. `rules/ships.json`, which has the mount figures, is hashed already.
-- Rules and figures: [propulsion](roadmap/propulsion.md).
-
 ## Propulsion and fuel (protocol 50)
 
 - Every hull record carries four more bytes: the hull's `ThrustState` (three throttles from -127 to 127 along the
@@ -1058,8 +987,6 @@ Active module spending is shared with client prediction through `ModuleScanRules
   sees its position. Nobody is sent another hull's tanks, not even the owner's other hulls.
 - The client predicts its own hull with the server's flight code on the server's tanks. Its other hulls are flown
   forward as if their tanks were full.
-- Canonical design bytes version 3 added a facing byte per block. `DesignBytes.Decode` refuses a facing above 5 and
-  a block larger than its type's `maxSide`.
 - Content identity: evaluator 11. The figures are in `rules/ships.json`, which is hashed already.
 - Nothing refuels. What a new or rebuilt hull's tanks hold is under "Fuel per tank" above. `Repair` on a whole
   hull answers `NoChange` whatever the tanks hold. Tanks never hold back a commit.
@@ -1194,16 +1121,6 @@ Active module spending is shared with client prediction through `ModuleScanRules
   is hashed already.
 - Not saved: no saved-state layout changed. A loaded world's lasers wait for nothing.
 
-### Blocks between cells (protocol 76)
-
-- A design's bytes (encoding 7) give each block's place in quarter cells: three integers, as before, four times what
-  they were for a block on a whole cell. Its size stays whole cells. Nothing else on the wire changed.
-- A received design is held to the same rules as ever, counted in quarters: place and edges within the content's
-  cells, no overlap (a quarter cell counts), mounts on a whole open face, the shield shell within its room.
-- Bytes of encoding 6 are refused ("Unknown design encoding"), and so is a saved world that holds them.
-- Content identity: evaluator 24, bumped for margin only. A design on whole cells gives the same figures and shell, to the bit.
-- The editor's snap step is a client preference and is never sent: a server cannot tell how a block was placed.
-
 ### Drones carrying what (protocol 77)
 
 - Reliable message 52, server to client: which drones carry which body, one record a carrying drone — the body's id
@@ -1228,9 +1145,9 @@ Active module spending is shared with client prediction through `ModuleScanRules
 
 ### Racks with one open face (protocol 78, evaluator 27)
 
-- No message changed. The meaning of a rack's facing did: it is the rack's one open face, through which tractors load
+- No message changed. The meaning of a rack's open face did: it is the one way in, through which tractors load
   and releases leave. Both sides must agree, so the protocol and `ContentIdentity.EvaluatorVersion` were bumped.
-- Saved worlds made before are refused by the content identity; design files of version 9 and older convert on load.
+- Saved worlds made before are refused by the content identity. A part rack's opening is its part's own face.
 
 ### Part ships (protocol 82)
 
@@ -1493,3 +1410,16 @@ Repair:
 - **`Repair`** replaces it by its own design: same design number, nothing appended. The command part keeps its
   place. A surviving tank keeps its kilograms; a lost tank comes back empty. A whole hull answers `NoChange`.
 - A container request on a part hull with no rack answers `PartShip`.
+
+### Ships of parts only (P11, protocol 87)
+
+- **Design bytes.** Every design is a ship of parts. Its bytes start with the int32 -2 (`DesignBytes.Version`), then
+  the name, class, colour and the tree (`PartBytes`). Block encodings, and the old part mark -1, are refused.
+- **Snapshot header.** The own tanks are doubles, at most `TankFuel.MaxTanks` (127): the header is 1,179 bytes at most.
+- **Sensors.** A hull's radius is its parts' (`HullDesign.SensorRadius`), never under the proximity radius.
+  `rules/exploration.json`'s radius no longer applies to any hull.
+- **Editor.** Every edit is the workshop's: the limits under "Part ships built by players (protocol 83)" apply to all.
+- **Content identity.** `blocks/blocks.json` is gone; its rules are `rules/ships.json`. Evaluator 32 is unchanged:
+  the arithmetic that turns parts into figures did not move.
+- **Older peers and worlds** are refused: by `ProtocolInfo.Version`, and a saved world by codec 25
+  ([save-foundation](save-foundation.md), "No ships of blocks (codec 25)").

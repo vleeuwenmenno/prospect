@@ -98,8 +98,8 @@ public sealed class PartShipUploadTests(ITestOutputHelper output)
             ("noise after the encoding", [0xFF, 0xFF, 0xFF, 0xFF, .. RandomNumberGenerator.GetBytes(900)], EditorReason.Invalid),
             ("four bytes", [0xFF, 0xFF, 0xFF, 0xFF], EditorReason.Invalid),
             ("a ship under another name", HostileParts.Design(catalog, small, "Impostor"), EditorReason.WrongKind),
-            ("a ship of blocks", Renamed(DesignBytes.Encode(yard.Content.Designs[yard.Content.DroneDesign])), EditorReason.WrongKind),
-            ("three bytes", [1, 2, 3], EditorReason.WrongKind),
+            ("a design of another class", Renamed(DesignBytes.Encode(yard.Content.Designs[yard.Content.DroneDesign])), EditorReason.WrongKind),
+            ("three bytes", [1, 2, 3], EditorReason.Invalid),
         };
         foreach (var (name, bytes, reason) in cases)
         {
@@ -220,54 +220,6 @@ public sealed class PartShipUploadTests(ITestOutputHelper output)
         var copy = (byte[])bytes.Clone();
         copy[5] = (byte)'Q';
         return copy;
-    }
-
-    [Fact]
-    public void AShipOfBlocksIsNeverRebuiltAsOneOfPartsNorOneOfPartsAsOneOfBlocks()
-    {
-        // The pod and the part ships share name, class and colour here, so that the kind is all that tells them apart.
-        using var yard = new PartYard(escorts: 1, edit: files => files.Replace(
-            "ships/fleet.json",
-            "\"name\": \"Skiff\", \"class\": \"ship\", \"color\": [0.46, 0.48, 0.52]",
-            "\"name\": \"Prospector\", \"class\": \"ship\", \"color\": [0.42, 0.38, 0.30]"));
-        var rig = yard.Rig;
-        var pod = yard.Content.Starter;
-        var skiff = rig.Design;
-        Assert.NotNull(skiff.Parts);
-        Assert.Equal((pod.Name, pod.Class, pod.Color), (skiff.Name, skiff.Class, skiff.Color));
-        var designs = yard.Designs;
-        var parts = PartYard.Bytes(yard.Tree(Small()), pod);
-        // Block bytes sent whole are held to the part ship's size limit first: the drone's are well under it, so
-        // they go, refused for their kind before a decode, under any name.
-        var blocks = Renamed(DesignBytes.Encode(yard.Content.Designs[yard.Content.DroneDesign]));
-        Assert.True(blocks.Length <= yard.Content.Editor.PartDesignBytes);
-
-        // The part ship, edited: the pod's bytes named by their hash, and block bytes sent whole.
-        Assert.Equal(EditorPhase.Open, yard.Open(0).Phase);
-        foreach (var (name, bytes) in new[] { ("the pod by its hash", DesignBytes.Encode(pod)), ("block bytes uploaded", blocks) })
-        {
-            var view = yard.Raw(0, bytes);
-            Assert.True((view.Phase, view.Reason) == (EditorPhase.Open, EditorReason.WrongKind), $"{name}: {view.Phase}, {view.Reason}");
-            Assert.True(rig.Hulls.IsAliveAt(rig.Slot) && rig.Design.Parts is not null, $"{name}: the part ship is not what it was");
-        }
-
-        rig.Clients[0].Input.CancelEdit();
-        Assert.True(yard.Until(() => yard.Editor(0).Phase == EditorPhase.Closed));
-
-        // The block ship beside it, edited: the part ship's bytes named by their hash, and part bytes sent whole.
-        var escort = rig.Hulls.HandleAt(rig.Escort()).Packed;
-        yard.Board(0, escort);
-        Assert.Equal(EditorPhase.Open, yard.Open(0).Phase);
-        foreach (var (name, bytes) in new[] { ("the part ship by its hash", DesignBytes.Encode(skiff)), ("part bytes uploaded", parts) })
-        {
-            var view = yard.Raw(0, bytes);
-            Assert.True((view.Phase, view.Reason) == (EditorPhase.Open, EditorReason.WrongKind), $"{name}: {view.Phase}, {view.Reason}");
-            Assert.True(rig.Hulls.IsAlive(PartYard.Handle(escort)) && yard.DesignOf(escort).Parts is null, $"{name}: the block ship is not what it was");
-        }
-
-        rig.Clients[0].Input.CancelEdit();
-        Assert.True(yard.Until(() => yard.Editor(0).Phase == EditorPhase.Closed));
-        Assert.Equal(designs, yard.Designs);
     }
 
     [Fact]

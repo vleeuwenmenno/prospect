@@ -1,3 +1,4 @@
+using System.Numerics;
 using System.Reflection;
 using Prospect.Engine.Net;
 using Prospect.Engine.Time;
@@ -14,12 +15,24 @@ namespace Prospect.Tests;
 /// </summary>
 public sealed class ShieldSessionTests
 {
+    /// <summary>
+    /// The fixture fleet with an S emitter that draws four times its own: its restart (4.5 times that) outruns the
+    /// Skiff's reactor, so a restart on a flat battery is limited by energy, which the shipped figures never are.
+    /// </summary>
+    private static readonly Lazy<GameContent> Hungry = new(() =>
+    {
+        using var copy = new ContentCopy().Replace("parts/industrial.json",
+            "\"shieldRecharge\": {\"fixed\": 37.5}, \"power\": {\"fixed\": 3.0}", "\"shieldRecharge\": {\"fixed\": 37.5}, \"power\": {\"fixed\": 12.0}");
+        FleetContent.Fit(copy.Root);
+        return copy.Load();
+    });
+
     [Theory]
     [InlineData(0)]
     [InlineData(4)]
     public void EnergyLimitedRestartAgreesWithPredictionAcrossSnapshots(int lead)
     {
-        var content = FleetContent.Value;
+        var content = Hungry.Value;
         using var link = new LoopbackLink();
         using var server = new ServerHost(new ServerConfig { MaxPlayers = 1 }, content, link.Server);
         using var client = new ClientSession(link.Client, content, "Pilot");
@@ -73,7 +86,7 @@ public sealed class ShieldSessionTests
     [Fact]
     public void ThePilotsPowerFlowShowsTheRestartWhileAFullBatteryHidesIt()
     {
-        var content = FleetContent.Value;
+        var content = Hungry.Value;
         using var link = new LoopbackLink();
         using var server = new ServerHost(new ServerConfig { MaxPlayers = 1 }, content, link.Server);
         using var client = new ClientSession(link.Client, content, "Pilot");
@@ -186,6 +199,14 @@ public sealed class ShieldSessionTests
         Assert.NotEqual(0u, vessel.Id);
         var through = own.Position + own.Position.RelativeTo(vessel.Position) * 3f;
         pilot.Input.IssueFleetOrder(vessel.Id, new HullOrder { Kind = OrderKind.MoveTo, Target = through });
+
+        // The order alone would brake short of a blow the Skiff's shield cannot take: the vessel is set going at
+        // ramming speed on the server, and the order keeps it on course. Faster, the blow takes parts too, the
+        // emitter among them.
+        var store = (HullStore)typeof(ServerHost).GetField("_hulls", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(server)!;
+        for (var i = 0; i < store.Slots; i++)
+            if (store.IsAliveAt(i) && store.HandleAt(i).Packed == vessel.Id)
+                store.State(i).Velocity = Vector3.Normalize(own.Position.RelativeTo(vessel.Position)) * 40f;
 
         // Inputs run ahead of the server, so the prediction replays across the break.
         for (var i = 0; i < 4; i++)

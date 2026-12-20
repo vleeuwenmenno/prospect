@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Reflection;
 using Prospect.Client.Render;
 using Prospect.Engine.Jobs;
 using Prospect.Game.World;
@@ -70,33 +71,25 @@ public sealed class EditorWorldTests
     }
 
     [Fact]
-    public void AFieldTakesLargerDesignsBetweenStepsAndNoMemoryForOnesItReserved()
+    public void AFieldTakesLargerDesignsBetweenStepsAndKeepsTheContactMemoryItReserved()
     {
         var small = TestDesigns.Carrier(1, hull: 10000);
         var large = TestDesigns.Carrier(200, hull: 10000);
         HullDesign[] grown = [small, large];
+        var scratchField = typeof(HullField).GetField("_scratch", BindingFlags.Instance | BindingFlags.NonPublic)!;
 
         foreach (var reserve in new[] { 0, GeometryAdmission.MaxBlocks })
         {
-            // A field takes the grown catalogue once, so a run in doubt starts again with a fresh one.
-            var allocation = new AllocationProbe();
-            HullStore? measured = null;
-            HullField field = null!;
-            while (allocation.Run())
-            {
-                measured?.Dispose();
-                measured = new HullStore(4);
-                field = new HullField(measured, [small], reserveBlocks: reserve);
-                var first = measured.Create(1, 0, small, Double3.Zero);
-                field.BeginRound();
-                field.Step(first.Index, default);
-                allocation.Start();
-                field.SetDesigns(grown);
-                allocation.Stop();
-            }
-
-            using var store = measured!;
-            Assert.Equal(reserve == 0, allocation.Bytes > 0);
+            // The contact working memory is the one sized by blocks: a field that reserved it keeps it. A new design's
+            // own flight scratch (PartFlight) is still made when the design arrives.
+            using var store = new HullStore(4);
+            var field = new HullField(store, [small], reserveBlocks: reserve);
+            var first = store.Create(1, 0, small, Double3.Zero);
+            field.BeginRound();
+            field.Step(first.Index, default);
+            var before = scratchField.GetValue(field);
+            field.SetDesigns(grown);
+            Assert.Equal(reserve != 0, ReferenceEquals(before, scratchField.GetValue(field)));
             Assert.Same(grown, field.Designs);
 
             // Two of the large design strike each other at their far ends, past the first words of a block set.

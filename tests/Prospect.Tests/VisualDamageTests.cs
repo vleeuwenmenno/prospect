@@ -14,21 +14,14 @@ namespace Prospect.Tests;
 public sealed class VisualDamageTests
 {
     // Dents of a block design held in the drone's slot: the test fleet, whose drones are ships of blocks.
-    private static GameContent ReplicationContent()
-    {
-        using var files = new ContentCopy(fleet: true);
-        files.Replace("rules/exploration.json", "5000", "2000000");
-        // These replication fixtures deliberately see across the whole jump, independent of gas.
-        files.Replace("rules/exploration.json", "\"gasOpticalPenalty\": 1.0", "\"gasOpticalPenalty\": 0.0");
-        return files.Load();
-    }
+    private static GameContent ReplicationContent() => FleetContent.SeeingFar();
 
     private static readonly GameContent Content = ReplicationContent();
     // A fixture held in the drone's slot is a small craft, as every drone must be (GameContent.RoleKinds). Its parts
     // collide as cubes of 2 m, 3 m apart along X.
-    private static HullDesign Design(int count = 1, BlockShape shape = BlockShape.Box, HullClass kind = HullClass.Ship) =>
+    private static HullDesign Design(int count = 1, HullClass kind = HullClass.Ship) =>
         TestDesigns.Carrier(count, hull: 100).WithSolids(Enumerable.Range(0, count)
-            .Select(i => new HullCollider(i, 0, new Vector3(i * 3, 0, 0), Vector3.One, Quaternion.Identity, shape)).ToArray(), kind);
+            .Select(i => new HullCollider(i, 0, new Vector3(i * 3, 0, 0), Vector3.One, Quaternion.Identity, BlockShape.Box)).ToArray(), kind);
 
     [Fact]
     public void StrongestCapPruningAndAllFacesAreBounded()
@@ -46,17 +39,15 @@ public sealed class VisualDamageTests
         var alive = design.FullSet.ToArray(); BlockSet.Remove(alive, 2); state.Prune(alive);
         state.Hit(design, 19, design.BlockHitPoints(19) * 0.1f, design.BlockOffsets[19], Vector3.UnitX, 4);
         Assert.Equal(16, state.Count); Assert.Equal(19, state.Dents[15].Block);
-        for (var shape = 0; shape <= 12; shape++)
+        // A part's dent lies on the box that stands for it, whichever face is struck.
+        var single = Design();
+        for (var side = 0; side < 6; side++)
         {
-            var wedge = Design(shape: (BlockShape)shape);
-            for (var side = 0; side < 6; side++)
-            {
-                var normal = BlockShapes.FaceNormal((BlockShape)shape, Vector3.One, side);
-                var p = DentProfile.At(wedge, 0, new Vector3(100, -50, 20), normal, 255);
-                Assert.True(p.Valid(wedge));
-                var local = p.Point(wedge) - wedge.BlockOffsets[0];
-                Assert.True(Vector3.Distance(local, BlockShapes.Closest((BlockShape)shape, Vector3.One, local)) < 0.001f);
-            }
+            var normal = BlockShapes.FaceNormal(BlockShape.Box, Vector3.One, side);
+            var p = DentProfile.At(single, 0, new Vector3(100, -50, 20), normal, 255);
+            Assert.True(p.Valid(single));
+            var local = p.Point(single) - single.BlockOffsets[0];
+            Assert.True(Vector3.Distance(local, BlockShapes.Closest(BlockShape.Box, single.BlockHalfExtents[0], local)) < 0.001f);
         }
     }
 
@@ -257,12 +248,12 @@ public sealed class VisualDamageTests
         using var client = new ClientSession(link.Client, content, "Dent observer");
         using var observer = new ClientSession(observerLink.Client, content, "Second observer");
         var hulls = (HullStore)typeof(ServerHost).GetField("_hulls", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(server)!;
-        var a = hulls.Create(0, (byte)content.DroneDesign, design, new Double3(100001.95, 0, 0));
-        var b = hulls.Create(0, (byte)content.DroneDesign, design, new Double3(100000, 0, 0));
+        var a = hulls.Create(0, (byte)content.DroneDesign, design, new Double3(10001.95, 0, 0));
+        var b = hulls.Create(0, (byte)content.DroneDesign, design, new Double3(10000, 0, 0));
         long tick = 0;
         void Step(int count, ClientSession? late = null) { for (var i = 0; i < count; i++) { ((ITickHandler)server).Tick(tick++); ((ITickHandler)client).Tick(0); ((ITickHandler)observer).Tick(0); if (late is not null) ((ITickHandler)late).Tick(0); } }
         Step(20);
-        hulls.State(a.Index).Position = new Double3(100001.95, 0, 0); hulls.State(b.Index).Position = new Double3(100000, 0, 0);
+        hulls.State(a.Index).Position = new Double3(10001.95, 0, 0); hulls.State(b.Index).Position = new Double3(10000, 0, 0);
         hulls.State(a.Index).Shield = hulls.State(b.Index).Shield = 0;
         hulls.State(a.Index).ShieldOffline = hulls.State(b.Index).ShieldOffline = true;
         hulls.State(a.Index).Velocity = new Vector3(-20, 0, 0);
@@ -286,10 +277,10 @@ public sealed class VisualDamageTests
             var second = observer.AcquireSnapshot(); var secondView = second.Hulls.Take(second.HullCount).Single(v => v.Id == h.Packed);
             Assert.Equal(view.Visual.Version, secondView.Visual.Version); Assert.Equal(view.Visual.Dents[0], secondView.Visual.Dents[0]);
         }
-        using var late = new ClientSession(lateLink.Client, content, "Late dent observer"); Step(100, late);
+        using var late = new ClientSession(lateLink.Client, content, "Late dent observer"); Step(300, late);
         var lateSnapshot = late.AcquireSnapshot(); var lateHull = lateSnapshot.Hulls.Take(lateSnapshot.HullCount).Single(v => v.Id == a.Packed);
         Assert.Equal(hulls.Info(a.Index).Visual.Version, lateHull.Visual.Version); Assert.Equal(0u, lateHull.Visual.Spark.Sequence);
-        hulls.Destroy(a); var fresh = hulls.Create(0, (byte)content.DroneDesign, design, new Double3(100100, 0, 0));
+        hulls.Destroy(a); var fresh = hulls.Create(0, (byte)content.DroneDesign, design, new Double3(10100, 0, 0));
         Assert.NotEqual(a.Packed, fresh.Packed); Assert.Equal(0, hulls.Info(fresh.Index).Visual.Count); Step(60, late);
         var snapshotFresh = client.AcquireSnapshot(); Assert.Equal(0u, snapshotFresh.Hulls.Take(snapshotFresh.HullCount).Single(v => v.Id == fresh.Packed).Visual.Version);
         Assert.Null(server.Fault);

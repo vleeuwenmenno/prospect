@@ -53,7 +53,7 @@ public sealed class ShieldCompositeTests
     [Fact]
     public void AShieldIsMarkedOwnByItsHullsMaterial()
     {
-        var content = GameContent.Load();
+        var content = TestShips.Starting("skiff", "Skiff", fleet: false);
         var shields = new ShieldVisuals(ShieldLook.Load());
         var hull = new Prospect.Game.Client.HullView { Id = 1, Design = (byte)content.StarterDesign, Blocks = content.Starter.FullSet.ToArray(), Stats = content.Starter.Stats, Orientation = Quaternion.Identity, Shield = 1500f };
         var other = hull with { Id = 2 };

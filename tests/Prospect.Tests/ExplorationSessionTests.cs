@@ -1,5 +1,6 @@
 using System.Numerics;
 using System.Reflection;
+using System.Text.Json.Nodes;
 using Prospect.Engine.Net;
 using Prospect.Engine.Time;
 using Prospect.Game.Client;
@@ -13,6 +14,20 @@ namespace Prospect.Tests;
 public sealed class ExplorationSessionTests
 {
     private static readonly GameContent Content = FleetContent.Value;
+
+    private static readonly Lazy<GameContent> MastCharts = new(() => TestShips.Starting("surveyor", "Surveyor", other: copy =>
+    {
+        // Only cockpits chart, and losing the root ends the ship: in this copy the mast charts in the cockpit's place.
+        var parts = JsonNode.Parse(copy.Read("parts/industrial.json"))!;
+        foreach (var part in parts["parts"]!.AsArray())
+        {
+            var id = (string)part!["id"]!;
+            if (id == "cockpit") part.AsObject().Remove("charts");
+            if (id == "sensorMast") part["charts"] = true;
+        }
+
+        copy.Write("parts/industrial.json", parts.ToJsonString());
+    }));
 
     private sealed class Wire(ITransport inner) : ITransport, ITransportHandler
     {
@@ -62,13 +77,14 @@ public sealed class ExplorationSessionTests
         internal readonly HullStore Hulls;
         internal readonly ManualTime Clock = new();
         internal long Tick;
-        internal Rig(bool hideSecondInitially = false, int players = 2)
+        internal Rig(bool hideSecondInitially = false, int players = 2, GameContent? content = null)
         {
+            content ??= Content;
             Links = Enumerable.Range(0, players).Select(_ => new LoopbackLink()).ToArray();
             Wires = Links.Select(l => new Wire(l.Server)).ToArray();
-            Server = new ServerHost(new ServerConfig { Clock = Clock, MaxPlayers = players }, Content, [.. Wires]);
+            Server = new ServerHost(new ServerConfig { Clock = Clock, MaxPlayers = players }, content, [.. Wires]);
             // Intercept at the transport boundary while retaining the same identity for callbacks.
-            Clients = Links.Select((l, i) => new ClientSession(l.Client, Content, $"Player{i}", clock: Clock)).ToArray();
+            Clients = Links.Select((l, i) => new ClientSession(l.Client, content, $"Player{i}", clock: Clock)).ToArray();
             Hulls = Get<HullStore>("_hulls");
             if (hideSecondInitially)
                 Wires[1].Welcomed = owner =>
@@ -500,11 +516,14 @@ public sealed class ExplorationSessionTests
     [Fact]
     public void LosingChartingEquipmentCancelsAScanAndChangingControlEndsItQuietly()
     {
-        using var rig = new Rig();
+        // The mast is the only part that charts here, so losing it takes the charting away and leaves the ship flying.
+        var content = MastCharts.Value;
+        using var rig = new Rig(content: content);
         rig.Clients[0].Input.RequestScan();
         rig.Step(10);
         var slot = (int)(rig.Own(0) & 65535);
-        var charting = Array.FindIndex(Content.Starter.Types, t => t.Charting);
+        var charting = Array.FindLastIndex(content.Starter.Types, t => t.Charting);
+        Assert.True(charting > 0);
         Assert.True(rig.Hulls.BlockStates.Lose(rig.Hulls.Info(slot).BlockState, charting));
         rig.Step(5);
         Assert.Equal(ScanState.Cancelled, rig.Snap(0).Exploration.Scan.State);

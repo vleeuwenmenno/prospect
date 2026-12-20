@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using Xunit;
 using Prospect.Game.World;
 
@@ -35,6 +36,22 @@ internal static class FleetContent
 
     /// <summary>The shipped content with the test fleet in place of the shipped ship, loaded once.</summary>
     public static GameContent Value => Loaded.Value;
+
+    /// <summary>
+    /// A fresh copy of <see cref="Value"/> in which hulls see across a jump of a sector or more: every sensing part
+    /// reaches the catalogue's limit (a ship of parts senses as far as its parts say), the content's own radius is
+    /// two thousand kilometres, and gas hides nothing. With <paramref name="ftlSectors"/> every drive reaches that far.
+    /// </summary>
+    public static GameContent SeeingFar(int ftlSectors = 10)
+    {
+        using var files = new ContentCopy();
+        files.Replace("rules/exploration.json", "5000", "2000000");
+        files.Replace("rules/exploration.json", "\"gasOpticalPenalty\": 1.0", "\"gasOpticalPenalty\": 0.0");
+        var catalog = Regex.Replace(files.Read("parts/industrial.json"), "\"sensor\": \\{\"fixed\": [0-9.]+\\}", "\"sensor\": {\"fixed\": 100}");
+        files.Write("parts/industrial.json", catalog.Replace("\"ftlRange\": {\"fixed\": 10}", $"\"ftlRange\": {{\"fixed\": {ftlSectors}}}"));
+        Fit(files.Root);
+        return files.Load();
+    }
 
     /// <summary>The design number of the mining vessel, which jumps by wormhole.</summary>
     public const int Mining = 3;

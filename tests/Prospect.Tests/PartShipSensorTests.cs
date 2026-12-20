@@ -637,23 +637,6 @@ public class PartShipSensorTests(ITestOutputHelper output)
         Assert.InRange(rig.Hulls.Info(wrecks[1]).WreckAge, 30, 45);
     }
 
-    [Fact]
-    public void AShipOfBlocksKeepsPausingAgeByTheContentsOneRadius()
-    {
-        // No part ship here: the pod's pilot pauses what lies within the content's 5 km, as it always did.
-        using var rig = new PartShipRig(configure: (clock, clients) => new() { MaxPlayers = clients, Clock = clock, SpawnSector = new SectorCoord(-5, 0, 0), FirstShip = FirstShipChoice.Starter });
-        var rules = rig.Server.Content.Exploration;
-        Assert.Null(rig.Design.Parts);
-        var chunks = MiningFixtures.Field<OreChunks>(rig.Server, "_chunks");
-        var at = rig.State.Position;
-        OreChunk Chunk(double x) => new() { Position = at + new Double3(x, 0, 0), Orientation = Quaternion.Identity, Resource = 0, Grade = 0.5f, Mass = 100 };
-        Assert.True(chunks.Add(rig.Server.Content, Chunk(rules.SensorRadius - 500), out _));
-        Assert.True(chunks.Add(rig.Server.Content, Chunk(-(rules.SensorRadius + 500)), out _));
-        rig.Step(40);
-        Assert.Equal(0, chunks.Items.ToArray().Single(c => c.Position.X > at.X).Age);
-        Assert.InRange(chunks.Items.ToArray().Single(c => c.Position.X < at.X).Age, 30, 45);
-    }
-
     // ---------------------------------------------------------------- the drive's reach
 
     [Fact]

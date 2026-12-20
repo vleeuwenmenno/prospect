@@ -88,7 +88,7 @@ public sealed class PartShipTankWireTests(ITestOutputHelper output)
         // The budget itself: 255 records with no health beside the largest header, which is what every hull may
         // take at least. Tanks ride in what the records leave, so they are not in this sum and cannot break it.
         Assert.Equal(252, HullRecord.BareSize);
-        Assert.Equal(1183, SnapshotHeader.MaxWireSize);
+        Assert.Equal(1179, SnapshotHeader.MaxWireSize);
         Assert.True(SnapshotHeader.MaxWireSize + byte.MaxValue * HullRecord.BareSize <= 65536);
 
         using var world = new TankWorld(Skiffs, ships: 254, output);
@@ -190,9 +190,11 @@ public sealed class PartShipTankWireTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public void ASnapshotOfAWorldWithNoOtherPartShipEndsOnItsLastRecordAsItAlwaysDid()
+    public void ASnapshotOfAWorldWhoseOtherShipsHaveNoTankEndsOnItsLastRecord()
     {
-        using var world = new TankWorld(Skiffs, ships: 0, output, blocks: 6);
+        // A ship with no tank has no entry: the snapshot carries no section at all.
+        using var files = new ContentCopy();
+        using var world = new TankWorld(DamagedPods(files.Load(), blocks: 6).WithPartShip(), ships: 0, output, blocks: 6);
         world.Run(ticks: 30);
         Assert.True(world.Remote >= 8);
         Assert.Equal(0, world.Sections);

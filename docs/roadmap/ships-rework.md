@@ -664,7 +664,7 @@ Sensing and building:
 ## Into play: stages
 
 How a part ship becomes a hull the server owns. Twelve stages, in the order agreed above.
-Each is seen working before the next starts. P1 to P10 are built; the rest is the plan.
+Each is seen working before the next starts. P1 to P11 are built; the rest is the plan.
 
 What every stage stands on:
 
@@ -672,7 +672,7 @@ What every stage stands on:
 - Its collision solids are the tree's hidden boxes. Its mass, thrust and step come from the parts.
 - Between ticks a part hull is an ordinary hull: `HullState`, alive bits and tank kilograms.
   So snapshots, prediction and saves carry it as they carry any hull.
-- Block ships take none of this code. Every determinism record of theirs passes unchanged.
+- Since P11 there are no block ships: every hull is a ship of parts.
 
 ### Flight and persistence
 
@@ -738,7 +738,7 @@ What they change, and their risks:
 ### Handover
 
 1. **P10. The starting ship is a part ship. Built.** See: a new game starts in the Starter. Role views fly an example ship.
-2. **P11. The workshop replaces the block editor.** See: the editor key opens the workshop; no block is left.
+2. **P11. The workshop replaces the block editor. Built.** See: the editor key opens the workshop; no block is left.
 3. **P12. Damage in full.** See: a hit cracks a part, a joint tears, every player sees the same dent.
 
 What they change, and their risks:
@@ -1758,10 +1758,72 @@ are refused. No layout or arithmetic changed: protocol 85, save codec 24, `PartB
   figures (Open 34). Parts added to it are refused (`CraftPart`); a design loaded over it can be applied, as before.
 - The fixture fleet's drones (`tests/Prospect.Tests/fixtures/ships`) stay of blocks, for block tests.
 
+## P11 as built
+
+The second half of P11 (P11b): block ships, the block editor and everything only they used are deleted. Every
+hull is a ship of parts. How to work on it: `AGENTS.md`, "Part ships in play" and "The starting ship".
+
+### What the player sees
+
+- A new game starts in the Starter, as since P10. Nothing a player owns or meets is of blocks.
+- The editor key in a ship opens the part workshop on it. In the drone it opens New ship, which builds a lone
+  cockpit and opens the workshop on it. The dialog has no Blocks or Parts choice any more.
+- `Ctrl` with the editor key opens the workshop on the drone, as before.
+- Worlds and designs saved by older builds are refused.
+
+### What went
+
+- Designs of blocks: `BoxDesign`, block design files, the block catalogue (`blocks.json`), the Prospector and the pod.
+- The block editor: `BuildDraft`, the block `ShipEditor`, its screens, menus, palette, mirror, snap, box select and
+  saved block designs.
+- Block simulation: `BoxHullSums`, `HullConnectivity`, `FaceMounts`, `OpenFaces`, `EditFuel`, the block shield
+  shell (`ShieldSurface`) and the block wreck split. Collision keeps one path: oriented part solids.
+- Block drawing: block meshes, damage meshes, block part models (engines, tanks, cold gas arrays, racks, bays,
+  scanners, turrets) and their looks.
+- Tooling only blocks used: `--fly-blocks`, `FirstShipChoice.Pod`, the populated scene and its tools, the locator
+  capture copy (`tools/prepare_locator_capture.py`), the block half of `tools/prepare_scan_bench.py`.
+
+### What stayed, with block names
+
+- `HullDesign` keeps one stand-in block a part (`PartHull.Carrier`), so alive bits, hit points and the wire stay
+  as they were: "block" there means "part". Renaming it touches every system; it is left for its own change.
+- `content/net/blocks.json` (catalogue and transfer budgets) and `BlockStateStore` keep their names for the same reason.
+- `GridFrame` stays: containers collide as axis-aligned boxes with it.
+
+### Rules carried over
+
+- Rules of flight, power, cargo, mining and drones that were written for blocks now live in
+  `content/rules/ships.json` (the old `blocks.json` rules, limits and tiers) and `content/parts/industrial.json`.
+- Tanks are one table: at most `TankFuel.MaxTanks` (127), sent as doubles in the snapshot header.
+
+### Open 34, fixed
+
+The workshop's warnings on a craft read the craft's own push and generation: the escape drone no longer warns of a
+missing engine or reactor.
+
+### Versions
+
+- Protocol 87: the snapshot header's tanks are always doubles (at most 1,179 bytes), the block design encoding and
+  the block editor's messages are gone.
+- Save codec 25: no block hull, block design or block catalogue in a world.
+- `DesignBytes.Version` -2: only part designs exist; bytes of the old part encoding (-1) are refused.
+- Evaluator 32, unchanged: part figures come out the same. The content identity moved with the content files.
+
+### Tested
+
+Tests of block-only rules were deleted. Tests of rules that still exist fly ships of parts: the Starter, the Skiff,
+the Miner, the Surveyor, the Freighter, or small trees from `TestShips`. `FleetContent` keeps a starting fleet of
+part ships (Skiff, Miner, Surveyor) for tests that need several owned hulls and every drive kind.
+
+### What is not there
+
+- Dents are replicated but not drawn: a ship of parts has no dented model (P12).
+- Fuel kinds other than bipropellant have no part.
+
 ## Decided: the gap
 
 - Block ships stay playable beside part ships until cargo, scanners, drone bays and mining exist as parts.
-- Then the block ship and the block editor are deleted.
+- Then the block ship and the block editor are deleted. Done in P11.
 
 ## Design studies
 
@@ -1834,8 +1896,7 @@ From P4: around it.
     Recommended: keep it until repair costs something; then the wreck is what is spent.
 23. A wreck takes the ship's spin as it is; the angular momentum is not shared out again. Built: the block rule.
     Recommended: keep it until damage in full (P12).
-24. The workshop shows a damaged ship whole. Recommended: mark the lost parts when the workshop replaces the
-    block editor (P11).
+24. The workshop shows a damaged ship whole. Recommended: mark the lost parts.
 25. A client forgets a hull the moment its server slot is used by a newer one. Built for every hull, of blocks
     too. Recommended: keep it; the 120-tick wait still covers a hull that only went out of sight.
 26. A client whose block table is full gives the hull it now flies the entry of the hull it saw least lately.
@@ -1850,19 +1911,16 @@ From P10.
 28. Decided 2026-12-20: the starter carries one S shield emitter in a fifth service bay. Built.
     Recommended: one S shield emitter in a fifth service bay (about 1,500 points), as the Skiff carries.
     That needs no retune: an emitter draws 3 MW while it recharges, and the reactor spares 3.8 MW with every jet firing.
-29. Block captures keep the Prospector through `--fly-blocks` and a list of block views. Built: so, since P11a
-    only for the block editor's views and block-only captures (`--cut-hull`, `--fuel-callout`).
-    Recommended: delete both with block ships in P11b.
+29. Settled by P11: `--fly-blocks`, the Prospector and the block views are deleted.
 
 From P11a.
 
 30. The escape drone turns faster than the block drone did (90 to 155 degrees a second against about 51 to 59):
     its jets add torque. Recommended: keep it; a faster drone is easier to fly away from a wreck.
 31. A drone of one part is lost whole when that part is. Recommended: keep it until P12 gives parts damage stages.
-32. The pod stays a block design for the block New ship template. Recommended: delete it with the block editor.
+32. Settled by P11: the pod is deleted with the block editor.
 33. The drones' ship files are in no identity, as other ship files; `industrial.json` is. Recommended: keep it so.
-34. The workshop's warnings on a craft ask for an engine and a reactor. Recommended: let the warnings read a craft's
-    own push and generation, in P11b with the workshop's other work.
+34. Settled by P11: the workshop's warnings read a craft's own push and generation.
 
 Working assumptions for stage 3 only
 

@@ -240,13 +240,17 @@ public sealed class PredictionCorrectionTests
         Assert.True(rig.Energy < 1.5f, $"the battery was corrected by {rig.Energy:0.00} MJ");
 
         // With the ore aboard the hull is heavier and its centre of mass has moved: it still flies as predicted.
+        // Chunks still drift near, and a beam takes one in as the hull moves: the snapshot of the tick a chunk lands
+        // under way turns the hull by a few thousandths of a degree (AGENTS.md, "Mining on a ship of parts"), and
+        // nothing more.
         rig.Fire(false);
         rig.Reset();
         rig.Fly(new PlayerControls { Forward = -1 }, 180);
         rig.Fly(new PlayerControls { Roll = 1 }, 120);
         rig.Fly(new PlayerControls { Strafe = 1, Align = true, Aim = rig.Aim(1f, 0.4f) }, 240);
         rig.Fly(default, 360);
-        rig.AssertNeverCorrected("flying with ore aboard");
+        Assert.True(rig.Snapshots > 0, "no snapshot was reconciled under way");
+        Assert.True(rig.Position < 0.001f && rig.Angle < 0.01f * MathF.PI / 180, $"flying with ore aboard: {rig.Figures}");
         Assert.Equal(0, rig.Contacts);
     }
 

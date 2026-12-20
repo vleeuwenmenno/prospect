@@ -25,7 +25,9 @@ public sealed class ShieldTimingTests : IDisposable
     private static readonly float2 Screen = new(1280, 720);
     private static readonly ShieldLook Look = ShieldLook.Load();
 
-    private readonly GameContent _content = GameContent.Load();
+    // The Starter carries no shield: the pilot flies the Skiff.
+    private static readonly Lazy<GameContent> Shielded = new(() => TestShips.Starting("skiff", "Skiff", fleet: false));
+    private readonly GameContent _content = Shielded.Value;
     private readonly LoopbackLink _link = new();
     private readonly LoopbackLink _observerLink = new();
     private readonly ClientSession _client;
@@ -45,6 +47,9 @@ public sealed class ShieldTimingTests : IDisposable
         _client = new ClientSession(_link.Client, _content, "Pilot");
         _observer = new ClientSession(_observerLink.Client, _content, "Observer");
         _server = new ServerHost(new ServerConfig { MaxPlayers = 2, FirstShip = FirstShipChoice.Starter }, _content, _link.Server, _observerLink.Server);
+        // A client's mesh worker builds a ship of parts' intact shell; this test has none, so build them here.
+        foreach (var design in _content.Designs)
+            GeometryAdmission.Shell(design);
         var actions = ActionMap.Load(Path.Combine(AppContext.BaseDirectory, "content", "input", "bindings.json"));
         _world = new WorldView(_devices, actions, new ClientSettings(), _jobs, null!, _content.Designs);
         for (var i = 0; i < 20; i++)

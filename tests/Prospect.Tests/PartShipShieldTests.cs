@@ -246,9 +246,9 @@ public sealed class PartShipShieldTests(ITestOutputHelper output)
     public void ARayIsAskedOnlyAboutTheGroupsOfTrianglesItCanMeetAndItsAnswerIsTheSame()
     {
         var content = Content.WithPartShip();
-        foreach (var ship in new[] { content.Designs[^1], content.Starter })
+        foreach (var ship in new[] { content.Designs[^1], content.Designs[content.DroneDesign] })
         {
-            Assert.True(GeometryAdmission.Shell(ship) || ship.Parts is null);
+            Assert.True(GeometryAdmission.Shell(ship));
             var shields = new ShieldVisuals(ShieldLook.Load());
             var draws = new ShieldDraw[1];
             var instances = new ShieldInstance[1];
@@ -317,10 +317,10 @@ public sealed class PartShipShieldTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public void AWrecksSheetIsAnInertHullsWhateverItsPartsOrBlocksCouldDo()
+    public void AWrecksSheetIsAnInertHullsWhateverItsPartsCouldDo()
     {
         var content = Content.WithPartShip();
-        foreach (var ship in new[] { content.Designs[^1], content.Starter })
+        foreach (var ship in new[] { content.Designs[^1], content.Designs[content.DroneDesign] })
         {
             var whole = ship.Stats;
             Assert.True(whole.ShieldCapacity > 0 && whole.PowerRequired > 0 && whole.PowerGenerated > 0 && whole.Acceleration > 0);

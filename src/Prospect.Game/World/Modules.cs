@@ -16,9 +16,8 @@ public readonly record struct ModuleSpec(ModuleFamily Family, ModuleQuality Qual
     double Range, double Accuracy, double ScanSeconds, double PowerDraw, double CooldownSeconds, bool Filter = false);
 
 /// <summary>
-/// The chosen live mounted scanner of one module family and its content-derived figures. Mount is one more than the
-/// scanner's index in the design's mounts (<see cref="BoxDesign.Mounts"/>); zero means absent. The scanner is there
-/// exactly while the block it is mounted on is.
+/// The chosen live scanner part of one module family and its content-derived figures. Mount is one more than the
+/// scanner part's index in the design's tree; zero means absent. The scanner is there exactly while its part is.
 /// </summary>
 public readonly record struct ModuleEquipment(int Mount, ModuleQuality Quality, int Mark, double Range,
     double Accuracy, double ScanSeconds, double PowerDraw, double CooldownSeconds, bool Filter = false)

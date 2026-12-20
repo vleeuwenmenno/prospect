@@ -37,10 +37,9 @@ public sealed class PartShipTests(ITestOutputHelper output)
     [Fact]
     public void TheExamplePartShipIsOneMoreDesignAndItFlies()
     {
-        // The shipped catalogue is without it (its only ships of parts are the two drones); with it every earlier
-        // design keeps its number and is the same object.
+        // The shipped catalogue is without it; with it every earlier design keeps its number and is the same object.
         for (var i = 0; i < Shipped.Designs.Length; i++)
-            Assert.Equal(i == Shipped.DroneDesign || i == Shipped.WorkDroneDesign, Shipped.Designs[i].Parts is not null);
+            Assert.NotNull(Shipped.Designs[i].Parts);
         Assert.Equal(Shipped.Designs.Length + 1, Fitted.Designs.Length);
         for (var i = 0; i < Shipped.Designs.Length; i++)
             Assert.Same(Shipped.Designs[i], Fitted.Designs[i]);
@@ -720,8 +719,6 @@ public sealed class PartShipTests(ITestOutputHelper output)
     [Fact]
     public void ASnapshotTellsThePilotOfAPartShipEachTankToTheLastBit()
     {
-        // 127 tanks of eight bytes are no more than 255 of four: the header's ceiling stands.
-        Assert.True(TankFuel.MaxTanks * sizeof(double) <= TankFuel.MaxTanks * sizeof(float));
         var levels = new double[TankFuel.MaxTanks];
         var random = new Random(9);
         for (var i = 0; i < levels.Length; i++) levels[i] = random.NextDouble() * 31200.0;
@@ -802,10 +799,6 @@ public sealed class PartShipTests(ITestOutputHelper output)
         // Every role is a ship of parts, so content whose catalogue names no hit points does not load at all.
         using var shipped = new ContentCopy().Replace("parts/industrial.json", "\"hullPerTonne\": 100,", "");
         Assert.Throws<InvalidDataException>(shipped.Load);
-
-        // Content that names no part ship has none to give.
-        Assert.Null(FleetContent.Value.PartShip);
-        Assert.Throws<InvalidDataException>(() => FleetContent.Value.WithPartShip());
 
         // A part ship file that is no tree of the catalogue stops the content from loading.
         using var broken = new ContentCopy().Replace("parts/skiff.json", "\"type\": \"reactor\", \"size\": \"M\"", "\"type\": \"reactor\", \"size\": \"XL\"");

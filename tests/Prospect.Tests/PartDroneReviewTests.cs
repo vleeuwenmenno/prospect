@@ -426,8 +426,8 @@ public sealed class PartDroneReviewTests(ITestOutputHelper output)
 
     // ---------------------------------------------------------------- saved worlds
 
-    private static SaveRig Open(MemoryWorld folder, GameContent? content = null, Func<WorldSnapshot, WorldSnapshot>? edit = null, bool parts = true) =>
-        new(folder, content ?? Content, edit, config: new ServerConfig { FirstShip = parts ? FirstShipChoice.Example : FirstShipChoice.Starter });
+    private static SaveRig Open(MemoryWorld folder, GameContent? content = null, Func<WorldSnapshot, WorldSnapshot>? edit = null) =>
+        new(folder, content ?? Content, edit, config: new ServerConfig { FirstShip = FirstShipChoice.Example });
 
     private static uint Own(SaveRig rig) => rig.Link.LastSnapshot.OwnHull;
 
@@ -448,21 +448,18 @@ public sealed class PartDroneReviewTests(ITestOutputHelper output)
         Assert.True(done(), what);
     }
 
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void AWorldSavedWhileALostBaysDronesAreStillOutLoadsAgainWithThatBayEmpty(bool parts)
+    [Fact]
+    public void AWorldSavedWhileALostBaysDronesAreStillOutLoadsAgainWithThatBayEmpty()
     {
-        // A ship of parts and a ship of blocks alike: the bay is shot away with two drones out, and the world is saved.
-        var content = parts ? Content : GameContent.Load();
+        // The bay is shot away with two drones out, and the world is saved.
+        var content = Content;
         var folder = SaveRig.NewWorld(content);
-        using (var rig = Open(folder, content, parts: parts))
+        using (var rig = Open(folder, content))
         {
             rig.Join();
             rig.Tick(20);
             var slot = PartShipSaveTests.Flown(rig);
             var design = rig.Field.Designs[rig.Hulls.Info(slot).Design];
-            Assert.Equal(parts, design.Parts is not null);
             Launch(rig, 2);
             TickUntil(rig, () => Drones(rig).Count == 2, 5, "two drones launched");
             rig.Tick(120);
@@ -477,7 +474,7 @@ public sealed class PartDroneReviewTests(ITestOutputHelper output)
         var saved = folder.Decode();
         Assert.Equal(1, saved.BayCount);
         Assert.Equal((0, 0), (saved.BayStocked[0], saved.BayRebuild[0]));
-        using var again = Open(folder, content, parts: parts);
+        using var again = Open(folder, content);
         again.Join();
         again.Tick();
         Assert.Empty(Drones(again));

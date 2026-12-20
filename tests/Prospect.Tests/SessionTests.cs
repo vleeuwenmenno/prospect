@@ -598,8 +598,10 @@ public sealed class ClientPredictionTests : IDisposable
         }
         Snapshot(_serverTick + 1, 0, struck);
         Assert.Equal(106d, Own().ShownTick);
-        Assert.Equal(expected.Position, _world.Near.State(0).Position);
-        Assert.Equal(expected.Velocity, Own().Velocity);
+        // The replay flies the part ship from the tanks it was told and the test from full ones: the burn of the
+        // dampeners' two intervals leaves them a fraction of a nanometre apart.
+        Assert.InRange(_world.Near.State(0).Position.RelativeTo(expected.Position).Length(), 0f, 1e-6f);
+        Assert.InRange((Own().Velocity - expected.Velocity).Length(), 0f, 1e-5f);
         Assert.Equal(expected.Shield, Own().Shield);
 
         // The snapshot from before the blow turns up late. It is older, whatever it acknowledges.

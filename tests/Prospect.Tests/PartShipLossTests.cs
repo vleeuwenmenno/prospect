@@ -239,28 +239,6 @@ public class PartShipLossTests(ITestOutputHelper output)
         Assert.Equal(new Vector3(12, 10, 6), rig.State.Velocity);
     }
 
-    /// <summary>
-    /// The cockpit rule is for ships of parts alone: a pilot whose ship of blocks is destroyed still gets out at its
-    /// pivot and at half its speed, whatever it was turning at.
-    /// </summary>
-    [Fact]
-    public void AShipOfBlocksStillLeavesItsDroneAtThePivotAndHalfItsSpeed()
-    {
-        using var rig = new PartShipRig(configure: (clock, clients) =>
-            new ServerConfig { MaxPlayers = clients, Clock = clock, SpawnSector = new SectorCoord(-5, 0, 0), FirstShip = FirstShipChoice.Starter });
-        Assert.Null(rig.Design.Parts);
-        rig.State.Velocity = new Vector3(12, 10, 6);
-        rig.State.AngularVelocity = new Vector3(0.5f, -0.25f, 0.125f);
-        var position = rig.State.Position;
-        var orientation = rig.State.Orientation;
-        for (var block = 0; block < rig.Design.BlockCount; block++) rig.Hulls.BlockStates.Lose(rig.Info.BlockState, block);
-        WreckageTests.Tick(rig.Server)();
-        Assert.True(rig.Info.EscapeDrone);
-        Assert.Equal(position, rig.State.Position);
-        Assert.Equal(orientation, rig.State.Orientation);
-        Assert.Equal(new Vector3(6, 5, 3), rig.State.Velocity);
-    }
-
     [Fact]
     public void ABranchKnockedOffInMidManoeuvreLeavesAsWrecksAndBothSidesFlyOnWithWhatIsLeft()
     {

@@ -30,12 +30,22 @@ public sealed class FlightLimitTests
 
         internal ref HullState State => ref _hulls.State(0);
 
-        /// <summary>Steps the hull, topping up the energy each tick so the battery never decides the outcome.</summary>
+        /// <summary>
+        /// Steps the hull, topping up the energy and the tanks each tick, so neither the battery nor the mass of the
+        /// fuel burnt (a lighter ship is rated faster) decides the outcome.
+        /// </summary>
         internal void Fly(in FlightInput input, int ticks, bool refill = true)
         {
             for (var i = 0; i < ticks; i++)
             {
-                if (refill) State.Energy = _hulls.Flight(0).EnergyStorage;
+                if (refill)
+                {
+                    State.Energy = _hulls.Flight(0).EnergyStorage;
+                    var levels = _hulls.BlockStates.TankLevels(_hulls.Info(0).BlockState);
+                    for (var t = 0; t < levels.Length; t++) levels[t] = Starter.Drives!.Tanks[t].Capacity;
+                    State.Fuel = TankFuel.Total(levels, Starter.Tanks);
+                }
+
                 _field.BeginRound();
                 _field.Step(0, input);
             }

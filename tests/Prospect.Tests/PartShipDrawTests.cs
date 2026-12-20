@@ -149,14 +149,13 @@ public sealed class PartShipDrawTests(ITestOutputHelper output)
         Assert.Same(Ship.Parts!.Catalog, catalog);
         Assert.Same(Content.Parts, catalog);
         Assert.Equal(Content.Designs.Length, lists.Length);
-        // A ship of blocks has no list; the drones, ships of one part each, have theirs.
+        // Every design is a ship of parts and has its list, a draw a part.
         for (var i = 0; i < lists.Length - 1; i++)
-            if (i == Content.DroneDesign || i == Content.WorkDroneDesign) Assert.Single(lists[i]!);
-            else Assert.Null(lists[i]);
+            Assert.Equal(Content.Designs[i].Parts!.Parts.Length, lists[i]!.Length);
         var draws = lists[^1];
         Assert.NotNull(draws);
         Assert.Equal(Ship.Parts.Parts.Length, draws!.Length);
-        Assert.Equal(draws.Length, longest);
+        Assert.Equal(lists.Max(list => list!.Length), longest);
         for (var i = 0; i < draws.Length; i++)
         {
             var definition = draws[i].Part.Definition;
@@ -165,12 +164,6 @@ public sealed class PartShipDrawTests(ITestOutputHelper output)
                 found |= ReferenceEquals(own, definition);
             Assert.True(found, $"part {i} is drawn by a definition of another catalogue");
         }
-
-        // Block ships alone ready no part renderer.
-        var blocks = WorldView.ListPartHulls(FleetContent.Value.Designs, out var none, out var nothing);
-        Assert.Null(none);
-        Assert.Equal(0, nothing);
-        Assert.All(blocks, Assert.Null);
 
         // One renderer, one catalogue: a design read with another copy is left out, never built from the first's.
         var other = GameContent.Load().WithPartShip().Designs[^1];
@@ -226,8 +219,4 @@ public sealed class PartShipDrawTests(ITestOutputHelper output)
             Assert.Equal(1f, across.Length(), 1e-4f);
         }
     }
-
-    [Fact]
-    public void ADesignThatIsNoPartShipIsRefused() =>
-        Assert.Throws<ArgumentException>(() => MeshBuilder.PartHull(Content.Designs[Content.StarterDesign], Look, Parts));
 }

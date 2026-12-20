@@ -429,55 +429,6 @@ public class PartShipJumpTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public void AShipOfBlocksKeepsTheAttitudeTheDriveWroteWhileAShipOfPartsHasItSettled()
-    {
-        // Only a ship of parts has its tunnel attitude put through PartHull.Settle (no part step runs there). A
-        // ship of blocks has none of that arithmetic: its attitude is the drive's own, to the bit, which for a
-        // good share of courses is one a record's reader would have moved. The expected value is worked out here
-        // from the course alone, the way the drive writes it.
-        var ship = Shipped.Designs.First(design => design.Parts is null && design.Flight.Ftl != FtlKind.None);
-        using var hulls = new HullStore(2);
-        var field = new HullField(hulls, [ship]);
-        hulls.Create(1, 0, ship, new Double3(1000, -2000, 3000));
-        var random = new Random(11);
-        var wouldMove = 0;
-        for (var n = 0; n < 2000; n++)
-        {
-            var forward = Vector3.Normalize(new Vector3(random.NextSingle() - 0.5f, random.NextSingle() - 0.5f, random.NextSingle() - 0.5f));
-            var from = new Double3(1000, -2000, 3000);
-            var target = from + new Double3(forward.X, forward.Y, forward.Z) * (20_000 + 280_000 * random.NextDouble());
-
-            ref var state = ref hulls.State(0);
-            var flight = hulls.Flight(0);
-            state.Position = from;
-            state.Orientation = Quaternion.Identity;
-            state.Velocity = state.AngularVelocity = Vector3.Zero;
-            state.Energy = flight.EnergyStorage;
-            state.Jump = JumpPhase.Charge;
-            state.JumpTimer = flight.FtlEnergy;
-            state.JumpCalculation = flight.FtlCalculateSeconds;
-            state.JumpTunnelElapsed = 0;
-            hulls.Info(0).Order = new HullOrder { Kind = OrderKind.Jump, Target = target };
-            field.BeginRound();
-            field.Step(0, default);
-            Assert.Equal(JumpPhase.Tunnel, hulls.State(0).Jump);
-
-            var course = Vector3.Normalize(target.RelativeTo(from));
-            var up = MathF.Abs(course.Y) > 0.99f ? Vector3.UnitX : Vector3.UnitY;
-            var written = Quaternion.CreateFromRotationMatrix(Matrix4x4.CreateWorld(Vector3.Zero, course, up));
-            var attitude = hulls.State(0).Orientation;
-            Assert.True(
-                BitConverter.SingleToInt32Bits(attitude.X) == BitConverter.SingleToInt32Bits(written.X) && BitConverter.SingleToInt32Bits(attitude.Y) == BitConverter.SingleToInt32Bits(written.Y)
-                && BitConverter.SingleToInt32Bits(attitude.Z) == BitConverter.SingleToInt32Bits(written.Z) && BitConverter.SingleToInt32Bits(attitude.W) == BitConverter.SingleToInt32Bits(written.W),
-                $"jump {n}: a ship of blocks is in the tunnel at {attitude}, the drive wrote {written}");
-            if (Quaternion.Normalize(written) != written) wouldMove++;
-        }
-
-        // The cases the guard is for: without them this test would hold for a settled attitude too.
-        Assert.True(wouldMove > 20, $"only {wouldMove} of 2000 drive attitudes were ones settling would have changed");
-    }
-
-    [Fact]
     public void TheWorldsChargeSpeedScalesAPartShipsDriveAndBothSidesChargeAlike()
     {
         // A slower world: half the charge power. The drive's 8 MW is 4, so the Skiff's 100 MJ takes about 25 s.

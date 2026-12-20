@@ -35,9 +35,7 @@ public sealed class JumpCameraTests : IDisposable
 
     public JumpCameraTests()
     {
-        // These visual fixtures exercise long transit independently of production drive range tuning.
         using var files = new ContentCopy(fleet: true);
-        files.Write("rules/ships.json", files.Read("rules/ships.json").Replace("\"ftlMaxSectors\": 10", "\"ftlMaxSectors\": 25"));
         var content = files.Load();
         _client = new ClientSession(_link.Client, content, "Pilot");
         _server = new ServerHost(new ServerConfig { MaxPlayers = 1 }, content, [_link.Server]);

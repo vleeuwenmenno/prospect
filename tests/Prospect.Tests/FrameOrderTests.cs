@@ -2199,9 +2199,26 @@ public sealed class FrameOrderTests : IDisposable
         Assert.True(_router.Captured);
     }
 
+    /// <summary>
+    /// Makes the own hull in the published snapshot the fixture fleet's survey vessel, a ship with a rack (the
+    /// Skiff the rig flies has none), and returns that rack's part.
+    /// </summary>
+    private int FlyTheSurveyor()
+    {
+        ref var hull = ref _snapshot.Hulls[_snapshot.OwnHull];
+        var design = _snapshot.Content.Designs[FleetContent.Survey];
+        hull.Design = (byte)FleetContent.Survey;
+        hull.Blocks = design.FullSet.ToArray();
+        hull.Stats = design.Stats;
+        var rack = Array.FindIndex(design.Types, type => type.Cargo > 0);
+        Assert.True(rack >= 0);
+        return rack;
+    }
+
     [Fact]
     public void AContainerInAnOwnRackIsDescribedOnlyUnderAShownPointer()
     {
+        FlyTheSurveyor();
         ref var hull = ref _snapshot.Hulls[_snapshot.OwnHull];
         var design = _snapshot.Content.Designs[hull.Design];
         var rack = Array.FindIndex(design.Types, type => type.Cargo > 0);
@@ -2751,6 +2768,8 @@ public sealed class FrameOrderTests : IDisposable
     public void HiddenTransitHullsHaveNoWorldMarkerOrBoxSelectionButRemainOnTheMap(FtlKind drive)
     {
         CommandView();
+        // A hyperspace tunnel is drawn fourteen radii behind the ship: pull the camera back far enough to see it.
+        Frame(() => Wheel(-8));
         for (var i = 0; i < 60; i++)
             Frame();
         _world.FtlPreview = drive;
@@ -6776,9 +6795,10 @@ public sealed class FrameOrderTests : IDisposable
     [Fact]
     public void TheCargoWindowSelectsATileAndJettisonsThroughTheRealPointerPath()
     {
+        var rack = FlyTheSurveyor();
         var hull = _snapshot.Hulls[_snapshot.OwnHull];
-        _snapshot.OwnCargo[0] = new HoldContainer(3, 1, 0, 500, 100, default);
-        _snapshot.OwnCargo[1] = new HoldContainer(3, 2, 1, 1200, 200, default);
+        _snapshot.OwnCargo[0] = new HoldContainer(rack, 1, 0, 500, 100, default);
+        _snapshot.OwnCargo[1] = new HoldContainer(rack, 2, 1, 1200, 200, default);
         _snapshot.OwnCargoTick = 42;
         _snapshot.Hulls[_snapshot.OwnHull].Stats.CargoHold = 16;
         _snapshot.Hulls[_snapshot.OwnHull].Cargo = _snapshot.OwnCargo.AsMemory(0, 2);
@@ -6802,7 +6822,7 @@ public sealed class FrameOrderTests : IDisposable
         Frame(() => Button(GlfwMouseButton.Left, false), InterfaceKey);
         Assert.True(Bridge.ConsumeJettisonCargo(out var request));
         Assert.Equal(hull.Id, request.Hull);
-        Assert.Equal(3, request.Rack);
+        Assert.Equal(rack, request.Rack);
         Assert.Equal(1, request.Index);
         Assert.Equal(42, request.Tick);
         Assert.Equal(JettisonMode.KeepClaim, request.Mode);

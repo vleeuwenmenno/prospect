@@ -57,8 +57,13 @@ public sealed class SaveCapacityTests
         var rock = rig.Rocks.Sector(name.Sector).Asteroids[name.Index];
         rig.Rocks.Displacement(name, rig.WorldTick, out var offset, out _);
         var surface = rock.Radius * AsteroidShape.RadiusAlong(rock.Shape, Vector3.Transform(Vector3.UnitZ, Quaternion.Conjugate(rock.Rotation)));
+        // The hull's nose, the foremost of its parts, a tenth of a metre into the surface.
+        var design = rig.Server.Content.Designs[rig.Hulls.Info(slot).Design];
+        var nose = float.MaxValue;
+        for (var i = 0; i < design.BlockCount; i++)
+            nose = Math.Min(nose, design.BlockOffsets[i].Z - design.BlockHalfExtents[i].Z);
         ref var state = ref rig.Hulls.State(slot);
-        state.Position = rig.Server.Galaxy.CenterOf(name.Sector) + (rock.LocalPosition + offset + Vector3.UnitZ * (surface + 0.5f));
+        state.Position = rig.Server.Galaxy.CenterOf(name.Sector) + (rock.LocalPosition + offset + Vector3.UnitZ * (surface - 0.1f - nose));
         state.Orientation = Quaternion.Identity;
         state.Velocity = -Vector3.UnitZ * 4f;
         state.AngularVelocity = Vector3.Zero;
@@ -114,9 +119,12 @@ public sealed class SaveCapacityTests
         // given the share of an impact whose other share was thrown away.
         Assert.Equal(before.Position.Z > stood.Position.Z, before.Position.Z > gaveWay.Position.Z);
         Assert.True(stood.Velocity.Z > gaveWay.Velocity.Z, $"{stood.Velocity.Z} against {gaveWay.Velocity.Z}");
-        Assert.True(stood.Velocity.Z > 0f);
+        Assert.True(stood.Velocity.Z > before.Velocity.Z);
 
-        // One that has moved before still gives way, however full the world is.
+        // One that has moved before still gives way, however full the world is. The first hull, still pressed
+        // against the asteroid that did not give way, is taken clear of it first.
+        full.Hulls.State(1).Position += new Vector3(0, 0, 100);
+        full.Hulls.State(1).Velocity = Vector3.Zero;
         Against(full, 2, rocks[1]);
         full.Tick();
         Assert.True(full.Link.RockMessages > 0);
@@ -206,7 +214,9 @@ public sealed class SaveCapacityTests
         Assert.Equal((1, 1), (rig.Rocks.MovedSectors, rig.Rocks.Deltas.Length));
         Assert.Equal(1, rig.Server.Save.RefusedGrowth);
         Assert.True(rig.Link.RockMessages > 0);
-        Assert.True(rig.Hulls.State(2).Velocity.Z > rig.Hulls.State(1).Velocity.Z);
+        // Both hulls struck their asteroid: the one in the shut sector struck it as a body that does not give way.
+        // They are ships of different designs, so their speeds after the blow are not compared.
+        Assert.True(rig.Hulls.State(2).Velocity.Z > -4f && rig.Hulls.State(1).Velocity.Z > -4f);
 
         // With the one sector open, the other stays shut in every later interval, and the open one takes more.
         Against(rig, 2, far);

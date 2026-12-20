@@ -18,7 +18,6 @@ public sealed class SnapshotFairnessTests
     public void FiftyDamagedShipsStayVisibleAndTheLastShipStaysInCollisionPrediction(bool contactAndRefusal)
     {
         using var files = new ContentCopy();
-        files.Replace("rules/exploration.json", "5000", "20000");
         var content = files.Load();
         var design = TestDesigns.Carrier(HullRecord.MaxHealth, hull: 100);
         content.Designs[content.StarterDesign] = design;
@@ -32,7 +31,8 @@ public sealed class SnapshotFairnessTests
         ids[0] = hulls.HandleAt(0).Packed;
         for (var i = 1; i < ids.Length; i++)
         {
-            var position = i == 49 ? origin + new Vector3(0, 100, 0) : origin + new Vector3(i * 250, 0, 0);
+            // A ship of parts with no sensing part sees as far as the proximity radius (250 m): every ship lies within it.
+            var position = i == 49 ? origin + new Vector3(0, 100, 0) : origin + new Vector3(i * 5, 0, 0);
             ids[i] = hulls.Create((uint)(100 + i), (byte)content.StarterDesign, design, position).Packed;
         }
         foreach (var id in ids)

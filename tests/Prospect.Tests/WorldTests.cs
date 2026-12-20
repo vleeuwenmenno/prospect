@@ -98,21 +98,21 @@ public sealed class FlightTests
         var start = HullState.Spawn(Double3.Zero, Pod);
 
         var forward = Fly(start, new FlightInput { Forward = 127 }, 60);
-        Assert.True(forward.Position.Z < -5 && Math.Abs(forward.Position.X) < 1e-3);
+        Assert.True(forward.Position.Z < -4 && Math.Abs(forward.Position.X) < 1e-3);
 
         var right = Fly(start, new FlightInput { Strafe = 127 }, 60);
-        Assert.True(right.Position.X > 3);
+        Assert.True(right.Position.X > 0.3);
 
         var up = Fly(start, new FlightInput { Vertical = 127 }, 60);
-        Assert.True(up.Position.Y > 3);
+        Assert.True(up.Position.Y > 0.5);
 
-        var noseUp = Fly(start, new FlightInput { Pitch = 127 }, 30);
+        var noseUp = Fly(start, new FlightInput { Pitch = 127 }, 120);
         Assert.True(noseUp.Forward.Y > 0.3f);
 
-        var turnRight = Fly(start, new FlightInput { Yaw = 127 }, 30);
+        var turnRight = Fly(start, new FlightInput { Yaw = 127 }, 120);
         Assert.True(turnRight.Forward.X > 0.3f);
 
-        var rollRight = Fly(start, new FlightInput { Roll = 127 }, 30);
+        var rollRight = Fly(start, new FlightInput { Roll = 127 }, 120);
         var rightWing = Vector3.Transform(Vector3.UnitX, rollRight.Orientation);
         Assert.True(rightWing.Y < -0.3f);
     }
@@ -122,12 +122,12 @@ public sealed class FlightTests
     {
         var moving = Fly(HullState.Spawn(Double3.Zero, Pod), new FlightInput { Forward = 127 }, 120);
         var speed = moving.Velocity.Length();
-        Assert.True(speed > 35);
+        Assert.True(speed > 15);
 
         var coasting = Fly(moving, default, 300);
         Assert.Equal(speed, coasting.Velocity.Length(), 3);
 
-        var damped = Fly(moving, new FlightInput { Dampeners = true }, 300);
+        var damped = Fly(moving, new FlightInput { Dampeners = true }, 900);
         Assert.True(damped.Velocity.Length() < 0.01f);
     }
 
@@ -173,7 +173,7 @@ public sealed class FlightTests
         Assert.Equal(OrderKind.None, order.Kind);
         Assert.True(order.Target.RelativeTo(state.Position).Length() < 3.5f);
         Assert.True(state.Velocity.Length() < 2f);
-        Assert.True(ticks < 60 * 60, $"took {ticks} ticks");
+        Assert.True(ticks < 60 * 100, $"took {ticks} ticks");
     }
 }
 
@@ -2417,8 +2417,8 @@ public sealed class ShieldStateTests
     public void AWorldRoundAgesHeldHullsAndCoalescesHitsAcrossBatchedStepsWithoutAllocating()
     {
         var store = new HullStore(4);
-        var hull = store.Create(1, (byte)Content.StarterDesign, PodDesign, Double3.Zero);
-        var field = new HullField(store, Content.Designs);
+        var hull = store.Create(1, 0, PodDesign, Double3.Zero);
+        var field = new HullField(store, [PodDesign]);
         var body = new HullBody { Design = PodDesign, Alive = PodDesign.FullSet.ToArray(), Scratch = PodDesign.Scratch() };
         ref var state = ref store.State(hull.Index);
         field.BeginRound();
@@ -2798,8 +2798,8 @@ public sealed class ShieldChangeTests
     public void LosingTheLastEmitterWhileOnlineIsAChangeWithoutAHit()
     {
         var store = new HullStore(4);
-        var hull = store.Create(1, (byte)Content.StarterDesign, PodDesign, Double3.Zero);
-        var field = new HullField(store, Content.Designs);
+        var hull = store.Create(1, 0, PodDesign, Double3.Zero);
+        var field = new HullField(store, [PodDesign]);
         ref var state = ref store.State(hull.Index);
         var hit = state.ShieldHit;
 
@@ -2819,7 +2819,7 @@ public sealed class ShieldChangeTests
         Assert.Equal(1, state.ShieldChangeTicks);
 
         // An offline shield losing its last emitter shows no change: it was not drawn.
-        var other = store.Create(1, (byte)Content.StarterDesign, PodDesign, Double3.Zero);
+        var other = store.Create(1, 0, PodDesign, Double3.Zero);
         ref var down = ref store.State(other.Index);
         down.ShieldOffline = true;
         down.ShieldChangeTicks = 50;

@@ -28,7 +28,7 @@ public sealed class ShieldClockTests
 
     private static void CheckClock(int interval, bool tunnel, bool batch)
     {
-        var content = GameContent.Load();
+        var content = TestShips.Starting("skiff", "Skiff", fleet: false);
         using var rig = new ScriptedServer(content, firstShip: FirstShipChoice.Starter);
         var peer = rig.Join(0x1_C000_0201);
         var observerPeer = rig.Join(0x1_C000_0202);

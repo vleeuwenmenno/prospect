@@ -2,8 +2,8 @@
 """Copies a client build and fits the copy for the scan benchmark (`make bench-scans`).
 
 The Surveyor, the example ship of parts a module run flies, carries every scanner. The copy shortens each
-scanner's scan and cooldown, block and part alike (the Prospector's block scanners are left in step for captures), so a short run
-completes many scans instead of one. The build the copy was made from is never written to.
+scanner part's scan and cooldown, so a short run completes many scans instead of one. The build the copy was made
+from is never written to.
 
 Usage: prepare_scan_bench.py <client build folder> <folder for the copy>
 """
@@ -12,7 +12,6 @@ import shutil
 import sys
 from pathlib import Path
 
-SCANNERS = ["gasScanner", "asteroidScanner", "asteroidLocator"]
 SCAN_SECONDS = 0.5
 COOLDOWN_SECONDS = 1
 
@@ -26,14 +25,6 @@ def main() -> None:
     if target.exists():
         shutil.rmtree(target)
     shutil.copytree(source, target)
-
-    blocks_path = target / "content" / "blocks" / "blocks.json"
-    catalogue = json.loads(blocks_path.read_text())
-    for scanner in SCANNERS:
-        module = catalogue["blocks"][scanner]["module"]
-        module["scanSeconds"] = SCAN_SECONDS
-        module["cooldownSeconds"] = COOLDOWN_SECONDS
-    blocks_path.write_text(json.dumps(catalogue, indent=2) + "\n")
 
     # A scanner part names its own figures: every part that has them, of every size.
     parts_path = target / "content" / "parts" / "industrial.json"

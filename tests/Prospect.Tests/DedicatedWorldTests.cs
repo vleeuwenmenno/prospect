@@ -60,8 +60,8 @@ public sealed class DedicatedWorldTests : IDisposable
         // Nothing on the command line chooses the first ship: a dedicated server gives the starter, as every game does.
         Assert.Equal(FirstShipChoice.Starter, Build(out _).FirstShip);
 
-        // With a world: the command line creates it as any other, and the server that runs it puts the starter in
-        // the world's catalogue, where the next run finds it.
+        // With a world: the command line creates it as any other; the starter is in the world's catalogue from the
+        // first, and the next run finds it there by its bytes instead of adding it again.
         var folder = Folder("parts");
         var stock = Shipped.Designs.Length;
         for (var run = 0; run < 2; run++)
@@ -69,13 +69,13 @@ public sealed class DedicatedWorldTests : IDisposable
             var config = Build(out var command, "--world", folder, "--create-world");
             Assert.Equal(FirstShipChoice.Starter, config.FirstShip);
             Assert.Equal(run == 0, command.WorldCreated);
-            Assert.Equal(run == 0 ? stock : stock + 1, config.World!.World.DesignCount);
+            Assert.Equal(stock, config.World!.World.DesignCount);
             var clock = new ManualTime();
             var link = new OwnerLink(Shipped);
             using var server = new ServerHost(new ServerConfig { Clock = clock, FirstShip = config.FirstShip, World = config.World }, Shipped, link);
-            Assert.Equal(stock + 1, server.Content.Designs.Length);
-            Assert.NotNull(server.Content.Designs[stock].Parts);
-            Assert.Equal("Starter", server.Content.Designs[stock].Name);
+            Assert.Equal(stock, server.Content.Designs.Length);
+            Assert.Equal(Shipped.StarterDesign, server.Content.StarterDesign);
+            Assert.Equal("Starter", server.Content.Designs[server.Content.StarterDesign].Name);
             link.Join();
             for (long callback = 0; callback < 20; callback++)
             {

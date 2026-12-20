@@ -120,7 +120,8 @@ public sealed class PartAdmissionTests(ITestOutputHelper output)
             ("nothing", []),
             ("three bytes", good[..3]),
             ("a block design's encoding", Spoil(good, 0, 7)),
-            ("the next part encoding", Spoil(good, 0, 0xFE)),
+            ("the old part encoding", Spoil(good, 0, 0xFF)),
+            ("the next part encoding", Spoil(good, 0, 0xFD)),
             ("no name", HostileParts.Wrap("", records)),
             ("an unknown class", Spoil(good, 4 + 1 + 7, 9)),
             ("a colour that is no number", Spoil(good, 4 + 1 + 7 + 1 + 3, 0x7F, 2, 0xC0)),
@@ -134,9 +135,6 @@ public sealed class PartAdmissionTests(ITestOutputHelper output)
 
         // The hash is the announcement's: bytes that are a design but not the one announced are refused too.
         Assert.Throws<InvalidDataException>(() => DesignBytes.Decode(good, new byte[32], Content));
-
-        // And none of it is read as a ship of parts unless the caller says the bytes may be one.
-        Assert.Throws<InvalidDataException>(() => DesignBytes.Decode(good, SHA256.HashData(good), Content));
 
         static byte[] Spoil(byte[] bytes, int at, byte value, int more = 0, byte with = 0)
         {

@@ -111,7 +111,7 @@ public sealed class SavedWorldPlayTests : IDisposable
     {
         // The whole path a player takes: the world created on disk by a launch that asks for nothing, its server
         // giving the starting ship of parts, played by a real client on the server's own thread, left, and continued.
-        // The owner is back in the same ship of parts, where it stood, and the starter was added to the world once.
+        // The owner is back in the same ship of parts, where it stood, and the world's catalogue is the stock one, starter included.
         static SessionSnapshot Flying(GameSession session) => WaitFor(session, s =>
         {
             // The design is sent, read on a worker and reported as installed, which the renderer does in play.
@@ -123,10 +123,11 @@ public sealed class SavedWorldPlayTests : IDisposable
         var first = Play();
         var flown = Flying(first);
         var stock = Content.Designs.Length;
-        Assert.Equal(stock, flown.Hulls[flown.OwnHull].Design);
-        Assert.Equal(stock + 1, flown.Content.Designs.Length);
-        var parts = flown.Content.Designs[stock].BlockCount;
-        Assert.Equal("Starter", flown.Content.Designs[stock].Name);
+        var starter = Content.StarterDesign;
+        Assert.Equal(starter, flown.Hulls[flown.OwnHull].Design);
+        Assert.Equal(stock, flown.Content.Designs.Length);
+        var parts = flown.Content.Designs[starter].BlockCount;
+        Assert.Equal("Starter", flown.Content.Designs[starter].Name);
 
         // At rest, so where it stands is what a later snapshot of another run can be held to.
         var before = flown.Hulls[flown.OwnHull].Orientation;
@@ -146,9 +147,9 @@ public sealed class SavedWorldPlayTests : IDisposable
         Assert.Equal(OpenOutcome.Opened, opened.Outcome);
         using (opened.Store)
         {
-            Assert.Equal(stock + 1, opened.Snapshot!.DesignCount);
+            Assert.Equal(stock, opened.Snapshot!.DesignCount);
             Assert.Equal(1, opened.Snapshot.HullCount);
-            Assert.Equal((stock, parts), (opened.Snapshot.Hulls[0].Design, opened.Snapshot.Hulls[0].Blocks));
+            Assert.Equal((starter, parts), (opened.Snapshot.Hulls[0].Design, opened.Snapshot.Hulls[0].Blocks));
         }
 
         Enter("Parts", cancel => LocalWorlds.Continue(_library, Content, 30, "Tester", cancel));
@@ -156,7 +157,7 @@ public sealed class SavedWorldPlayTests : IDisposable
         var back = Flying(second);
         Assert.Equal(1, back.HullCount);
         var hull = back.Hulls[back.OwnHull];
-        Assert.Equal(stock, hull.Design);
+        Assert.Equal(starter, hull.Design);
         Assert.Equal(parts, BlockSet.Count(hull.Blocks.Span));
         Assert.Equal(place, hull.Position);
         Assert.Equal(attitude, hull.Orientation);

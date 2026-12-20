@@ -50,10 +50,11 @@ public sealed class MapExplorationTests
     }
 
     [Fact]
-    public void EquipmentCountsOnlyBlocksStillThere()
+    public void EquipmentCountsOnlyPartsStillThere()
     {
         var content = GameContent.Load();
-        var design = content.Designs.First(d => d.Types.Any(t => t.Sensor) && d.Types.Any(t => t.Charting));
+        var design = TestShips.Example(content, "surveyor");
+        Assert.Contains(design.Types, t => t.Sensor && !t.Charting);
         SensorCoverage.Equipment(design, ReadOnlySpan<ulong>.Empty, out var sensor, out var charting);
         Assert.True(sensor);
         Assert.True(charting);

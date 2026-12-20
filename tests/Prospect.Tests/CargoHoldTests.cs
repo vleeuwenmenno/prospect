@@ -17,7 +17,7 @@ public sealed class CargoHoldTests
         var state = store.Create(Design(), true);
         var occupied = new byte[1024];
         var small = new HoldContainer(1, 0, 0, 100, 30, default);
-        var large = new HoldContainer(1, 4, 1, 200, 500, default);
+        var large = new HoldContainer(1, 3, 1, 200, 400, default);
         Assert.True(store.TryAddCargo(state, Content, small, occupied));
         Assert.True(store.TryAddCargo(state, Content, large, occupied));
         var before = store.Cargo(state).ToArray();

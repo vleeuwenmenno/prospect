@@ -569,17 +569,18 @@ A world holds ships built of parts as it holds any hull. Rules: [ships rework](r
   The new industrial catalogue changes the save identity, so a pre-P5 world with the old catalogue is refused.
 - **Roles are held to their kind (P11a).** One rule, `GameContent.RoleKinds`, asked on load, by the content and by
   a client's catalogue download:
-  - The pod and the starting fleet are designs of blocks: the block New ship template and block tests use them.
+  - Since codec 25 there is no pod and the starting fleet is of parts (see "No ships of blocks (codec 25)").
   - The escape drone and the work drone are of the kind the content gives them (parts, in the shipped content).
     A save whose drone is of the other kind is refused: the old fleet's block drones refuse every older world.
   - The escape drone is a small craft; the work drone a small craft with no jump drive.
-  - The starter is no role. It is a catalogue design like one a player built, and no field names it.
+  - Since codec 25 the role byte that named the pod names the starter (`WorldSnapshot.StarterDesign`).
   - Nothing moved: codec 24, protocol 85 and evaluator 32 stay. Ship files are in no identity; `industrial.json`
     gained the two drone parts, which moves the save identity by itself.
 - **The cold flag.** Bit 1 of a hull's flags byte (bit 0 is the escape drone) keeps whether the server's last look
   found it in a cold cloud (`SavedHull.Cold`). Any other bit refuses the save.
 - **Who gets one.** Every new owner gets the starter (`content/parts/starter.json`, P10). Nothing in the save says so.
-  - At every start the server looks for the starter in the catalogue by its bytes and adds it at the end once.
+  - At every start the server looks for the starter in the catalogue by its bytes, else adds it at the end; the next
+    save writes it down with the rest.
   - With no room in the catalogue the server does not start.
   - A world saved before P10 gains the starter on its first open; its owners keep the ships they had.
   - `StarterShipTests` saves, closes and opens a world twice and finds the starter's bytes in it once.
@@ -658,6 +659,19 @@ A part ship's drive and sensor (P6) added no field:
 - The catalogue gained the drive and sensor data, so the save identity changed: a world saved before P6 is refused.
 
 Not saved: the flight computer's switch (it is the pilot's, for a session), and what a connection holds.
+
+## No ships of blocks (codec 25)
+
+Ships of blocks are gone (P11 in [ships rework](roadmap/ships-rework.md)). Every hull is a ship of parts.
+
+- The catalogue holds part designs only, encoded under `DesignBytes.Version` -2. Bytes of any other encoding
+  refuse the world.
+- The role byte that named the pod names the starter (`WorldSnapshot.StarterDesign`); the load rule holds it to
+  a design the save has that is no small craft (`GameContent.RoleKinds`), as the drones are held to theirs.
+- The content identity moved with `blocks.json`'s rules going to `rules/ships.json`.
+- Every world saved before codec 25 is refused, with no migration: "OTHER VERSION" in the world list.
+- "Blocks" in this page's older sections and in the code's names (`SaveLimits` blocks, `BlockStateStore`) mean
+  parts: a part keeps one stand-in block, so a part's index is its block index.
 
 ## Tractor acquisition (codec 15)
 

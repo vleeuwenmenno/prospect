@@ -85,14 +85,19 @@ public sealed class PredictionTimelineTests
             Thread.Sleep(1);
         }
         Assert.True(client.AcquireSnapshot().HullCount >= 2);
-        // Normalize to one input per server tick before the measured schedule begins.
-        for (var n = 0; n < 12; n++) { clock.Advance(ManualTime.Tick); ((ITickHandler)server).Tick(serverTick++); ((ITickHandler)client).Tick(clientTick++); }
-        var trace = new DiagnosticRing();
-        var connection = Field<Array>(server, "_connections").GetValue(0)!;
         var snap = client.AcquireSnapshot();
         var pod = snap.Hulls[snap.OwnHull];
         var parked = snap.Hulls.Take(snap.HullCount).First(h => !h.IsOwn);
         var direction = Vector3.Normalize(parked.Position.RelativeTo(pod.Position));
+
+        // The Skiff strafes too gently to reach the other hull in the measured time: it is set going toward it on
+        // the server first, and the client is told before anything is measured.
+        hulls.State((int)(pod.Id & 65535)).Velocity = direction * 12f;
+
+        // Normalize to one input per server tick before the measured schedule begins.
+        for (var n = 0; n < 12; n++) { clock.Advance(ManualTime.Tick); ((ITickHandler)server).Tick(serverTick++); ((ITickHandler)client).Tick(clientTick++); }
+        var trace = new DiagnosticRing();
+        var connection = Field<Array>(server, "_connections").GetValue(0)!;
         client.Input.Submit(new PlayerControls { Strafe = direction.X, Forward = -direction.Z });
         var before = default(HullState);
         float worst = 0;

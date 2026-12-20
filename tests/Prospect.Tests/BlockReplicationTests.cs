@@ -12,23 +12,22 @@ namespace Prospect.Tests;
 
 public sealed class BlockReplicationTests
 {
-    // Replication of a 300-part hull in the drone's slot of the test fleet.
-    private static GameContent ReplicationContent()
-    {
-        using var files = new ContentCopy(fleet: true);
-        files.Replace("rules/exploration.json", "5000", "2000000");
-        // These replication fixtures deliberately see across the whole jump, independent of gas.
-        files.Replace("rules/exploration.json", "\"gasOpticalPenalty\": 1.0", "\"gasOpticalPenalty\": 0.0");
-        return files.Load();
-    }
+    // Replication of a 300-part hull, a chain from its cab, in a slot of the catalogue that is no role (a role is
+    // held to its kind). Losses are taken from the far end: a part lost nearer the cab takes every part after it
+    // away as wreckage.
+    private static GameContent ReplicationContent() => FleetContent.SeeingFar();
 
     private static GameContent LargeContent()
     {
         var content = ReplicationContent();
-        // A cab and a line of 299 tubes in the drone's slot: enough parts that a hull's losses pass a record's window.
-        content.Designs[content.DroneDesign] = TestDesigns.Carrier(300, hull: 100);
+        // A cab and a line of 299 tubes: enough parts that a hull's losses pass a record's window.
+        content.Designs[Slot(content)] = TestDesigns.Carrier(300, hull: 100);
         return content;
     }
+
+    // The first design of the catalogue that is neither drone nor starting ship.
+    private static int Slot(GameContent content) => Enumerable.Range(0, content.Designs.Length)
+        .First(i => i != content.DroneDesign && i != content.WorkDroneDesign && i != content.StarterDesign);
 
     [Fact]
     public void AReplacementRejectsLateRecordsAndThePilotCanAlwaysTakeAnotherSlot()
@@ -51,25 +50,28 @@ public sealed class BlockReplicationTests
         using var server = new ServerHost(new ServerConfig { MaxPlayers = 1, FirstShip = FirstShipChoice.Starter }, content, link.Server);
         using var client = new ClientSession(link.Client, content, "Collision");
         var hulls = (HullStore)typeof(ServerHost).GetField("_hulls", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(server)!;
-        var design = content.Designs[content.DroneDesign];
-        var origin = new Double3(100000, 0, 0);
-        var hull = hulls.Create(0, (byte)content.DroneDesign, design, origin);
+        var design = content.Designs[Slot(content)];
+        var origin = new Double3(10000, 0, 0);
+        var hull = hulls.Create(0, (byte)Slot(content), design, origin);
         long tick = 0;
         void Step(int count) { for (var i = 0; i < count; i++) { ((ITickHandler)server).Tick(tick); ((ITickHandler)client).Tick(tick++); } }
         Step(10);
-        var rammer = hulls.Create(0, (byte)content.StarterDesign, content.Starter, origin + design.BlockOffsets[129] + new Vector3(0, 4, 0));
+        var rammer = hulls.Create(0, (byte)content.StarterDesign, content.Starter, origin + design.BlockOffsets[299] + new Vector3(0, 4, 0));
         hulls.State(rammer.Index).Velocity = new Vector3(0, -100, 0);
+        // The Skiff's shield would take the blow whole.
+        hulls.State(rammer.Index).Shield = 0;
+        hulls.State(rammer.Index).ShieldOffline = true;
         var state = hulls.Info(hull.Index).BlockState;
-        hulls.BlockStates.SetHitPoints(state, 129, 0.01f);
+        hulls.BlockStates.SetHitPoints(state, 299, 0.01f);
         Step(60);
-        Assert.False(BlockSet.Has(hulls.Blocks(hull.Index), 129));
+        Assert.False(BlockSet.Has(hulls.Blocks(hull.Index), 299));
         var snapshot = client.AcquireSnapshot();
         var found = false;
         for (var i = 0; i < snapshot.HullCount; i++)
         {
             if (snapshot.Hulls[i].Id != hull.Packed) continue;
             found = true;
-            Assert.False(BlockSet.Has(snapshot.Hulls[i].Blocks.Span, 129));
+            Assert.False(BlockSet.Has(snapshot.Hulls[i].Blocks.Span, 299));
             Assert.Equal(hulls.Revision(hull.Index), snapshot.Hulls[i].Revision);
         }
         Assert.True(found);
@@ -152,9 +154,10 @@ public sealed class BlockReplicationTests
     {
         var content = LargeContent();
         using var replica = new BlockReplica(content);
-        var original = new HullRecord { Id = 1, Design = 0 };
+        Assert.NotEqual(content.StarterDesign, Slot(content));
+        var original = new HullRecord { Id = 1, Design = (byte)content.StarterDesign };
         Assert.True(replica.Accept(original, 0));
-        var changed = new HullRecord { Id = 1, Design = (byte)content.DroneDesign, Revision = 1, LossCount = 1 };
+        var changed = new HullRecord { Id = 1, Design = (byte)Slot(content), Revision = 1, LossCount = 1 };
         changed.Losses[0] = 299;
         Assert.False(replica.Accept(changed, 1));
         Assert.Empty(replica.Losses(1).ToArray());
@@ -187,9 +190,9 @@ public sealed class BlockReplicationTests
         var content = LargeContent();
         using var replica = new BlockReplica(content);
         using var link = new LoopbackLink();
-        var record = new HullRecord { Id = 1, Design = (byte)content.DroneDesign, Revision = 3, LossStart = 3 };
+        var record = new HullRecord { Id = 1, Design = (byte)Slot(content), Revision = 3, LossStart = 3 };
         Assert.False(replica.Accept(record, 0));
-        var words = content.Designs[content.DroneDesign].FullSet.ToArray();
+        var words = content.Designs[Slot(content)].FullSet.ToArray();
         foreach (var block in new[] { 65, 129, 299 }) BlockSet.Remove(words, block);
         var bytes = new byte[128];
         void Chunk(int offset, int count, long tick, uint revision = 3)
@@ -222,8 +225,8 @@ public sealed class BlockReplicationTests
         var port = TestNet.Port(29);
         using var server = new ServerHost(new ServerConfig { MaxPlayers = 1, FirstShip = FirstShipChoice.Starter }, content, RakNetTransport.Listen(port, 4));
         var hulls = (HullStore)typeof(ServerHost).GetField("_hulls", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(server)!;
-        var hull = hulls.Create(0, (byte)content.DroneDesign, content.Designs[content.DroneDesign], new Double3(100000, 0, 0));
-        for (var i = 100; i < 200; i++) hulls.BlockStates.Lose(hulls.Info(hull.Index).BlockState, i);
+        var hull = hulls.Create(0, (byte)Slot(content), content.Designs[Slot(content)], new Double3(10000, 0, 0));
+        for (var i = 200; i < 300; i++) hulls.BlockStates.Lose(hulls.Info(hull.Index).BlockState, i);
         server.Start();
         using var session = GameSession.Join("127.0.0.1", port, content, "Late UDP");
         var snapshot = TestNet.WaitFor(session, snapshot =>
@@ -235,8 +238,8 @@ public sealed class BlockReplicationTests
         for (var i = 0; i < snapshot.HullCount; i++)
         {
             if (snapshot.Hulls[i].Id != hull.Packed) continue;
-            Assert.False(BlockSet.Has(snapshot.Hulls[i].Blocks.Span, 199));
-            Assert.True(BlockSet.Has(snapshot.Hulls[i].Blocks.Span, 299));
+            Assert.False(BlockSet.Has(snapshot.Hulls[i].Blocks.Span, 299));
+            Assert.True(BlockSet.Has(snapshot.Hulls[i].Blocks.Span, 199));
             Assert.Equal(200, snapshot.Hulls[i].Stats.Blocks);
         }
         Assert.Null(session.Fault);
@@ -253,7 +256,7 @@ public sealed class BlockReplicationTests
         using var server = new ServerHost(new ServerConfig { MaxPlayers = 2, FirstShip = FirstShipChoice.Starter }, content, serverWire, lateLink.Server);
         using var client = new ClientSession(clientWire, content, "Blocks");
         var hulls = (HullStore)typeof(ServerHost).GetField("_hulls", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(server)!;
-        var hull = hulls.Create(0, (byte)content.DroneDesign, content.Designs[content.DroneDesign], new Double3(100000, 0, 0));
+        var hull = hulls.Create(0, (byte)Slot(content), content.Designs[Slot(content)], new Double3(10000, 0, 0));
         long tick = 0;
         void Step(int count) { for (var i = 0; i < count; i++) { ((ITickHandler)server).Tick(tick); ((ITickHandler)client).Tick(tick++); } }
         HullView View()
@@ -265,7 +268,7 @@ public sealed class BlockReplicationTests
         Step(10);
         Assert.Equal(0u, View().Revision);
         var state = hulls.Info(hull.Index).BlockState;
-        hulls.BlockStates.Lose(state, 129);
+        hulls.BlockStates.Lose(state, 299);
         serverWire.RefuseSnapshots = true;
         Step(5);
         Assert.Equal(0u, View().Revision);
@@ -273,7 +276,7 @@ public sealed class BlockReplicationTests
         clientWire.Drop = true;
         serverWire.Duplicate = true;
         Step(12);
-        Assert.False(BlockSet.Has(View().Blocks.Span, 129));
+        Assert.False(BlockSet.Has(View().Blocks.Span, 299));
         var sent = serverWire.Losses;
         Step(12);
         Assert.True(serverWire.Losses > sent);
@@ -286,14 +289,14 @@ public sealed class BlockReplicationTests
         // More than one snapshot's loss payload requires recovery. Refused bulk sends retain the transfer.
         serverWire.Refuse = true;
         serverWire.Gap = true;
-        for (var i = 180; i < 220; i++) hulls.BlockStates.Lose(state, i);
+        for (var i = 259; i < 299; i++) hulls.BlockStates.Lose(state, i);
         Step(40);
         Assert.Equal(1u, View().Revision);
         Assert.True(serverWire.Bulk > 1);
         serverWire.Refuse = false;
         Step(40);
         Assert.Equal(41u, View().Revision);
-        Assert.False(BlockSet.Has(View().Blocks.Span, 219));
+        Assert.False(BlockSet.Has(View().Blocks.Span, 259));
         Assert.Equal(259, View().Stats.Blocks);
 
         Step(100);
@@ -310,7 +313,7 @@ public sealed class BlockReplicationTests
         {
             if (joined.Hulls[i].Id != hull.Packed) continue;
             Assert.Equal(41u, joined.Hulls[i].Revision);
-            Assert.False(BlockSet.Has(joined.Hulls[i].Blocks.Span, 219));
+            Assert.False(BlockSet.Has(joined.Hulls[i].Blocks.Span, 259));
             found = true;
         }
         Assert.True(found);
@@ -321,7 +324,7 @@ public sealed class BlockReplicationTests
     {
         var content = LargeContent();
         using var replica = new BlockReplica(content);
-        var record = new HullRecord { Id = 1, Design = (byte)content.DroneDesign, Revision = 1, LossCount = 1 };
+        var record = new HullRecord { Id = 1, Design = (byte)Slot(content), Revision = 1, LossCount = 1 };
         record.Losses[0] = 299;
         Assert.True(replica.Accept(record, 1));
         Assert.True(replica.Accept(record, 2));

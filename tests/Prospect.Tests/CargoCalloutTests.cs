@@ -53,21 +53,10 @@ public sealed class CargoCalloutTests
     public void TheBoxIsTheRendererSlotInsideItsRackAndTracksTheHoldIndex()
     {
         var catalog = Content.Cargo;
-        HullDesign? design = null;
-        var rack = -1;
-        foreach (var candidate in Content.Designs)
-        {
-            for (var i = 0; i < candidate.Types.Length && rack < 0; i++)
-                if (candidate.Types[i].Cargo > 0)
-                    rack = i;
-            if (rack >= 0)
-            {
-                design = candidate;
-                break;
-            }
-        }
-
-        Assert.NotNull(design);
+        // A cockpit with a rack behind it.
+        var design = TestShips.Chain(Content, "cargoRack");
+        var rack = Array.FindIndex(design.Types, type => type.Cargo > 0);
+        Assert.Equal(1, rack);
         var hold = new[]
         {
             new HoldContainer(rack, 0, -1, 0, 10f, default),
@@ -79,9 +68,7 @@ public sealed class CargoCalloutTests
 
         Assert.True(CargoCallout.TryBox(design, catalog, hold, 1, out var centre, out var half));
         var shape = catalog.Sizes[1].Shape;
-        var corner = design.BlockOffsets[rack] - design.BlockHalfExtents[rack];
-        var expected = corner + new Vector3(1 + shape.X * .5f, shape.Y * .5f, shape.Z * .5f) * catalog.UnitSize;
-        Assert.Equal(expected, centre);
+        Assert.Equal(PartRack.Point(design, catalog, rack, 1, new GridSize(1, 0, 0)), centre);
         Assert.Equal(new Vector3(shape.X, shape.Y, shape.Z) * (catalog.UnitSize * .5f), half);
 
         // Both container corners stay inside the rack block when its packed cells do.
