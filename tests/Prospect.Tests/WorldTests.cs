@@ -364,23 +364,49 @@ public sealed class PowerAndDamageTests
     }
 
     [Fact]
-    public void FtlTakesEnergyBeforeShieldRecovery()
+    public void BoostAndFtlTakeEnergyBeforeShieldRecovery()
     {
-        // The drive charges before the step pays the shield: a battery that holds half a tick of the drive's draw
-        // goes into the drive, and the shield gets nothing.
-        var flight = Pod;
-        flight.PowerGenerated = flight.IdlePower;
+        // Through the one step of a ship of parts (HullSim.Step with its body): boost thrust and the drive's charge
+        // are paid before the shield recovers, so a battery short of both goes to them and the shield gets the rest.
+        var design = FleetContent.Value.Starter;
+        var flight = TestFlight.Figures(design);
+        Assert.True(flight.ShieldCapacity > 0 && flight.FtlPower > 0, "the ship has a shield and a drive");
+        var boost = new FlightInput { Forward = 127, Boost = true };
+
+        // What one tick of boost takes from the battery, the reactor's output counted, with nothing to recharge.
+        var probe = HullState.Spawn(Double3.Zero, flight);
+        probe.Boosting = true;
+        probe.Energy = flight.EnergyStorage / 2;
+        var before = probe.Energy;
+        TestFlight.Step(design, ref probe, boost);
+        Assert.True(probe.Boosting);
+        var cost = before - probe.Energy;
+        Assert.True(cost > 0, $"a tick of boost should cost the battery more than the reactor gives: {cost} MJ");
+
+        // That much and half a tick of the shield's draw: boost is paid in full, and the shield gets half a tick.
         var state = HullState.Spawn(Double3.Zero, flight);
+        state.Boosting = true;
+        state.Shield = 0;
+        state.Energy = cost + flight.ShieldPower * HullSim.Dt / 2f;
+        TestFlight.Step(design, ref state, boost);
+        Assert.True(state.Boosting);
+        Assert.Equal(probe.Velocity.Z, state.Velocity.Z, 5);
+        var half = flight.ShieldRecharge * HullSim.Dt / 2f;
+        Assert.InRange(state.Shield, half * 0.999f, half * 1.001f);
+        Assert.InRange(state.Energy, 0f, 0.001f);
+
+        // The drive takes the whole battery when it starts to charge; the shield gets only what the reactor gives
+        // over its draw in that tick.
+        state = HullState.Spawn(Double3.Zero, flight);
         state.Shield = 0;
         state.Energy = flight.FtlPower * HullSim.Dt / 2f;
         var energy = state.Energy;
         var order = new HullOrder { Kind = OrderKind.Jump, Target = new Double3(0, 0, -220000) };
-        TestFlight.Charge(ref state, ref order, flight);
-        TestFlight.Recharge(ref state, flight);
+        TestFlight.Step(design, ref state, ref order, default, flight);
         Assert.Equal(JumpPhase.Charge, state.Jump);
         Assert.Equal(energy, state.JumpTimer);
-        Assert.Equal(0f, state.Energy);
-        Assert.Equal(0f, state.Shield);
+        var spare = (flight.PowerGenerated - flight.IdlePower) * HullSim.Dt;
+        Assert.InRange(state.Shield, 0f, spare * flight.ShieldRecharge / flight.ShieldPower + 0.001f);
     }
 
     [Fact]
