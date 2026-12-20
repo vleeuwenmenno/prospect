@@ -12,26 +12,6 @@ internal static partial class PropulsionModels
     /// <summary>How much wider than the head's body its hood is: the widest thing between the yoke's arms.</summary>
     public const float LaserHoodWidth = 1.05f;
 
-    /// <summary>The look of a mounted mining laser of <paramref name="type"/>, or null for a part that is none.</summary>
-    public static LaserLook? LaserOf(BlockType type, PropulsionLook look) =>
-        type.Mount is not null && type.Laser is not null ? look.Laser : null;
-
-    /// <summary>Distance from the trunnion along the aimed axis to the lens the beam leaves from.</summary>
-    public static float LaserLensOffset(float small, LaserLook look) =>
-        small * look.BaseRadius * (look.HeadFront + look.BarrelLength - look.LensRecess + LaserLensLift);
-
-    /// <summary>
-    /// Builds the part of a mounted mining laser that the hull mesh holds: the turret's base ring flush on the block
-    /// face (<see cref="BuildTurretBase"/>), its bearing collar banded in the colour of the laser's tier. The yoke,
-    /// the head and the lens are parts of their own, posed each frame. A pure function of the box, the look and the
-    /// type, built on a worker.
-    /// </summary>
-    public static void BuildLaser(LaserLook look, BlockType type, in PartBox box, List<MeshVertex> vertices, List<uint> indices)
-    {
-        var tier = type.Laser is { } spec ? ModuleLook.Current.Tier(spec.Quality).Rgb : look.BodyColor;
-        BuildTurretBase(box, look.Turret, PaintRgb(tier), vertices, indices);
-    }
-
     /// <summary>
     /// Builds the pitching head in its own space (origin at the trunnion, +Z the way it aims, +X the pitch axis, -Y its
     /// top): a chunky chamfered body tapering to its back with accent panels over its top, an octagonal barrel with a

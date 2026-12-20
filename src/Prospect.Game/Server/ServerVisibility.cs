@@ -30,14 +30,13 @@ public sealed partial class ServerHost
     }
 
     /// <summary>
-    /// How far the hull in a slot senses, in metres. A ship of blocks with a sensor block left senses the content's
-    /// one radius; a ship of parts as far as the longest <c>sensor</c> figure among the parts it still has. A hull
-    /// with neither senses only what is within the proximity radius.
+    /// How far the hull in a slot senses, in metres: as far as the longest <c>sensor</c> figure among the parts it
+    /// still has, and at least the proximity radius.
     /// </summary>
     private double SensorRadius(int slot)
     {
         var design = _content.Designs[_hulls.Info(slot).Design];
-        return design.SensorRadius(_hulls.Blocks(slot), design.Parts is null && Equipped(slot, false), _content.Exploration);
+        return design.SensorRadius(_hulls.Blocks(slot), _content.Exploration);
     }
 
     /// <summary>
@@ -54,7 +53,7 @@ public sealed partial class ServerHost
             if (connection.State != ConnectionState.Active || !_hulls.IsAlive(connection.Hull) || count >= positions.Length) continue;
             var slot = connection.Hull.Index;
             positions[count] = _hulls.State(slot).Position;
-            radii[count++] = _content.Designs[_hulls.Info(slot).Design].Parts is null ? _content.Exploration.SensorRadius : SensorRadius(slot);
+            radii[count++] = SensorRadius(slot);
         }
         return count;
     }

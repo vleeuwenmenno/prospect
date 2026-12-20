@@ -131,33 +131,6 @@ public sealed class PartShipTankWireTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public void ASnapshotSentInSeveralPiecesStillTellsOfEveryShipInTurn()
-    {
-        using var files = new ContentCopy();
-        files.Replace("rules/exploration.json", "5000", "20000");
-        files.Write("parts/skiff.json", ManyTanks(40));
-        var content = files.Load();
-
-        // Thirty ships of 910 damaged blocks: 5.7 KiB a record, so the hulls go out in three pieces a round, the
-        // first two full to within one such record.
-        var boxes = new DesignBox[HullRecord.MaxHealth];
-        for (var i = 0; i < boxes.Length; i++)
-            boxes[i] = new DesignBox(new GridSize(i % 35 * 2, i / 35 * 2, 0), new GridSize(2, 2, 2), content.Blocks.Get(i == 0 ? "core" : i == 1 ? "sensor" : "hull"));
-        content.Designs[content.PodDesign] = HullDesign.Of(new BoxDesign("Health snapshot fixture", 1, boxes, content.Blocks.Limits, "snapshot"), content.Rules);
-        using var world = new TankWorld(content.WithPartShip(), ships: 90, output, damaged: 30);
-        world.Run(ticks: 150);
-
-        Assert.True(world.Pieces > world.Remote * 2, $"{world.Pieces} snapshots in {world.Remote} rounds");
-        Assert.True(world.Short > 0);
-        Assert.InRange(world.LongestRecordWait, 1, 12);
-
-        // A ship in a piece with no room waits for the turn to come to it; none waits for ever.
-        Assert.InRange(world.LongestWait, 2, 30);
-        output.WriteLine($"TANKS in pieces: 121 hulls, {world.Remote} rounds in {world.Pieces} snapshots, {world.Short} with tanks left out, " +
-            $"a ship's tanks waited {world.LongestWait} round(s) at most, its record {world.LongestRecordWait} tick(s)");
-    }
-
-    [Fact]
     public void ShipsOfMixedSizesAreToldInTurnAndNoBatchIsToldAgainBeforeTheRest()
     {
         // One snapshot of every hull with under a kilobyte left after its records: room for some fifty ships of two
@@ -173,7 +146,7 @@ public sealed class PartShipTankWireTests(ITestOutputHelper output)
 
         // The large ship's content allows its parts; the small ship is read under it and goes in last.
         var large = DamagedPods(largeFiles.Load(), blocks: 26).WithPartShip();
-        var content = large.WithDesign(DesignBytes.Decode(smallBytes, SHA256.HashData(smallBytes), large, parts: true));
+        var content = large.WithDesign(DesignBytes.Decode(smallBytes, SHA256.HashData(smallBytes), large));
         using var world = new TankWorld(content, ships: 100, output, damaged: 150, mixed: 3);
         Assert.Equal(2, world.TanksOfDesign);
         world.Run(ticks: 240);
@@ -195,7 +168,7 @@ public sealed class PartShipTankWireTests(ITestOutputHelper output)
     [Fact]
     public void APieceWithNoRoomForAnyShipsTanksHandsTheTurnOnAndTheShipsOfTheNextAreAllTold()
     {
-        // Ships of a hundred tanks, 802 bytes an entry, between damaged block ships whose records take 702 bytes: a
+        // Ships of a hundred tanks, 802 bytes an entry, between damaged truss chains whose records take 702 bytes: a
         // piece is cut where the next record does not fit, so the first piece of a round never has room for an
         // entry. Its ships are passed over at once, and the turn goes on round the ships of the last piece: the
         // last of them is told as often as the first.
@@ -370,7 +343,7 @@ public sealed class PartShipTankWireTests(ITestOutputHelper output)
 
     /// <summary>
     /// Content whose example part ship has as many tanks as a snapshot's entry carries: an entry of 1,018 bytes, larger
-    /// than the records of the damaged block ships these tests set beside it.
+    /// than the records of the damaged truss chains these tests set beside it.
     /// </summary>
     private static void LargeTanks(ContentCopy files)
     {
@@ -382,15 +355,13 @@ public sealed class PartShipTankWireTests(ITestOutputHelper output)
     }
 
     /// <summary>
-    /// The content with a pod of <paramref name="blocks"/> blocks in place of the shipped one, which <see cref="TankWorld"/>
-    /// damages: a record of 6 bytes a block more than a bare one. The record sizes set where a snapshot is cut.
+    /// The content with a ship of a cockpit and a chain of <paramref name="blocks"/> - 1 trusses in place of the
+    /// starting ship, which <see cref="TankWorld"/> damages: a record of 6 bytes a part more than a bare one. The record
+    /// sizes set where a snapshot is cut.
     /// </summary>
     private static GameContent DamagedPods(GameContent content, int blocks)
     {
-        var boxes = new DesignBox[blocks];
-        for (var i = 0; i < boxes.Length; i++)
-            boxes[i] = new DesignBox(new GridSize(i % 35 * 2, i / 35 * 2, 0), new GridSize(2, 2, 2), content.Blocks.Get(i == 0 ? "core" : i == 1 ? "sensor" : "hull"));
-        content.Designs[content.PodDesign] = HullDesign.Of(new BoxDesign("Health snapshot fixture", 1, boxes, content.Blocks.Limits, "snapshot"), content.Rules);
+        content.Designs[content.StarterDesign] = TestShips.Chain(content, Enumerable.Repeat("truss", blocks - 1).ToArray());
         return content;
     }
 
@@ -540,7 +511,7 @@ public sealed class PartShipTankWireTests(ITestOutputHelper output)
             Content = content;
             _ships = ships;
             _others = ships + damaged + blocks;
-            Rig = new ScriptedServer(content, maxPlayers: 1, firstShip: FirstShipChoice.Pod);
+            Rig = new ScriptedServer(content, maxPlayers: 1, firstShip: FirstShipChoice.Starter);
             var peer = Rig.Join(1);
             _hulls = (HullStore)typeof(ServerHost).GetField("_hulls", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(Rig.Server)!;
             for (var i = 1; i < _hulls.Slots; i++)
@@ -558,9 +529,9 @@ public sealed class PartShipTankWireTests(ITestOutputHelper output)
             // With `mixed`, every `mixed`th ship is of the design before the last, another ship of parts.
             var otherDesign = (byte)(Content.Designs.Length - 2);
             if (mixed > 0) Assert.NotNull(Content.Designs[otherDesign].Parts);
-            var pod = Content.Designs[Content.PodDesign];
+            var pod = Content.Designs[Content.StarterDesign];
 
-            // Part ships and block ships take turns in the slots, so a piece of a snapshot holds some of each.
+            // Ships of many tanks and damaged chains take turns in the slots, so a piece of a snapshot holds some of each.
             var made = 0;
             var partsLeft = ships;
             var blocksLeft = damaged + blocks;
@@ -571,7 +542,7 @@ public sealed class PartShipTankWireTests(ITestOutputHelper output)
                 var position = origin + new Vector3(cell % 7 - 3, cell / 7 % 7 - 3, cell / 49 + 1) * 500f;
                 var number = mixed > 0 && (ships - partsLeft) % mixed == 0 ? otherDesign : partDesign;
                 var design = Content.Designs[number];
-                var handle = _hulls.Create((uint)(100 + made), isPart ? number : (byte)Content.PodDesign, isPart ? design : pod, position);
+                var handle = _hulls.Create((uint)(100 + made), isPart ? number : (byte)Content.StarterDesign, isPart ? design : pod, position);
                 ref var info = ref _hulls.Info(handle.Index);
                 _part[handle.Index] = isPart;
                 if (isPart)

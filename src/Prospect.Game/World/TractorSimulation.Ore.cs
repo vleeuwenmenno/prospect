@@ -140,7 +140,7 @@ public sealed partial class TractorSimulation
             var speed = Math.Min(Approach.Speed(spec.Acceleration, distance, tuning.ApproachBrakeShare),
                 final ? tuning.FinalSpeed : float.PositiveInfinity);
             // Carried along with what the ship did this tick, then steered, as a container is (Pull).
-            var frame = Carry(ref item.Velocity, info, state, (final ? local : target) - Pivot(design) - hulls.Flight(h).CenterOfMass,
+            var frame = Carry(ref item.Velocity, info, state, (final ? local : target) - hulls.Flight(h).CenterOfMass,
                 powered ? tuning.CarryAcceleration : 0, out var slipped);
             var relative = item.Velocity - frame;
             var change = Wanted(delta, distance, state.Orientation, speed) - relative;
@@ -195,7 +195,7 @@ public sealed partial class TractorSimulation
                 var mount = design.Mounts[m];
                 if (!BlockSet.Has(alive, mount.Parent) || mount.Type.Tractor is not { } spec) continue;
                 if (item.Mass > spec.MaxMass) { if (why == FetchRefusal.NoTractor) why = FetchRefusal.TooHeavy; continue; }
-                if (!TractorReach.Sees(design, alive, m, DroneFetch.HandoverGrid(design, m, handover))
+                if (!TractorReach.Sees(design, alive, m, DroneFetch.Handover(design, m, handover))
                     || TractorReach.ChooseHopper(design, alive, m) < 0) continue;
                 if (!HasRoom(chunks, hulls, h, item)) { why = FetchRefusal.NoRoom; continue; }
                 if (free && Holds(containers, chunks, id, m)) { why = FetchRefusal.Busy; continue; }
@@ -226,7 +226,7 @@ public sealed partial class TractorSimulation
             var mount = design.Mounts[m];
             if (!BlockSet.Has(alive, mount.Parent) || mount.Type.Tractor is not { } spec || item.Mass > spec.MaxMass) continue;
             var emitter = hulls.State(h).Position + HullRotation.Rotate(design.MountOffsets[m], hulls.State(h).Orientation);
-            var reach = spec.Range + design.BlockSize;
+            var reach = spec.Range + ReachSlack;
             if (item.Position.RelativeTo(emitter).LengthSquared() > reach * reach) continue;
             if (!StopsBefore(content, field, h, m, item.Position, item.Velocity - hulls.State(h).Velocity, item.Mass, approach)) continue;
             if (TractorReach.Sees(design, alive, m, Local(design, hulls.State(h), item.Position))

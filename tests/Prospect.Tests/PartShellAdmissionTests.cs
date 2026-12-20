@@ -16,7 +16,7 @@ public sealed class PartShellAdmissionTests(ITestOutputHelper output)
     private static readonly GameContent Content = PartShipRig.Shipped;
 
     // Room no other test asks about, so no answer here is another test's.
-    private static DesignLimits Room(int less) => Content.Blocks.Limits with { SurfaceVertices = Content.Blocks.Limits.SurfaceVertices - 100 - less };
+    private static DesignLimits Room(int less) => Content.ShipRules.Limits with { SurfaceVertices = Content.ShipRules.Limits.SurfaceVertices - 100 - less };
 
     private static HullDesign Admit(string name, PartTree tree, DesignLimits limits) =>
         HullDesign.OfParts(name, HullClass.Ship, Vector3.One, tree, Content.Rules, limits);
@@ -101,7 +101,7 @@ public sealed class PartShellAdmissionTests(ITestOutputHelper output)
     [Fact]
     public void TheQuickRefusalNeverChangesTheSpacingAndCountsNoMoreThanThePreflightCharges()
     {
-        var limits = Content.Blocks.Limits;
+        var limits = Content.ShipRules.Limits;
         var grid = Content.Parts.ShieldGrid;
         var trees = new List<(string Name, PartTree Tree)>();
         foreach (var name in new[] { "skiff", "prospector", "modules" }) trees.Add((name, PartShieldCostProbe.Example(name)));

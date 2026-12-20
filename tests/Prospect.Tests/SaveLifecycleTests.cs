@@ -41,28 +41,27 @@ public sealed class SaveLifecycleTests
     [Fact]
     public void CargoRetuneDropsOnlyWhatNoLongerFitsAndCorruptCargoIsRefused()
     {
-        var folder = SaveRig.NewWorld(Shipped);
+        var folder = SaveRig.NewWorld(Custom);
         using (var rig = new SaveRig(folder, Shipped))
         {
             rig.Join();
-            var state = rig.Hulls.Info(0).BlockState;
-            var design = rig.Server.Content.Designs[rig.Hulls.Info(0).Design];
+            var state = rig.Hulls.Info(3).BlockState;
+            var design = rig.Server.Content.Designs[rig.Hulls.Info(3).Design];
             var rack = Array.FindIndex(design.Types, t => t.Cargo > 0);
-            Assert.True(rig.Hulls.BlockStates.TryAddCargo(state, rig.Server.Content, new(rack, 3, 0, 500, 400, default),
-                new byte[CargoPacking.Capacity(Shipped.Cargo, design.Boxes[rack].Size, design.BlockSize)]));
+            Assert.True(rig.Hulls.BlockStates.TryAddCargo(state, rig.Server.Content, new(rack, 3, 0, 500, 400, default), new byte[1024]));
             Assert.True(rig.Close().Clean);
         }
         var saved = folder.Bytes!.ToArray();
         using (var copy = new ContentCopy(fleet: true))
         {
-            var json = System.Text.Json.Nodes.JsonNode.Parse(copy.Read("blocks/cargo.json"))!;
+            var json = System.Text.Json.Nodes.JsonNode.Parse(copy.Read("rules/cargo.json"))!;
             json["sizes"]![3]!["shape"] = System.Text.Json.Nodes.JsonNode.Parse("[8,1,1]"u8);
-            copy.Write("blocks/cargo.json", json.ToJsonString());
+            copy.Write("rules/cargo.json", json.ToJsonString());
             var tuned = copy.Load();
             Assert.NotEqual(Shipped.Identity, tuned.Identity);
             Assert.Equal(Shipped.SaveIdentity, tuned.SaveIdentity);
             using var restored = new SaveRig(folder, tuned);
-            Assert.Empty(restored.Hulls.BlockStates.Cargo(restored.Hulls.Info(0).BlockState).ToArray());
+            Assert.Empty(restored.Hulls.BlockStates.Cargo(restored.Hulls.Info(3).BlockState).ToArray());
             Assert.True(restored.Close().Clean);
         }
         folder.Bytes = saved;
@@ -73,6 +72,7 @@ public sealed class SaveLifecycleTests
         }));
     }
 
+
     [Fact]
     public void WreckSurvivesSaveAndLoadWithHealthFuelAndAge()
     {
@@ -81,7 +81,7 @@ public sealed class SaveLifecycleTests
         ulong entity;
         long born;
         long age;
-        using (var rig = new SaveRig(folder, content, config: WreckageTests.Blocks))
+        using (var rig = new SaveRig(folder, content, config: WreckageTests.Config))
         {
             rig.Join();
             rig.Hulls.BlockStates.Lose(rig.Hulls.Info(0).BlockState, 2);
@@ -101,7 +101,7 @@ public sealed class SaveLifecycleTests
             age = rig.Hulls.Info(wreck).WreckAge;
             Assert.True(rig.Close().Clean);
         }
-        using var loaded = new SaveRig(folder, content, config: WreckageTests.Blocks);
+        using var loaded = new SaveRig(folder, content, config: WreckageTests.Config);
         Assert.Equal(0, loaded.Server.Content.Rules.WreckLifetimeTicks);
         Assert.Equal(7, loaded.Server.Content.Rules.WreckMaxPerSector);
         var index = WreckageTests.Wreck(loaded.Hulls);
@@ -385,8 +385,8 @@ public sealed class SaveLifecycleTests
 
     /// <summary>
     /// Lets the host in and then puts the world into a state with one of everything: a custom hull that has
-    /// lost blocks and has blocks of very different size damaged, dents, a shield half charged and cooling
-    /// down, a hull in every stage of a jump (the piloted pod among them), a standing move order, and pushed
+    /// lost parts, holds cargo and has parts of very different size damaged, dents, a shield half charged and cooling
+    /// down, a hull in every stage of a jump (the piloted ship among them), a standing move order, and pushed
     /// asteroids in two sectors.
     /// </summary>
     private static RockRef Populate(SaveRig rig)
@@ -396,23 +396,24 @@ public sealed class SaveLifecycleTests
         var hulls = rig.Hulls;
         var states = hulls.BlockStates;
         var tick = rig.WorldTick;
-        var pod = rig.Server.Content.Designs[hulls.Info(0).Design];
-        var rack = Array.FindIndex(pod.Types, t => t.Cargo > 0);
-        Assert.True(states.TryAddCargo(hulls.Info(0).BlockState, rig.Server.Content, new(rack, 0, 0, 100, 40, default),
-            new byte[CargoPacking.Capacity(rig.Server.Content.Cargo, pod.Boxes[rack].Size, pod.BlockSize)]));
-        rig.Field.Refit(0);
         Assert.True(rig.Server.RecordChart(hulls.Info(0).Owner, new SectorCoord(3, -2, 1), tick - 1));
         Assert.True(rig.Server.RecordChart(hulls.Info(0).Owner, new SectorCoord(4, -2, 1), tick - 1));
         Assert.Equal(6, hulls.Count);
 
         var custom = rig.Server.Content.Designs[hulls.Info(3).Design];
         Assert.Equal("Custom Hauler", custom.Name);
-        var big = custom.BlockCount - 1;
+        var rack = Array.FindIndex(custom.Types, t => t.Cargo > 0);
+        Assert.True(states.TryAddCargo(hulls.Info(3).BlockState, rig.Server.Content, new(rack, 0, 0, 100, 40, default), new byte[1024]));
+        // The long fuselage, against the short truss behind it; the fore thrusters, which carry nothing, are lost.
+        var big = SaveRig.PartsOf(custom, "fuselage")[0];
         var handle = hulls.Info(3).BlockState;
-        var scratched = SaveRig.PlainBlock(custom, big, 2);
+        var scratched = SaveRig.PartsOf(custom, "truss")[0];
         Assert.True(custom.BlockHitPoints(big) > custom.BlockHitPoints(scratched) * 4f);
-        Assert.True(states.Hit(handle, SaveRig.PlainBlock(custom, big, 1), 1e9f));
-        Assert.True(states.Hit(handle, SaveRig.PlainBlock(custom, big), 1e9f));
+        var thrusters = SaveRig.PartsOf(custom, "thruster");
+        var fore = thrusters.Where(t => custom.BlockOffsets[t].Z < custom.BlockOffsets[big].Z && MathF.Abs(custom.BlockOffsets[t].X) > 0.5f).ToArray();
+        Assert.Equal(2, fore.Length);
+        foreach (var thruster in fore)
+            Assert.True(states.Hit(handle, thruster, 1e9f));
         Assert.False(states.Hit(handle, big, custom.BlockHitPoints(big) * 0.37f));
         Assert.False(states.Hit(handle, scratched, custom.BlockHitPoints(scratched) * 0.5f));
         rig.Field.Refit(3);
@@ -436,13 +437,17 @@ public sealed class SaveLifecycleTests
         // The damaged hull's tanks each hold another amount, so a tank is known to come back as itself.
         ref var flown = ref hulls.State(0);
         var tanks = hulls.Flight(0).FuelCapacity;
-        Assert.True(tanks.Nitrogen > 0f && tanks.Bipropellant > 0f);
+        // Every tank part holds bipropellant.
+        Assert.True(tanks.Bipropellant > 0f);
         TankHarness.Fill(hulls, 0, nitrogen: 0.25f, hydrazine: 0.5f, bipropellant: 0.75f);
-        Assert.Equal(tanks.Nitrogen * 0.25f, flown.Fuel.Nitrogen, 3);
+        Assert.Equal(tanks.Bipropellant * 0.75f, flown.Fuel.Bipropellant, 3);
         var uneven = states.TankLevels(handle);
         for (var i = 0; i < uneven.Length; i++)
             uneven[i] *= (i + 1.0) / (uneven.Length + 1.3);
         hulls.State(3).Fuel = TankFuel.Total(uneven, custom.Tanks);
+        // The figures follow the tanks, as at the end of a tick: the server that loads the world reads them so.
+        rig.Field.ReadFigures(0);
+        rig.Field.ReadFigures(3);
         flown.Thrust = new ThrustState { X = -40, Y = 127, Z = -127, Flags = 5 };
 
         Jumping(hulls, 0, JumpPhase.Charge);
@@ -727,38 +732,6 @@ public sealed class SaveLifecycleTests
     }
 
     [Fact]
-    public void AWorldSavedWithTheOldFleetIsRefusedUnderTheShippedContentForItsDronesOfBlocks()
-    {
-        // Ship files are not in the save identity: a world made when a player started with the command pod and two
-        // vessels has the shipped content's save identity. Its catalogue and roles are the save's, and the roles are
-        // held to the kinds this content's code is written for (GameContent.RoleKinds): its drones are ships of
-        // blocks, the shipped drones ships of parts, so it is refused whole, and its store is let go.
-        var folder = SaveRig.NewWorld(Shipped);
-        using (var rig = new SaveRig(folder, Shipped))
-        {
-            rig.Join();
-            Assert.Equal(3, rig.Hulls.Count);
-            Assert.True(rig.Close().Clean);
-        }
-
-        var current = GameContent.Load();
-        Assert.Equal(Shipped.SaveIdentity, current.SaveIdentity);
-        Assert.NotEqual(Shipped.Pod.Name, current.Pod.Name);
-        var refusal = Assert.Throws<InvalidDataException>(() => new SaveRig(folder, current).Dispose());
-        Assert.Contains("drone is a ship of blocks", refusal.Message);
-        Assert.False(folder.Leased);
-
-        // Under the content it was made with it still opens, with its ships and roles.
-        using (var rig = new SaveRig(folder, Shipped))
-        {
-            rig.Join();
-            Assert.Equal(3, rig.Hulls.Count);
-            Assert.Equal("Command Pod", rig.Field.Designs[rig.Hulls.Info(0).Design].Name);
-            Assert.True(rig.Close().Clean);
-        }
-    }
-
-    [Fact]
     public void AnOwnerIsGivenAFleetOnceAndFindsItAgainAcrossConnectionsAndRuns()
     {
         var folder = SaveRig.NewWorld(Shipped);
@@ -823,8 +796,9 @@ public sealed class SaveLifecycleTests
         var name = hulls.Info(0).Entity;
         var highest = Math.Max(name, Math.Max(hulls.Info(1).Entity, hulls.Info(2).Entity));
 
-        // Repair: a new hull, a new handle, the same ship.
-        Assert.True(hulls.BlockStates.Hit(hulls.Info(0).BlockState, SaveRig.PlainBlock(Shipped.Pod), 1e9f));
+        // Repair: a new hull, a new handle, the same ship. A thruster carries nothing, so its loss leaves no wreck.
+        Assert.True(hulls.BlockStates.Hit(hulls.Info(0).BlockState, SaveRig.PartsOf(Shipped.Starter, "thruster")[0], 1e9f));
+        var count = hulls.Count;
         rig.Link.Edit(EditorRequestKind.Begin, pod.Packed);
         rig.Tick();
         Assert.Equal(EditorPhase.Open, rig.Link.Editor.Phase);
@@ -838,12 +812,12 @@ public sealed class SaveLifecycleTests
         Assert.Equal(name, hulls.Info(slot).Entity);
         Assert.Equal(0u, hulls.Revision(slot));
         Assert.Equal(name, rig.Owners[0].Controlled);
-        Assert.Equal(4, hulls.Count);
+        Assert.Equal(count, hulls.Count);
 
         // Stepping out: the drone is a new entity and the one the owner flies; the pod keeps its name.
         rig.Link.Control(0);
         rig.Tick();
-        Assert.Equal(5, hulls.Count);
+        Assert.Equal(count + 1, hulls.Count);
         var drone = rig.Owners[0].Controlled;
         Assert.True(drone > highest);
         Assert.Equal(name, hulls.Info(slot).Entity);
@@ -851,7 +825,7 @@ public sealed class SaveLifecycleTests
 
         // Destroyed: the drone that follows is another new entity, never the lost hull's.
         rig.WithConnection("LoseHull");
-        Assert.Equal(5, hulls.Count);
+        Assert.Equal(count + 1, hulls.Count);
         var next = rig.Owners[0].Controlled;
         Assert.True(next > drone);
 
@@ -1636,7 +1610,7 @@ public sealed class SaveLifecycleTests
                     world.DesignHashes[0] = new byte[32];
                     break;
                 case "pod role":
-                    world.PodDesign = 99;
+                    world.StarterDesign = 99;
                     break;
                 case "fleet role":
                     world.StartingFleet = [1, 99];
@@ -1747,7 +1721,7 @@ public sealed class SaveLifecycleTests
         var open = MemoryWorldStore.Open(folder, SaveCompatibility.Of(content));
         using var link = new LoopbackLink();
         var clock = new ManualTime();
-        using var server = new ServerHost(new ServerConfig { Clock = clock, FirstShip = partShip ? FirstShipChoice.Example : FirstShipChoice.Pod, World = new WorldPersistence(open.Store!, open.Snapshot!, open.Generation) { AutosaveSeconds = 1 } }, content, link.Server);
+        using var server = new ServerHost(new ServerConfig { Clock = clock, FirstShip = partShip ? FirstShipChoice.Example : FirstShipChoice.Starter, World = new WorldPersistence(open.Store!, open.Snapshot!, open.Generation) { AutosaveSeconds = 1 } }, content, link.Server);
         using var client = new ClientSession(link.Client, content, "Host", clock: clock);
         long callback = 0;
         void Step()
@@ -1824,7 +1798,7 @@ public sealed class SaveLifecycleTests
             Designs = world.Designs,
             DesignHashes = world.DesignHashes,
             DesignCount = world.DesignCount,
-            PodDesign = world.PodDesign,
+            StarterDesign = world.StarterDesign,
             DroneDesign = world.DroneDesign,
             WorkDroneDesign = world.WorkDroneDesign,
             StartingFleet = world.StartingFleet,
@@ -1850,6 +1824,9 @@ public sealed class SaveLifecycleTests
                 world.BayRebuild.AsSpan(hull.BayStart, hull.Bays).CopyTo(big.BayRebuild.AsSpan(big.BayCount));
                 hull.BayStart = big.BayCount;
                 big.BayCount += hull.Bays;
+                world.OreBins.AsSpan(hull.BinStart, hull.Bins).CopyTo(big.OreBins.AsSpan(big.BinCount));
+                hull.BinStart = big.BinCount;
+                big.BinCount += hull.Bins;
                 hull.Entity += (ulong)copy * 1000;
                 hull.State.Position += new Vector3(copy % 32 * 900f, 0, copy / 32 * 900f);
                 hull.BlockStart = big.BlockCount;

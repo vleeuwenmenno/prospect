@@ -11,12 +11,6 @@ public sealed class EditorWorldTests
 {
     private static readonly GameContent Content = GameContent.Load();
 
-    private static HullDesign Box(int width, float shield) => HullDesign.Of(new BoxDesign("Damage tick", 1,
-        [new(new(0, 0, 0), new(width, 2, 2), new BlockType
-        {
-            Id = "test", Name = "Core", Core = true, Mass = 1, Hull = 10000, Shield = shield
-        })], Content.Blocks.Limits, "damage tick"), Content.Rules);
-
     [Fact]
     public void TheQuietTimeIsCountedFromTheLastDamageAndNeverSubtractsFromTheSentinel()
     {
@@ -43,14 +37,13 @@ public sealed class EditorWorldTests
     }
 
     [Theory]
-    [InlineData(2f, 10000f, false)]
-    [InlineData(20f, 10000f, true)]
     [InlineData(20f, 0f, true)]
     public void OnlyRealDamageStampsBothHullsWhetherTheShieldPaysOrTheBlocks(float speed, float shield, bool damaged)
     {
-        var design = Box(4, shield);
+        // Two cabs 2 m wide side by side, a hair apart: one strikes the other within its step.
+        var design = TestDesigns.Carrier(1, hull: 10000);
         using var store = new HullStore(2);
-        var a = store.Create(1, 0, design, new Double3(3.95, 0, 0));
+        var a = store.Create(1, 0, design, new Double3(1.95, 0, 0));
         var b = store.Create(2, 0, design, Double3.Zero);
         store.State(a.Index).Velocity = new Vector3(-speed, 0, 0);
         Assert.Equal(long.MinValue, store.Info(a.Index).DamageTick);
@@ -79,11 +72,8 @@ public sealed class EditorWorldTests
     [Fact]
     public void AFieldTakesLargerDesignsBetweenStepsAndNoMemoryForOnesItReserved()
     {
-        var small = Box(1, 0);
-        var boxes = new DesignBox[200];
-        for (var i = 0; i < boxes.Length; i++)
-            boxes[i] = new DesignBox(new GridSize(i, 0, 0), new GridSize(1, 1, 1), Content.Blocks.Get(i == 0 ? "core" : "hull"));
-        var large = HullDesign.Of(new BoxDesign("Long", 1, boxes, Content.Blocks.Limits, "long"), Content.Rules);
+        var small = TestDesigns.Carrier(1, hull: 10000);
+        var large = TestDesigns.Carrier(200, hull: 10000);
         HullDesign[] grown = [small, large];
 
         foreach (var reserve in new[] { 0, GeometryAdmission.MaxBlocks })
@@ -135,7 +125,7 @@ public sealed class EditorWorldTests
         Assert.Equal(designs.Length, preparation.Installed(designs));
 
         // The same designs with one more: what is installed stays installed while the worker builds.
-        var grown = Content.WithDesign(Box(3, 0)).Designs;
+        var grown = Content.WithDesign(TestShips.Chain(Content, "fuselage")).Designs;
         Assert.Equal(designs.Length, preparation.Installed(grown));
         Assert.False(preparation.IsReady(grown));
         Assert.Null(preparation.Prepare(grown));
@@ -144,7 +134,7 @@ public sealed class EditorWorldTests
         var more = Assert.IsType<MeshData[]>(preparation.Prepare(grown));
         Assert.Equal(grown.Length, more.Length);
         for (var i = 0; i < designs.Length; i++) Assert.Same(meshes[i], more[i]);
-        Assert.Equal(MeshBuilder.Hull(grown[^1]).Vertices, more[^1].Vertices);
+        Assert.Equal(MeshBuilder.PartHull(grown[^1]).Vertices, more[^1].Vertices);
         preparation.Accept(grown, more);
         Assert.Equal(grown.Length, preparation.Installed(grown));
 
@@ -158,7 +148,7 @@ public sealed class EditorWorldTests
         Assert.True(preparation.IsReady(grown));
 
         // A catalogue of other designs has nothing installed, and a shorter one neither.
-        HullDesign[] other = [Box(2, 0), .. designs];
+        HullDesign[] other = [TestShips.Chain(Content, "fuselage", "fuselage"), .. designs];
         Assert.Equal(0, preparation.Installed(other));
         Assert.Equal(0, preparation.Installed(designs[..2]));
         Assert.Equal(0, preparation.Installed(null));
@@ -169,13 +159,4 @@ public sealed class EditorWorldTests
         Assert.Equal(0, allocation.Bytes);
     }
 
-    [Fact]
-    public void TheBlockCatalogueListsEveryTypeOnceInFileOrder()
-    {
-        var types = Content.Blocks.Types;
-        Assert.Equal("hull", types[0].Id);
-        Assert.Equal(types.Count, types.Select(type => type.Id).Distinct().Count());
-        foreach (var type in types) Assert.Same(type, Content.Blocks.Get(type.Id));
-        Assert.Contains(types, type => type.Core);
-    }
 }

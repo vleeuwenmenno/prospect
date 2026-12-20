@@ -8,7 +8,7 @@ using Prospect.Game.Protocol;
 namespace Prospect.Client.Screens;
 
 /// <summary>
-/// The New ship dialog's wiring: the editor key in the escape drone asks for a name and a new one-block ship; the
+/// The New ship dialog's wiring: the editor key in the escape drone asks for a name and a new ship of one cockpit; the
 /// key with Ctrl held edits the drone itself. The rules and keys are <see cref="NewShipDialog"/>'s and the content
 /// <see cref="NewShipPanel"/>'s; this is the window around it and what it takes from the screens.
 /// </summary>
@@ -104,7 +104,7 @@ internal sealed partial class ScreenHost
                 if (PartBuildLink.Apply(editor, built, bridge))
                     Next();
                 break;
-            case 2 when editor.Stage == EditorStage.Closed && !snapshot.OwnIsDrone && snapshot.Content.Designs[world.Own.Design].Parts is not null && waited > 1f:
+            case 2 when editor.Stage == EditorStage.Closed && !snapshot.OwnIsDrone && waited > 1f:
                 editor.Request(world.Own, bridge);
                 Next();
                 break;

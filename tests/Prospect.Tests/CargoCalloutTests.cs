@@ -58,7 +58,7 @@ public sealed class CargoCalloutTests
         foreach (var candidate in Content.Designs)
         {
             for (var i = 0; i < candidate.Types.Length && rack < 0; i++)
-                if (candidate.Types[i].Cargo > 0 && candidate.Shapes[i] == BlockShape.Box)
+                if (candidate.Types[i].Cargo > 0)
                     rack = i;
             if (rack >= 0)
             {

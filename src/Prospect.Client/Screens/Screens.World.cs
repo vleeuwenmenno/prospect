@@ -140,7 +140,6 @@ internal sealed partial class ScreenHost
             DrawPartMarks(ImGui.GetBackgroundDrawList(), _app.World, parts.Anchor, Quaternion.Identity, parts.Marks, parts.Mass, parts.Look);
             return;
         }
-        if (_app.World.ExhaustRock is not null) return;
         var world = _app.World;
         UpdateExploration(snapshot, world);
         UpdateModules(snapshot, world);

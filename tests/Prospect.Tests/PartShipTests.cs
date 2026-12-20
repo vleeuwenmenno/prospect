@@ -49,7 +49,6 @@ public sealed class PartShipTests(ITestOutputHelper output)
         var tree = ship.Parts!;
         Assert.Same(Fitted.Parts, Shipped.Parts);
         Assert.Equal(tree.Parts.Length, ship.BlockCount);
-        Assert.True(ship.HasPartSolids);
         Assert.Equal(tree.BoxCount, ship.Colliders.Length);
 
         var flight = ship.Flight;
@@ -86,15 +85,15 @@ public sealed class PartShipTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public void APartDesignTravelsAsItsTreeAndOnlyWhereOneIsTaken()
+    public void APartDesignTravelsAsItsTree()
     {
         var ship = Ship;
         var bytes = DesignBytes.Encode(ship);
         var hash = SHA256.HashData(bytes);
-        Assert.Equal(DesignBytes.PartsVersion, BinaryPrimitives.ReadInt32LittleEndian(bytes));
+        Assert.Equal(DesignBytes.Version, BinaryPrimitives.ReadInt32LittleEndian(bytes));
 
         // The same bytes give the same design: tree, figures and hit points.
-        var back = DesignBytes.Decode(bytes, hash, Shipped, parts: true);
+        var back = DesignBytes.Decode(bytes, hash, Shipped);
         Assert.Equal(bytes, DesignBytes.Encode(back));
         Assert.Equal(PartBytes.Encode(ship.Parts!, out _), PartBytes.Encode(back.Parts!, out _));
         Assert.Equal(ship.Name, back.Name);
@@ -102,14 +101,6 @@ public sealed class PartShipTests(ITestOutputHelper output)
         Assert.Equal(ship.Flight.Mass, back.Flight.Mass);
         Assert.Equal(ship.Flight.Thrust, back.Flight.Thrust);
         Assert.Equal(ship.IntactHitPoints.ToArray(), back.IntactHitPoints.ToArray());
-
-        // A player's upload and a saved world's catalogue do not take one.
-        Assert.Throws<InvalidDataException>(() => DesignBytes.Decode(bytes, hash, Shipped));
-
-        // A block design is what it was, and reads the same whether or not parts are taken.
-        var pod = DesignBytes.Encode(Shipped.Pod);
-        Assert.Equal(DesignBytes.Version, BinaryPrimitives.ReadInt32LittleEndian(pod));
-        Assert.Equal(pod, DesignBytes.Encode(DesignBytes.Decode(pod, SHA256.HashData(pod), Shipped, parts: true)));
     }
 
     [Theory]
@@ -170,7 +161,7 @@ public sealed class PartShipTests(ITestOutputHelper output)
         }
 
         hash ??= SHA256.HashData(bytes);
-        Assert.Throws<InvalidDataException>(() => DesignBytes.Decode(bytes, hash, Shipped, parts: true));
+        Assert.Throws<InvalidDataException>(() => DesignBytes.Decode(bytes, hash, Shipped));
     }
 
     [Fact]
@@ -730,13 +721,13 @@ public sealed class PartShipTests(ITestOutputHelper output)
     public void ASnapshotTellsThePilotOfAPartShipEachTankToTheLastBit()
     {
         // 127 tanks of eight bytes are no more than 255 of four: the header's ceiling stands.
-        Assert.True(TankFuel.MaxPartTanks * sizeof(double) <= TankFuel.MaxTanks * sizeof(float));
-        var levels = new double[TankFuel.MaxPartTanks];
+        Assert.True(TankFuel.MaxTanks * sizeof(double) <= TankFuel.MaxTanks * sizeof(float));
+        var levels = new double[TankFuel.MaxTanks];
         var random = new Random(9);
         for (var i = 0; i < levels.Length; i++) levels[i] = random.NextDouble() * 31200.0;
         levels[3] = Math.BitIncrement(2600.0);
         var header = new SnapshotHeader { ServerTick = 77, OwnHull = 0x10003, OwnLaserCount = (byte)LaserHeat.MaxLasers };
-        header.SetTanks(levels, exact: true);
+        header.SetTanks(levels);
         var buffer = new byte[SnapshotHeader.MaxWireSize + 8];
         var writer = new NetWriter(buffer);
         header.Write(ref writer);
@@ -745,21 +736,11 @@ public sealed class PartShipTests(ITestOutputHelper output)
 
         var reader = new NetReader(writer.Written[1..]);
         Assert.True(SnapshotHeader.TryRead(ref reader, out var read));
-        Assert.True(read.OwnTanksExact);
         Assert.Equal(levels.Length, read.OwnTankCount);
         for (var i = 0; i < levels.Length; i++)
         {
             Assert.Equal(BitConverter.DoubleToInt64Bits(levels[i]), BitConverter.DoubleToInt64Bits(read.OwnTankKilograms[i]));
-            Assert.Equal((float)levels[i], read.OwnTanks[i]);
         }
-
-        // A block ship's header is what it was: four bytes a tank, and no flag.
-        var block = new SnapshotHeader { ServerTick = 77 };
-        block.SetTanks(levels.AsSpan(0, 5), exact: false);
-        var blockWriter = new NetWriter(buffer);
-        block.Write(ref blockWriter);
-        Assert.Equal(25 + 1 + 5 * sizeof(float) + 1, blockWriter.Written.Length);
-        Assert.Equal(0, blockWriter.Written[24] & 4);
 
         // More tanks than there is room for at eight bytes, or a figure that is no amount, is no header.
         byte[] Sent()
@@ -770,7 +751,7 @@ public sealed class PartShipTests(ITestOutputHelper output)
         }
 
         var many = Sent();
-        many[24] = TankFuel.MaxPartTanks + 1;
+        many[24] = TankFuel.MaxTanks + 1;
         var manyReader = new NetReader([.. many, .. new byte[64]]);
         Assert.False(SnapshotHeader.TryRead(ref manyReader, out _));
         foreach (var bad in new[] { double.NaN, -1.0, double.PositiveInfinity })
@@ -818,15 +799,7 @@ public sealed class PartShipTests(ITestOutputHelper output)
         using var negative = new ContentCopy().Replace("parts/industrial.json", "\"hullPerTonne\": 100", "\"hullPerTonne\": -1");
         Assert.Throws<InvalidDataException>(negative.Load);
 
-        // A catalogue without it still lays parts out and draws them; a ship of them is refused as a hull. The test
-        // fleet's drones are of blocks, so it loads and only its part ship is refused; the shipped drones are ships
-        // of parts, so the shipped files without the figure do not load at all.
-        using var none = new ContentCopy(fleet: true).Replace("parts/industrial.json", "\"hullPerTonne\": 100,", "");
-        none.Replace("ships/fleet.json", "\"startingFleet\"", "\"partShip\": { \"file\": \"skiff\", \"name\": \"Skiff\", \"class\": \"ship\", \"color\": [0.5, 0.5, 0.5] },\n  \"startingFleet\"");
-        var content = none.Load();
-        Assert.Equal(0.0, content.Parts.HullPerTonne);
-        Assert.NotNull(content.PartShip);
-        Assert.Throws<InvalidDataException>(() => content.WithPartShip());
+        // Every role is a ship of parts, so content whose catalogue names no hit points does not load at all.
         using var shipped = new ContentCopy().Replace("parts/industrial.json", "\"hullPerTonne\": 100,", "");
         Assert.Throws<InvalidDataException>(shipped.Load);
 

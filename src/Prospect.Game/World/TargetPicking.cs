@@ -3,23 +3,18 @@ using System.Numerics;
 namespace Prospect.Game.World;
 
 /// <summary>
-/// A hull's visible blocks at the interpolated frame position, shaped as drawn: <paramref name="Stretch"/> draws it out
+/// A hull's solids at the interpolated frame position, shaped as drawn: <paramref name="Colliders"/> are its parts'
+/// solids, each wherever it is turned on the hull, and <paramref name="Mask"/> is the <see cref="BlockSet"/> of the
+/// parts that can be picked, by a solid's owner, in memory the caller keeps. <paramref name="Stretch"/> draws it out
 /// along its local z (1 is not at all), and the part where <c>dot(p - Position - CutPoint, CutNormal) &gt; 0</c> is cut
-/// away. Both are in world axes; a zero <paramref name="CutNormal"/> cuts nothing. <paramref name="Mask"/> is the
-/// <see cref="BlockSet"/> of the blocks that can be picked, in memory the caller keeps. <paramref name="Faces"/> holds, per
-/// block, the faces drawn in <see cref="HullDesign.ExteriorFaces"/> order; null draws all six, a block as its own cube.
-/// <paramref name="HalfExtents"/> supplies per-box metre dimensions; null retains the uniform cube convenience.
-/// <paramref name="Shapes"/> gives each block's shape: a wedge is picked only on its real faces, never in the empty
-/// half of its box, and its face bit (u, +su) is its slant. Null makes every block a box.
-/// Only faces turned to the camera are drawn, and nothing caps a cut, so only those faces can be picked.
-/// <paramref name="Aperture"/>, for the pilot's own hull inside its own rift or wormhole, leaves out the samples its
-/// mesh pass leaves out: a point counts at the viewport pixel the ray through it lands in, as that pixel is drawn.
-/// <paramref name="Colliders"/> is given for a part ship only: its solids are then picked in place of the blocks,
-/// each wherever it is turned on the hull, and <paramref name="Mask"/> and <paramref name="Faces"/> go by a solid's owner.
+/// away. Both are in world axes; a zero <paramref name="CutNormal"/> cuts nothing. A wedge is picked only on its real
+/// faces, never in the empty half of its box. Only faces turned to the camera are drawn, and nothing caps a cut, so
+/// only those faces can be picked. <paramref name="Aperture"/>, for the pilot's own hull inside its own rift or
+/// wormhole, leaves out the samples its mesh pass leaves out: a point counts at the viewport pixel the ray through it
+/// lands in, as that pixel is drawn.
 /// </summary>
-public readonly record struct PickHull(uint Id, Double3 Position, Quaternion Rotation, Vector3[] Blocks, float BlockSize, ReadOnlyMemory<ulong> Mask, float Radius,
-    float Stretch = 1, Vector3 CutPoint = default, Vector3 CutNormal = default, byte[]? Faces = null, FtlAperture Aperture = default, Vector3[]? HalfExtents = null,
-    BlockShape[]? Shapes = null, ReadOnlyMemory<HullCollider> Colliders = default);
+public readonly record struct PickHull(uint Id, Double3 Position, Quaternion Rotation, ReadOnlyMemory<HullCollider> Colliders, ReadOnlyMemory<ulong> Mask,
+    float Radius, float Stretch = 1, Vector3 CutPoint = default, Vector3 CutNormal = default, FtlAperture Aperture = default);
 
 /// <summary>A loaded sector and its current displacement offsets, borrowed without copying.
 /// Optional Drawn is the caller's retained-frame bitset; null permits every rock.</summary>
@@ -96,31 +91,15 @@ public static class TargetPicking
             else
             {
                 var solids = hull.Colliders.Span;
-                var shown = default(Shown);
-                if (!solids.IsEmpty) nearest = Drawn(hull, origin, inverse, stretch, direction, start, cut, cutAt, shown);
-                for (var b = 0; b < hull.Blocks.Length && solids.IsEmpty; b++)
-                {
-                    if (!BlockSet.Has(mask, b)) continue;
-                    var block = hull.Blocks[b];
-                    block.Z *= stretch;
-                    nearest = Faces(block - origin, direction, Half(hull, b, stretch), Shape(hull, b), hull.Faces?[b] ?? AllFaces, cut, cutAt, start, nearest, shown);
-                }
+                nearest = Drawn(hull, origin, inverse, stretch, direction, start, cut, cutAt, default);
                 // The pointer is on no drawn face, so the grab is measured to their edges.
-                for (var b = 0; b < hull.Blocks.Length && solids.IsEmpty && !float.IsFinite(nearest) && rayDepth > 0; b++)
-                {
-                    if (!BlockSet.Has(mask, b)) continue;
-                    var block = hull.Blocks[b];
-                    block.Z *= stretch;
-                    if (NearFaces(direction / rayDepth, view, pixelsPerTangent, block - origin, Half(hull, b, stretch), Shape(hull, b), hull.Faces?[b] ?? AllFaces, cut, cutAt, nearPlane))
-                        padded = Math.Min(padded, Math.Max(0, Vector3.Dot(block - origin, direction)));
-                }
                 for (var b = 0; b < solids.Length && !float.IsFinite(nearest) && rayDepth > 0; b++)
                 {
                     ref readonly var box = ref solids[b];
                     if (!BlockSet.Has(mask, box.Owner)) continue;
                     var block = box.Center;
                     block.Z *= stretch;
-                    if (NearFaces(direction / rayDepth, view, pixelsPerTangent, block - origin, box.Half, box.Shape, hull.Faces?[box.Owner] ?? AllFaces, cut, cutAt, nearPlane,
+                    if (NearFaces(direction / rayDepth, view, pixelsPerTangent, block - origin, box.Half, box.Shape, AllFaces, cut, cutAt, nearPlane,
                         box.Orientation, stretch))
                         padded = Math.Min(padded, Math.Max(0, Vector3.Dot(block - origin, direction)));
                 }
@@ -160,15 +139,6 @@ public static class TargetPicking
         return count;
     }
 
-    private static Vector3 Half(in PickHull hull, int block, float stretch)
-    {
-        var half = hull.HalfExtents?[block] ?? new Vector3(hull.BlockSize * 0.5f);
-        half.Z *= stretch;
-        return half;
-    }
-
-    private static BlockShape Shape(in PickHull hull, int block) => hull.Shapes?[block] ?? BlockShape.Box;
-
     private static bool NearPoint(Vector3 ray, Vector3 point, Vector3 forward, float focal)
     {
         var depth = Vector3.Dot(point, forward);
@@ -199,35 +169,21 @@ public static class TargetPicking
     }
 
     /// <summary>
-    /// The nearest drawn sample of a hull along one ray, as <see cref="Faces"/> finds it over every block; over every
-    /// solid instead when the hull brings its own (<see cref="PickHull.Colliders"/>), which may be turned on it.
+    /// The nearest drawn sample of a hull along one ray, as <see cref="Faces"/> finds it over every solid
+    /// (<see cref="PickHull.Colliders"/>), which may be turned on it.
     /// </summary>
     private static float Drawn(in PickHull hull, Vector3 origin, Quaternion inverse, float stretch, Vector3 direction,
         float start, Vector3 cut, float cutAt, in Shown shown)
     {
         var nearest = float.PositiveInfinity;
         var mask = hull.Mask.Span;
-        var solids = hull.Colliders.Span;
-        if (solids.IsEmpty)
-        {
-            for (var b = 0; b < hull.Blocks.Length; b++)
-            {
-                if (!BlockSet.Has(mask, b)) continue;
-                var block = hull.Blocks[b];
-                block.Z *= stretch;
-                nearest = Faces(block - origin, direction, Half(hull, b, stretch), Shape(hull, b), hull.Faces?[b] ?? AllFaces, cut, cutAt, start, nearest, shown);
-            }
-
-            return nearest;
-        }
-
-        foreach (ref readonly var box in solids)
+        foreach (ref readonly var box in hull.Colliders.Span)
         {
             if (!BlockSet.Has(mask, box.Owner)) continue;
             var block = box.Center;
             block.Z *= stretch;
             var size = box.Half;
-            var faces = hull.Faces?[box.Owner] ?? AllFaces;
+            var faces = AllFaces;
             if (box.Orientation == Quaternion.Identity)
             {
                 size.Z *= stretch;

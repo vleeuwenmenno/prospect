@@ -284,7 +284,7 @@ internal sealed class HullVisuals
         {
             // How far a block reaches from its centre towards the shown side, against the hidden direction. Drawn out
             // along z, it reaches as its unstretched shape does along that direction scaled the same way.
-            var reach = BlockShapes.Support(design.Shapes[b], design.BlockHalfExtents[b], -hidden * new Vector3(1f, 1f, visual.Stretch));
+            var reach = BlockShapes.Support(BlockShape.Box, design.BlockHalfExtents[b], -hidden * new Vector3(1f, 1f, visual.Stretch));
             var block = design.BlockOffsets[b];
             block.Z *= visual.Stretch;
             if (BlockSet.Has(alive, b) && Vector3.Dot(from + block, hidden) - reach <= 0f)
@@ -293,15 +293,12 @@ internal sealed class HullVisuals
     }
 
     /// <summary>
-    /// A hull as picking sees it, drawn at <paramref name="position"/>: its pickable blocks with the faces the mesh
-    /// pass draws of them, drawn out and cut at its opening exactly as that pass draws it, so what can be picked is
-    /// what is on screen.
+    /// A hull as picking sees it, drawn at <paramref name="position"/>: the solids of its pickable parts, drawn out and
+    /// cut at its opening exactly as the parts are drawn, so what can be picked is what is on screen.
     /// </summary>
     public PickHull Pick(uint id, in HullVisual visual, Double3 position, HullDesign design)
     {
-        var hull = new PickHull(id, position, visual.Orientation, design.BlockOffsets, design.BlockSize, visual.PickBlocks,
-            design.Flight.Radius, visual.Stretch, Faces: visual.Intact && !design.HasPartSolids ? design.ExteriorFaces : null, HalfExtents: design.BlockHalfExtents, Shapes: design.Shapes,
-            Colliders: design.HasPartSolids ? design.Colliders : default);
+        var hull = new PickHull(id, position, visual.Orientation, design.Colliders, visual.PickBlocks, design.Flight.Radius, visual.Stretch);
         if (visual.Clip < 0)
             return hull;
         ref readonly var slot = ref _passages[visual.Clip];

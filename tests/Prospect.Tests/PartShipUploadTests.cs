@@ -141,7 +141,7 @@ public sealed class PartShipUploadTests(ITestOutputHelper output)
         // ship of parts: nothing is uploaded for either.
         var same = yard.Raw(0, DesignBytes.Encode(lone));
         Assert.Equal((EditorPhase.Open, EditorReason.NoChange), (same.Phase, same.Reason));
-        var pod = yard.Raw(0, DesignBytes.Encode(yard.Content.Pod));
+        var pod = yard.Raw(0, DesignBytes.Encode(yard.Content.Starter));
         Assert.Equal((EditorPhase.Open, EditorReason.WrongKind), (pod.Phase, pod.Reason));
         Refused("a block design named by its hash");
 
@@ -231,7 +231,7 @@ public sealed class PartShipUploadTests(ITestOutputHelper output)
             "\"name\": \"Skiff\", \"class\": \"ship\", \"color\": [0.46, 0.48, 0.52]",
             "\"name\": \"Prospector\", \"class\": \"ship\", \"color\": [0.42, 0.38, 0.30]"));
         var rig = yard.Rig;
-        var pod = yard.Content.Pod;
+        var pod = yard.Content.Starter;
         var skiff = rig.Design;
         Assert.NotNull(skiff.Parts);
         Assert.Equal((pod.Name, pod.Class, pod.Color), (skiff.Name, skiff.Class, skiff.Color));

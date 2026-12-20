@@ -476,7 +476,7 @@ public sealed class PartCatalog
             throw new InvalidDataException($"Invalid outlets or fuel for {p.Id}.");
         var fuel = p.Propellant;
         // A drive says which kind of jump it makes, and nothing else may: one kind a ship is asked of this.
-        // The escape drone carries its own drive, as the drone of blocks carried a rift cutter; no other craft does.
+        // The escape drone carries its own drive; no other craft does.
         if ((p.Role == "ftl") != (p.Jump != FtlKind.None) && !(p.Role == PartDefinition.EscapeDroneRole && p.Jump != FtlKind.None)
             || p.Drive is not null && p.Jump == FtlKind.None ||
             p.Charts && !p.Figures.ContainsKey(PartDefinition.SensorFigure))

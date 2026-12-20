@@ -4,7 +4,7 @@ using Xunit;
 
 namespace Prospect.Tests;
 
-public sealed class PartShieldSurfaceTests(ITestOutputHelper output)
+public sealed class PartShieldSurfaceTests
 {
     private readonly PartShieldSurface _builder = new();
     private readonly ShellVertex[] _vertices = new ShellVertex[GeometryAdmission.MaxVertices];
@@ -224,28 +224,6 @@ public sealed class PartShieldSurfaceTests(ITestOutputHelper output)
             Assert.True(Vector3.Cross(shell[i + 1] - shell[i], shell[i + 2] - shell[i]).LengthSquared() > 0);
         Assert.Equal(1, shell.Winding(Vector3.Zero), 3);
         Assert.Equal(0, shell.Winding(new Vector3(3, 0, 0)), 3);
-    }
-
-    [Fact]
-    public void CompareBlockAndRotatedCopies()
-    {
-        var blocks = TestDesigns.Content.Blocks;
-        var design = TestDesigns.Of(new(default, new(1, 1, 1), blocks.Get("core")),
-            new(new(0, 0, 1), new(1, 1, 2), blocks.Get("hull")), new(new(-1, 0, 3), new(3, 1, 1), blocks.Get("hull")));
-        GeometryAdmission.Validate(design);
-        var block = new Shell(design.IntactShell.ToArray(), design.IntactIndices.ToArray());
-        var boxes = design.Colliders.ToArray();
-        var part = Build(boxes, [7]);
-        float gap = part.Gap(block);
-        output.WriteLine($"block {block.Vertices.Length} v {block.Volume():F4} m3, part {part.Vertices.Length} v {part.Volume():F4} m3, gap {gap:F4} m");
-        Assert.InRange(gap, 0, 0.16f);
-        Assert.InRange(part.Volume() / block.Volume(), 0.95, 1.05);
-        var q = Quaternion.CreateFromYawPitchRoll(0.7f, 0.33f, 1.1f);
-        var turned = Build(boxes.Select(b => b with { Center = Vector3.Transform(b.Center, q), Orientation = q }).ToArray(), [7]);
-        foreach (ref var v in part.Vertices.AsSpan()) v.Position = Vector3.Transform(v.Position, q);
-        float rotation = part.Gap(turned);
-        output.WriteLine($"rotation gap {rotation:F4} m");
-        Assert.InRange(rotation, 0, 0.2f);
     }
 
     [Theory]

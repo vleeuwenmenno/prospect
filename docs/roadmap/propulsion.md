@@ -606,7 +606,7 @@ So an engine can sit half a cell over and centre on a side two cells wide.
 
 ## Decided: provisional figures
 
-All in `content/blocks/blocks.json`. Tunable; change them there, never in code.
+All in `content/rules/ships.json`. Tunable; change them there, never in code.
 
 | Block | Thrust per cell | Fuel | Burn per cell at full thrust | Power at full thrust | Mass | Largest side |
 | --- | --- | --- | --- | --- | --- | --- |

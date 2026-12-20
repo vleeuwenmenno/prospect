@@ -219,7 +219,7 @@ public sealed class HullVisualsTests
         // A block stays pickable while any of it is on the shown side of the plane the mesh pass cuts at.
         var slot = visuals.Passages[jumping.Clip];
         var blocks = Content.Designs[design].BlockOffsets;
-        var half = Content.Designs[design].BlockSize * 0.5f;
+        var half = 0.5f;
         var camera = jumping.Position + new Double3(2000, 0, 0);
         var picks = new PickHit[4];
         var hull = visuals.Pick(1, jumping, jumping.Position, Content.Designs[design]);
@@ -237,73 +237,12 @@ public sealed class HullVisualsTests
         }
     }
 
-    [Theory]
-    [InlineData(FtlKind.Rift)]
-    [InlineData(FtlKind.Wormhole)]
-    public void AHullWithEveryBlockCentrePastItsOpeningIsPickedByWhatIsStillShown(FtlKind drive)
-    {
-        var design = DesignWith(drive);
-        var blocks = Content.Designs[design].BlockOffsets;
-        var half = Content.Designs[design].BlockSize * 0.5f;
-        var visuals = new HullVisuals();
-
-        // Find a frame where the hull is still drawn and every block's centre is past the opening, but not all of
-        // every block: the aft blocks still show their back slabs.
-        HullVisuals.HullVisual visual = default;
-        var found = false;
-        for (var progress = 0.6f; progress < 1f && !found; progress += 0.0005f)
-        {
-            Update(visuals, [Hull(1, design, JumpPhase.Charge, progress)]);
-            visual = visuals.Hulls[0];
-            if (!visual.Visible || visual.Clip < 0)
-                continue;
-            var slot = visuals.Passages[visual.Clip];
-            var centres = true;
-            foreach (var block in blocks)
-                centres &= Vector3.Dot((visual.Position + block).RelativeTo(slot.Mouth), slot.Axis * slot.Clip) > 0f;
-            found = centres && BlockMasks.Word(visual.PickBlocks.Span) != 0;
-        }
-
-        Assert.True(found, "the hull is never drawn with every block centre past its opening");
-        var mouth = visuals.Passages[visual.Clip].Mouth;
-        var hull = visuals.Pick(1, visual, visual.Position, Content.Designs[design]);
-
-        // The hull faces -z and goes in nose first, so the aft block shows from the opening back to its aft face.
-        var aft = 0;
-        for (var b = 1; b < blocks.Length; b++)
-            aft = blocks[b].Z > blocks[aft].Z ? b : aft;
-        var centre = visual.Position + blocks[aft];
-        var opening = (float)(mouth.Z - centre.Z);
-        Assert.InRange(opening, 0f, half);
-        var camera = centre + new Double3(2000, 0, 0);
-        var picks = new PickHit[1];
-        var shown = Vector3.Normalize((centre + new Double3(0, 0, (opening + half) * 0.5f)).RelativeTo(camera));
-        Assert.Equal(1, TargetPicking.Pick(shown, camera, shown, 1e6f, [hull], [], picks));
-        Assert.InRange(picks[0].Distance, 2000f - half - 0.01f, 2000f - half + 0.01f);
-
-        // The part past the opening is not, though the block is kept.
-        var cut = Vector3.Normalize((centre + new Double3(0, 0, (opening - half) * 0.5f)).RelativeTo(camera));
-        Assert.Equal(0, TargetPicking.Pick(cut, camera, cut, 1e6f, [hull], [], picks));
-
-        // Seen nose on from past the opening, the kept slabs show nothing: each face towards the camera is past the
-        // opening, the others face away, and nothing is drawn across the cut. The intact hull is one mesh.
-        Assert.Same(Content.Designs[design].ExteriorFaces, hull.Faces);
-        var ahead = centre + new Double3(0, 0, -2000);
-        var into = Vector3.Normalize(centre.RelativeTo(ahead));
-        Assert.Equal(0, TargetPicking.Pick(into, ahead, into, 1e6f, [hull], [], picks));
-
-        // Missing a block, it is drawn a cube per block, with every face of each.
-        var damaged = Hull(1, design, JumpPhase.Charge, 0.5f) with { Blocks = BlockMasks.Set(Content.Designs[design].FullMask() & ~1UL) };
-        Update(visuals, [damaged]);
-        Assert.Null(visuals.Pick(1, visuals.Hulls[0], visuals.Hulls[0].Position, Content.Designs[design]).Faces);
-    }
-
     [Fact]
     public void AHullDrawnOutByHyperspaceIsPickedAsFarAsItIsDrawn()
     {
         var design = DesignWith(FtlKind.Hyperspace);
         var blocks = Content.Designs[design].BlockOffsets;
-        var half = Content.Designs[design].BlockSize * 0.5f;
+        var half = 0.5f;
         var visuals = new HullVisuals();
         Update(visuals, [Hull(1, design, JumpPhase.Charge, 0.99f)]);
         var visual = visuals.Hulls[0];

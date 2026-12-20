@@ -9,12 +9,12 @@ namespace Prospect.Tests;
 
 public sealed class OreHoldViewTests
 {
-    private static readonly GameContent Content = GameContent.Load(Path.Combine(AppContext.BaseDirectory, "content"));
+    private static readonly GameContent Content = GameContent.Load(Path.Combine(AppContext.BaseDirectory, "content"), GameContent.MiningShipKey).WithPartShip();
 
     private static byte DesignWithBins()
     {
         for (byte i = 0; i < Content.Designs.Length; i++)
-            if (Content.Designs[i].Bins.Length >= 4)
+            if (Content.Designs[i].Bins.Length >= 3)
                 return i;
         throw new InvalidOperationException("No design with ore bins found.");
     }
@@ -56,7 +56,7 @@ public sealed class OreHoldViewTests
     {
         var design = DesignWithBins();
         var bins = Content.Designs[design].Bins;
-        var ore = new[] { Bin(100, 1, 0.5f), Bin(300, 0, 0.8f), Bin(100, 1, 0.9f), OreBin.Empty };
+        var ore = new[] { Bin(100, 1, 0.5f), Bin(300, 0, 0.8f), Bin(100, 1, 0.9f) };
         var view = new OreHoldView();
         view.Update(Snapshot(design, ore));
 
@@ -94,7 +94,6 @@ public sealed class OreHoldViewTests
         Assert.True(tiles[0].IsEmpty);
         Assert.False(tiles[1].IsEmpty);
         Assert.True(tiles[2].IsEmpty);
-        Assert.True(tiles[3].IsEmpty);
         Assert.Equal(1, view.BinsUsed);
         Assert.Single(view.Totals.ToArray());
         Assert.Equal(Content.Designs[design].Bins[1].Capacity, tiles[1].Capacity);
@@ -144,10 +143,10 @@ public sealed class OreHoldViewTests
                 Assert.True(tile.X + tile.Width <= tileW * 2 + gap + 0.001f);
 
             // A narrow window still puts one tile on a row rather than none.
-            Assert.Equal(tileH * 4 + gap * 3, view.Layout(10f, scale, look));
+            Assert.Equal(tileH * 3 + gap * 2, view.Layout(10f, scale, look));
 
-            // A wide one holds all four on a row.
-            Assert.Equal(tileH, view.Layout(tileW * 4 + gap * 3, scale, look));
+            // A wide one holds all three on a row.
+            Assert.Equal(tileH, view.Layout(tileW * 3 + gap * 2, scale, look));
         }
     }
 
@@ -177,7 +176,7 @@ public sealed class OreHoldViewTests
     public void UpdatingAndLayingOutTakeNoMemory()
     {
         var design = DesignWithBins();
-        var snapshot = Snapshot(design, [Bin(100, 1, 0.5f), Bin(300, 0, 0.8f), Bin(100, 1, 0.9f), Bin(5, 2, 0.1f)]);
+        var snapshot = Snapshot(design, [Bin(100, 1, 0.5f), Bin(300, 0, 0.8f), Bin(100, 1, 0.9f)]);
         var view = new OreHoldView();
         var look = CargoWindowLook.Current;
         view.Update(snapshot);

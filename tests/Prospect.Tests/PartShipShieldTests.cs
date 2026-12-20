@@ -22,7 +22,7 @@ public sealed class PartShipShieldTests(ITestOutputHelper output)
         var battery = Array.FindIndex(parts, p => p.Type == "battery");
         parts[battery] = parts[battery] with { Type = "shield" };
         var bytes = HostileParts.Design(Content.Parts, parts);
-        var design = DesignBytes.Decode(bytes, SHA256.HashData(bytes), Content, parts: true);
+        var design = DesignBytes.Decode(bytes, SHA256.HashData(bytes), Content);
         var flight = design.Flight;
         Assert.Equal(3000f, flight.ShieldCapacity);
         Assert.Equal(75f, flight.ShieldRecharge);
@@ -158,7 +158,7 @@ public sealed class PartShipShieldTests(ITestOutputHelper output)
     public void EvenAnUnshieldedDesignMustFitItsIntactShell()
     {
         var tree = PartShieldCostProbe.LimitTree("spineS");
-        var limits = Content.Blocks.Limits with { SurfaceIndices = 3 };
+        var limits = Content.ShipRules.Limits with { SurfaceIndices = 3 };
         var error = Assert.Throws<InvalidDataException>(() => HullDesign.OfParts("Spine", HullClass.Ship, Vector3.One, tree, Content.Rules, limits));
         Assert.Contains("shield", error.Message);
     }
@@ -190,7 +190,7 @@ public sealed class PartShipShieldTests(ITestOutputHelper output)
     public void DamageUsesTheIntactGridAndTheWarmDrawTakesNoMemory()
     {
         var ship = Content.WithPartShip().Designs[^1];
-        Assert.Equal(Content.Blocks.Limits.Shield, ship.ShellShape);
+        Assert.Equal(Content.ShipRules.Limits.Shield, ship.ShellShape);
         Assert.Equal(1f / 3, ship.ShellStep);
         // As the client's mesh worker does before a hull of the design is drawn.
         Assert.True(GeometryAdmission.Shell(ship));
@@ -246,7 +246,7 @@ public sealed class PartShipShieldTests(ITestOutputHelper output)
     public void ARayIsAskedOnlyAboutTheGroupsOfTrianglesItCanMeetAndItsAnswerIsTheSame()
     {
         var content = Content.WithPartShip();
-        foreach (var ship in new[] { content.Designs[^1], content.Pod })
+        foreach (var ship in new[] { content.Designs[^1], content.Starter })
         {
             Assert.True(GeometryAdmission.Shell(ship) || ship.Parts is null);
             var shields = new ShieldVisuals(ShieldLook.Load());
@@ -320,7 +320,7 @@ public sealed class PartShipShieldTests(ITestOutputHelper output)
     public void AWrecksSheetIsAnInertHullsWhateverItsPartsOrBlocksCouldDo()
     {
         var content = Content.WithPartShip();
-        foreach (var ship in new[] { content.Designs[^1], content.Pod })
+        foreach (var ship in new[] { content.Designs[^1], content.Starter })
         {
             var whole = ship.Stats;
             Assert.True(whole.ShieldCapacity > 0 && whole.PowerRequired > 0 && whole.PowerGenerated > 0 && whole.Acceleration > 0);

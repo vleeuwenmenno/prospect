@@ -183,8 +183,8 @@ public sealed partial class ServerHost
             return;
         }
 
-        // A ship of parts is repaired as one of blocks is: replaced by the design it has, every part back, by the
-        // replacement its own kind has (ReplacePartHull). A part that was lost comes back with an empty tank.
+        // A repair replaces the hull by the design it has, every part back. A part that was lost comes back with an
+        // empty tank.
         var design = _hulls.Info(connection.EditHull.Index).Design;
         if (!NeedsRepair(connection))
             ReplyEdit(connection, EditorReason.NoChange);
@@ -277,9 +277,8 @@ public sealed partial class ServerHost
         var current = _hulls.Info(connection.EditHull.Index).Design;
         var known = _catalogue.Find(hash, request.Total);
 
-        // A ship of parts has a limit of its own, which bounds its parts before a buffer is taken.
-        var most = _content.Designs[current].Parts is null ? _content.BlockTransfers.MaxBytes : _content.Editor.PartDesignBytes;
-        if (known < 0 && (request.Total < 1 || request.Total > most))
+        // The editor's limit bounds the parts before a buffer is taken.
+        if (known < 0 && (request.Total < 1 || request.Total > _content.Editor.PartDesignBytes))
         {
             ReplyEdit(connection, EditorReason.TooLarge);
             return;
@@ -368,10 +367,9 @@ public sealed partial class ServerHost
         var before = upload.Received;
         upload.Received += count;
 
-        // Once a part design's name length is in, the announced size is held to the largest design of that name the
+        // Once the design's name length is in, the announced size is held to the largest design of that name the
         // catalogue admits: a short name leaves no room for records past the catalogue's part limit.
         if (before <= PartDesigns.NameLengthAt && upload.Received > PartDesigns.NameLengthAt && PartDesigns.Claims(upload.Buffer.AsSpan(0, upload.Received))
-            && _content.Designs[_hulls.Info(connection.EditHull.Index).Design].Parts is not null
             && upload.Total > PartDesigns.MaxBytes(_content.Parts, upload.Buffer[PartDesigns.NameLengthAt]))
         {
             FailUpload(connection, EditorReason.TooLarge);
@@ -389,12 +387,10 @@ public sealed partial class ServerHost
             return;
         }
 
-        // What the bytes say they are is read before anything is decoded: a hull of blocks is never rebuilt as
-        // one of parts, nor one of parts as one of blocks, and neither decoder is run on the other's bytes.
-        var parts = _content.Designs[_hulls.Info(connection.EditHull.Index).Design].Parts is not null;
-        if (PartDesigns.Claims(upload.Buffer.AsSpan(0, upload.Total)) != parts)
+        // What the bytes say they are is read before anything is decoded: only a design of parts goes to the decoder.
+        if (!PartDesigns.Claims(upload.Buffer.AsSpan(0, upload.Total)))
         {
-            FailUpload(connection, EditorReason.WrongKind);
+            FailUpload(connection, EditorReason.Invalid);
             return;
         }
 
@@ -412,7 +408,7 @@ public sealed partial class ServerHost
             try
             {
                 var bytes = buffer.AsSpan(0, total);
-                var design = DesignBytes.Decode(bytes, expected, content, parts);
+                var design = DesignBytes.Decode(bytes, expected, content);
                 return new EditChecked(design, bytes.ToArray(), expected.AsSpan().ToArray());
             }
             catch (Exception)
@@ -641,15 +637,19 @@ public sealed partial class ServerHost
     }
 
     /// <summary>
-    /// Puts a new hull of the committed design where the edited one is and removes the old one. The new hull has
-    /// a new id: a hull never changes design, and a repaired hull is a new hull of the same one. It is still
-    /// the same ship, so it keeps the old hull's durable name (<see cref="HullInfo.Entity"/>). It keeps the
-    /// owner, the pilot, the heading and the motion, and the grid stays where it was in space, so a block that
-    /// was not touched does not move. Its blocks are new and whole, as building is free. Each of its tanks keeps
-    /// fuel through overlap first, then pumps spill into same-fuel room (<see cref="CarryFuel"/>). A repaired
-    /// lost tank stays empty, as nothing refuels a ship. Its ore bins keep their ore the same way, overlap first
-    /// (<see cref="CarryOre"/>). Its shield and battery keep the charge
-    /// they had, up to what the new design holds. The old hull is removed only after the new one exists.
+    /// Puts a new hull of the committed design where the edited one is and removes the old one. The new hull has a
+    /// new id: a hull never changes design, and a repaired hull is a new hull of the same one. It is still the same
+    /// ship, so it keeps the old hull's durable name (<see cref="HullInfo.Entity"/>), the owner and the pilot.
+    /// The command part stays where it is in space
+    /// and the hull keeps its heading and its spin, so a part that was not touched does not move. The velocity a
+    /// part hull carries is that of its mass centre, which an edit moves: the new centre's is the old one's plus
+    /// what the spin gives the way between them, so the ship as a whole goes on as it went. Fuel is carried tank
+    /// to tank by part (<see cref="PartFuel"/>); the battery keeps its charge up to what the new parts store.
+    /// Shield charge, delay and restart survive a repair or edit as they do for blocks.
+    /// <para>
+    /// A repair is this with the design the hull has: every part is back and whole, a tank that was not lost holds
+    /// what it held, and one that was lost comes back empty, as nothing refuels a ship.
+    /// </para>
     /// </summary>
     private void ReplaceHull(Connection connection, byte design)
     {
@@ -667,90 +667,6 @@ public sealed partial class ServerHost
         var from = _content.Designs[oldInfo.Design];
         var to = _content.Designs[design];
 
-        // Asked again where the hull is made, so that no way to a replacement skips it: a hull of blocks is never
-        // rebuilt as one of parts, nor one of parts as one of blocks. Each kind is then replaced by its own rule.
-        if ((from.Parts is null) != (to.Parts is null))
-        {
-            EndEdit(connection, EditorReason.PartShip);
-            return;
-        }
-
-        if (from.Parts is not null)
-        {
-            ReplacePartHull(connection, design, old, oldInfo, oldState, from, to);
-            return;
-        }
-
-        Span<HoldContainer> planned = stackalloc HoldContainer[BlockStateStore.MaxContainers];
-        var cargo = _hulls.BlockStates.Cargo(oldInfo.BlockState);
-        if (!CargoTransfer.TryPlan(_content, from, to, cargo, planned, CargoScratch))
-        {
-            connection.EditPhase = EditorPhase.Open;
-            ReplyEdit(connection, EditorReason.CargoFull);
-            return;
-        }
-        var cargoCount = cargo.Length;
-
-        // A saved world takes a larger design only while its save has room for the difference.
-        if (to.BlockCount > from.BlockCount && !HasRoom(0, to.BlockCount - from.BlockCount))
-        {
-            EndEdit(connection, EditorReason.HullLimit);
-            return;
-        }
-
-        // A hull's position is its design's centre. The two designs share a grid, so the new centre is the old
-        // one moved by the difference of the centres, in the hull's own frame.
-        var moved = (to.Pivot - from.Pivot) * to.BlockSize;
-        var position = oldState.Position + Vector3.Transform(new Vector3((float)moved.X, (float)moved.Y, (float)moved.Z), oldState.Orientation);
-        var next = CreateHull(oldInfo.Owner, design, position, fullTanks: false, oldInfo.Entity);
-
-        if (!_hulls.BlockStates.TrySetCargo(_hulls.Info(next.Index).BlockState, _content, planned[..cargoCount]))
-        {
-            _hulls.Destroy(next);
-            connection.EditPhase = EditorPhase.Open;
-            ReplyEdit(connection, EditorReason.CargoFull);
-            return;
-        }
-        CarryOre(oldInfo.BlockState, from, _hulls.Info(next.Index).BlockState, to);
-        _field.RestoreFigures(next.Index);
-
-        ref var state = ref _hulls.State(next.Index);
-        ref var flight = ref _hulls.Flight(next.Index);
-        state.Orientation = oldState.Orientation;
-        state.Velocity = oldState.Velocity;
-        state.AngularVelocity = oldState.AngularVelocity;
-        state.Heat = oldState.Heat;
-        state.BoostLocked = oldState.BoostLocked;
-        state.Energy = Math.Min(oldState.Energy, flight.EnergyStorage);
-        state.Fuel = CarryFuel(oldInfo.BlockState, from, _hulls.Info(next.Index).BlockState, to);
-        CarryShield(ref state, oldState, flight);
-
-        ref var info = ref _hulls.Info(next.Index);
-        info.Piloted = oldInfo.Piloted;
-        info.OrderId = connection.OrderId;
-        info.DamageTick = oldInfo.DamageTick;
-        info.EscapeDrone = oldInfo.EscapeDrone;
-        CarryLaserHeat(oldInfo, ref info);
-        CarryBays(old, next);
-        _hulls.Destroy(old);
-
-        FinishReplace(connection, old, next, design);
-    }
-
-    /// <summary>
-    /// The replacement of a ship of parts by another tree of parts. The command part stays where it is in space
-    /// and the hull keeps its heading and its spin, so a part that was not touched does not move. The velocity a
-    /// part hull carries is that of its mass centre, which an edit moves: the new centre's is the old one's plus
-    /// what the spin gives the way between them, so the ship as a whole goes on as it went. Fuel is carried tank
-    /// to tank by part (<see cref="PartFuel"/>); the battery keeps its charge up to what the new parts store.
-    /// Shield charge, delay and restart survive a repair or edit as they do for blocks.
-    /// <para>
-    /// A repair is this with the design the hull has: every part is back and whole, a tank that was not lost holds
-    /// what it held, and one that was lost comes back empty, as nothing refuels a ship.
-    /// </para>
-    /// </summary>
-    private void ReplacePartHull(Connection connection, byte design, HullHandle old, in HullInfo oldInfo, in HullState oldState, HullDesign from, HullDesign to)
-    {
         // A saved world takes a larger design only while its save has room for the difference.
         if (to.BlockCount > from.BlockCount && !HasRoom(0, to.BlockCount - from.BlockCount))
         {
@@ -763,7 +679,7 @@ public sealed partial class ServerHost
         if (!CargoTransfer.TryPlan(_content, from, to, cargo, planned, CargoScratch))
         {
             // The hold changed while the design was being published (a beam stowed a container): the edit is the
-            // player's again, as a ship of blocks' is, and is not asked of the hull every tick.
+            // player's again, and is not asked of the hull every tick.
             connection.EditPhase = EditorPhase.Open;
             ReplyEdit(connection, EditorReason.CargoFull);
             return;
@@ -799,7 +715,7 @@ public sealed partial class ServerHost
         info.OrderId = connection.OrderId;
         info.DamageTick = oldInfo.DamageTick;
         info.EscapeDrone = oldInfo.EscapeDrone;
-        // Heat, a wait for power and the cold a hull is in go with it, as through a ship of blocks' rebuild.
+        // Heat, a wait for power and the cold a hull is in go with it.
         CarryLaserHeat(oldInfo, ref info);
         CarryBays(old, next);
         _hulls.Destroy(old);
@@ -837,26 +753,13 @@ public sealed partial class ServerHost
         Logs.Sim.Info($"{connection.Name} (player {connection.PlayerId}) rebuilt hull {old.Packed} as {next.Packed}, design {design}");
     }
 
-    /// <summary>Keeps fuel in overlapping tanks in the shared grid; repaired lost tanks remain empty.</summary>
-    private FuelTanks CarryFuel(BlockStateHandle oldState, HullDesign from, BlockStateHandle newState, HullDesign to)
-    {
-        var levels = _hulls.BlockStates.TankLevels(newState);
-        EditFuel.Transfer(from, _hulls.BlockStates.Tanks(oldState), to, levels);
-        return TankFuel.Total(levels, to.Tanks);
-    }
-
     /// <summary>
-    /// Whether a design may stand in for a hull's: the same name, class, block size and colour, and both built of
-    /// blocks or both built of parts. A design of parts is never what an edit makes of a ship of blocks, nor the
-    /// other way round: a part design's blocks are stand-ins on a grid of their own, so nothing a replacement
-    /// carries over (the shared grid, tanks, cargo, bins, bays) means anything between the two. A commit may name
-    /// any design the catalogue holds by its hash, the part ships' included, and a player may give a ship any name,
-    /// so the four figures alone do not keep them apart. The colour is compared bit for bit: -0 equals +0 as a
-    /// float, but it is other bytes and so another design.
+    /// Whether a design may stand in for a hull's: the same name, class and colour. A commit may name any
+    /// design the catalogue holds by its hash, and a player may give a ship any name. The colour is compared bit for
+    /// bit: -0 equals +0 as a float, but it is other bytes and so another design.
     /// </summary>
     private static bool SameKind(HullDesign design, HullDesign current) =>
-        (design.Parts is null) == (current.Parts is null)
-        && design.Class == current.Class && design.BlockSize == current.BlockSize && SameBits(design.Color, current.Color) && design.Name == current.Name;
+        design.Class == current.Class && SameBits(design.Color, current.Color) && design.Name == current.Name;
 
     private static bool SameBits(System.Numerics.Vector3 a, System.Numerics.Vector3 b) =>
         BitConverter.SingleToInt32Bits(a.X) == BitConverter.SingleToInt32Bits(b.X)

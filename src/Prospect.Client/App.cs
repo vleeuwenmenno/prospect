@@ -104,23 +104,17 @@ internal sealed class AppOptions
 
     /// <summary>
     /// The ship a scripted run's server gives its owner (<see cref="ServerConfig.FirstShip"/>). A player's game always
-    /// starts in the starting ship of parts, and so does a scripted run unless its view needs something the starter
-    /// lacks: a view about a role (cargo, mining, drones, module scans) flies the example ship of parts that has it, a
-    /// block fixture flies the Prospector, the ship of blocks; so does the populated scene that repairs the pilot's dented hull (<see cref="VisualBenchmark"/>
-    /// <c>repair</c>), dents being a ship of blocks' look. Every other populated scene flies the starter.
-    /// <c>--fly-parts</c> asks for the example for any view (the Skiff where no role is needed), and
-    /// <c>--fly-blocks</c> for the Prospector. Only scripted runs ask: a game a player starts is never given another.
+    /// starts in the starting ship, and so does a scripted run unless its view needs something the starter lacks: a
+    /// view about a role (cargo, mining, drones, module scans) flies the example ship that has it.
+    /// <c>--fly-parts</c> asks for the example for any view (the Skiff where no role is needed). Only scripted runs
+    /// ask: a game a player starts is never given another.
     /// </summary>
     public FirstShipChoice ScriptedShip =>
-        FlyBlocks || VisualBenchmark is { Activity: "repair" } ? FirstShipChoice.Pod
-        : FlyParts || RoleView || OpenView is "part-fly" or "part-fly-info" or "part-fly-command" or "exhaust-shield" or "exhaust-shield-cold" ? FirstShipChoice.Example
+        FlyParts || RoleView || OpenView is "part-fly" or "part-fly-info" or "part-fly-command" or "exhaust-shield" or "exhaust-shield-cold" ? FirstShipChoice.Example
         : FirstShipChoice.Starter;
 
-    /// <summary>Whether a scripted run flies a ship of parts: the starter or an example, anything but the Prospector.</summary>
-    public bool PartFly => ScriptedShip != FirstShipChoice.Pod;
-
-    /// <summary>Whether the run asked for its ship by name (<c>--fly-parts</c>, <c>--fly-blocks</c> or a <c>part-fly</c> view).</summary>
-    public bool ShipAsked => FlyParts || FlyBlocks || OpenView is "part-fly" or "part-fly-info" or "part-fly-command";
+    /// <summary>Whether the run asked for its ship by name (<c>--fly-parts</c> or a <c>part-fly</c> view).</summary>
+    public bool ShipAsked => FlyParts || OpenView is "part-fly" or "part-fly-info" or "part-fly-command";
 
     /// <summary>
     /// Views that need a role the starting ship has not: they fly the example ship of parts that has it (the
@@ -134,13 +128,6 @@ internal sealed class AppOptions
     /// Skiff, or the example with the role its view needs. Its escorts, where a view brings any, are copies of it.
     /// </summary>
     public bool FlyParts { get; set; }
-
-    /// <summary>
-    /// A scripted run's ship is the Prospector, the ship of blocks, whatever view it opens (<c>--fly-blocks</c>):
-    /// what captures of block-only features ask for (block wreckage, the fuel callout) until block ships go. No
-    /// benchmark line asks for it any more.
-    /// </summary>
-    public bool FlyBlocks { get; set; }
 
     /// <summary>
     /// Whether a scripted run asked to build a ship of parts from the drone (<c>--open new-part-ship</c> and the
@@ -192,7 +179,6 @@ internal sealed class AppOptions
     /// <summary>Opt-in private populated diagnostic, restricted to muted scripted runs.</summary>
     public ulong? RtsSeed { get; set; }
     public string? RtsScript { get; set; }
-    public VisualBenchmarkScene? VisualBenchmark { get; set; }
 
     /// <summary>Scripted runs only (<c>--break-shield</c>): seconds into the run at which the own shield is broken.</summary>
     public float? BreakShieldSeconds { get; set; }
@@ -274,7 +260,6 @@ internal sealed class AppOptions
 
     public float ThrustAt { get; set; }
     public float? ThrustUntil { get; set; }
-    public string ExhaustKind { get; set; } = "engine";
 
     /// <summary>Scripted captures only (<c>--open rock-interior</c>): which size of rock to cut open.</summary>
     public string RockInteriorSize { get; set; } = "medium";
@@ -441,8 +426,6 @@ internal sealed class AppOptions
 
     /// <summary>Scripted runs only (<c>--hover-chunk</c>): the pointer rests on the first ore chunk in view.</summary>
     public bool HoverChunk { get; set; }
-    /// <summary>Scripted private capture: cut the flown hull.</summary>
-    public bool CutHull { get; set; }
 
     /// <summary>Scripted private capture (<c>--cut-part index,seconds</c>): the flown ship of parts loses this part; below zero for none.</summary>
     public int CutPart { get; set; } = -1;
@@ -522,7 +505,7 @@ internal sealed class App : IDisposable
     private static int ScriptedEscorts(AppOptions options) =>
         options.OpenView is "jump-fleet" or "jump-fleet-ahead" or "map-ftl" or "command-fog-pair" or "command-fog-far"
             or "command-menu-fleet" or "exhaust-shield" or "exhaust-shield-cold"
-        || options.HurtFleetSeconds is not null && !options.HurtFleetTank && !options.HurtFleetCargo && !options.CutHull && options.CutPart < 0
+        || options.HurtFleetSeconds is not null && !options.HurtFleetTank && !options.HurtFleetCargo && options.CutPart < 0
         || options.TargetNearest ? 2 : 0;
 
     public const string VersionLabel = "PROSPECT 0.1.0";
@@ -618,9 +601,7 @@ internal sealed class App : IDisposable
     private Benchmark? _benchmark;
     private int2 _benchmarkSize;
     private int _benchmarkResizes;
-    private PopulatedMeasurement? _populated;
     private readonly RtsCapture? _rts;
-    private bool _benchmarkEditRequested, _benchmarkRepairRequested;
 
     /// <summary>Whether a run with <c>--jettison</c> has seen the released container loose in space; its report needs it.</summary>
     private bool _benchmarkSawFreeContainer;
@@ -636,7 +617,6 @@ internal sealed class App : IDisposable
     {
         _options = options;
         if (options.RtsScript is { } script) { _rts = new RtsCapture(script); options.CaptureCount = _rts.Count; }
-        if (options.VisualBenchmark is not null) _populated = new PopulatedMeasurement();
         Settings = ClientSettings.Load();
         Jobs = new JobSystem(options.Workers ?? Math.Clamp(Environment.ProcessorCount - 3, 1, 16), "Job");
 
@@ -645,10 +625,9 @@ internal sealed class App : IDisposable
         // cargo views, the one that mines for the laser, ore and action group views, the one with a drone bay and
         // scanners for the drone and module views (a fetch too: it has a rack and a beam), else the plain one. A run
         // that builds a ship and gives its lasers groups (--part-groups) builds the one that mines.
-        Content = !options.PartFly
-            ? options.PartGroups is null ? GameContent.Load() : GameContent.Load(AppPaths.Content(), GameContent.MiningShipKey)
-            : GameContent.Load(AppPaths.Content(), options.OpenView switch
+        Content = GameContent.Load(AppPaths.Content(), options.OpenView switch
             {
+                _ when options.PartGroups is not null => GameContent.MiningShipKey,
                 "cargo" when options.DroneFetchSeconds is not null || options.DroneAutoPickupSeconds is not null => GameContent.SurveyShipKey,
                 "drones" or "drone-scan" or "modules" or "gas" or "module-command" or "locator-popup" => GameContent.SurveyShipKey,
                 _ when options.ModuleRun is not null => GameContent.SurveyShipKey,
@@ -659,7 +638,6 @@ internal sealed class App : IDisposable
         // A capture can set the advanced locator's filter from the command line; it is still the client's own
         // preference, so it goes where the popup writes it.
         ApplyLocatorFilterOptions(options);
-        if (options.VisualBenchmark is { } scenario) Content = scenario.PrepareContent(Content);
         // One part catalogue for the workshop, the capture sheets and part ships in flight: the content's own.
         PartShowcase.Share(Content.Parts);
         NewGameSettings = Content.SettingCatalog.Build(null, options.WorldSettingArgs, message => Logs.App.Warning(message));
@@ -726,11 +704,6 @@ internal sealed class App : IDisposable
         Jobs.Schedule(galaxyJob, 20);
         var partPreviewJob = new PartPreviewJob();
         Jobs.Schedule(partPreviewJob, 20);
-        for (var shape = 0; shape <= (int)BlockShape.WedgeZMinusMinus; shape++)
-        {
-            var block = (BlockShape)shape;
-            meshJobs[WorldView.BlockMesh(block)] = new MeshJob(() => MeshBuilder.Primitive(block));
-        }
         foreach (var job in shaderJobs)
             Jobs.Schedule(job, 6);
         foreach (var job in meshJobs)
@@ -801,7 +774,6 @@ internal sealed class App : IDisposable
             meshes[i] = meshJobs[i]?.Result ?? emptyShipSlot;
         _scene = new SceneRenderer(_gpu, _swapchain, shaders, meshes, _options.GasFixture > 0);
         World = new WorldView(Devices, Actions, Settings, Jobs, _scene, Content.Designs);
-        if (Devices.Muted && _options.OpenView == "exhaust-rock") World.ExhaustRock = new ExhaustRockCapture(Content, _options.ExhaustKind);
 
         _screens = new ScreenHost(this, _ui);
         _pump = new SessionPump(Lifecycle, Worlds, scriptedRun, () => _screens.Show(Screen.Session));
@@ -976,7 +948,6 @@ internal sealed class App : IDisposable
                 MaxPlayers = hosted ? Math.Clamp(hosting.MaxPlayers, 1, 256) : 1,
                 Settings = chosen,
                 GalaxySeed = _options.RtsSeed ?? new ServerConfig().GalaxySeed,
-                VisualBenchmark = _options.VisualBenchmark,
                 ScriptedShieldBreakSeconds = _options.BreakShieldSeconds,
                 ScriptedRamSpeed = _options.RamSpeed,
                 ScriptedCoastSpeed = _options.CoastSpeed,
@@ -987,17 +958,15 @@ internal sealed class App : IDisposable
                 ScriptedRockScrapeRest = Devices.Muted && _options.OpenView == "rock-scrape" ? _options.RockScrapeRest : null,
                 ScriptedExhaustShield = Devices.Muted ? _options.OpenView switch { "exhaust-shield" => 1, "exhaust-shield-cold" => 2, _ => 0 } : 0,
                 ScriptedEscorts = Devices.Muted && !hosted ? ScriptedEscorts(_options) : 0,
-                // A game gives the starting ship of parts; a scripted run may ask for an example ship or the Prospector.
-                // Its escorts are copies of whatever it flies, so a fleet order is seen on ships of the same design.
+                // A game gives the starting ship; a scripted run may ask for an example ship. Its escorts are copies
+                // of whatever it flies, so a fleet order is seen on ships of the same design.
                 FirstShip = hosted ? FirstShipChoice.Starter : ScriptedFirstShip,
-                ScriptedEscortsAsFirstShip = Devices.Muted && !hosted,
                 ScriptedFleetHurtSeconds = _options.HurtFleetSeconds,
                 ScriptedFillBinsSeconds = _options.FillBinsSeconds,
                 ScriptedFillBinsOther = _options.FillBinsOther,
                 ScriptedFleetHurtBroken = _options.HurtFleetBroken,
                 ScriptedFleetHurtTank = _options.HurtFleetTank,
                 ScriptedFleetHurtCargo = _options.HurtFleetCargo,
-                ScriptedCutHull = _options.CutHull,
                 ScriptedCutPart = _options.CutPart,
                 SpawnSector = spawn,
                 ChartedRadius = _options.ChartedRadius,
@@ -1267,7 +1236,7 @@ internal sealed class App : IDisposable
             // The world is drawn whenever the session has put the player's hull in space.
             var snapshot = Session?.Client.AcquireSnapshot();
             var designs = snapshot is { State: SessionState.Active } ? snapshot.Content.Designs : null;
-            var prepared = _catalogueMeshes.Prepare(designs, designs is null ? -1 : snapshot!.Content.WorkDroneDesign);
+            var prepared = _catalogueMeshes.Prepare(designs);
             if (prepared is not null)
             {
                 _scene.ReplaceShipMeshes(prepared);
@@ -1391,8 +1360,6 @@ internal sealed class App : IDisposable
         // run that ended any other way reports an end just after its last frame, so a prefix is never complete.
         var measuredEnd = _diagnosticEnd ?? MathF.BitIncrement(_sinceSplash);
         if (_rts is not null && !_rts.Report(_gpu.ValidationEnabled, GraphicsDevice.ValidationErrorCount, measuredEnd, Volatile.Read(ref _screenshotJob.Saved), Volatile.Read(ref _screenshotJob.Failed)))
-            ExitCode = 1;
-        if (_populated is not null && !_populated.Report(_options.VisualBenchmark!, _gpu, _swapchain, measuredEnd))
             ExitCode = 1;
         if (!_window.IsFullscreen)
         {
@@ -1609,21 +1576,6 @@ internal sealed class App : IDisposable
 
         // Nothing is sampled once the diagnostic run has ended: the frames that follow close the session.
         var measuring = _diagnosticEnd is null;
-        if (_populated is not null && measuring && snapshot is { State: SessionState.Active })
-            _populated.Record(_sinceSplash, Stats, snapshot, World, _scene, Session?.LocalServerStatus?.Loop.LastMs ?? 0, worldDrawn);
-        if (_options.VisualBenchmark?.Activity == "repair" && measuring && snapshot is { OwnHull: >= 0 } && Session is not null)
-        {
-            if (!_benchmarkEditRequested && _sinceSplash > 2)
-            {
-                _benchmarkEditRequested = true;
-                Session.Client.Input.RequestEdit(snapshot.Hulls[snapshot.OwnHull].Id);
-            }
-            if (!_benchmarkRepairRequested && _sinceSplash > 4 && snapshot.Editor.Phase == EditorPhase.Open)
-            {
-                _benchmarkRepairRequested = true;
-                Session.Client.Input.RepairEdit(snapshot.Editor.Token);
-            }
-        }
 
         if (_options.CloseMapAt is { } closeMap && _viewOpened && !_mapClosed && _sinceSplash >= closeMap)
         {
@@ -1684,7 +1636,7 @@ internal sealed class App : IDisposable
 
         // A ship built of parts is a design the server adds when it starts, so its hull is sent only once the client
         // has that design's models: its views wait for the hull, where the others open on the shipped ship at once.
-        var partHullAwaited = _options.PartFly && World.Own.Id == 0;
+        var partHullAwaited = World.Own.Id == 0;
         if (_options.OpenView is { } view && !_viewOpened && Session is not null && _sinceSplash > 0.6f && !partHullAwaited)
         {
             _viewOpened = true;
@@ -1712,11 +1664,6 @@ internal sealed class App : IDisposable
                     foreach (var line in cut.Lines)
                         Console.WriteLine("rock-interior: " + System.Text.Encoding.UTF8.GetString(line));
                 }
-            }
-            else if (view == "exhaust-rock" && World.ExhaustRock is { } exhaustRock)
-            {
-                exhaustRock.Anchor = World.OwnPosition;
-                World.SetCommandCapturePose(exhaustRock.Anchor, 12f, 2.85f, -0.4f);
             }
             else if (view == "command")
             {
@@ -1791,12 +1738,9 @@ internal sealed class App : IDisposable
             }
             else if (view == "drones")
             {
-                // A prepared build's pod has a bay whose hatch faces left: the camera looks at that side from above
-                // and ahead, so the drones are seen leaving, holding and coming home.
-                // The Surveyor (--fly-parts) is longer and its hatch faces up: the camera stands further off and looks at
-                // the air above the bay, where its drones hold.
-                if (_options.PartFly) World.SetCommandCapturePose(World.OwnPosition + new Double3(0, 6, 4), 46f, -0.9f, -0.25f);
-                else World.SetCommandCapturePose(World.OwnPosition + new Double3(-8, 0, 0), 20f, -0.6f, -0.3f);
+                // The Surveyor's bay hatch faces up: the camera stands off and looks at the air above the bay, where its
+                // drones hold, so they are seen leaving, holding and coming home.
+                World.SetCommandCapturePose(World.OwnPosition + new Double3(0, 6, 4), 46f, -0.9f, -0.25f);
             }
             else if (view == "modules" && snapshot is { OwnHull: >= 0 })
             {
@@ -2105,9 +2049,7 @@ internal sealed class App : IDisposable
         {
             var count = _options.CaptureCount;
             var due = _options.CaptureAfter + _capturesTaken * _options.CaptureEvery;
-            var captureClock = World.ExhaustRock is { Started: >= 0 } fixtureClock ? _ui.Time - fixtureClock.Started : _sinceSplash;
-            if (World.ExhaustRock is not null && count == 3) due = _capturesTaken switch { 0 => 3, 1 => 8, _ => 25 };
-            if (World.ExhaustRock is not null && count == 4) due = _capturesTaken switch { 0 => 0.8f, 1 => 3, 2 => 8, _ => 25 };
+            var captureClock = _sinceSplash;
             // The scripted groove seen from the command camera, from the side the star lights.
             if (_options.RockScrapeDistance is { } scrapeDistance && World.RockScrapeFocus is { } scrapeFocus && _viewOpened)
                 World.SetCommandCapturePose(scrapeFocus, scrapeDistance, 0.5f, -0.85f);
@@ -2146,24 +2088,22 @@ internal sealed class App : IDisposable
                 if (gasDraws != default)
                     Console.WriteLine($"capture {_capturesTaken:D2} gas draws: full {gasDraws.Full}, middle {gasDraws.Middle}, far {gasDraws.Far}; pairs {World.GasKinds.Pairs}, lit {World.GasKinds.Flashes}, bolts {World.GasKinds.Bolts}; composed {World.LastGasMode.Deferred}, half {World.LastGasHalf}");
                 // What the own hull fired and how many plumes were drawn; read by scripted checks of the plumes.
-                if (World.ExhaustRock is { } exhaustCapture)
-                    Console.WriteLine($"capture {_capturesTaken:D2} exhaust-rock {_options.ExhaustKind}: age {_ui.Time - exhaustCapture.Started:F3} s; firing {exhaustCapture.Hull.Thrust.Flags != 0}; plumes {World.DrawnPlumes}");
                 if (_options.RamSpeed is not null)
                     Console.WriteLine($"capture shield: strength {World.Own.ShieldHit.Strength}, age {World.Own.ShieldHitAge}, position {World.Own.Position}, patch {World.Shields.LatestPatch(World.Own.Id)}");
                 if (_options.PartBuild)
                 {
                     var built = World.Workshop is { Shown: true, Bound: true } bound ? $"workshop on hull {World.Editor.Hull} ({(bound.Fresh ? "new" : "flown")}), draft {bound.Draft.Count} parts with {Prospect.Game.World.PartCovers.Count(bound.Draft.Tree)} covers closed" : "workshop closed";
-                    Console.WriteLine($"capture {_capturesTaken:D2} part build at {_sinceSplash:F1}s: {built}; edit {World.Editor.Stage}; flying {(snapshot is { OwnIsDrone: true } ? "the drone" : snapshot is { OwnHull: >= 0 } ? snapshot.Content.Designs[World.Own.Design].Name : "nothing")} of {(snapshot is { OwnHull: >= 0 } && snapshot.Content.Designs[World.Own.Design].Parts is { } flown ? $"{flown.Parts.Length} parts with {Prospect.Game.World.PartCovers.Count(flown)} covers closed" : "blocks")}; {World.DrawnParts} parts of {World.DrawnPartHulls} hulls drawn, models built {World.PartHullsBuilt}; speed {World.Own.Velocity.Length():F1} m/s, fuel {World.Own.Fuel.Amount.Bipropellant:F0} kg");
+                    Console.WriteLine($"capture {_capturesTaken:D2} part build at {_sinceSplash:F1}s: {built}; edit {World.Editor.Stage}; flying {(snapshot is { OwnIsDrone: true } ? "the drone" : snapshot is { OwnHull: >= 0 } ? snapshot.Content.Designs[World.Own.Design].Name : "nothing")} of {(snapshot is { OwnHull: >= 0 } ? $"{snapshot.Content.Designs[World.Own.Design].Parts.Parts.Length} parts with {Prospect.Game.World.PartCovers.Count(snapshot.Content.Designs[World.Own.Design].Parts)} covers closed" : "nothing")}; {World.DrawnParts} parts of {World.DrawnPartHulls} hulls drawn, models built {World.PartHullsBuilt}; speed {World.Own.Velocity.Length():F1} m/s, fuel {World.Own.Fuel.Amount.Bipropellant:F0} kg");
                 }
 
-                if (_options.PartFly && _options.CutPart >= 0 && snapshot is not null)
+                if (_options.CutPart >= 0 && snapshot is not null)
                 {
                     // What a lost part left: the wrecks this client was told of, and what the player flies now.
                     var wrecks = 0;
                     var wreckParts = 0;
                     for (var h = 0; h < snapshot.HullCount; h++)
                     {
-                        if (snapshot.Hulls[h].Owner != 0 || snapshot.Content.Designs[snapshot.Hulls[h].Design].Parts is null) continue;
+                        if (snapshot.Hulls[h].Owner != 0) continue;
                         wrecks++;
                         wreckParts += BlockSet.Count(snapshot.Hulls[h].Blocks.Span);
                     }
@@ -2172,8 +2112,7 @@ internal sealed class App : IDisposable
                     Console.WriteLine($"capture {_capturesTaken:D2} part loss at {_sinceSplash:F1}s: part {_options.CutPart} cut at {_options.HurtFleetSeconds:F1}s; flying {(snapshot.OwnIsDrone ? "the drone" : $"a hull of {ownParts} live parts")}; {wrecks} wrecks of {wreckParts} parts seen");
                 }
 
-                if (_options.PartFly)
-                    Console.WriteLine($"capture {_capturesTaken:D2} part ship at {_sinceSplash:F1}s: shield {World.Own.Shield:F1}/{World.Own.Stats.ShieldCapacity:F0}, offline {World.Own.ShieldOffline}, {World.Shields.Draws.Length} shells, grid {snapshot?.Content.Designs[World.Own.Design].ShellStep:F3} m; {World.DrawnParts} parts of {World.DrawnPartHulls} hulls drawn, models built {World.PartHullsBuilt}; speed {World.Own.Velocity.Length():F1} m/s, hull {World.Own.Hull:F0} of {World.Own.Stats.HullPoints:F0}, fuel {World.Own.Fuel.Amount.Bipropellant:F0} kg; at {World.OwnPosition.X:F2} {World.OwnPosition.Y:F2} {World.OwnPosition.Z:F2}, attitude {World.Own.Orientation.X:F4} {World.Own.Orientation.Y:F4} {World.Own.Orientation.Z:F4} {World.Own.Orientation.W:F4}; computer {(snapshot is { ComputerOff: true } ? "off" : "on")}");
+                Console.WriteLine($"capture {_capturesTaken:D2} part ship at {_sinceSplash:F1}s: shield {World.Own.Shield:F1}/{World.Own.Stats.ShieldCapacity:F0}, offline {World.Own.ShieldOffline}, {World.Shields.Draws.Length} shells, grid {snapshot?.Content.Designs[World.Own.Design].ShellStep:F3} m; {World.DrawnParts} parts of {World.DrawnPartHulls} hulls drawn, models built {World.PartHullsBuilt}; speed {World.Own.Velocity.Length():F1} m/s, hull {World.Own.Hull:F0} of {World.Own.Stats.HullPoints:F0}, fuel {World.Own.Fuel.Amount.Bipropellant:F0} kg; at {World.OwnPosition.X:F2} {World.OwnPosition.Y:F2} {World.OwnPosition.Z:F2}, attitude {World.Own.Orientation.X:F4} {World.Own.Orientation.Y:F4} {World.Own.Orientation.Z:F4} {World.Own.Orientation.W:F4}; computer {(snapshot is { ComputerOff: true } ? "off" : "on")}");
                 if (_options.Thrust is not null)
                 {
                     var thrust = World.Own.Thrust;
@@ -2257,67 +2196,63 @@ internal sealed class App : IDisposable
             return;
         }
 
-        if (_populated is null)
+        var skyResult = new SkyBenchResult
         {
-            var skyResult = new SkyBenchResult
-            {
-                Bakes = World.SkyWork.Bakes - _skyBakesAtStart,
-                StarSets = World.SkyWork.StarSets - _skyStarSetsAtStart,
-                LongestSliceMs = World.SkyCost.LongestSlice,
-                SliceLimitMs = World.SkyLimits.SliceMilliseconds,
-                Bytes = World.SkyCost.Allocated,
-                Arrived = _skyArrived,
-                ArrivalAway = _skyArrivalAway,
-                RebakeSectors = World.SkyLimits.RebakeSectors,
-            };
-            ExitCode = _benchmark.Report(_gpu, _swapchain, _moduleScansDone, skyResult) ? 0 : 1;
-            var editorReady = _options.OpenView switch
-            {
-                // Jettison, drift, tractor pull and stow all happen inside the measurement: the container was seen loose
-                // and is back in the hold, so a run that never released or never picked it up cannot pass.
-                "cargo" when _options.JettisonSeconds is not null => _benchmarkSawFreeContainer && World.Own.Cargo.Length == 3 && World.FreeContainerCount == 0
-                    && (_options.DroneFetchSeconds is null || _benchmarkSawFetch),
-                // Every pass was asked for, the edits came back from the server, and the worker built the rock's patch
-                // again and again inside the measurement: a run that scraped nothing cannot pass.
-                // The laser fired, cut the rock through the real aim and freed at least one chunk inside the run.
-                "laser" or "laser-command" => _benchmarkSawBeam && _laserEditsSeen >= 8 && _benchmarkSawChunk,
-                // The lasers freed chunks, a beam took at least one to the hopper, and its ore is in a bin.
-                "ore" => _benchmarkSawBeam && _benchmarkSawChunk && _benchmarkSawChunkPull && ShipSheet.OreHeld(World.Own.Ore.Span) > 0,
-                "rock-scrape" => World.RockScrapeAsked && World.RockEditsKnown >= 16 * _options.RockScrapePasses && World.RockPatchWork.Built >= 2 && World.RockPatchesDrawn == 1,
-                "part-edit-full" => World.Workshop is { Shown: true, Draft.Count: 128, Draft.GhostCount: 2, Snap.Result: PartEdit.Limit } workshop
-                    && workshop.Draft.HeldSymmetry == PartSymmetry.Mirror(),
-                // A ship of parts jumped: it was seen in the tunnel, it is out of it at rest in the jump's sense, far
-                // from where it started, and it is drawn from its parts on the far side.
-                "jump" when _options.PartFly => _skySawTransit && World.Own.Jump == JumpPhase.None && World.DrawnPartHulls >= 1 && World.PartHullsBuilt
-                    && snapshot is { OwnHull: >= 0 } && snapshot.Content.Designs[World.Own.Design].Parts is not null,
-                // The flown hull is a part ship, every part of it was drawn from a built model, and it flew.
-                "part-fly" or "part-fly-info" or "part-fly-command" => World.DrawnPartHulls >= 1 && World.PartHullsBuilt && World.DrawnParts >= 2
-                    && (World.Own.Stats.ShieldCapacity <= 0 || World.Own.ShieldOffline || World.Shields.Draws.Length > 0)
-                    && (_options.Thrust is null || World.Own.Velocity.Length() > 1f),
-                // Launch, hold and recall all happen inside the measurement: drones were seen out and every one is home.
-                "drones" => _benchmarkSawDrones && _dronesOut == 0 && _dronesHome,
-                // The scan was asked for, ordered once the drones held their places, and its result came back for the rock.
-                "drone-scan" => _droneScanRecord,
-                _ => true,
-            };
-            if (!editorReady)
-            {
-                Console.WriteLine("  Editor fixture       FAIL: the requested fixture did not reach its prepared state");
-                ExitCode = 1;
-            }
-            if (_options.OpenView is "laser" or "laser-command" or "ore")
-                Console.WriteLine($"  Mining laser         beam seen {_benchmarkSawBeam}, {_laserEditsSeen} edits, chunk seen {_benchmarkSawChunk}");
-            if (_options.OpenView == "ore")
-                Console.WriteLine($"  Ore collection       chunk in a beam {_benchmarkSawChunkPull}, bins hold {ShipSheet.OreHeld(World.Own.Ore.Span):F0} kg");
-            if (_options.PartFly)
-                Console.WriteLine($"  Part ship            {World.DrawnParts} parts of {World.DrawnPartHulls} hulls drawn, models built {World.PartHullsBuilt}, {World.Own.Velocity.Length():F1} m/s, {World.DrawnPlumes} plumes, {World.Shields.Draws.Length} shields");
-            if (_options.OpenView == "rock-scrape")
-                Console.WriteLine($"  Rock scrape          {World.RockEditsKnown} edits, patch built {World.RockPatchWork.Built} times (last {World.RockPatchWork.Milliseconds:F1} ms, {World.RockPatchWork.Vertices} vertices)");
-            Console.WriteLine($"  Sky                  {World.SkyWork.Bakes} bakes (last {World.SkyWork.BakeMilliseconds:F0} ms, {World.SkyWork.BakeWorkMilliseconds:F0} ms of work on workers; longest {World.SkyCost.LongestBake:F0} ms, most work {World.SkyCost.MostWork:F0} ms), {World.SkyWork.StarSets} star sets (last {World.SkyWork.StarMilliseconds:F1} ms), {World.SkyShown.Stars} stars drawn");
-            Console.WriteLine($"  Sky, yielding        longest slice {World.SkyCost.LongestSlice:F2} ms on a worker, {World.SkyCost.Abandoned} dropped unshown, sky baked {World.SkyBakedAway:F2} sectors from the camera, {World.SkyCost.Allocated} bytes taken by the sky's own work, {Jobs.WorkerCount} workers");
-            Console.WriteLine($"  World drawing        skipped in {WorldFramesSkipped} frames since the start (the map hid it)");
-            Console.WriteLine();
+            Bakes = World.SkyWork.Bakes - _skyBakesAtStart,
+            StarSets = World.SkyWork.StarSets - _skyStarSetsAtStart,
+            LongestSliceMs = World.SkyCost.LongestSlice,
+            SliceLimitMs = World.SkyLimits.SliceMilliseconds,
+            Bytes = World.SkyCost.Allocated,
+            Arrived = _skyArrived,
+            ArrivalAway = _skyArrivalAway,
+            RebakeSectors = World.SkyLimits.RebakeSectors,
+        };
+        ExitCode = _benchmark.Report(_gpu, _swapchain, _moduleScansDone, skyResult) ? 0 : 1;
+        var editorReady = _options.OpenView switch
+        {
+            // Jettison, drift, tractor pull and stow all happen inside the measurement: the container was seen loose
+            // and is back in the hold, so a run that never released or never picked it up cannot pass.
+            "cargo" when _options.JettisonSeconds is not null => _benchmarkSawFreeContainer && World.Own.Cargo.Length == 3 && World.FreeContainerCount == 0
+                && (_options.DroneFetchSeconds is null || _benchmarkSawFetch),
+            // Every pass was asked for, the edits came back from the server, and the worker built the rock's patch
+            // again and again inside the measurement: a run that scraped nothing cannot pass.
+            // The laser fired, cut the rock through the real aim and freed at least one chunk inside the run.
+            "laser" or "laser-command" => _benchmarkSawBeam && _laserEditsSeen >= 8 && _benchmarkSawChunk,
+            // The lasers freed chunks, a beam took at least one to the hopper, and its ore is in a bin.
+            "ore" => _benchmarkSawBeam && _benchmarkSawChunk && _benchmarkSawChunkPull && ShipSheet.OreHeld(World.Own.Ore.Span) > 0,
+            "rock-scrape" => World.RockScrapeAsked && World.RockEditsKnown >= 16 * _options.RockScrapePasses && World.RockPatchWork.Built >= 2 && World.RockPatchesDrawn == 1,
+            "part-edit-full" => World.Workshop is { Shown: true, Draft.Count: 128, Draft.GhostCount: 2, Snap.Result: PartEdit.Limit } workshop
+                && workshop.Draft.HeldSymmetry == PartSymmetry.Mirror(),
+            // The ship jumped: it was seen in the tunnel, it is out of it at rest in the jump's sense, far from where it
+            // started, and it is drawn from its parts on the far side.
+            "jump" => _skySawTransit && World.Own.Jump == JumpPhase.None && World.DrawnPartHulls >= 1 && World.PartHullsBuilt
+                && snapshot is { OwnHull: >= 0 },
+            // The flown hull is a part ship, every part of it was drawn from a built model, and it flew.
+            "part-fly" or "part-fly-info" or "part-fly-command" => World.DrawnPartHulls >= 1 && World.PartHullsBuilt && World.DrawnParts >= 2
+                && (World.Own.Stats.ShieldCapacity <= 0 || World.Own.ShieldOffline || World.Shields.Draws.Length > 0)
+                && (_options.Thrust is null || World.Own.Velocity.Length() > 1f),
+            // Launch, hold and recall all happen inside the measurement: drones were seen out and every one is home.
+            "drones" => _benchmarkSawDrones && _dronesOut == 0 && _dronesHome,
+            // The scan was asked for, ordered once the drones held their places, and its result came back for the rock.
+            "drone-scan" => _droneScanRecord,
+            _ => true,
+        };
+        if (!editorReady)
+        {
+            Console.WriteLine("  Editor fixture       FAIL: the requested fixture did not reach its prepared state");
+            ExitCode = 1;
         }
+        if (_options.OpenView is "laser" or "laser-command" or "ore")
+            Console.WriteLine($"  Mining laser         beam seen {_benchmarkSawBeam}, {_laserEditsSeen} edits, chunk seen {_benchmarkSawChunk}");
+        if (_options.OpenView == "ore")
+            Console.WriteLine($"  Ore collection       chunk in a beam {_benchmarkSawChunkPull}, bins hold {ShipSheet.OreHeld(World.Own.Ore.Span):F0} kg");
+        Console.WriteLine($"  Part ship            {World.DrawnParts} parts of {World.DrawnPartHulls} hulls drawn, models built {World.PartHullsBuilt}, {World.Own.Velocity.Length():F1} m/s, {World.DrawnPlumes} plumes, {World.Shields.Draws.Length} shields");
+        if (_options.OpenView == "rock-scrape")
+            Console.WriteLine($"  Rock scrape          {World.RockEditsKnown} edits, patch built {World.RockPatchWork.Built} times (last {World.RockPatchWork.Milliseconds:F1} ms, {World.RockPatchWork.Vertices} vertices)");
+        Console.WriteLine($"  Sky                  {World.SkyWork.Bakes} bakes (last {World.SkyWork.BakeMilliseconds:F0} ms, {World.SkyWork.BakeWorkMilliseconds:F0} ms of work on workers; longest {World.SkyCost.LongestBake:F0} ms, most work {World.SkyCost.MostWork:F0} ms), {World.SkyWork.StarSets} star sets (last {World.SkyWork.StarMilliseconds:F1} ms), {World.SkyShown.Stars} stars drawn");
+        Console.WriteLine($"  Sky, yielding        longest slice {World.SkyCost.LongestSlice:F2} ms on a worker, {World.SkyCost.Abandoned} dropped unshown, sky baked {World.SkyBakedAway:F2} sectors from the camera, {World.SkyCost.Allocated} bytes taken by the sky's own work, {Jobs.WorkerCount} workers");
+        Console.WriteLine($"  World drawing        skipped in {WorldFramesSkipped} frames since the start (the map hid it)");
+        Console.WriteLine();
         EndDiagnosticRun();
     }
 
@@ -2329,7 +2264,7 @@ internal sealed class App : IDisposable
     // A long ship of parts puts the chase camera high above its nose, and the view's centre, which is the aim, then
     // lies on the rock far outside the lasers' gimbal. The mining fixtures fly the Miner from a lower, nearer camera.
     private float? PartMiningCamera(float figure) =>
-        _options.PartFly && _options.OpenView is "laser" or "laser-command" or "ore" ? figure : null;
+        _options.OpenView is "laser" or "laser-command" or "ore" ? figure : null;
 
     private void ResizeForBenchmark()
     {

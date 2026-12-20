@@ -10,17 +10,20 @@ namespace Prospect.Tests;
 
 public sealed class WreckageTests
 {
-    /// <summary>A server that gives the Prospector: these are the rules of a ship of blocks coming apart.</summary>
-    internal static ServerConfig Blocks => new() { FirstShip = FirstShipChoice.Pod };
+    private static readonly GameContent Shipped = GameContent.Load();
 
-    internal static GameContent Content(bool cargo = false)
+    /// <summary>A server that gives the fixture of <see cref="Content"/> as the first ship.</summary>
+    internal static ServerConfig Config => new() { FirstShip = FirstShipChoice.Starter };
+
+    private static readonly Lazy<GameContent> WithTank = new(() => Chain(cargo: false)), WithRack = new(() => Chain(cargo: true));
+
+    internal static GameContent Content(bool cargo = false) => cargo ? WithRack.Value : WithTank.Value;
+
+    private static GameContent Chain(bool cargo)
     {
-        var content = GameContent.Load();
-        DesignBox[] boxes = new DesignBox[7];
-        for (var i = 0; i < boxes.Length; i++)
-            boxes[i] = new(new GridSize(i, 0, 0), new GridSize(1, 1, 1), content.Blocks.Get(i == 0 ? "core" : i == 6 ? cargo ? "cargo" : "nitrogenTank" : "hull"));
-        var design = HullDesign.Of(new BoxDesign("Wreck fixture", 1, boxes, content.Blocks.Limits, "test"), content.Rules);
-        return content.WithCatalogue([.. content.Designs, design], content.Designs.Length, content.DroneDesign, [], content.WorkDroneDesign);
+        // A cockpit and a chain of six parts, the last a tank or a rack, as the starting ship: losing part 2 sends 3 to
+        // 6 off as a wreck.
+        return TestShips.StartingAs(TestShips.ChainJson(Shipped, "fuselage", "fuselage", "fuselage", "fuselage", "fuselage", cargo ? "cargoRack" : "tank"), "Chain", fleet: false);
     }
 
     internal static Action Tick(ServerHost server) => typeof(ServerHost).GetMethod("TickWreckage", BindingFlags.Instance | BindingFlags.NonPublic)!.CreateDelegate<Action>(server);
@@ -36,10 +39,10 @@ public sealed class WreckageTests
     public void WreckTakesItsRacksCargoAndDestroyedRackLosesIt()
     {
         var content = Content(cargo: true);
-        using var rig = new SaveRig(SaveRig.NewWorld(content), content, config: WreckageTests.Blocks);
+        using var rig = new SaveRig(SaveRig.NewWorld(content), content, config: WreckageTests.Config);
         rig.Join();
         var source = rig.Hulls.Info(0).BlockState;
-        Assert.True(rig.Hulls.BlockStates.TryAddCargo(source, content, new(6, 0, 0, 100, 50, default), new byte[8]));
+        Assert.True(rig.Hulls.BlockStates.TryAddCargo(source, content, new(6, 0, 0, 100, 50, default), new byte[1024]));
         rig.Hulls.BlockStates.Lose(source, 2);
         Tick(rig.Server)();
         var wreck = Wreck(rig.Hulls);
@@ -54,20 +57,10 @@ public sealed class WreckageTests
     }
 
     [Fact]
-    public void OffsetCenterDoesNotRoundAwaySlowTranslation()
-    {
-        var flight = new FlightParams { Mass = 1, CenterOfMass = new Vector3(10000, 0, 0), Inertia = Vector3.One };
-        var state = HullState.Spawn(default, flight);
-        state.Velocity = new Vector3(0.001f, 0, 0);
-        FlightModel.Step(ref state, default, flight, HullSim.Dt);
-        Assert.InRange(state.Position.X, 0.000016, 0.000017);
-    }
-
-    [Fact]
     public void WreckHullUsesExistingWireRecordWithoutAnOwner()
     {
         var content = Content();
-        var record = new HullRecord { Id = 65536, Owner = 0, Design = (byte)content.PodDesign, State = HullState.Spawn(default, content.Pod.Flight) };
+        var record = new HullRecord { Id = 65536, Owner = 0, Design = (byte)content.StarterDesign, State = HullState.Spawn(default, content.Starter.Flight) };
         record.State.Energy = record.State.Shield = 0;
         Span<byte> bytes = stackalloc byte[HullRecord.MaxWireSize];
         var writer = new NetWriter(bytes);
@@ -105,7 +98,7 @@ public sealed class WreckageTests
     public void LifetimePausesNearPlayerAndSectorCapRemovesOldest()
     {
         var content = Content();
-        using var rig = new SaveRig(SaveRig.NewWorld(content), content, config: WreckageTests.Blocks, edit: snapshot =>
+        using var rig = new SaveRig(SaveRig.NewWorld(content), content, config: WreckageTests.Config, edit: snapshot =>
         {
             snapshot.SettingValues[Array.IndexOf(snapshot.SettingIds, "wreckLifetimeMinutes")] = 1;
             snapshot.SettingValues[Array.IndexOf(snapshot.SettingIds, "wreckMaxPerSector")] = 1;
@@ -136,7 +129,7 @@ public sealed class WreckageTests
     public void SplitKeepsHealthFuelSpinAndPointVelocityThenSplitsAgainAndRemovesEmptyWreck()
     {
         var content = Content();
-        using var rig = new SaveRig(SaveRig.NewWorld(content), content, config: WreckageTests.Blocks);
+        using var rig = new SaveRig(SaveRig.NewWorld(content), content, config: WreckageTests.Config);
         rig.Join();
         var hulls = rig.Hulls;
         var source = hulls.Info(0).BlockState;
@@ -179,7 +172,7 @@ public sealed class WreckageTests
         var probe = new AllocationProbe();
         while (probe.Run())
         {
-            using var rig = new SaveRig(SaveRig.NewWorld(content), content, config: WreckageTests.Blocks);
+            using var rig = new SaveRig(SaveRig.NewWorld(content), content, config: WreckageTests.Config);
             rig.Join();
             var tick = Tick(rig.Server);
             rig.Hulls.BlockStates.Lose(rig.Hulls.Info(0).BlockState, 2);
@@ -191,16 +184,4 @@ public sealed class WreckageTests
         Assert.Equal(0, probe.Bytes);
     }
 
-    [Fact]
-    public void LiveCenterMovesInStraightLineWhileDesignOriginOrbitsIt()
-    {
-        var flight = new FlightParams { Mass = 1, CenterOfMass = new Vector3(4, 0, 0), Inertia = Vector3.One };
-        var state = HullState.Spawn(default, flight);
-        state.AngularVelocity = new Vector3(0, 1, 0);
-        state.Velocity = new Vector3(2, 0, 0);
-        for (var i = 0; i < 60; i++) FlightModel.Step(ref state, default, flight, HullSim.Dt);
-        var center = state.Position + HullRotation.Rotate(flight.CenterOfMass, state.Orientation);
-        Assert.InRange(center.X, 5.999, 6.001);
-        Assert.InRange(Math.Abs(center.Z), 0, 0.001);
-    }
 }

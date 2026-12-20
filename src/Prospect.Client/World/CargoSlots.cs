@@ -11,13 +11,8 @@ namespace Prospect.Client.World;
 internal static class CargoSlots
 {
     /// <summary>The container's box centre in the hull's frame, in metres, before any jump stretch.</summary>
-    public static Vector3 Centre(HullDesign design, CargoCatalog catalog, in HoldContainer container)
-    {
-        if (design.Parts != null) return PartRack.Point(design, catalog, container.Rack, container.Size, container.At);
-        var shape = catalog.Sizes[container.Size].Shape;
-        return design.BlockOffsets[container.Rack] - design.BlockHalfExtents[container.Rack]
-            + new Vector3(container.At.X + shape.X * .5f, container.At.Y + shape.Y * .5f, container.At.Z + shape.Z * .5f) * catalog.UnitSize;
-    }
+    public static Vector3 Centre(HullDesign design, CargoCatalog catalog, in HoldContainer container) =>
+        PartRack.Point(design, catalog, container.Rack, container.Size, container.At);
 
     /// <summary>The container's half extents in metres: its packed shape in whole units.</summary>
     public static Vector3 Half(CargoCatalog catalog, in HoldContainer container)

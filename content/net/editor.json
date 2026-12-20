@@ -4,7 +4,6 @@
   "maxOwnedShips": 16,
   "newShipDistance": 50,
   "newShipClearance": 5,
-  "newShipRoot": "core",
   "newPartShipRoot": "cockpit",
   "newPartShipSize": "S",
   "partDesignBytes": 3869,

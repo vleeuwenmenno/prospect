@@ -338,14 +338,15 @@ public sealed class MiningOreTests
     }
 
     [Fact]
-    public void AChunkBouncesOffTheHullsBlocksPushingTheHullALittleAndDealsNoDamage()
+    public void AChunkBouncesOffTheHullsPartsPushingTheHullALittleAndDealsNoDamage()
     {
         using var rig = new MiningRig();
         var (rock, _) = MiningFixtures.FindRock(rig.Rocks);
         rig.Place(0, rock, Up, 200);
         var slot = rig.Slot();
         var design = rig.DesignOf();
-        var plate = Enumerable.Range(0, design.BlockCount).First(b => design.Boxes[b] is { At: { X: 2, Y: 0, Z: 0 } });
+        // The fuselage, the part behind the cockpit.
+        var plate = 1;
         var half = OreChunks.Half(rig.Content.Mining, 500);
         var hull = rig.Hulls.State(slot);
         var chunk = Make(0, hull.Position + design.BlockOffsets[plate] + new Vector3(0, design.BlockHalfExtents[plate].Y + half - 0.05f, 0));

@@ -3,16 +3,15 @@ using System.Numerics;
 namespace Prospect.Game.World;
 
 /// <summary>
-/// One solid of a hull in the design's own space, metres about its pivot: what collides, is picked and names a
-/// contact. A block of a block ship is one of these, never turned, a wedge keeping its slant; a part of a part ship
-/// has one for each of its hidden boxes, turned as the part is. <see cref="Owner"/> is what lives and takes damage, the
-/// block or the part, and <see cref="Box"/> is the solid's place among its owner's.
+/// One solid of a hull in the design's own space, metres about the command part's pivot: what collides, is picked and
+/// names a contact. A part has one for each of its hidden boxes, turned as the part is. <see cref="Owner"/> is what
+/// lives and takes damage, the part, and <see cref="Box"/> is the solid's place among its owner's.
 /// </summary>
-/// <param name="Owner">The block, or the part in the tree's order: the index of its alive bit and its hit points.</param>
+/// <param name="Owner">The part in the tree's order: the index of its alive bit and its hit points.</param>
 /// <param name="Box">Which of the owner's solids this is, from zero: for a part, its box in the catalogue's order.</param>
 /// <param name="Center">The solid's middle.</param>
 /// <param name="Half">Half its size along its own axes.</param>
-/// <param name="Orientation">Its own axes in the design's space: a unit quaternion, identity for a block.</param>
+/// <param name="Orientation">Its own axes in the design's space: a unit quaternion.</param>
 /// <param name="Shape">A box, or a block's wedge: the slant is in the solid's own axes.</param>
 public readonly record struct HullCollider(int Owner, int Box, Vector3 Center, Vector3 Half, Quaternion Orientation, BlockShape Shape)
 {
@@ -135,15 +134,6 @@ public readonly record struct HullCollider(int Owner, int Box, Vector3 Center, V
         return new(x * scale, y * scale, z * scale, w * scale);
     }
 
-    /// <summary>A block ship's solids: one a block, in block order, never turned.</summary>
-    internal static HullCollider[] Grid(Vector3[] centers, Vector3[] halves, BlockShape[] shapes)
-    {
-        var boxes = new HullCollider[centers.Length];
-        for (var i = 0; i < boxes.Length; i++)
-            boxes[i] = new(i, 0, centers[i], halves[i], Quaternion.Identity, shapes[i]);
-        return boxes;
-    }
-
     /// <summary>
     /// A part ship's solids: every hidden box of every part of a validated tree, part by part in the tree's order and
     /// box by box in the catalogue's, about the command part's pivot. A box's millimetres and its part's pose are
@@ -223,9 +213,8 @@ internal interface IContactFrame
 }
 
 /// <summary>
-/// What two block ships, and a loose body against a block ship, have always been worked out with: the library's
-/// turn and product. The server and every predicting client run it, so it stays as it is, to the bit, until block
-/// ships are gone.
+/// What a loose body (a free container or an ore chunk) against a rock is worked out with: the library's turn and
+/// product. The server and every predicting client run it, so it stays as it is, to the bit.
 /// </summary>
 internal readonly struct GridFrame : IContactFrame
 {

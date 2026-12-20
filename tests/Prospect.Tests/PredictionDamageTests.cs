@@ -15,9 +15,9 @@ public sealed class PredictionDamageTests
         var content = GameContent.Load();
         using var known = new BlockStateStore();
         using var speculative = new BlockStateStore();
-        var source = known.Create(content.Pod, true);
-        var copy = speculative.Create(content.Pod, true);
-        var health = content.Pod.IntactHitPoints[0];
+        var source = known.Create(content.Starter, true);
+        var copy = speculative.Create(content.Starter, true);
+        var health = content.Starter.IntactHitPoints[0];
         known.SetHitPoints(source, 0, health / 2);
         speculative.CopyFrom(copy, known, source);
         speculative.Hit(copy, 0, health);
@@ -36,12 +36,12 @@ public sealed class PredictionDamageTests
     {
         var content = GameContent.Load();
         using var replica = new BlockReplica(content);
-        var record = new HullRecord { Id = 1, Design = (byte)content.PodDesign, HasHealth = true, HealthCount = 1 };
+        var record = new HullRecord { Id = 1, Design = (byte)content.StarterDesign, HasHealth = true, HealthCount = 1 };
         record.DamagedBlocks[0] = 0;
         record.RemainingHealth[0] = float.NaN;
         Assert.False(replica.Accept(record, 1));
         record.RemainingHealth[0] = 1;
-        record.DamagedBlocks[0] = (ushort)content.Pod.BlockCount;
+        record.DamagedBlocks[0] = (ushort)content.Starter.BlockCount;
         Assert.False(replica.Accept(record, 1));
         record.DamagedBlocks[0] = 0;
         record.Revision = record.LossCount = 1;
@@ -67,7 +67,7 @@ public sealed class PredictionDamageTests
             Order = new HullOrder { Kind = OrderKind.Jump },
             VisualVersion = 9,
             Spark = new CollisionSpark { Sequence = 3, Tick = 1 },
-            State = HullState.Spawn(Double3.Zero, GameContent.Load().Pod.Flight),
+            State = HullState.Spawn(Double3.Zero, GameContent.Load().Starter.Flight),
         };
         for (var i = 0; i < record.HealthCount; i++)
         {

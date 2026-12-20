@@ -546,38 +546,44 @@ internal sealed class SaveRig : IDisposable
 
     /// <summary>
     /// The shipped content with one more design, which no file has, and a starting fleet that includes it: a
-    /// world created from it has a catalogue and roles that the files alone cannot give back. The design is the
-    /// mining vessel with one block of plain hull eight times the size of a cell beside it, so its blocks'
-    /// hit points differ by a large factor.
+    /// world created from it has a catalogue and roles that the files alone cannot give back. The design is a cockpit
+    /// with a fuselage stretched to twelve steps, four thrusters on its flanks and one under it, two tanks, a short truss, three service bays with a reactor, a battery and a shield, an ore
+    /// bin and a rack, so its parts' hit points differ by a large factor and the two fore thrusters may be lost with
+    /// nothing hanging on them.
     /// </summary>
     public static GameContent WithCustomDesign(GameContent content)
     {
-        var mining = content.Designs[1];
-        var boxes = mining.Boxes.ToArray();
-        var far = boxes[0];
-        foreach (var box in boxes)
-            if (box.At.X + box.Size.X > far.At.X + far.Size.X) far = box;
-        var big = new DesignBox(far.At + new GridSize(far.Size.X, 0, 0), new GridSize(2, 2, 2), content.Blocks.Get("hull"));
-        // The vessel's mounted thrusters come along, but for those the big block now stands in front of.
-        DesignBox[] all = [.. boxes, big];
-        var mounts = mining.Mounts.ToArray().Where(mount => FaceMounts.Check(all, default, mount) == DraftEdit.Done).ToArray();
-        Assert.InRange(mounts.Length, mining.Mounts.Length - 8, mining.Mounts.Length - 1);
-        var bytes = DesignBytes.Encode(HullDesign.Of(new BoxDesign("Custom Hauler", mining.BlockSize, all, content.Blocks.Limits, "test", mining.Class, mining.Color, mounts), content.Rules));
+        var design = TestShips.Of(content, """
+            { "version": 1, "parts": [
+              { "type": "cockpit", "size": "S" },
+              { "type": "fuselage", "size": "S", "steps": 12, "parent": 0, "join": { "on": "tail", "using": "nose" } },
+              { "type": "thruster", "size": "S", "parent": 1, "join": { "on": "portFore", "using": "base" } },
+              { "type": "thruster", "size": "S", "parent": 1, "join": { "on": "starboardFore", "using": "base" } },
+              { "type": "thruster", "size": "S", "parent": 1, "join": { "on": "portAft", "using": "base" } },
+              { "type": "thruster", "size": "S", "parent": 1, "join": { "on": "starboardAft", "using": "base" } },
+              { "type": "thruster", "size": "S", "parent": 1, "join": { "on": "belly", "using": "base" } },
+              { "type": "tank", "size": "S", "steps": 2, "parent": 1, "join": { "on": "tail", "using": "nose" } },
+              { "type": "tank", "size": "S", "steps": 2, "parent": 7, "join": { "on": "tail", "using": "nose" } },
+              { "type": "truss", "size": "S", "steps": 1, "parent": 8, "join": { "on": "tail", "using": "nose" } },
+              { "type": "serviceBay", "size": "S", "parent": 9, "join": { "on": "tail", "using": "nose" } },
+              { "type": "reactor", "size": "S", "parent": 10, "join": { "on": "S1" } },
+              { "type": "serviceBay", "size": "S", "parent": 10, "join": { "on": "tail", "using": "nose" } },
+              { "type": "battery", "size": "S", "parent": 12, "join": { "on": "S1" } },
+              { "type": "serviceBay", "size": "S", "parent": 12, "join": { "on": "tail", "using": "nose" } },
+              { "type": "shield", "size": "S", "parent": 14, "join": { "on": "S1" } },
+              { "type": "oreBin", "size": "S", "steps": 2, "parent": 14, "join": { "on": "tail", "using": "nose" } },
+              { "type": "cargoRack", "size": "S", "steps": 2, "parent": 16, "join": { "on": "tail", "using": "nose" } }
+            ] }
+            """, "Custom Hauler");
+        var bytes = DesignBytes.Encode(design);
         var custom = DesignBytes.Decode(bytes, System.Security.Cryptography.SHA256.HashData(bytes), content);
-        return content.WithCatalogue([.. content.Designs, custom], content.PodDesign, content.DroneDesign, [1, 2, content.Designs.Length, 1, 2], content.WorkDroneDesign);
+        return content.WithCatalogue([.. content.Designs, custom], content.DroneDesign, [content.StarterDesign, content.StarterDesign, content.Designs.Length, content.StarterDesign, content.StarterDesign],
+            content.WorkDroneDesign, content.StarterDesign);
     }
 
-    /// <summary>A block of a design that is not a core, other than <paramref name="except"/>.</summary>
-    public static int PlainBlock(HullDesign design, int except = -1, int skip = 0)
-    {
-        for (var block = 0; block < design.BlockCount; block++)
-        {
-            if (block != except && !BlockSet.Has(design.CoreSet, block) && skip-- == 0)
-                return block;
-        }
-
-        throw new InvalidOperationException("The design has no such block.");
-    }
+    /// <summary>The parts of a design of one kind, in tree order.</summary>
+    public static int[] PartsOf(HullDesign design, string id) =>
+        [.. Enumerable.Range(0, design.Parts!.Parts.Length).Where(i => design.Parts.Resolved[i].Definition.Id == id)];
 
     public static Vector3 Forward => -Vector3.UnitZ;
 }

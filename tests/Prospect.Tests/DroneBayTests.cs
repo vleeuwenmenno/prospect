@@ -1,5 +1,6 @@
 using System.Numerics;
 using System.Reflection;
+using System.Text.Json.Nodes;
 using Prospect.Engine.Net;
 using Prospect.Game.Protocol;
 using Prospect.Game.Server;
@@ -12,35 +13,19 @@ namespace Prospect.Tests;
 public sealed class DroneBayTests
 {
     private const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;
-    private static readonly GameContent Shipped = FleetContent.Value;
 
     /// <summary>
-    /// The test fleet's content (<see cref="FleetContent"/>) with its small pod given drone bays: one under the sensor
-    /// whose hatch faces down by default, more with <paramref name="bays"/>, and with <paramref name="blocked"/> a plate
-    /// of hull right below that hatch.
+    /// The test fleet's content with the Surveyor as the starting ship: one drone bay of four drones, and with
+    /// <paramref name="bays"/> more bays put into its chain between the cargo rack and the adapter.
     /// </summary>
-    internal static GameContent Content(int bays = 1, bool blocked = false)
+    internal static GameContent Content(int bays = 1) => TestShips.Starting("surveyor", "Surveyor", tree =>
     {
-        var pod = Shipped.Pod;
-        var bay = Shipped.Blocks.Get("droneBay");
-        var one = new GridSize(1, 1, 1);
-        var places = new (GridSize At, BlockFacing Hatch)[]
+        for (var i = 1; i < bays; i++)
         {
-            (new GridSize(0, -1, -1), BlockFacing.Down),
-            (new GridSize(0, -1, -2), BlockFacing.Down),
-            (new GridSize(1, 0, -1), BlockFacing.Right),
-            (new GridSize(-1, 0, -1), BlockFacing.Left),
-        };
-        var boxes = pod.Boxes.ToArray().ToList();
-        for (var i = 0; i < bays; i++)
-            boxes.Add(new DesignBox(places[i].At, one, bay, BlockShape.Box, places[i].Hatch));
-        if (blocked)
-            boxes.Add(new DesignBox(new GridSize(0, -2, -1), one, Shipped.Blocks.Get("hull")));
-        var design = HullDesign.Of(new BoxDesign(pod.Name, pod.BlockSize, [.. boxes], Shipped.Blocks.Limits, "test", pod.Class, pod.Color, pod.Mounts.ToArray()), Shipped.Rules);
-        var designs = Shipped.Designs.ToArray();
-        designs[Shipped.PodDesign] = design;
-        return Shipped.WithCatalogue(designs, Shipped.PodDesign, Shipped.DroneDesign, Shipped.StartingFleet, Shipped.WorkDroneDesign);
-    }
+            TestShips.Insert(tree, 12, JsonNode.Parse("""{ "type": "droneBay", "size": "S", "parent": 11, "join": { "on": "tail", "using": "nose" } }"""u8)!);
+            tree[13]!["parent"] = 12;
+        }
+    });
 
     private static uint Own(SaveRig rig) => rig.Link.LastSnapshot.OwnHull;
 
@@ -70,83 +55,6 @@ public sealed class DroneBayTests
     private static BayEntry Bay(SaveRig rig, int index = 0) => rig.Link.Bays.Bays[index];
 
     [Fact]
-    public void TheBayIsABoxOnlyStorageBlockWithTiersAndTheWorkDroneFliesEveryWay()
-    {
-        var type = Shipped.Blocks.Get("droneBay");
-        Assert.NotNull(type.Bay);
-        Assert.True(type.BoxOnly);
-        Assert.False(type.Drone);
-        Assert.Equal(ModuleQuality.Common, type.Bay!.Quality);
-        Assert.Equal(4, type.Bay.Capacity);
-        Assert.Equal(2, type.Bay.LaunchRate);
-        Assert.Equal(90, type.Bay.RebuildSeconds);
-        Assert.Equal(90L * 60, type.Bay.RebuildTicks);
-
-        // One bay type per tier is never needed: every bay in the palette is Common, as every tractor is.
-        foreach (var other in Shipped.Blocks.Types)
-            if (other.Bay is not null) Assert.Equal(ModuleQuality.Common, other.Bay.Quality);
-
-        var drone = Shipped.Designs[Shipped.WorkDroneDesign];
-        Assert.Equal(HullClass.Fighter, drone.Class);
-        Assert.Equal(FtlKind.None, drone.Flight.Ftl);
-        foreach (var block in drone.Types) Assert.True(block.FitsClass(drone.Class), block.Id);
-        for (var face = 0; face < 6; face++)
-            Assert.True(drone.Flight.Push((BlockFacing)face, default) > 0, ((BlockFacing)face).ToString());
-        Assert.True(drone.Flight.Radius < 1f);
-    }
-
-    [Fact]
-    public void BayTiersScaleCapacityRateAndRebuildAndRefuseNonsense()
-    {
-        var json = """{ "blocks": { "b": { "bay": { "quality": "Rare", "capacity": 4, "launchRate": 2, "rebuildSeconds": 100, "carryKg": 1000 } } }, "bayTiers": { "Rare": { "capacity": 2, "launchRate": 1.5, "rebuildSeconds": 0.5, "carry": 2 } } }""";
-        using var document = System.Text.Json.JsonDocument.Parse(json);
-        var spec = BaySpec.Read(document.RootElement.GetProperty("blocks"u8).GetProperty("b"u8), document.RootElement)!;
-        Assert.Equal(new BaySpec(8, 3, 50, ModuleQuality.Rare, 2000), spec);
-
-        var tooMany = json.Replace("\"capacity\": 4", "\"capacity\": 40");
-        using var big = System.Text.Json.JsonDocument.Parse(tooMany);
-        Assert.Throws<InvalidDataException>(() => BaySpec.Read(big.RootElement.GetProperty("blocks"u8).GetProperty("b"u8), big.RootElement));
-        var negative = json.Replace("\"rebuildSeconds\": 100", "\"rebuildSeconds\": -1");
-        using var bad = System.Text.Json.JsonDocument.Parse(negative);
-        Assert.Throws<InvalidDataException>(() => BaySpec.Read(bad.RootElement.GetProperty("blocks"u8).GetProperty("b"u8), bad.RootElement));
-    }
-
-    [Fact]
-    public void AHatchFacesOpenSpaceUnlessABlockOrAMountStandsInFront()
-    {
-        var open = Content().Pod;
-        var block = open.Bays[0];
-        Assert.Equal(BlockFacing.Down, DroneBayRules.Hatch(open, block));
-        Assert.True(DroneBayRules.HatchClear(open, open.FullSet, block, 3f, 8192));
-
-        var shut = Content(blocked: true).Pod;
-        Assert.False(DroneBayRules.HatchClear(shut, shut.FullSet, shut.Bays[0], 3f, 8192));
-
-        // The block in front is gone: the hatch is open again.
-        var alive = shut.FullSet.ToArray();
-        BlockSet.Remove(alive, shut.BlockCount - 1);
-        Assert.True(DroneBayRules.HatchClear(shut, alive, shut.Bays[0], 3f, 8192));
-
-        // A part mounted on the hatch itself blocks it.
-        var pod = Shipped.Pod;
-        var bay = new DesignBox(new GridSize(0, -1, -1), new GridSize(1, 1, 1), Shipped.Blocks.Get("droneBay"), BlockShape.Box, BlockFacing.Down);
-        DesignMount[] mounts = [.. pod.Mounts.ToArray(), new DesignMount(pod.BlockCount, BlockFacing.Down, 3, 3, Shipped.Blocks.Get("coldGasThruster"))];
-        var mounted = HullDesign.Of(new BoxDesign("m", 1, [.. pod.Boxes.ToArray(), bay], Shipped.Blocks.Limits, "test", pod.Class, pod.Color, mounts), Shipped.Rules);
-        Assert.False(DroneBayRules.HatchClear(mounted, mounted.FullSet, pod.BlockCount, 3f, 8192));
-    }
-
-    [Fact]
-    public void ADesignHasAtMostSixteenBays()
-    {
-        var core = new DesignBox(new GridSize(0, 0, 0), new GridSize(1, 1, 1), Shipped.Blocks.Get("core"));
-        var boxes = new List<DesignBox> { core };
-        for (var i = 0; i < DroneBayRules.MaxBays + 1; i++)
-            boxes.Add(new DesignBox(new GridSize(i + 1, 0, 0), new GridSize(1, 1, 1), Shipped.Blocks.Get("droneBay"), BlockShape.Box, BlockFacing.Up));
-        var error = Assert.Throws<InvalidDataException>(() => new BoxDesign("bays", 1, [.. boxes], Shipped.Blocks.Limits, "test"));
-        Assert.Contains("too many drone bays", error.Message);
-    }
-
-    [Fact]
     public void LaunchedDronesLeaveThroughTheHatchHoldStationAndDockWhenRecalled()
     {
         var content = Content();
@@ -168,7 +76,7 @@ public sealed class DroneBayTests
         Assert.Equal(1, Bay(rig).Stocked);
         Assert.Equal(3, Bay(rig).Out);
 
-        var design = content.Pod;
+        var design = content.Starter;
         var block = design.Bays[0];
         var state = rig.Hulls.State(pod.Index);
         foreach (var drone in Drones(rig))
@@ -207,21 +115,8 @@ public sealed class DroneBayTests
     }
 
     [Fact]
-    public void ABlockedHatchRefusesALaunchAndALostDroneIsRebuiltSlowly()
+    public void ALostDroneIsRebuiltSlowly()
     {
-        var blocked = Content(blocked: true);
-        using (var rig = new SaveRig(SaveRig.NewWorld(blocked), blocked))
-        {
-            rig.Join();
-            rig.Tick();
-            Assert.False(Bay(rig).HatchClear);
-            Launch(rig, 1);
-            rig.Tick();
-            Assert.Equal(DroneReply.HatchBlocked, rig.Link.Bays.Reply);
-            rig.Tick(120);
-            Assert.Empty(Drones(rig));
-        }
-
         var content = Content();
         using var open = new SaveRig(SaveRig.NewWorld(content), content);
         open.Join();

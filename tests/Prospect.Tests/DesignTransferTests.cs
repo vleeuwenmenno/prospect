@@ -51,112 +51,6 @@ public sealed class DesignTransferTests
         public void Dispose() { }
     }
 
-    [Fact]
-    public void ThreeHundredMixedBoxesLoadTransferCollideAndBuildAfterDamage()
-    {
-        var local = FleetContent.Value;
-        using var files = new ContentCopy(fleet: true);
-        var blocks = Enumerable.Range(0, 300).Select(i => new
-        {
-            at = new[] { i * 4, 0, 0 },
-            size = new[] { i % 2 + 1, 1, 1 },
-            type = i switch { 0 => "core", 1 => "coldGasThruster", 2 => "gyro", 3 => "generator", 4 => "engine", 5 => "bipropellantTank", _ => "hull" }
-        });
-        files.Write("ships/command_pod.json", JsonSerializer.Serialize(new
-        {
-            version = 2,
-            name = "Three hundred",
-            @class = "ship",
-            blockSize = 1,
-            color = new[] { 0.4, 0.5, 0.6 },
-            blocks
-        }));
-        var fleet = System.Text.Json.Nodes.JsonNode.Parse(files.Read("ships/fleet.json"))!;
-        fleet["startingFleet"] = new System.Text.Json.Nodes.JsonArray();
-        files.Write("ships/fleet.json", fleet.ToJsonString());
-        var authoritative = files.Load();
-        Assert.Equal(300, authoritative.Pod.BlockCount);
-        using var link = new LoopbackLink();
-        var wire = new Wire(link.Server);
-        using var server = new ServerHost(new ServerConfig(), authoritative, wire);
-        using var client = new ClientSession(link.Client, local, "Admission");
-        long tick = 0;
-        void Step() { ((ITickHandler)server).Tick(tick); ((ITickHandler)client).Tick(tick++); }
-        for (var i = 0; i < 1200 && client.AcquireSnapshot().HullCount == 0; i++) { TestWorkers.Settle(client, "the client"); Step(); }
-        var snapshot = client.AcquireSnapshot();
-        Assert.Equal(SessionState.Active, snapshot.State);
-        Assert.True(wire.Designs > 1);
-        var design = snapshot.Content.Pod;
-        Assert.Equal(DesignBytes.Encode(authoritative.Pod), DesignBytes.Encode(design));
-        Assert.Equal(authoritative.Pod.Stats, design.Stats);
-        var hulls = (HullStore)typeof(ServerHost).GetField("_hulls", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(server)!;
-        var own = (int)(snapshot.Hulls[snapshot.OwnHull].Id & 65535);
-        var start = hulls.State(own).Position;
-        // Drive the real server field with flight input, then ram its last box with a normal catalogue hull.
-        var field = new HullField(hulls, authoritative.Designs);
-        field.BeginRound();
-        field.Step(own, new FlightInput { Forward = 127 });
-        Assert.NotEqual(start, hulls.State(own).Position);
-        hulls.State(own).Velocity = Vector3.Zero;
-        hulls.State(own).Orientation = Quaternion.Identity;
-        var end = design.BlockOffsets[299];
-        var position = hulls.State(own).Position + new Double3(end.X + 3, end.Y, end.Z);
-        var rammer = hulls.Create(999, (byte)authoritative.DroneDesign, authoritative.Designs[authoritative.DroneDesign], position);
-        hulls.State(rammer.Index).Velocity = new Vector3(-200, 0, 0);
-        for (var i = 0; i < 20 && BlockSet.Has(hulls.Blocks(own), 299); i++)
-        {
-            field.BeginRound(); field.Step(rammer.Index, default); field.Step(own, default);
-        }
-        Assert.False(BlockSet.Has(hulls.Blocks(own), 299));
-        wire.Gap = true;
-        for (var i = 0; i < 1200; i++) Step();
-        snapshot = client.AcquireSnapshot();
-        var alive = snapshot.Hulls[snapshot.OwnHull].Blocks.ToArray();
-        Assert.False(BlockSet.Has(alive, 299), $"Client revision {snapshot.Hulls[snapshot.OwnHull].Revision}, server revision {hulls.Revision(own)}, hulls {snapshot.HullCount}");
-        var visuals = new HullVisuals();
-        visuals.Update(snapshot.Hulls.AsSpan(0, snapshot.HullCount), snapshot.Content.Designs, 1, 0, false, FtlKind.None);
-        Assert.False(visuals.Hulls[snapshot.OwnHull].Intact);
-        Assert.False(BlockSet.Has(visuals.Hulls[snapshot.OwnHull].PickBlocks.Span, 299));
-        foreach (var b in BlockSet.Each(alive))
-        {
-            var transform = WorldView.MeshTransform(design.BlockOffsets[b], Quaternion.Identity,
-                design.BlockHalfExtents[b] * 2, design.Color, 0, 1);
-            Assert.Equal(design.BlockHalfExtents[b].X * 2, transform.Row0.X);
-            Assert.Equal(design.BlockOffsets[b].X, transform.Row0.W);
-        }
-        design.Evaluate(alive, out var flight, out var stats);
-        Assert.Equal(hulls.Flight(own), flight);
-        Assert.True(stats.Blocks < 300);
-        // Without part models every block is its box: four corners on each of six faces. The file is of version 2
-        // and has a cold gas thruster as a block two cells wide: that block is plating now and carries eight
-        // thrusters on its back face, which crossed to the client with the design. Each is drawn as the five
-        // sides of its small box that show.
-        var mesh = MeshBuilder.Hull(design, new PropulsionLook());
-        Assert.Equal("hull", design.Boxes[1].Type.Id);
-        Assert.Equal(8, design.Mounts.Length);
-        Assert.All(design.Mounts.ToArray(), mount => Assert.Equal((1, BlockFacing.Back, "coldGasThruster"), (mount.Parent, mount.Face, mount.Type.Id)));
-        Assert.Equal(300 * 24 + 8 * 20, mesh.Vertices.Count);
-        Assert.Contains(mesh.Vertices, v => Math.Abs(v.Position.X - (design.BlockOffsets[299].X + 1)) < 0.001f);
-        var shell = new ShieldSurface();
-        var output = new ShellVertex[GeometryAdmission.MaxVertices];
-        var indices = new ushort[GeometryAdmission.MaxIndices];
-        Assert.True(shell.Build(design, alive, design.ShellShape, output, indices, out _) is -1 or > 0);
-        var ray = Vector3.UnitZ;
-        // Detached blocks now belong to wrecks; pick a block the retained ship still has.
-        var retained = 0;
-        for (var block = 0; block < design.BlockCount; block++)
-            if (BlockSet.Has(alive, block)) retained = block;
-        var eye = design.BlockOffsets[retained] - ray * 20;
-        var pick = new PickHull(1, default, Quaternion.Identity, design.BlockOffsets, design.BlockSize,
-            alive, design.Flight.Radius, HalfExtents: design.BlockHalfExtents);
-        Assert.Equal(1, TargetPicking.Pick(ray, new(eye.X, eye.Y, eye.Z), ray, 1000, [pick], [], new PickHit[1]));
-        for (var i = 0; i < 3; i++) shell.Build(design, alive, design.ShellShape, output, indices, out _);
-        var allocation = new AllocationProbe();
-        while (allocation.Measuring()) shell.Build(design, alive, design.ShellShape, output, indices, out _);
-        Assert.Equal(0, allocation.Bytes);
-        Assert.Null(client.Fault);
-    }
-
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -164,8 +58,14 @@ public sealed class DesignTransferTests
     {
         var local = FleetContent.Value;
         using var copy = new ContentCopy(fleet: true);
-        copy.Replace("ships/fleet.json", "\"mining_vessel\", \"survey_vessel\", \"drone\"", "\"survey_vessel\", \"mining_vessel\", \"drone\"");
-        if (missing) copy.Replace("ships/command_pod.json", "{ \"at\": [-2, 0, 1], \"type\": \"cargo\" }", "{ \"at\": [-2, 0, 1], \"type\": \"hull\" }, { \"at\": [10, 10, 10], \"type\": \"hull\" }");
+        // The server's starting fleet in the other order, and with missing, a starting ship the client has never seen.
+        var fleet = System.Text.Json.Nodes.JsonNode.Parse(copy.Read("ships/fleet.json"))!;
+        var ships = fleet["startingFleet"]!.AsArray();
+        var first = ships[0]!.DeepClone();
+        ships.RemoveAt(0);
+        ships.Add(first);
+        copy.Write("ships/fleet.json", fleet.ToJsonString());
+        if (missing) copy.Replace("parts/skiff.json", "{ \"type\": \"tank\", \"size\": \"M\", \"steps\": 2,", "{ \"type\": \"tank\", \"size\": \"M\", \"steps\": 3,");
         var authoritative = copy.Load();
         Assert.Equal(local.Identity, authoritative.Identity);
         using var link = new LoopbackLink();
@@ -194,7 +94,7 @@ public sealed class DesignTransferTests
         var index = (int)(own & 65535);
         // Suppress the loss journal to force recovery against the received design.
         wire.Gap = true;
-        var lost = authoritative.Pod.BlockCount - 1;
+        var lost = authoritative.Starter.BlockCount - 1;
         hulls.BlockStates.Lose(hulls.Info(index).BlockState, lost);
         for (var i = 0; i < 80; i++) Step();
         snapshot = client.AcquireSnapshot();
@@ -285,29 +185,26 @@ public sealed class DesignTransferTests
     }
 
     [Theory]
-    [InlineData("pod")]
+    [InlineData("starter")]
     [InlineData("drone")]
     [InlineData("work drone")]
-    [InlineData("starting fleet")]
-    [InlineData("drone of blocks")]
-    [InlineData("work drone of blocks")]
     public void AManifestThatGivesARoleTheWrongKindIsRefusedAsASavedWorldWouldBe(string role)
     {
-        // Each role is asked of the kind its code was written for (GameContent.RoleKinds): the template of a new ship
-        // of blocks and a first fleet are blocks, the two drones are of the kind this content's are (parts) and small
-        // craft. A server that names another for one is refused, whatever its designs are: here the Skiff, a ship of
-        // parts but no small craft, and the pod, a ship of blocks.
+        // Each role is asked of the kind its code was written for (GameContent.RoleKinds): the starting ship is no
+        // small craft, the two drones are, and the work drone has no jump drive. A server that names another for one
+        // is refused, whatever its designs are: here the Skiff, which is no small craft, the escape drone, which is,
+        // and which jumps.
         var content = PartShipRig.Shipped.WithPartShip();
         var cache = new DesignCatalogue(content);
         var part = (byte)(content.Designs.Length - 1);
         Assert.NotNull(content.Designs[part].Parts);
 
-        byte[] Manifest(byte pod, byte drone, byte workDrone, byte[] fleet)
+        byte[] Manifest(byte starter, byte drone, byte workDrone, byte[] fleet)
         {
             var count = content.Designs.Length;
             var manifest = new byte[5 + fleet.Length + count * 36];
             var writer = new NetWriter(manifest);
-            writer.WriteByte((byte)count); writer.WriteByte(pod); writer.WriteByte(drone); writer.WriteByte(workDrone);
+            writer.WriteByte((byte)count); writer.WriteByte(drone); writer.WriteByte(workDrone); writer.WriteByte(starter);
             writer.WriteByte((byte)fleet.Length); writer.WriteBytes(fleet);
             for (var i = 0; i < count; i++) { writer.WriteInt32(cache.Bytes[i].Length); writer.WriteBytes(cache.Hashes[i]); }
             return manifest;
@@ -328,16 +225,13 @@ public sealed class DesignTransferTests
             return download.Result;
         }
 
-        var (pod, drone, workDrone) = ((byte)content.PodDesign, (byte)content.DroneDesign, (byte)content.WorkDroneDesign);
-        Assert.NotNull(Download(Manifest(pod, drone, workDrone, [])));
+        var (starter, drone, workDrone) = ((byte)content.StarterDesign, (byte)content.DroneDesign, (byte)content.WorkDroneDesign);
+        Assert.NotNull(Download(Manifest(starter, drone, workDrone, [])));
         var refused = role switch
         {
-            "pod" => Manifest(part, drone, workDrone, []),
-            "drone" => Manifest(pod, part, workDrone, []),
-            "work drone" => Manifest(pod, drone, part, []),
-            "drone of blocks" => Manifest(pod, pod, workDrone, []),
-            "work drone of blocks" => Manifest(pod, drone, pod, []),
-            _ => Manifest(pod, drone, workDrone, [pod, part]),
+            "starter" => Manifest(drone, drone, workDrone, []),
+            "drone" => Manifest(starter, part, workDrone, []),
+            _ => Manifest(starter, drone, drone, []),
         };
         Assert.Null(Download(refused));
     }
@@ -348,12 +242,17 @@ public sealed class DesignTransferTests
         var content = FleetContent.Value;
         var cache = new DesignCatalogue(content);
         using var download = new DesignDownload(content, cache);
-        var manifest = new byte[4 + 255 * 36];
+        // The largest design 255 times is more than the catalogue's budget.
+        var largest = 0;
+        for (var i = 1; i < cache.Bytes.Length; i++)
+            if (cache.Bytes[i].Length > cache.Bytes[largest].Length) largest = i;
+        Assert.True(255L * cache.Bytes[largest].Length > content.BlockTransfers.CatalogueBytes);
+        var manifest = new byte[5 + 255 * 36];
         var writer = new NetWriter(manifest);
-        writer.WriteByte(255); writer.WriteByte(0); writer.WriteByte(0); writer.WriteByte(0);
+        writer.WriteByte(255); writer.WriteByte(0); writer.WriteByte(1); writer.WriteByte(2); writer.WriteByte(0);
         for (var i = 0; i < 255; i++)
         {
-            writer.WriteInt32(cache.Bytes[1].Length); writer.WriteBytes(cache.Hashes[1]);
+            writer.WriteInt32(cache.Bytes[largest].Length); writer.WriteBytes(cache.Hashes[largest]);
         }
         var packet = new byte[manifest.Length + 11];
         writer = new NetWriter(packet);
@@ -364,13 +263,10 @@ public sealed class DesignTransferTests
         Assert.Null(download.Result);
         Assert.Null(typeof(DesignDownload).GetField("_designs", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(download));
         using var files = new ContentCopy(fleet: true);
-        files.Write("ships/fleet.json", JsonSerializer.Serialize(new
-        {
-            designs = Enumerable.Repeat("mining_vessel", 255).ToArray(),
-            pod = "mining_vessel",
-            drone = "mining_vessel",
-            startingFleet = Array.Empty<string>()
-        }));
+        var fleet = System.Text.Json.Nodes.JsonNode.Parse(files.Read("ships/fleet.json"))!;
+        fleet["startingFleet"] = new System.Text.Json.Nodes.JsonArray(Enumerable.Range(0, 252).Select(i =>
+            (System.Text.Json.Nodes.JsonNode)new System.Text.Json.Nodes.JsonObject { ["file"] = "miner", ["name"] = "Miner " + i, ["class"] = "ship", ["color"] = new System.Text.Json.Nodes.JsonArray(0.5, 0.5, 0.5) }).ToArray());
+        files.Write("ships/fleet.json", fleet.ToJsonString());
         Assert.Throws<InvalidDataException>(() => files.Load());
     }
 
@@ -379,11 +275,10 @@ public sealed class DesignTransferTests
     {
         var local = FleetContent.Value;
         using var files = new ContentCopy(fleet: true);
-        var original = files.Read("ships/command_pod.json");
-        var names = Enumerable.Range(0, 30).Select(i => "admission" + i).ToArray();
-        for (var i = 0; i < names.Length; i++)
-            files.Write("ships/" + names[i] + ".json", original.Replace("Command Pod", names[i]));
-        files.Write("ships/fleet.json", JsonSerializer.Serialize(new { designs = names.Append("drone").Append("work_drone").ToArray(), pod = names[0], drone = "drone", workDrone = "work_drone", startingFleet = Array.Empty<string>() }));
+        var fleet = System.Text.Json.Nodes.JsonNode.Parse(files.Read("ships/fleet.json"))!;
+        fleet["startingFleet"] = new System.Text.Json.Nodes.JsonArray(Enumerable.Range(0, 29).Select(i =>
+            (System.Text.Json.Nodes.JsonNode)new System.Text.Json.Nodes.JsonObject { ["file"] = "skiff", ["name"] = "admission" + i, ["class"] = "ship", ["color"] = new System.Text.Json.Nodes.JsonArray(0.5, 0.5, 0.5) }).ToArray());
+        files.Write("ships/fleet.json", fleet.ToJsonString());
         var serverContent = files.Load();
         using var link = new LoopbackLink();
         using var server = new ServerHost(new ServerConfig(), serverContent, link.Server);

@@ -29,7 +29,7 @@ public sealed class MiningLaserTests
     /// content, since the two figures have been retuned more than once.
     /// </summary>
     private static readonly int FirstScrape = (int)MathF.Ceiling(MiningFixtures.Content.Mining.BiteMetres
-        / MiningFixtures.Content.Blocks.Get("miningLaser").Laser!.CutRate / HullSim.Dt);
+        / MiningFixtures.Laser(MiningFixtures.Content).CutRate / HullSim.Dt);
 
     /// <summary>Whether the aim cut <paramref name="rock"/> in the next <paramref name="ticks"/> ticks, with the aim kept up.</summary>
     private static bool Cuts(MiningRig rig, RockRef rock, ushort groups, Vector3 direction, int ticks = 0)
@@ -279,7 +279,7 @@ public sealed class MiningLaserTests
     {
         using var rig = new MiningRig();
         var (rock, _) = MiningFixtures.FindRock(rig.Rocks);
-        var range = rig.Content.Blocks.Get("miningLaser").Laser!.Range;
+        var range = MiningFixtures.Laser(rig.Content).Range;
         rig.Place(0, rock, Up, 40);
         Assert.True(Cuts(rig, rock, MiningFixtures.Mask(2), Up), "control: inside the range");
         Stop(rig);
@@ -301,25 +301,27 @@ public sealed class MiningLaserTests
     [Fact]
     public void ALaserNeedsPowerAndStopsWhenTheBatteryIsFlatAndTheGeneratorCannotPayForIt()
     {
-        // Each laser asks 20 power, far more than the pod's 6 of generation: only the battery can pay for it.
-        using var rig = new MiningRig(MiningFixtures.Make(blocks: root => root["blocks"]!["miningLaser"]!["laser"]!["power"] = 20));
+        // Each laser asks 60 megawatts, far more than the Miner's 40 of generation: only the battery can pay for it.
+        using var rig = new MiningRig(MiningFixtures.Make(laser: laser => laser["power"] = 60));
         var (rock, _) = MiningFixtures.FindRock(rig.Rocks);
         rig.Place(0, rock, Up, 25);
-        rig.Hulls.State(rig.Slot()).Energy = 60;
+        var full = rig.Hulls.Flight(rig.Slot()).EnergyStorage;
+        rig.Hulls.State(rig.Slot()).Energy = full;
         Assert.True(Cuts(rig, rock, MiningFixtures.Mask(2), Up), "control: a full battery pays for the beam");
         Assert.NotEmpty(Beams(rig));
-        Assert.True(rig.Hulls.State(rig.Slot()).Energy < 60, "the beam draws from the battery");
-        Assert.Equal(20f, rig.Hulls.Info(rig.Slot()).Power.Laser);
+        Assert.True(rig.Hulls.State(rig.Slot()).Energy < full, "the beam draws from the battery");
+        Assert.Equal(60f, rig.Hulls.Info(rig.Slot()).Power.Laser);
 
         rig.Hulls.State(rig.Slot()).Energy = 0;
         rig.Step(2);
         var count = rig.Server.RockEdits.Log.Count;
 
         // The first tick the battery cannot pay shuts the laser off, and it waits: what the generator makes beyond the
-        // pod's own draw goes into the battery, and no tick fires on that trickle. Nothing is cut.
+        // ship's own draw goes into the battery, and no tick fires on that trickle. Nothing is cut.
         var paid = 0;
         var floor = rig.Hulls.Flight(rig.Slot()).LaserEnergyFloor;
-        for (var t = 0; t < FirstScrape; t++)
+        var trickle = (rig.Hulls.Flight(rig.Slot()).PowerGenerated - rig.Hulls.Flight(rig.Slot()).IdlePower) * HullSim.Dt;
+        for (var t = 0; t < FirstScrape && rig.Hulls.State(rig.Slot()).Energy + 2 * trickle < floor; t++)
         {
             rig.Step();
             if (rig.Hulls.Info(rig.Slot()).Power.Laser > 0) paid++;
@@ -332,7 +334,7 @@ public sealed class MiningLaserTests
         Assert.Equal(count, rig.Server.RockEdits.Log.Count);
 
         // Charge in the battery and the very next ticks fire it again.
-        rig.Hulls.State(rig.Slot()).Energy = 60;
+        rig.Hulls.State(rig.Slot()).Energy = full;
         Assert.True(Cuts(rig, rock, MiningFixtures.Mask(2), Up), "a charged battery fires it again");
     }
 
@@ -343,8 +345,8 @@ public sealed class MiningLaserTests
         var (rock, _) = MiningFixtures.FindRock(rig.Rocks);
         rig.Place(0, rock, Up, 25);
         rig.Hulls.State(rig.Slot()).Energy = 0;
-        var power = rig.Content.Blocks.Get("miningLaser").Laser!.Power;
-        Assert.True(rig.Hulls.Flight(rig.Slot()).PowerGenerated > power + rig.Hulls.Flight(rig.Slot()).IdlePower, "the pod's generator covers one laser");
+        var power = MiningFixtures.Laser(rig.Content).Power;
+        Assert.True(rig.Hulls.Flight(rig.Slot()).PowerGenerated > power + rig.Hulls.Flight(rig.Slot()).IdlePower, "the Miner's reactor covers one laser");
         Assert.True(Cuts(rig, rock, MiningFixtures.Mask(2), Up));
         Assert.Equal(power, rig.Hulls.Info(rig.Slot()).Power.Laser);
     }
@@ -357,7 +359,7 @@ public sealed class MiningLaserTests
         rig.Place(0, rock, Up, 25);
         rig.Step(10);
         Assert.Equal(0f, rig.Hulls.Info(rig.Slot()).Power.Laser);
-        var power = rig.Content.Blocks.Get("miningLaser").Laser!.Power;
+        var power = MiningFixtures.Laser(rig.Content).Power;
         rig.Aim(0, MiningFixtures.Mask(1, 2), Up);
         rig.Step(10);
         Assert.Equal(2 * power, rig.Hulls.Info(rig.Slot()).Power.Laser, 3);
@@ -365,25 +367,6 @@ public sealed class MiningLaserTests
         Stop(rig);
         Assert.Equal(0f, rig.Hulls.Info(rig.Slot()).Power.Laser);
         Assert.Equal(0f, rig.Hulls.Info(rig.Slot()).LaserDemand);
-    }
-
-    [Fact]
-    public void TheHullsOwnBlocksInTheWayBlockABeamAndTheOtherSideIsClear()
-    {
-        using var rig = new MiningRig();
-        var (rock, _) = MiningFixtures.FindRock(rig.Rocks);
-
-        // Laser A (group 1) sits next to a wall of plating that stands up beside it on the +X side.
-        rig.Place(0, rock, Lean(-30), 25);
-        Assert.True(Cuts(rig, rock, MiningFixtures.Mask(1), Lean(-30)), "control: leaning away from the wall");
-        Stop(rig);
-        rig.Place(0, rock, Lean(30), 25);
-        Assert.False(Cuts(rig, rock, MiningFixtures.Mask(1), Lean(30)), "leaning into the wall");
-        Assert.Empty(Beams(rig));
-        Stop(rig);
-
-        // Laser B is at the other end of the hull; the wall is not in its way.
-        Assert.True(Cuts(rig, rock, MiningFixtures.Mask(2), Lean(30)), "the other laser has a clear line");
     }
 
     [Fact]

@@ -24,7 +24,7 @@ public sealed class PartBranchStateTests
         if (dense)
         {
             var bytes = HostileParts.Design(content.Parts, PartAdmissionTests.Dense(content.Parts, 30));
-            design = DesignBytes.Decode(bytes, System.Security.Cryptography.SHA256.HashData(bytes), content, parts: true);
+            design = DesignBytes.Decode(bytes, System.Security.Cryptography.SHA256.HashData(bytes), content);
         }
         else
             design = content.WithPartShip().Designs[^1];
@@ -91,7 +91,6 @@ public sealed class PartBranchStateTests
         Assert.Equal(BitConverter.DoubleToInt64Bits(states.HitTotal(expected)), BitConverter.DoubleToInt64Bits(states.HitTotal(actual)));
         Assert.True(MemoryMarshal.AsBytes(states.HitPoints(expected)).SequenceEqual(MemoryMarshal.AsBytes(states.HitPoints(actual))), $"{what}: hit points");
         Assert.True(MemoryMarshal.AsBytes(states.Tanks(expected)).SequenceEqual(MemoryMarshal.AsBytes(states.Tanks(actual))), $"{what}: fuel");
-        Assert.True(MemoryMarshal.AsBytes(states.Sums(expected)).SequenceEqual(MemoryMarshal.AsBytes(states.Sums(actual))), $"{what}: sums");
         Assert.True(states.CollisionCounts(expected).SequenceEqual(states.CollisionCounts(actual)), $"{what}: collision counts");
     }
 }

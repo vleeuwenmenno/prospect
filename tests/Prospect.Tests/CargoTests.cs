@@ -32,8 +32,6 @@ public sealed class CargoTests
         Assert.False(CargoPacking.TryPack(Cargo, new(2, 2, 2), 1, [7], occupied, slots));
         Assert.False(CargoPacking.TryPack(Cargo, new(1, 1, 1), 1, [-1], occupied, slots));
         Assert.True(CargoPacking.TryPack(Cargo, new(2, 2, 2), 1, [3, 3, 3, 3, 3, 3, 3, 3], occupied, slots));
-        Assert.Equal(8, Content.Blocks.Get("cargo").Cargo);
-        Assert.Equal(64, BoxDesign.Scale(Content.Blocks.Get("cargo"), "cargo", 8, 8));
     }
 
     [Fact]
@@ -63,7 +61,7 @@ public sealed class CargoTests
     public void InvalidSizesAreRefused(string field, string value)
     {
         using var copy = new ContentCopy();
-        var json = JsonNode.Parse(copy.Read("blocks/cargo.json"))!;
+        var json = JsonNode.Parse(copy.Read("rules/cargo.json"))!;
         json["sizes"]![1]![field] = JsonNode.Parse(value);
         Assert.Throws<InvalidDataException>(() => CargoCatalog.Parse(Encoding.UTF8.GetBytes(json.ToJsonString())));
     }
@@ -75,7 +73,7 @@ public sealed class CargoTests
     public void InvalidUnitEdgesAreRefused(float unit)
     {
         using var copy = new ContentCopy();
-        var json = JsonNode.Parse(copy.Read("blocks/cargo.json"))!;
+        var json = JsonNode.Parse(copy.Read("rules/cargo.json"))!;
         json["unitSize"] = unit;
         Assert.Throws<InvalidDataException>(() => CargoCatalog.Parse(Encoding.UTF8.GetBytes(json.ToJsonString())));
     }
@@ -86,20 +84,9 @@ public sealed class CargoTests
     public void InvalidPickupDelayIsRefused(float delay)
     {
         using var copy = new ContentCopy();
-        var json = JsonNode.Parse(copy.Read("blocks/cargo.json"))!;
+        var json = JsonNode.Parse(copy.Read("rules/cargo.json"))!;
         json["pickupDelaySeconds"] = delay;
         Assert.Throws<InvalidDataException>(() => CargoCatalog.Parse(Encoding.UTF8.GetBytes(json.ToJsonString())));
-    }
-
-    [Fact]
-    public void RetuningTheUnitAndCapacityTogetherKeepsTheGridAndFiguresConsistent()
-    {
-        using var copy = new ContentCopy();
-        copy.Replace("blocks/cargo.json", "\"unitSize\": 0.5", "\"unitSize\": 0.25");
-        copy.Replace("blocks/blocks.json", "\"cargo\": 8", "\"cargo\": 64");
-        var tuned = copy.Load();
-        Assert.NotEqual(Content.Identity, tuned.Identity);
-        Assert.Equal(tuned.Blocks.Get("cargo").Cargo, CargoPacking.Capacity(tuned.Cargo, new(1, 1, 1), 1));
     }
 
 }

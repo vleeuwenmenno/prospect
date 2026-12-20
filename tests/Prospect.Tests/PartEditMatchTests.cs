@@ -23,7 +23,7 @@ public sealed class PartEditMatchTests(ITestOutputHelper output)
     }
 
     private static HullDesign Ship(params PartInstance[] parts) =>
-        HullDesign.OfParts("Chain", HullClass.Ship, new Vector3(0.3f, 0.4f, 0.5f), Tree(parts), Content.Rules, Content.Blocks.Limits);
+        HullDesign.OfParts("Chain", HullClass.Ship, new Vector3(0.3f, 0.4f, 0.5f), Tree(parts), Content.Rules, Content.ShipRules.Limits);
 
     private static PartInstance Behind(string type, int parent, int steps = 0, string size = "S") => new(type, size, steps, parent, new("tail", "nose"));
 

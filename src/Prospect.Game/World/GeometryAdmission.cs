@@ -4,16 +4,11 @@ namespace Prospect.Game.World;
 
 /// <summary>
 /// What a design's shield shell takes against what there is room for, as <see cref="GeometryAdmission.Measure"/>
-/// works it out: the smooth shell of the intact hull, which every damaged hull falls back to when its own shell would
-/// not fit. <paramref name="WorstBlock"/> and <paramref name="WorstSide"/> name a face only for the square measure
-/// of an earlier measure and stay for its callers; the smooth measure names none (-1).
+/// works it out: the most the smooth shell can take whatever parts are lost.
 /// </summary>
 /// <param name="Vertices">The vertices the shell takes.</param>
 /// <param name="Limit">The vertices there is room for.</param>
-/// <param name="WorstBlock">The block whose face can take most, or -1.</param>
-/// <param name="WorstSide">That face, numbered as <see cref="HullDesign.ExteriorFaces"/> numbers faces, or -1.</param>
-/// <param name="WorstVertices">What that face can take.</param>
-public readonly record struct SurfaceUsage(long Vertices, int Limit, int WorstBlock, int WorstSide, long WorstVertices)
+public readonly record struct SurfaceUsage(long Vertices, int Limit)
 {
     /// <summary>The indices the shell takes, three a triangle.</summary>
     public long Indices { get; init; }
@@ -29,7 +24,7 @@ public readonly record struct SurfaceUsage(long Vertices, int Limit, int WorstBl
 }
 
 /// <summary>
-/// Shared admission of a design's shield: the smooth shell of the intact hull (<see cref="ShieldSurface"/>) must fit
+/// Shared admission of a design's shield: the smooth shell of the intact hull (<see cref="PartShieldSurface"/>) must fit
 /// the client's storage, and is kept with the design as the shell every damaged hull of it can fall back to.
 /// </summary>
 public static class GeometryAdmission
@@ -40,14 +35,14 @@ public static class GeometryAdmission
     /// <summary>Compiled storage capacity in indices, three a triangle; content may reduce it.</summary>
     public const int MaxIndices = 196608;
     /// <summary>
-    /// The most blocks a design admitted for its shield may have: thirty-six vertices a block, as the square shell
-    /// had, kept as the bound on per-block runtime caches and on admission's work.
+    /// The most parts a design admitted for its shield may have: thirty-six vertices a part, the bound on per-part
+    /// runtime caches and on admission's work.
     /// </summary>
     public const int MaxBlocks = MaxVertices / 36;
-    /// <summary>How far the shell stands off the blocks, in block sizes, shared with the shell builder.</summary>
+    /// <summary>How far the shell stands off the solids, in shield grid steps, shared with the shell builder.</summary>
     public const float Margin = 0.3f;
 
-    /// <summary>Rejects before constructing per-block runtime caches.</summary>
+    /// <summary>Rejects a design of <paramref name="count"/> parts before constructing per-part runtime caches.</summary>
     public static void Count(int count, DesignLimits limits)
     {
         if (count < 1 || (long)count * 36 > limits.SurfaceVertices || 6L * count * count > limits.GeometryPairTests)
@@ -67,7 +62,7 @@ public static class GeometryAdmission
     public static void Validate(HullDesign design, int maxVertices = MaxVertices, ShellShape? shape = null, int maxIndices = MaxIndices)
     {
         if (design.BlockCount > MaxBlocks)
-            throw new InvalidDataException("Design has too many blocks for its shield.");
+            throw new InvalidDataException("Design has too many parts for its shield.");
         var usage = Measure(design, maxVertices, shape, maxIndices);
         if (usage.Fits)
             return;
@@ -83,9 +78,8 @@ public static class GeometryAdmission
 
     /// <summary>
     /// The vertices and indices of the intact hull's smooth shell against <paramref name="maxVertices"/> and
-    /// <paramref name="maxIndices"/>. When both fit, the shell is kept with the design, vertices and indices together
-    /// (<see cref="HullDesign.IntactShell"/>), so nothing builds it again. Past the compiled room only that it is over
-    /// is known. A part design is asked without building its shell: the figures are the most its shell can take
+    /// <paramref name="maxIndices"/>. Past the compiled room only that it is over
+    /// is known. A design is asked without building its shell: the figures are the most its shell can take
     /// whatever parts are lost, only its spacing is kept (<see cref="HullDesign.ShellStep"/>), and whoever draws it
     /// calls <see cref="Shell"/>. The answer depends on the solids, the shape, the grid and the room alone, never on
     /// the machine or its load.
@@ -93,43 +87,21 @@ public static class GeometryAdmission
     public static SurfaceUsage Measure(HullDesign design, int maxVertices = MaxVertices, ShellShape? shape = null, int maxIndices = MaxIndices)
     {
         if (design.BlockCount > MaxBlocks)
-            return new SurfaceUsage(0, maxVertices, -1, -1, 0) { IndexLimit = maxIndices, Overflow = "blocks" };
+            return new SurfaceUsage(0, maxVertices) { IndexLimit = maxIndices, Overflow = "parts" };
         var form = shape ?? ShellShape.Default;
-        if (design.Parts is { } tree)
-            return PartShell.Measure(design, tree.Catalog.ShieldGrid, maxVertices, maxIndices, form);
-        return ShieldSurface.WithShared((design, maxVertices, maxIndices, form), static (builder, state) =>
-        {
-            var (hull, limit, indexLimit, form) = state;
-            var built = builder.Build(hull, hull.FullSet, form, Scratch, ScratchIndices, out var indices);
-            var work = builder.Work;
-            if (built < 0)
-            {
-                var overflow = work.Overflow ?? "indices";
-                return new SurfaceUsage(overflow == "vertices" ? MaxVertices + 1 : work.Vertices, limit, -1, -1, 0)
-                {
-                    Indices = overflow == "indices" ? MaxIndices + 1 : work.Indices,
-                    IndexLimit = indexLimit,
-                    Overflow = overflow,
-                };
-            }
-
-            var usage = new SurfaceUsage(built, limit, -1, -1, 0) { Indices = indices, IndexLimit = indexLimit };
-            if (usage.Fits)
-                hull.Admit(Scratch.AsSpan(0, built).ToArray(), ScratchIndices.AsSpan(0, indices).ToArray(), form);
-            return usage;
-        });
+        return PartShell.Measure(design, design.Parts.Catalog.ShieldGrid, maxVertices, maxIndices, form);
     }
 
     /// <summary>
     /// Builds the intact shell of an admitted part design and keeps it with the design, for whoever draws it: a
     /// client, on a worker, before a hull of the design is shown. Admission keeps only the spacing, so a server never
-    /// builds or holds a triangle. Does nothing for a block design, an unadmitted one, or one that has its shell.
+    /// builds or holds a triangle. Does nothing for an unadmitted design or one that has its shell.
     /// False when the shell could not be built, which the spacing admission chose rules out for the room it chose
     /// it for. Takes tens of milliseconds: never call it from a frame or a tick.
     /// </summary>
     public static bool Shell(HullDesign design)
     {
-        if (design.Parts is not { } tree || !design.ShieldAdmitted || !design.IntactShell.IsEmpty)
+        if (!design.ShieldAdmitted || !design.IntactShell.IsEmpty)
             return true;
         var builder = PartShell.Rent();
         var vertices = ArrayPool<ShellVertex>.Shared.Rent(MaxVertices);
@@ -137,7 +109,7 @@ public static class GeometryAdmission
         try
         {
             var count = builder.Build(design.Colliders.Span, design.FullSet, design.ShellShape, vertices.AsSpan(0, MaxVertices),
-                indices.AsSpan(0, MaxIndices), out var used, design.ShellStep, tree.Catalog.ShieldGrid, admitted: true);
+                indices.AsSpan(0, MaxIndices), out var used, design.ShellStep, design.Parts.Catalog.ShieldGrid, admitted: true);
             if (count <= 0)
                 return false;
             design.Admit(vertices.AsSpan(0, count).ToArray(), indices.AsSpan(0, used).ToArray(), design.ShellShape, design.ShellStep);
@@ -154,7 +126,7 @@ public static class GeometryAdmission
     /// <summary>How many part designs' admissions were worked out, not read back from an earlier one of the same solids.</summary>
     internal static long PartShellsWorked => PartShell.Worked;
 
-    // Admission of a part design is one question: does its shell fit whatever is lost, and at which spacing. The
+    // Admission of a design is one question: does its shell fit whatever is lost, and at which spacing. The
     // answer is a function of the solids, the shape, the grid and the room, so it is kept by those and nothing of
     // the shell is: one local game asks it of the same solids from a file, the server's bytes and the download, and
     // a client that sends one design again and again, refused or not, costs a comparison. No lock is held while an
@@ -242,15 +214,11 @@ public static class GeometryAdmission
             }
 
             if (answer.Overflow is not null)
-                return new SurfaceUsage(0, vertices, -1, -1, 0) { IndexLimit = indices, Overflow = answer.Overflow };
+                return new SurfaceUsage(0, vertices) { IndexLimit = indices, Overflow = answer.Overflow };
             // A design that was admitted before keeps the triangles a client built for it.
             if (!(design.ShieldAdmitted && design.ShellShape == shape && design.ShellStep == answer.Step))
                 design.Admit([], [], shape, answer.Step);
-            return new SurfaceUsage(answer.Vertices, vertices, -1, -1, 0) { Indices = answer.Indices, IndexLimit = indices };
+            return new SurfaceUsage(answer.Vertices, vertices) { Indices = answer.Indices, IndexLimit = indices };
         }
     }
-
-    // Written only under the shared builder's lock.
-    private static readonly ShellVertex[] Scratch = new ShellVertex[MaxVertices];
-    private static readonly ushort[] ScratchIndices = new ushort[MaxIndices];
 }

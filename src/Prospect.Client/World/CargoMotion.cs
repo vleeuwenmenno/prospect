@@ -286,15 +286,8 @@ internal sealed class CargoMotion(CargoMotionLook look)
                 Start(i, design, catalog, _beamed[beam].Offset, _beamed[beam].Turn);
                 continue;
             }
-            var from = CargoSlots.Centre(design, catalog, _hold[i]);
             var held = _hold[i];
-            if (design.Parts != null)
-                from = PartRack.Point(design, catalog, held.Rack, held.Size, held.At, catalog.UnitSize * .1f);
-            else
-            {
-                var axis = (int)design.RackFace(held.Rack) >> 1;
-                from[axis] = CargoEjection.Exit(design, held.Rack, CargoSlots.Half(catalog, held), catalog);
-            }
+            var from = PartRack.Point(design, catalog, held.Rack, held.Size, held.At, catalog.UnitSize * .1f);
             Start(i, design, catalog, from, PartRack.Turn(design, held.Rack));
         }
         // A container gone waits for the body it became.
@@ -408,17 +401,11 @@ internal sealed class CargoMotion(CargoMotionLook look)
         var face = (int)design.RackFace(rack);
         var axis = face >> 1;
         var sign = (face & 1) == 0 ? 1f : -1f;
-        var plane = design.BlockOffsets[rack][axis] + sign * design.BlockHalfExtents[rack][axis];
         var half = CargoSlots.Half(catalog, _hold[i])[axis];
-        var outside = sign * (from[axis] - plane) + half;
-        var inside = sign * (to[axis] - plane) + half;
-        if (design.Parts != null)
-        {
-            var box = design.CargoSolids[rack];
-            var inverse = Quaternion.Conjugate(box.Orientation);
-            outside = sign * Vector3.Transform(from - box.Center, inverse)[axis] - box.Half[axis] + half;
-            inside = sign * Vector3.Transform(to - box.Center, inverse)[axis] - box.Half[axis] + half;
-        }
+        var box = design.CargoSolids[rack];
+        var inverse = Quaternion.Conjugate(box.Orientation);
+        var outside = sign * Vector3.Transform(from - box.Center, inverse)[axis] - box.Half[axis] + half;
+        var inside = sign * Vector3.Transform(to - box.Center, inverse)[axis] - box.Half[axis] + half;
         _motion[i] = new Motion
         {
             Start = _now,

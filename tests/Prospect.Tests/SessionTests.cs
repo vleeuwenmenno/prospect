@@ -264,7 +264,7 @@ public sealed class ProtocolTests
         reader = new NetReader(wrong.AsSpan(1));
         Assert.True(EditorStateMessage.TryRead(ref reader, out state));
         Assert.True(state.DebugFill);
-        wrong[2] = (byte)EditorReason.PartShip + 1;
+        wrong[2] = (byte)EditorReason.NoRack + 1;
         reader = new NetReader(wrong.AsSpan(1));
         Assert.False(EditorStateMessage.TryRead(ref reader, out _));
         wrong[18] = 0;
@@ -484,7 +484,7 @@ public sealed class ClientPredictionTests : IDisposable
         for (var i = 0; i < tanks.Length; i++)
         {
             var capacity = design.Flight.FuelCapacity[tanks[i].Kind];
-            header.OwnTanks[i] = capacity > 0f ? tanks[i].Capacity * Math.Clamp(hulls[0].State.Fuel[tanks[i].Kind] / capacity, 0f, 1f) : 0f;
+            header.OwnTankKilograms[i] = capacity > 0f ? tanks[i].Capacity * Math.Clamp(hulls[0].State.Fuel[tanks[i].Kind] / capacity, 0f, 1f) : 0f;
         }
 
         header.Write(ref writer);
@@ -523,7 +523,7 @@ public sealed class ClientPredictionTests : IDisposable
     [Fact]
     public void ShieldAgesRebaseOnSnapshotTimeThenReplayPendingPredictedTicks()
     {
-        var hull = Hull(OwnHull, Player, Content.PodDesign, Double3.Zero);
+        var hull = Hull(OwnHull, Player, Content.StarterDesign, Double3.Zero);
         hull.State.ShieldHit = new ShieldHit { Serial = 1, Strength = 50, AgeTicks = 10 };
         hull.State.ShieldChangeTicks = 10;
         Snapshot(100, 0, hull);
@@ -560,9 +560,9 @@ public sealed class ClientPredictionTests : IDisposable
     {
         // A drone belonging to someone else, coming down on the pod at 400 m/s: more than six metres a tick,
         // so it is above the pod at one tick and below it at the next, and at neither is it touching.
-        var pod = Content.Pod.Flight;
+        var pod = Content.Starter.Flight;
         var drone = Hull(OwnHull + 1, Player + 1, Content.DroneDesign, new Double3(0, 3.3, 0), new Vector3(0, -400, 0));
-        Snapshot(_serverTick, 0, Hull(OwnHull, Player, Content.PodDesign, Double3.Zero), drone);
+        Snapshot(_serverTick, 0, Hull(OwnHull, Player, Content.StarterDesign, Double3.Zero), drone);
         Assert.Equal(pod.ShieldCapacity, Own().Shield);
 
         Tick();
@@ -575,8 +575,8 @@ public sealed class ClientPredictionTests : IDisposable
     [Fact]
     public void ANewerSnapshotCorrectsThePredictionWithoutANewAcknowledgementAndALateOneDoesNot()
     {
-        var pod = Content.Pod.Flight;
-        var rest = Hull(OwnHull, Player, Content.PodDesign, Double3.Zero);
+        var pod = Content.Starter.Flight;
+        var rest = Hull(OwnHull, Player, Content.StarterDesign, Double3.Zero);
         Snapshot(_serverTick, 0, rest);
         for (var i = 0; i < 3; i++)
             Tick();
@@ -594,7 +594,7 @@ public sealed class ClientPredictionTests : IDisposable
         for (var tick = 105; tick <= 106; tick++)
         {
             HullSim.AdvanceShieldClock(ref expected);
-            HullSim.Step(ref expected, ref order, InputTimeline.Fallback, pod, tick);
+            TestFlight.Step(Content.Starter, ref expected, ref order, InputTimeline.Fallback, pod);
         }
         Snapshot(_serverTick + 1, 0, struck);
         Assert.Equal(106d, Own().ShownTick);
@@ -617,9 +617,9 @@ public sealed class ClientPredictionTests : IDisposable
     [Fact]
     public void ALateSnapshotThatCostsANearHullABlockLeavesItsPredictedFiguresFittingItsBlocks()
     {
-        var design = Content.Designs[Content.PodDesign];
-        var own = Hull(OwnHull, Player, Content.PodDesign, Double3.Zero);
-        var other = Hull(OwnHull + 1, Player + 1, Content.PodDesign, new Double3(10, 0, 0));
+        var design = Content.Designs[Content.StarterDesign];
+        var own = Hull(OwnHull, Player, Content.StarterDesign, Double3.Zero);
+        var other = Hull(OwnHull + 1, Player + 1, Content.StarterDesign, new Double3(10, 0, 0));
         Snapshot(100, 0, own, other);
 
         // A newer snapshot with the player's hull alone is taken first; the other hull is still predicted.
@@ -656,8 +656,8 @@ public sealed class ClientPredictionTests : IDisposable
     [Fact]
     public void AKnownHullsBlockStateIsKeptAcrossSnapshotsAndCopiedIntoIsolatedPrediction()
     {
-        var own = Hull(OwnHull, Player, Content.PodDesign, Double3.Zero);
-        var other = Hull(OwnHull + 1, Player + 1, Content.PodDesign, new Double3(10, 0, 0));
+        var own = Hull(OwnHull, Player, Content.StarterDesign, Double3.Zero);
+        var other = Hull(OwnHull + 1, Player + 1, Content.StarterDesign, new Double3(10, 0, 0));
         Snapshot(_serverTick, 0, own, other);
 
         // One block state per hull the world knows, taken when it first heard of the hull.
@@ -668,8 +668,8 @@ public sealed class ClientPredictionTests : IDisposable
         Assert.Equal(2, states.Count);
         var ownBlocks = states.Alive(ownState);
         var otherBlocks = states.Alive(otherState);
-        Assert.True(states.HitPoints(ownState).SequenceEqual(Content.Pod.IntactHitPoints));
-        Assert.True(states.HitPoints(otherState).SequenceEqual(Content.Pod.IntactHitPoints));
+        Assert.True(states.HitPoints(ownState).SequenceEqual(Content.Starter.IntactHitPoints));
+        Assert.True(states.HitPoints(otherState).SequenceEqual(Content.Starter.IntactHitPoints));
 
         // Prediction owns independent copies; rebuilding them must not move authoritative storage.
         void Copied()
@@ -703,7 +703,7 @@ public sealed class ClientPredictionTests : IDisposable
             Kept(otherState, otherBlocks, OwnHull + 1, 0);
         }
 
-        Assert.Equal(Content.Pod.FullMask(), Own().Mask());
+        Assert.Equal(Content.Starter.FullMask(), Own().Mask());
         Assert.Equal(0u, Own().Revision);
 
         // The server says both have lost blocks. The blocks leave the stored sets where they are, each loss is
@@ -717,9 +717,9 @@ public sealed class ClientPredictionTests : IDisposable
         Kept(otherState, otherBlocks, OwnHull + 1, 1);
         Assert.Equal(Mask(own), BlockMasks.Word(ownBlocks));
         Assert.Equal(Mask(other), BlockMasks.Word(otherBlocks));
-        Content.Pod.Evaluate(ownBlocks, out var left, out _);
+        Content.Starter.Evaluate(ownBlocks, out var left, out _);
         Assert.Equal(left, _world.Flight);
-        Assert.True(left.Mass < Content.Pod.Flight.Mass);
+        Assert.True(left.Mass < Content.Starter.Flight.Mass);
         Assert.Equal(left, _world.Near.Flight(0));
 
         // The same masks again are no further loss, and a block the hull lost stays lost.
@@ -738,8 +738,8 @@ public sealed class ClientPredictionTests : IDisposable
     [Fact]
     public void AnExistingHullCannotRebindItsDesignOrReplaceItsBlockState()
     {
-        var own = Hull(OwnHull, Player, Content.PodDesign, Double3.Zero);
-        var other = Hull(OwnHull + 1, Player + 1, Content.PodDesign, new Double3(10, 0, 0));
+        var own = Hull(OwnHull, Player, Content.StarterDesign, Double3.Zero);
+        var other = Hull(OwnHull + 1, Player + 1, Content.StarterDesign, new Double3(10, 0, 0));
         Snapshot(_serverTick, 0, own, other);
         Assert.True(_world.TryGetBlockState(OwnHull + 1, out var first));
         Assert.Equal(2, _world.Near.Count);
@@ -755,7 +755,7 @@ public sealed class ClientPredictionTests : IDisposable
         Assert.True(_world.TryGetBlockState(OwnHull + 1, out var second));
         Assert.Equal(first, second);
         Assert.True(_world.BlockStates.IsLive(first));
-        Assert.Equal(Content.Pod.BlockCount, _world.BlockStates.Blocks(second));
+        Assert.Equal(Content.Starter.BlockCount, _world.BlockStates.Blocks(second));
         Assert.Equal(2, _world.BlockStates.Count);
         Assert.Equal(2, _world.Near.Count);
         Tick();
@@ -765,7 +765,7 @@ public sealed class ClientPredictionTests : IDisposable
         Assert.Equal(2, _world.Near.Count);
         Assert.True(_world.TryGetBlockState(OwnHull + 1, out var stillKnown));
         Assert.Equal(second, stillKnown);
-        Assert.Equal((byte)Content.PodDesign, _world.Near.Info(1).Design);
+        Assert.Equal((byte)Content.StarterDesign, _world.Near.Info(1).Design);
         AssertPredictionCopy(1, second);
         Tick();
     }
@@ -788,16 +788,16 @@ public sealed class ClientPredictionTests : IDisposable
     {
         HullRecord[] hulls =
         [
-            Hull(OwnHull, Player, Content.PodDesign, Double3.Zero),
-            Hull(OwnHull + 1, Player + 1, Content.PodDesign, new Double3(10, 0, 0)),
+            Hull(OwnHull, Player, Content.StarterDesign, Double3.Zero),
+            Hull(OwnHull + 1, Player + 1, Content.StarterDesign, new Double3(10, 0, 0)),
             Hull(OwnHull + 2, Player, Content.StartingFleet[0], new Double3(0, 0, 40)),
         ];
         for (var i = 1; i <= 200; i++)
         {
             Tick();
 
-            // Halfway, two of the hulls lose blocks, and later the third: the stored sets change in place, the
-            // sums follow and the figures published with each view are read off them again.
+            // Halfway, two of the hulls lose blocks, and later the third: the stored sets change in place and the
+            // figures published with each view are read off them again.
             if (i == 120)
             {
                 Lose(ref hulls[0], 5);
@@ -825,7 +825,7 @@ public sealed class ClientPredictionTests : IDisposable
         foreach (var hull in hulls)
         {
             var view = _views.First(v => v.Id == hull.Id);
-            Figures.AssertIdentical(Content.Designs[hull.Design].StatsOf([Mask(hull)]), view.Stats);
+            Assert.Equal(Content.Designs[hull.Design].StatsOf([Mask(hull)]), view.Stats);
             Assert.True(view.Stats.Blocks < Content.Designs[hull.Design].BlockCount);
         }
     }
@@ -833,10 +833,10 @@ public sealed class ClientPredictionTests : IDisposable
     [Fact]
     public void AHullFirstHeardOfWithLossesAndOneThatLosesThemOverSnapshotsHaveTheSameFigures()
     {
-        var pod = Content.Pod;
-        var own = Hull(OwnHull, Player, Content.PodDesign, Double3.Zero);
-        var early = Hull(OwnHull + 1, Player + 1, Content.PodDesign, new Double3(-400, 0, 0));
-        var late = Hull(OwnHull + 2, Player + 1, Content.PodDesign, new Double3(400, 0, 0));
+        var pod = Content.Starter;
+        var own = Hull(OwnHull, Player, Content.StarterDesign, Double3.Zero);
+        var early = Hull(OwnHull + 1, Player + 1, Content.StarterDesign, new Double3(-400, 0, 0));
+        var late = Hull(OwnHull + 2, Player + 1, Content.StarterDesign, new Double3(400, 0, 0));
 
         HullView View(uint id)
         {
@@ -846,8 +846,8 @@ public sealed class ClientPredictionTests : IDisposable
 
         // Intact, every hull is published with its design's own data sheet.
         Snapshot(_serverTick, 0, own, early);
-        Figures.AssertIdentical(pod.Stats, View(OwnHull).Stats);
-        Figures.AssertIdentical(pod.Stats, View(OwnHull + 1).Stats);
+        Assert.Equal(pod.Stats, View(OwnHull).Stats);
+        Assert.Equal(pod.Stats, View(OwnHull + 1).Stats);
 
         // One hull is known from the start and loses three blocks over three snapshots, the highest first.
         uint acked = 0;
@@ -871,14 +871,13 @@ public sealed class ClientPredictionTests : IDisposable
         Assert.Equal(3u, states.Revision(earlyState));
         Assert.Equal(3u, states.Revision(lateState));
         Assert.True(BlockSet.Equal(states.Alive(earlyState), states.Alive(lateState)));
-        Assert.True(Figures.SameSums(states.Sums(earlyState), states.Sums(lateState)), "the two hulls have the same blocks and different sums");
 
-        // What is published with each view is what its sums say, and what sums built afresh for those blocks say.
-        pod.Figures(states.Sums(earlyState), out _, out var fromSums);
+        // What is published with each view is what the parts left say.
+        pod.PartFigures(states.Alive(earlyState), default, out _, out var fromSums);
         var rebuilt = pod.StatsOf([Mask(early)]);
-        Figures.AssertIdentical(fromSums, View(OwnHull + 1).Stats);
-        Figures.AssertIdentical(fromSums, View(OwnHull + 2).Stats);
-        Figures.AssertIdentical(rebuilt, fromSums);
+        Assert.Equal(fromSums, View(OwnHull + 1).Stats);
+        Assert.Equal(fromSums, View(OwnHull + 2).Stats);
+        Assert.Equal(rebuilt, fromSums);
         Assert.Equal(pod.BlockCount - 3, fromSums.Blocks);
         Assert.True(fromSums.Mass < pod.Stats.Mass);
 
@@ -887,10 +886,10 @@ public sealed class ClientPredictionTests : IDisposable
         Tick();
         Snapshot(_serverTick, ++acked, own, early, late);
         Assert.True(_world.TryGetBlockState(OwnHull, out var ownState));
-        pod.Figures(states.Sums(ownState), out var ownFlight, out var ownStats);
-        Figures.AssertIdentical(ownStats, View(OwnHull).Stats);
-        Figures.AssertIdentical(ownFlight, _world.Flight);
-        Figures.AssertIdentical(pod.StatsOf([Mask(own)]), ownStats);
+        pod.PartFigures(states.Alive(ownState), default, out var ownFlight, out var ownStats);
+        Assert.Equal(ownStats, View(OwnHull).Stats);
+        Assert.Equal(ownFlight, _world.Flight);
+        Assert.Equal(pod.StatsOf([Mask(own)]), ownStats);
     }
 }
 

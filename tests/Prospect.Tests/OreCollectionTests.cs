@@ -1,5 +1,6 @@
 using System.Numerics;
 using System.Reflection;
+using System.Text.Json.Nodes;
 using Prospect.Engine.Net;
 using Prospect.Game.Persistence;
 using Prospect.Game.Protocol;
@@ -16,28 +17,14 @@ namespace Prospect.Tests;
 public sealed class OreCollectionTests
 {
     private static readonly GameContent Content = GameContent.Load();
-    private static readonly GameContent Shipped = FleetContent.WithOreFetch;
-    private static readonly GridSize One = new(1, 1, 1);
 
-    private static DesignBox Box(string type, int x, int y, int z, BlockFacing facing = BlockFacing.Back, GridSize? size = null) =>
-        new(new GridSize(x, y, z), size ?? One, Content.Blocks.Get(type), BlockShape.Box, facing);
+    /// <summary>The shipped Miner: a tractor beam on its cockpit, a hopper behind the fuselage with its intake up, three bins behind it.</summary>
+    private static HullDesign Miner() => TestShips.Example(Content, "miner");
 
-    /// <summary>
-    /// A core with a tractor beam on its top face, a generator and a battery under it, a hopper two cells to the right
-    /// whose intake faces <paramref name="intake"/> (up, where the beam sees it) and two one-cell bins under the battery.
-    /// </summary>
-    private static HullDesign Miner(BlockFacing intake = BlockFacing.Up, bool hopper = true, bool bins = true)
-    {
-        var boxes = new List<DesignBox> { Box("core", 0, 0, 0), Box("generator", 0, -1, 0), Box("battery", 0, -2, 0), Box("hull", 1, 0, 0) };
-        if (hopper) boxes.Add(Box("oreHopper", 2, 0, 0, intake));
-        if (bins) { boxes.Add(Box("oreBin", 0, -3, 0)); boxes.Add(Box("oreBin", 0, -4, 0)); }
-        return TestDesigns.Mounted([.. boxes], [new(0, BlockFacing.Up, 2, 2, Content.Blocks.Get("tractorBeam"))]);
-    }
-
-    /// <summary>A chunk seven metres above the design's first cell, at rest.</summary>
+    /// <summary>A chunk seven metres above the design's hopper, at rest.</summary>
     private static OreChunk Chunk(HullDesign design, Double3 origin, int resource = 0, float mass = 300, float grade = 0.5f) => new()
     {
-        Position = origin + new Vector3(.5f, 7, .5f) - (design.CenterOfMass + new Vector3(.5f)) * design.BlockSize,
+        Position = origin + design.BlockOffsets[design.Hoppers[0]] + new Vector3(0, 7, 0),
         Orientation = Quaternion.Identity,
         Resource = resource,
         Grade = grade,
@@ -45,47 +32,6 @@ public sealed class OreCollectionTests
     };
 
     private static double Capacity(HullDesign design, int bin) => design.Bins[bin].Capacity;
-
-    [Fact]
-    public void TheShippedBlocksHaveABinSizedByItsVolumeAndAHopperWithOneIntake()
-    {
-        var bin = Content.Blocks.Get("oreBin");
-        var hopper = Content.Blocks.Get("oreHopper");
-        Assert.True(bin.BoxOnly && bin.OreCapacity > 0 && !bin.Hopper && !bin.FacesOut);
-        Assert.True(hopper.BoxOnly && hopper.Hopper && hopper.OreCapacity == 0 && hopper.FacesOut);
-        Assert.True(Content.Blocks.Get("droneBay").FacesOut);
-
-        // Capacity is the content's figure times the box's volume, whatever its shape.
-        var design = TestDesigns.Mounted([Box("core", 0, 0, 0), Box("oreBin", 0, -1, 0), Box("oreBin", 1, 0, 0, size: new GridSize(1, 2, 3)), Box("oreHopper", 0, 1, 0, BlockFacing.Up)], []);
-        Assert.Equal(2, design.Bins.Length);
-        Assert.Equal((1, (double)bin.OreCapacity), (design.Bins[0].Block, design.Bins[0].Capacity));
-        Assert.Equal((2, bin.OreCapacity * 6.0), (design.Bins[1].Block, design.Bins[1].Capacity));
-        Assert.Equal([3], design.Hoppers);
-        Assert.Equal(0, design.BinOf(1));
-        Assert.Equal(-1, design.BinOf(0));
-
-        // A design holds only so many of each.
-        var many = new List<DesignBox> { Box("core", 0, 0, 0) };
-        for (var i = 0; i <= OreBins.MaxBins; i++) many.Add(Box("oreBin", 1 + i, 0, 0));
-        Assert.Throws<InvalidDataException>(() => TestDesigns.Mounted([.. many], []));
-        var hoppers = new List<DesignBox> { Box("core", 0, 0, 0) };
-        for (var i = 0; i <= OreBins.MaxHoppers; i++) hoppers.Add(Box("oreHopper", 1 + i, 0, 0, BlockFacing.Up));
-        Assert.Throws<InvalidDataException>(() => TestDesigns.Mounted([.. hoppers], []));
-    }
-
-    [Theory]
-    [InlineData("\"oreKgPerCubicMetre\": 2400", "\"oreKgPerCubicMetre\": -1")]
-    [InlineData("\"name\": \"Ore bin\", \"boxOnly\": true", "\"name\": \"Ore bin\", \"boxOnly\": false")]
-    [InlineData("\"oreKgPerCubicMetre\": 2400", "\"oreKgPerCubicMetre\": 2400, \"hopper\": true")]
-    [InlineData("\"oreKgPerCubicMetre\": 2400", "\"oreKgPerCubicMetre\": 2400, \"cargo\": 8")]
-    [InlineData("\"name\": \"Ore hopper\", \"boxOnly\": true", "\"name\": \"Ore hopper\", \"boxOnly\": false")]
-    [InlineData("\"maxBins\": 64", "\"maxBins\": 65")]
-    [InlineData("\"maxHoppers\": 16", "\"maxHoppers\": 17")]
-    public void ContentThatMakesABinOrAHopperSomethingElseIsRefused(string old, string replacement)
-    {
-        using var copy = new ContentCopy();
-        Assert.Throws<InvalidDataException>(() => copy.Replace("blocks/blocks.json", old, replacement).Load());
-    }
 
     [Fact]
     public void ABinHoldsOneOreAndADeliveryFillsThatOresBinsFirstThenEmptyOnesAndSpills()
@@ -143,14 +89,14 @@ public sealed class OreCollectionTests
         var b = prediction.Create(1, 0, design, default).Index;
         var state = server.Info(a).BlockState;
         var bins = server.BlockStates.Bins(state);
-        Assert.Equal(2, bins.Length);
-        Assert.True(bins[0].IsEmpty && bins[1].IsEmpty && bins[0].Resource == -1);
+        Assert.Equal(3, bins.Length);
+        Assert.True(bins[0].IsEmpty && bins[1].IsEmpty && bins[2].IsEmpty && bins[0].Resource == -1);
         Assert.Equal(0u, server.BlockStates.OreRevision(state));
 
         Assert.Equal(1500, server.BlockStates.AddOre(state, 2, 1500, 0.25f));
         Assert.Equal(1u, server.BlockStates.OreRevision(state));
         Assert.Equal(1500, server.BlockStates.OreKilograms(state));
-        Assert.Equal(Capacity(design, 0) - 1500 + Capacity(design, 1), server.BlockStates.OreRoom(state, 2));
+        Assert.Equal(Capacity(design, 0) - 1500 + Capacity(design, 1) + Capacity(design, 2), server.BlockStates.OreRoom(state, 2));
 
         // A copy of the state is the same hull: the predicting client flies exactly what the server does.
         prediction.BlockStates.CopyFrom(prediction.Info(b).BlockState, server.BlockStates, state);
@@ -161,8 +107,8 @@ public sealed class OreCollectionTests
         predicted.RestoreFigures(b);
         Assert.Equal(design.Flight.Mass + 1.5f, server.Flight(a).Mass, 3);
         Assert.Equal(server.Flight(a), prediction.Flight(b));
-        // The ore sits in its bin, under the hull: the centre of mass moves down.
-        Assert.True(server.Flight(a).CenterOfMass.Y < design.Flight.CenterOfMass.Y);
+        // The ore sits in its bin, behind the cockpit: the centre of mass moves aft.
+        Assert.True(server.Flight(a).CenterOfMass.Z > design.Flight.CenterOfMass.Z);
         for (var tick = 0; tick < 30; tick++)
         {
             authoritative.Step(a, default);
@@ -175,9 +121,9 @@ public sealed class OreCollectionTests
         Assert.Equal(2u, server.BlockStates.OreRevision(state));
         Assert.True(server.BlockStates.Bins(state)[0].IsEmpty);
         Assert.Equal(0, server.BlockStates.OreKilograms(state));
-        Assert.Equal(Capacity(design, 1), server.BlockStates.OreRoom(state, 2));
+        Assert.Equal(Capacity(design, 1) + Capacity(design, 2), server.BlockStates.OreRoom(state, 2));
         authoritative.Refit(a);
-        Assert.Equal(design.Flight.Mass - Content.Blocks.Get("oreBin").Mass, server.Flight(a).Mass, 3);
+        Assert.Equal(design.Flight.Mass - design.Types[design.Bins[0].Block].Mass, server.Flight(a).Mass, 3);
 
         // A lost bin takes nothing more: a delivery goes to the bin that is left.
         Assert.Equal(100, server.BlockStates.AddOre(state, 4, 100, 1f));
@@ -224,75 +170,6 @@ public sealed class OreCollectionTests
     }
 
     [Fact]
-    public void AnEditKeepsOreWhereItsBinsSurviveByOverlapFirstAndDumpsWhatHasNoRoom()
-    {
-        var from = TestDesigns.Mounted([Box("core", 0, 0, 0), Box("oreBin", 1, 0, 0), Box("oreBin", 2, 0, 0), Box("oreBin", 3, 0, 0)], []);
-        var capacity = Capacity(from, 0);
-        OreBin[] held = [new() { Kg = 1000, Resource = 1, Grade = 0.5f }, new() { Kg = capacity, Resource = 2, Grade = 0.25f }, new() { Kg = 400, Resource = 1, Grade = 1f }];
-
-        // The same bins: everything stays where it was.
-        Span<OreBin> same = stackalloc OreBin[3];
-        Assert.Equal(0, OreBins.Transfer(from, held, from, same));
-        Assert.Equal(held, same.ToArray());
-
-        // The first bin is gone and a new one stands elsewhere: the second keeps its ore by overlap, the third its own,
-        // and the first's ore joins the bin that holds that ore before it takes the empty one.
-        var moved = TestDesigns.Mounted([Box("core", 0, 0, 0), Box("oreBin", 2, 0, 0), Box("oreBin", 3, 0, 0), Box("oreBin", 0, 1, 0)], []);
-        Span<OreBin> after = stackalloc OreBin[3];
-        Assert.Equal(0, OreBins.Transfer(from, held, moved, after));
-        Assert.Equal((capacity, 2), (after[0].Kg, after[0].Resource));
-        Assert.Equal((1400.0, 1), (after[1].Kg, after[1].Resource));
-        Assert.Equal((1000 * 0.5f + 400) / 1400, after[1].Grade, 5);
-        Assert.True(after[2].IsEmpty);
-
-        // One bin left: it keeps what it held by overlap, and the ore with no room is dumped.
-        var one = TestDesigns.Mounted([Box("core", 0, 0, 0), Box("oreBin", 2, 0, 0)], []);
-        Span<OreBin> last = stackalloc OreBin[1];
-        Assert.Equal(1400, OreBins.Transfer(from, held, one, last));
-        Assert.Equal((capacity, 2, 0.25f), (last[0].Kg, last[0].Resource, last[0].Grade));
-
-        // A bin grown over two old ones of the same ore takes both; no bin at all dumps everything.
-        var grown = TestDesigns.Mounted([Box("core", 0, 0, 0), Box("oreBin", 1, 0, 0, size: new GridSize(3, 1, 1))], []);
-        OreBin[] iron = [new() { Kg = 1000, Resource = 1, Grade = 0.5f }, OreBin.Empty, new() { Kg = 400, Resource = 1, Grade = 1f }];
-        Span<OreBin> big = stackalloc OreBin[1];
-        Assert.Equal(0, OreBins.Transfer(from, iron, grown, big));
-        Assert.Equal((1400.0, 1), (big[0].Kg, big[0].Resource));
-        var bare = TestDesigns.Mounted([Box("core", 0, 0, 0)], []);
-        Assert.Equal(1000 + capacity + 400, OreBins.Transfer(from, held, bare, Span<OreBin>.Empty));
-    }
-
-    [Fact]
-    public void ABeamSeesAnIntakeByTheRackRuleAndOnlyThroughItsOneFace()
-    {
-        var up = Miner();
-        Assert.True(TractorReach.Intake(up.Boxes, up.Mounts, up.FullSet, up.BlockSize, 0, up.Hoppers[0], out var point));
-        // The aim is on the intake face, the hopper's top.
-        Assert.Equal(1f, point.Y, 4);
-        Assert.Equal(up.Hoppers[0], TractorReach.ChooseHopper(up.Boxes, up.Mounts, up.FullSet, up.BlockSize, 0, up.Hoppers));
-
-        // An intake that looks away from the beam, or down where the hull hides it, is not in view.
-        foreach (var facing in new[] { BlockFacing.Down, BlockFacing.Right, BlockFacing.Front, BlockFacing.Back })
-        {
-            var design = Miner(facing);
-            Assert.False(TractorReach.Intake(design.Boxes, design.Mounts, design.FullSet, design.BlockSize, 0, design.Hoppers[0], out _));
-            Assert.Equal(-1, TractorReach.ChooseHopper(design.Boxes, design.Mounts, design.FullSet, design.BlockSize, 0, design.Hoppers));
-        }
-
-        // A block that is no hopper, a lost hopper and a lost mount's block have no intake.
-        Assert.False(TractorReach.Intake(up.Boxes, up.Mounts, up.FullSet, up.BlockSize, 0, 1, out _));
-        var alive = up.FullSet.ToArray();
-        BlockSet.Remove(alive, up.Hoppers[0]);
-        Assert.False(TractorReach.Intake(up.Boxes, up.Mounts, alive, up.BlockSize, 0, up.Hoppers[0], out _));
-
-        // The path: outside the intake along its normal, then in until the chunk's centre is its half edge inside.
-        Assert.True(TractorPath.TryGuideIntake(up, up.FullSet, 0, up.Hoppers[0], 0.2f, 0.15f, out var guide));
-        Assert.Equal(new Vector3(2.5f, 1.35f, 0.5f), guide.Staging);
-        Assert.Equal(new Vector3(2.5f, 0.8f, 0.5f), guide.Slot);
-        Assert.True(TractorPath.TryGuideIntake(up, up.FullSet, 0, up.Hoppers[0], 3f, 0.15f, out guide));
-        Assert.Equal(0.5f, guide.Slot.Y, 4);
-    }
-
-    [Fact]
     public void ABeamLeadsAChunkIntoTheHopperAndItsOreGoesIntoABinWithoutTakingMemory()
     {
         var design = Miner(); using var hulls = new HullStore();
@@ -325,117 +202,6 @@ public sealed class OreCollectionTests
         Assert.Equal((300.0, 2, 0.5f), (bin.Kg, bin.Resource, bin.Grade));
         Assert.Equal(design.Flight.Mass + 0.3f, hulls.Flight(h.Index).Mass, 3);
         Assert.Equal(0, probe.Bytes);
-    }
-
-    [Fact]
-    public void AChunkTheBeamLosesBehindTheHullIsPulledBackIntoTheHopperInsteadOfDriftingUntilTheStall()
-    {
-        // A chunk the beam lost was neither steered nor let go: it kept its speed until the 4 s stall dropped it, and
-        // with the battery flat (the ore capture's 36 s to 66 s) that is most of a minute of holding a chunk the beam
-        // could not bring in. The beam now pulls a chunk it cannot see back to its exit point and the hopper's guide
-        // resumes; it only lets go when the pull itself gains nothing.
-        var design = Miner(); using var hulls = new HullStore();
-        var origin = Content.Galaxy.CenterOf(new(0, 100, 0));
-        var h = hulls.Create(1, 0, design, origin);
-        var field = new HullField(hulls, [design]);
-        var bodies = new FreeContainers(); var chunks = new OreChunks();
-        var chunk = Chunk(design, origin, resource: 2, mass: 300, grade: 0.5f);
-        Assert.True(chunks.Add(Content, chunk, out _));
-        var tractor = new TractorSimulation(); var scratch = new byte[8];
-        var contact = new OreChunkSimulation(Content.Galaxy); var rocks = new RockField(Content.Galaxy);
-        var pivot = (design.CenterOfMass + new Vector3(.5f)) * design.BlockSize;
-        var mount = design.Mounts[0];
-        var lostSight = false; var pulledWhileLost = false; var released = false; var stowed = -1;
-        var wasHeld = false;
-        for (var tick = 0; tick < 1800 && stowed < 0; tick++)
-        {
-            field.BeginRound();
-            tractor.Plan(bodies, chunks, Content, field, scratch, tick);
-            if (tick == 30)
-            {
-                // Knocked under the ship: the core, the generator and the battery stand between the beam and the
-                // chunk, as a rock's edge or another hull's hit leaves it.
-                chunks.At(0).Position = origin + new Vector3(.5f, -6, .5f) - pivot;
-            }
-            field.Step(h.Index, default);
-            tractor.Pull(bodies, chunks, Content, field, scratch, tick);
-            contact.Step(chunks, Content, field, rocks, tick);
-            if (chunks.Items.IsEmpty) { stowed = tick; break; }
-            var item = chunks.Items[0];
-            released |= wasHeld && item.TractorHull == 0;
-            wasHeld = item.TractorHull == h.Packed;
-            if (!wasHeld) continue;
-            var state = hulls.State(h.Index);
-            var local = HullRotation.Rotate(item.Position.RelativeTo(state.Position), Quaternion.Conjugate(state.Orientation)) + pivot;
-            var sight = TractorReach.Container(design.Boxes, hulls.Blocks(h.Index), design.BlockSize, mount, local);
-            if (!sight)
-            {
-                lostSight = true;
-                if (tick > 30) pulledWhileLost |= item.TractorPowered;
-            }
-        }
-        Assert.True(lostSight, "the knock put the hull's own blocks in the beam's way");
-        Assert.False(released, "the beam keeps its chunk while it brings it back, instead of dropping it at the stall");
-        Assert.True(pulledWhileLost, "a chunk out of sight is steered back, not left drifting");
-        Assert.InRange(stowed, 0, 900);
-        Assert.Equal((300.0, 2, 0.5f), (hulls.BlockStates.Bins(hulls.Info(h.Index).BlockState)[0].Kg,
-            hulls.BlockStates.Bins(hulls.Info(h.Index).BlockState)[0].Resource,
-            hulls.BlockStates.Bins(hulls.Info(h.Index).BlockState)[0].Grade));
-    }
-
-    [Fact]
-    public void AContainerComesFirstAndAChunkIsTakenOnlyWithAHopperInViewAndRoomForAllOfIt()
-    {
-        // The rack design of the tractor tests with a hopper and bins added: one beam, a container and a chunk in reach.
-        var design = TestDesigns.Mounted(
-            [Box("core", 0, 0, 0), Box("cargo", 2, 1, 0, BlockFacing.Left), Box("generator", 0, -1, 0), Box("battery", 0, -2, 0), Box("oreHopper", -2, 0, 0, BlockFacing.Up), Box("oreBin", 0, -3, 0), Box("hull", -1, 0, 0)],
-            [new(0, BlockFacing.Up, 2, 2, Content.Blocks.Get("tractorBeam"))]);
-        using (var hulls = new HullStore())
-        {
-            var h = hulls.Create(1, 0, design, Double3.Zero);
-            var field = new HullField(hulls, [design]);
-            var bodies = new FreeContainers(); var chunks = new OreChunks();
-            Assert.True(chunks.Add(Content, Chunk(design, Double3.Zero), out _));
-            Assert.True(bodies.Add(Content, new FreeContainer { Position = Chunk(design, Double3.Zero).Position + new Vector3(0, 3, 0), Orientation = Quaternion.Identity, Size = 0, Resource = -1, Hull = 50 }, out _));
-            var tractor = new TractorSimulation(); var scratch = new byte[8];
-            tractor.Plan(bodies, chunks, Content, field, scratch);
-            Assert.Equal(h.Packed, bodies.Items[0].TractorHull);
-            Assert.Equal(0u, chunks.Items[0].TractorHull);
-            // What the hull asks for is the container's pull alone.
-            Assert.Equal(design.Mounts[0].Type.Tractor!.Power(TractorSimulation.Mass(Content.Cargo, bodies.Items[0])), hulls.Info(h.Index).TractorDemand);
-
-            // With the container gone the beam is free for the chunk, and asks for the chunk's pull.
-            bodies.Remove(0);
-            tractor.Plan(bodies, chunks, Content, field, scratch);
-            Assert.Equal(h.Packed, chunks.Items[0].TractorHull);
-            Assert.Equal(design.Mounts[0].Type.Tractor!.Power(chunks.Items[0].Mass), hulls.Info(h.Index).TractorDemand);
-
-            // A chunk let go by a stall waits its retry out.
-            ref var item = ref chunks.At(0);
-            OreChunks.ClearTractor(ref item);
-            item.RetryTick = 100;
-            tractor.Plan(bodies, chunks, Content, field, scratch, 99);
-            Assert.Equal(0u, chunks.Items[0].TractorHull);
-            tractor.Plan(bodies, chunks, Content, field, scratch, 100);
-            Assert.Equal(h.Packed, chunks.Items[0].TractorHull);
-        }
-
-        // No hopper, an intake the beam cannot see, no bin, a chunk too heavy for the beam: never taken.
-        foreach (var other in new[] { Miner(hopper: false), Miner(BlockFacing.Down), Miner(bins: false) })
-            Assert.Equal(0u, Planned(other, Chunk(other, Double3.Zero)).TractorHull);
-        var miner = Miner();
-        Assert.NotEqual(0u, Planned(miner, Chunk(miner, Double3.Zero)).TractorHull);
-        Assert.Equal(0u, Planned(miner, Chunk(miner, Double3.Zero, mass: miner.Mounts[0].Type.Tractor!.MaxMass + 1)).TractorHull);
-
-        // Room for the whole chunk, or it is left: a full ship stops pulling.
-        var capacity = Capacity(miner, 0);
-        Assert.NotEqual(0u, Planned(miner, Chunk(miner, Double3.Zero, resource: 0, mass: 300), (0, capacity), (0, capacity - 300)).TractorHull);
-        Assert.Equal(0u, Planned(miner, Chunk(miner, Double3.Zero, resource: 0, mass: 300), (0, capacity), (0, capacity - 299)).TractorHull);
-        Assert.Equal(0u, Planned(miner, Chunk(miner, Double3.Zero, resource: 0, mass: 300), (1, 10), (2, 10)).TractorHull);
-        Assert.NotEqual(0u, Planned(miner, Chunk(miner, Double3.Zero, resource: 1, mass: 300), (1, 10), (2, 10)).TractorHull);
-        // A chunk larger than one bin fits across two.
-        Assert.NotEqual(0u, Planned(miner, Chunk(miner, Double3.Zero, mass: (float)capacity + 500)).TractorHull);
-        Assert.Equal(0u, Planned(miner, Chunk(miner, Double3.Zero, mass: (float)capacity * 2 + 500)).TractorHull);
     }
 
     [Fact]
@@ -691,29 +457,21 @@ public sealed class OreCollectionTests
     // From here on: a real server, its host on an in-process link.
 
     /// <summary>
-    /// The shipped content with a pod that has a tractor beam on its core's top face, a hopper in its view with the
-    /// intake up, two bins under the hull and a drone bay whose hatch faces left.
+    /// The shipped content with the Miner as the starting ship (a tractor beam on its cockpit, a hopper in its view with
+    /// the intake up, three bins behind it) and a drone bay, or two, put into its chain behind the bins.
     /// </summary>
-    private static GameContent Mining(bool bay = true, bool secondBay = false, bool oreFetch = true)
-    {
-        var shipped = oreFetch ? Shipped : FleetContent.Value;
-        DesignBox Part(string type, int x, int y, int z, BlockFacing facing = BlockFacing.Front) =>
-            new(new GridSize(x, y, z), One, shipped.Blocks.Get(type), BlockShape.Box, facing);
-        var boxes = new List<DesignBox>
+    private static GameContent Mining(bool bay = true, bool secondBay = false, bool oreFetch = true) =>
+        TestShips.Starting("miner", "Miner", tree =>
         {
-            Part("core", 0, 0, 0), Part("generator", 0, -1, 0), Part("battery", 0, -2, 0), Part("gyro", -1, 0, 0),
-            Part("ionDrive", 0, 0, 1), Part("sensor", 0, 0, -1), Part("hull", 1, 0, 0), Part("oreHopper", 2, 0, 0, BlockFacing.Up),
-            Part("oreBin", 0, -3, 0), Part("oreBin", 0, -4, 0),
-        };
-        if (bay) boxes.Add(Part("droneBay", -1, 0, -1, BlockFacing.Left));
-        if (secondBay) boxes.Add(Part("droneBay", 1, -1, 0, BlockFacing.Down));
-        var pod = shipped.Pod;
-        var design = HullDesign.Of(new BoxDesign(pod.Name, 1, [.. boxes], shipped.Blocks.Limits, "test", pod.Class, pod.Color,
-            [new DesignMount(0, BlockFacing.Up, 2, 2, shipped.Blocks.Get("tractorBeam"))]), shipped.Rules);
-        var designs = shipped.Designs.ToArray();
-        designs[shipped.PodDesign] = design;
-        return shipped.WithCatalogue(designs, shipped.PodDesign, shipped.DroneDesign, shipped.StartingFleet, shipped.WorkDroneDesign);
-    }
+            for (var i = 0; i < (bay ? 1 : 0) + (secondBay ? 1 : 0); i++)
+            {
+                TestShips.Insert(tree, 10, JsonNode.Parse("""{ "type": "droneBay", "size": "S", "parent": 9, "join": { "on": "tail", "using": "nose" } }"""u8)!);
+                tree[11]!["parent"] = 10;
+            }
+        }, other: copy =>
+        {
+            if (oreFetch) copy.Replace("rules/drones.json", "\"oreFetch\": false", "\"oreFetch\": true");
+        });
 
     private static SaveRig Rig(GameContent content)
     {
@@ -887,7 +645,7 @@ public sealed class OreCollectionTests
         var content = Mining(secondBay: true);
         using var rig = Rig(content);
         var state = rig.Hulls.Info(Pod(rig).Index).BlockState;
-        var capacity = content.Designs[content.PodDesign].Bins[0].Capacity;
+        var capacity = content.Designs[content.StarterDesign].Bins[0].Capacity;
         // Room for two more chunks and four waiting: two fetches, never four, since the chunks on their way are
         // already promised the room.
         Assert.Equal(capacity * 2 - 1000, rig.Hulls.BlockStates.AddOre(state, 1, capacity * 2 - 1000, 0.5f));
@@ -1019,7 +777,7 @@ public sealed class OreCollectionTests
         var content = Mining();
         using var rig = Rig(content);
         var state = rig.Hulls.Info(Pod(rig).Index).BlockState;
-        var capacity = content.Designs[content.PodDesign].Bins[0].Capacity;
+        var capacity = content.Designs[content.StarterDesign].Bins[0].Capacity;
 
         // The bins are full of another ore: no room, so nobody is sent and nothing is said.
         Assert.Equal(capacity * 2, rig.Hulls.BlockStates.AddOre(state, 2, capacity * 2, 0.5f));
@@ -1083,7 +841,7 @@ public sealed class OreCollectionTests
             Assert.Equal((700.0, 3, 0.4f), (again.Link.Ore[0].Kg, again.Link.Ore[0].Resource, again.Link.Ore[0].Grade));
             Assert.Equal(700, Bins(again)[0].Kg);
             // The hull weighs its ore from the first interval on.
-            Assert.Equal(content.Designs[content.PodDesign].Flight.Mass + 0.7f, again.Hulls.Flight(Pod(again).Index).Mass, 3);
+            Assert.Equal(content.Designs[content.StarterDesign].Flight.Mass + 0.7f, again.Hulls.Flight(Pod(again).Index).Mass, 3);
             // The loose chunk starts over: no claim came with it, and the beam takes it again by itself.
             TickUntil(again, () => Chunks(again).Items.Length == 0, 60, "the saved chunk went into the hopper");
             Assert.Equal(1200, Bins(again)[0].Kg);
@@ -1091,7 +849,7 @@ public sealed class OreCollectionTests
 
         // What no bin of the design holds, an ore the galaxy has not, ore in a hull's bins that are not its design's,
         // and ore pickup on a hull with no bay: each save is refused whole.
-        var capacity = content.Designs[content.PodDesign].Bins[0].Capacity;
+        var capacity = content.Designs[content.StarterDesign].Bins[0].Capacity;
         Func<WorldSnapshot, int, WorldSnapshot>[] broken =
         [
             (world, hull) => { world.OreBins[world.Hulls[hull].BinStart].Kg = capacity + 1; return world; },

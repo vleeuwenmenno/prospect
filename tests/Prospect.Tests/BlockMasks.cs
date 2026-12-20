@@ -46,31 +46,41 @@ internal static class BlockMasks
     }
 
     /// <summary>
-    /// The figures of a hull of the design with the blocks of <paramref name="alive"/>, from sums built afresh
-    /// for that set: what a hull's running sums must agree with, to the last bit, however it came to have them.
+    /// The figures of a hull of the design with the parts of <paramref name="alive"/> and full tanks, worked out
+    /// afresh for that set.
     /// </summary>
-    public static void Evaluate(this HullDesign design, ReadOnlySpan<ulong> alive, out FlightParams flight, out HullStats stats)
-    {
-        var sums = new HullSum[design.Sums.NodeCount];
-        design.Sums.Build(sums, alive);
-        design.Figures(sums, out flight, out stats);
-    }
+    public static void Evaluate(this HullDesign design, ReadOnlySpan<ulong> alive, out FlightParams flight, out HullStats stats) =>
+        PartHull.Figures(design, design.CollisionRules, alive, default, out flight, out stats);
 
-    /// <summary>The data sheet of a hull of the design with these blocks, as a session publishes it with the hull's view.</summary>
+    /// <summary>The data sheet of a hull of the design with these parts, as a session publishes it with the hull's view.</summary>
     public static HullStats StatsOf(this HullDesign design, ReadOnlySpan<ulong> alive)
     {
-        design.Evaluate(alive, out _, out var stats);
+        design.PartFigures(alive, default, out _, out var stats);
         return stats;
     }
 
     /// <summary>
-    /// A body that takes damage: over a block state of its own, with every block's hit points, in a store the
-    /// test keeps. What it has left is read back through <paramref name="states"/> and the body's state.
+    /// A body that flies and takes damage: over a block state of its own, with every part's hit points and full
+    /// tanks, in a store the test keeps. What it has left is read back through <paramref name="states"/> and the body's state.
     /// </summary>
     public static HullBody Body(this BlockStateStore states, HullDesign design)
     {
         var state = states.Create(design, hitPoints: true);
-        return new HullBody { Design = design, Alive = states.Alive(state), States = states, State = state, Scratch = design.Scratch() };
+        var tanks = states.TankLevels(state);
+        for (var i = 0; i < design.Tanks.Length; i++)
+            tanks[i] = design.Tanks[i].Capacity;
+        return new HullBody
+        {
+            Design = design,
+            Parts = new PartFlight(design.Drives, design.CollisionRules),
+            Figures = new[] { design.Flight },
+            Tanks = tanks,
+            Alive = states.Alive(state),
+            States = states,
+            State = state,
+            Scratch = design.Scratch(),
+            CollisionCounts = states.CollisionCounts(state),
+        };
     }
 
     /// <summary>What a hull of the design brings to a step that can run into something.</summary>

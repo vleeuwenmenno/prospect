@@ -15,43 +15,10 @@ public sealed record BaySpec(int Capacity, int LaunchRate, float RebuildSeconds,
     /// <summary>Ticks a lost drone takes to rebuild, rounded up.</summary>
     public long RebuildTicks => (long)Math.Ceiling(RebuildSeconds * TickLoop.SimulationHz);
 
-    /// <summary>Reads an optional bay entry; figures outside their bounds refuse the content.</summary>
-    public static BaySpec? Read(JsonElement block, JsonElement root)
-    {
-        if (!block.TryGetProperty("bay"u8, out var value)) return null;
-        var name = value.GetProperty("quality"u8).GetString();
-        var quality = name switch
-        {
-            "Common" => ModuleQuality.Common,
-            "Uncommon" => ModuleQuality.Uncommon,
-            "Rare" => ModuleQuality.Rare,
-            "Epic" => ModuleQuality.Epic,
-            "Legendary" => ModuleQuality.Legendary,
-            "Alien Tech" => ModuleQuality.AlienTech,
-            _ => throw new InvalidDataException("Unknown drone bay quality."),
-        };
-        var tier = root.GetProperty("bayTiers"u8).GetProperty(name!);
-        float Figure(string key, string scale)
-        {
-            var basis = value.GetProperty(key).GetSingle();
-            var multiplier = tier.GetProperty(scale).GetSingle();
-            var result = basis * multiplier;
-            if (!float.IsFinite(basis) || basis <= 0 || !float.IsFinite(multiplier) || multiplier <= 0 || !float.IsFinite(result) || result <= 0)
-                throw new InvalidDataException("Drone bay tuning must be finite and positive.");
-            return result;
-        }
-        var capacity = (int)MathF.Round(Figure("capacity", "capacity"));
-        var rate = (int)MathF.Round(Figure("launchRate", "launchRate"));
-        var rebuild = Figure("rebuildSeconds", "rebuildSeconds");
-        var carry = Figure("carryKg", "carry");
-        if (capacity is < 1 or > DroneBayRules.MaxCapacity || rate < 1 || rate > capacity || rebuild > 86400f || carry > 1e7f)
-            throw new InvalidDataException($"A drone bay keeps 1 to {DroneBayRules.MaxCapacity} drones, launches 1 to its capacity at once, rebuilds one in at most a day and its drones carry at most 10,000 t.");
-        return new BaySpec(capacity, rate, rebuild, quality, carry);
-    }
 }
 
 /// <summary>
-/// The figures drones fly and are kept by, from <c>content/blocks/drones.json</c>: how many a player may have out,
+/// The figures drones fly and are kept by, from <c>content/rules/drones.json</c>: how many a player may have out,
 /// how they leave a hatch, where they hold, and how they come home. The server decides with them; a client reads
 /// them only to show the same limits.
 /// </summary>
@@ -290,87 +257,33 @@ public static class DroneBayRules
     public const int MaxFetches = 8;
 
     /// <summary>
-    /// The way a bay's hatch faces, in the bay's own frame: the block's facing, chosen when it was placed, or the face
-    /// a bay part names. On a ship of parts that frame is the part's turned solid, so the way out in the hull's frame
-    /// is <see cref="Normal(HullDesign, int)"/>, never this.
+    /// The way a bay's hatch faces, in the bay part's own frame: the face the part names. That frame is the part's
+    /// turned solid, so the way out in the hull's frame is <see cref="Normal(HullDesign, int)"/>, never this.
     /// </summary>
     public static BlockFacing Hatch(HullDesign design, int block) => design.BayFace(block);
 
-    /// <summary>The unit vector out of a face, in the hull's frame.</summary>
-    public static Vector3 Normal(BlockFacing face) => Facings.Vector(face);
-
-    /// <summary>The unit vector out of a bay's hatch, in the hull's frame: a block's facing, or a bay part's face turned as the part is.</summary>
+    /// <summary>The unit vector out of a bay's hatch, in the hull's frame: the bay part's face turned as the part is.</summary>
     public static Vector3 Normal(HullDesign design, int block)
     {
-        if (design.Parts is null) return Normal(Hatch(design, block));
         PartBays.Hatch(design, block, out _, out var normal, out _, out _);
         return normal;
     }
 
-    /// <summary>The middle of a bay's hatch, on the block's face or the bay part's.</summary>
+    /// <summary>The middle of a bay's hatch, on the bay part's face.</summary>
     public static Vector3 HatchPoint(HullDesign design, int block)
     {
-        if (design.Parts is not null)
-        {
-            PartBays.Hatch(design, block, out var middle, out _, out _, out _);
-            return middle;
-        }
-
-        var face = Hatch(design, block);
-        var axis = Facings.Axis(face);
-        var point = design.BlockOffsets[block];
-        point[axis] += Facings.Sign(face) * design.BlockHalfExtents[block][axis];
-        return point;
+        PartBays.Hatch(design, block, out var middle, out _, out _, out _);
+        return middle;
     }
 
     /// <summary>
     /// Whether a bay's hatch faces open space: nothing of the hull it still has stands in the box that runs
-    /// <paramref name="clearance"/> metres out from the hatch's face, as wide as the face, and no part is mounted on
-    /// the hatch itself. Wedges count by their bounding boxes; the parts of a ship of parts by their turned solids
-    /// (<see cref="PartBays.HatchClear"/>). Asks the design's collision tree, so a large hull costs little; false once
-    /// <paramref name="visits"/> tree nodes have been looked at without an answer.
+    /// <paramref name="clearance"/> metres out from the hatch's face, as wide as the face; parts count by their turned
+    /// solids (<see cref="PartBays.HatchClear"/>). False once <paramref name="visits"/> tree nodes have been looked at
+    /// without an answer.
     /// </summary>
-    public static bool HatchClear(HullDesign design, ReadOnlySpan<ulong> alive, int block, float clearance, int visits)
-    {
-        if (design.Parts is not null) return PartBays.HatchClear(design, alive, block, clearance, visits);
-        var face = Hatch(design, block);
-        design.MountsOf(block, out var start, out var end);
-        var mounts = design.Mounts;
-        for (var i = start; i < end; i++)
-            if (mounts[i].Face == face) return false;
-        if (clearance <= 0) return true;
-        var axis = Facings.Axis(face);
-        var sign = Facings.Sign(face);
-        var centre = design.BlockOffsets[block];
-        var half = design.BlockHalfExtents[block];
-        const float inset = 1e-3f;
-        var low = centre - half + new Vector3(inset);
-        var high = centre + half - new Vector3(inset);
-        var plane = centre[axis] + sign * half[axis];
-        if (sign > 0) { low[axis] = plane + inset; high[axis] = plane + clearance; }
-        else { low[axis] = plane - clearance; high[axis] = plane - inset; }
-        var cursor = 0;
-        while (design.Collision.Next(ref cursor, low, high, alive, ref visits, out var other))
-        {
-            if (other == block) continue;
-            var c = design.BlockOffsets[other];
-            var h = design.BlockHalfExtents[other];
-            if (c.X - h.X < high.X && c.X + h.X > low.X && c.Y - h.Y < high.Y && c.Y + h.Y > low.Y && c.Z - h.Z < high.Z && c.Z + h.Z > low.Z)
-                return false;
-        }
-        if (visits <= 0) return false;
-
-        // A part mounted on another block's face can stand out into the way, as a block can.
-        for (var i = 0; i < mounts.Length; i++)
-        {
-            if (!BlockSet.Has(alive, mounts[i].Parent)) continue;
-            var c = design.MountOffsets[i];
-            var h = design.MountHalfExtents[i];
-            if (c.X - h.X < high.X && c.X + h.X > low.X && c.Y - h.Y < high.Y && c.Y + h.Y > low.Y && c.Z - h.Z < high.Z && c.Z + h.Z > low.Z)
-                return false;
-        }
-        return true;
-    }
+    public static bool HatchClear(HullDesign design, ReadOnlySpan<ulong> alive, int block, float clearance, int visits) =>
+        PartBays.HatchClear(design, alive, block, clearance, visits);
 
     /// <summary>Where the <paramref name="order"/>-th drone of one launch appears: in front of the hatch, one behind another.</summary>
     public static Vector3 LaunchPoint(HullDesign design, int block, float droneRadius, float margin, int order) =>
@@ -398,23 +311,11 @@ public static class DroneBayRules
 
     /// <summary>
     /// The place of the <paramref name="slot"/>-th drone of a group holding <paramref name="point"/>, spread
-    /// <paramref name="spacing"/> apart in the plane across <paramref name="face"/>, a layer out per 25 drones.
-    /// </summary>
-    public static Vector3 HoldSlot(Vector3 point, BlockFacing face, int slot, float spacing)
-    {
-        var axis = Facings.Axis(face);
-        var u = Vector3.Zero; var v = Vector3.Zero;
-        u[(axis + 1) % 3] = 1; v[(axis + 2) % 3] = 1;
-        return HoldSlot(point, Normal(face), u, v, slot, spacing);
-    }
-
-    /// <summary>
-    /// As the other form, for the hatch of a bay of either kind of ship: the plane is the one across the bay's hatch,
-    /// which on a ship of parts is turned as the bay part is.
+    /// <paramref name="spacing"/> apart in the plane across the bay's hatch, turned as the bay part is, a layer out
+    /// per 25 drones.
     /// </summary>
     public static Vector3 HoldSlot(HullDesign design, int block, Vector3 point, int slot, float spacing)
     {
-        if (design.Parts is null) return HoldSlot(point, Hatch(design, block), slot, spacing);
         PartBays.Hatch(design, block, out _, out var normal, out var u, out var v);
         return HoldSlot(point, normal, u, v, slot, spacing);
     }

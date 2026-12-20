@@ -80,7 +80,7 @@ public sealed class AsteroidSurfaceTests(ITestOutputHelper output)
         var a = Vertex(0); var b = Vertex(1); var c = Vertex(2);
         var normal = Vector3.Normalize(Vector3.Cross(b - a, c - a));
         var surface = (a + b + c) / 3;
-        var design = content.Pod;
+        var design = content.Starter;
         var rotation = Quaternion.Normalize(new Quaternion(Vector3.Cross(Vector3.UnitY, normal), 1 + normal.Y));
         var bottom = float.PositiveInfinity;
         for (var i = 0; i < design.BlockCount; i++)
@@ -97,54 +97,6 @@ public sealed class AsteroidSurfaceTests(ITestOutputHelper output)
         var gap = Vector3.Dot(settled - surface, normal) + bottom;
         output.WriteLine($"Generated giant radius {rock.Radius}, shape {rock.Shape}: settled hull gap {gap} m");
         Assert.InRange(gap, -0.05f, 0.05f);
-    }
-
-    [Theory]
-    [InlineData(60, false)]
-    [InlineData(60, true)]
-    [InlineData(600, false)]
-    [InlineData(600, true)]
-    [InlineData(600, false, -1)]
-    [InlineData(60, false, -1)]
-    [InlineData(600, false, -1, 400)]
-    public void LongHullCannotLeaveBlockCentresInsideRock(int count, bool sideways, int sign = 1, float inset = 0)
-    {
-        var content = GameContent.Load();
-        var galaxy = content.Galaxy.WithSeed(ServerConfig.DefaultSeed);
-        var rocks = PowerAndDamageTests.ContactFixture(galaxy);
-        var sector = rocks.Sector(default);
-        sector.Asteroids[0].Radius = 4000;
-        sector.BoundsRadius = 4000;
-        sector.Rocks.Reset(1, galaxy.SectorSize);
-        sector.Rocks.Add(0, Vector3.Zero, 4000);
-        var rock = sector.Asteroids[0];
-        var type = new BlockType { Id = "line", Name = "Line", Core = true, Mass = 1, Hull = 100000, Shield = 100000 };
-        var boxes = new DesignBox[count];
-        for (var i = 0; i < count; i++) boxes[i] = new(new(i, 0, 0), new(1, 1, 1), type);
-        var design = HullDesign.Of(new BoxDesign("Line", 1, boxes, content.Blocks.Limits, "line"), content.Rules);
-        using var states = new BlockStateStore();
-        var body = states.Body(design);
-        var direction = (sideways ? Vector3.UnitY : Vector3.UnitX) * sign;
-        var surface = direction * (rock.Radius * AsteroidShape.RadiusAlong(rock.Shape, direction));
-        var center = galaxy.CenterOf(default);
-        var state = HullState.Spawn(center + surface + direction * ((sideways ? 2 : count * 0.5f + 2) - inset), design.Flight);
-        var order = default(HullOrder);
-        var probe = new AllocationProbe();
-        for (var tick = 0; tick < 120; tick++)
-        {
-            state.Velocity = -direction * 10;
-            HullSim.Step(ref state, ref order, default, design.Flight, ref body, rocks, tick);
-            for (var block = 0; block < count; block++)
-            {
-                var point = state.Position.RelativeTo(center) + Vector3.Transform(design.BlockOffsets[block], state.Orientation);
-                var distance = point.Length();
-                var gap = distance - rock.Radius * AsteroidShape.RadiusAlong(rock.Shape, point / distance);
-                Assert.True(gap >= -0.005f, $"Tick {tick}, block {block}/{count}, sideways {sideways}: centre is {-gap} m inside");
-            }
-        }
-        while (probe.Measuring())
-            HullSim.Step(ref state, ref order, default, design.Flight, ref body, rocks, 121);
-        Assert.Equal(0, probe.Bytes);
     }
 
     [Fact]

@@ -12,7 +12,7 @@ namespace Prospect.Tests;
 
 public sealed class BlockReplicationTests
 {
-    // Block replication of a 300-block hull in the drone's slot: the test fleet, whose drones are ships of blocks.
+    // Replication of a 300-part hull in the drone's slot of the test fleet.
     private static GameContent ReplicationContent()
     {
         using var files = new ContentCopy(fleet: true);
@@ -25,12 +25,8 @@ public sealed class BlockReplicationTests
     private static GameContent LargeContent()
     {
         var content = ReplicationContent();
-        // Every small block touches the core slab, so losses exercise recovery without making unrelated wrecks. In the
-        // drone's slot it is a small craft, as every drone must be.
-        var boxes = new DesignBox[300];
-        boxes[0] = new DesignBox(new GridSize(0, 0, 0), new GridSize(20, 1, 15), content.Blocks.Get("core"));
-        for (var i = 1; i < boxes.Length; i++) boxes[i] = new DesignBox(new GridSize((i - 1) % 20, 1, (i - 1) / 20), new GridSize(1, 1, 1), content.Blocks.Get("hull"));
-        content.Designs[content.DroneDesign] = HullDesign.Of(new BoxDesign("Network fixture", 1, boxes, content.Blocks.Limits, "network", HullClass.Fighter), content.Rules);
+        // A cab and a line of 299 tubes in the drone's slot: enough parts that a hull's losses pass a record's window.
+        content.Designs[content.DroneDesign] = TestDesigns.Carrier(300, hull: 100);
         return content;
     }
 
@@ -52,7 +48,7 @@ public sealed class BlockReplicationTests
     {
         var content = LargeContent();
         using var link = new LoopbackLink();
-        using var server = new ServerHost(new ServerConfig { MaxPlayers = 1, FirstShip = FirstShipChoice.Pod }, content, link.Server);
+        using var server = new ServerHost(new ServerConfig { MaxPlayers = 1, FirstShip = FirstShipChoice.Starter }, content, link.Server);
         using var client = new ClientSession(link.Client, content, "Collision");
         var hulls = (HullStore)typeof(ServerHost).GetField("_hulls", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(server)!;
         var design = content.Designs[content.DroneDesign];
@@ -61,7 +57,7 @@ public sealed class BlockReplicationTests
         long tick = 0;
         void Step(int count) { for (var i = 0; i < count; i++) { ((ITickHandler)server).Tick(tick); ((ITickHandler)client).Tick(tick++); } }
         Step(10);
-        var rammer = hulls.Create(0, (byte)content.PodDesign, content.Pod, origin + design.BlockOffsets[129] + new Vector3(0, 4, 0));
+        var rammer = hulls.Create(0, (byte)content.StarterDesign, content.Starter, origin + design.BlockOffsets[129] + new Vector3(0, 4, 0));
         hulls.State(rammer.Index).Velocity = new Vector3(0, -100, 0);
         var state = hulls.Info(hull.Index).BlockState;
         hulls.BlockStates.SetHitPoints(state, 129, 0.01f);
@@ -224,7 +220,7 @@ public sealed class BlockReplicationTests
     {
         var content = LargeContent();
         var port = TestNet.Port(29);
-        using var server = new ServerHost(new ServerConfig { MaxPlayers = 1, FirstShip = FirstShipChoice.Pod }, content, RakNetTransport.Listen(port, 4));
+        using var server = new ServerHost(new ServerConfig { MaxPlayers = 1, FirstShip = FirstShipChoice.Starter }, content, RakNetTransport.Listen(port, 4));
         var hulls = (HullStore)typeof(ServerHost).GetField("_hulls", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(server)!;
         var hull = hulls.Create(0, (byte)content.DroneDesign, content.Designs[content.DroneDesign], new Double3(100000, 0, 0));
         for (var i = 100; i < 200; i++) hulls.BlockStates.Lose(hulls.Info(hull.Index).BlockState, i);
@@ -254,7 +250,7 @@ public sealed class BlockReplicationTests
         using var lateLink = new LoopbackLink();
         var serverWire = new Wire(link.Server);
         var clientWire = new Wire(link.Client);
-        using var server = new ServerHost(new ServerConfig { MaxPlayers = 2, FirstShip = FirstShipChoice.Pod }, content, serverWire, lateLink.Server);
+        using var server = new ServerHost(new ServerConfig { MaxPlayers = 2, FirstShip = FirstShipChoice.Starter }, content, serverWire, lateLink.Server);
         using var client = new ClientSession(clientWire, content, "Blocks");
         var hulls = (HullStore)typeof(ServerHost).GetField("_hulls", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(server)!;
         var hull = hulls.Create(0, (byte)content.DroneDesign, content.Designs[content.DroneDesign], new Double3(100000, 0, 0));

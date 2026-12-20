@@ -396,7 +396,7 @@ internal sealed class ShipEditor
     {
         if (Content is not { } content)
             return "No edit is open";
-        return RefusalText(PartAdmission.Check(tree, out _, content.Blocks.Limits))
+        return RefusalText(PartAdmission.Check(tree, out _, content.ShipRules.Limits))
             ?? (Source is { } current && !CargoTransfer.Fits(content, current, tree, LiveCargo) ? "Unload cargo before removing, shrinking or moving its rack" : null)
             ?? (Source is { } source && PartDesigns.Length(source.Name, tree.Parts.Length) > content.Editor.PartDesignBytes
                 ? "The design is too large to send"

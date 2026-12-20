@@ -55,7 +55,7 @@ public sealed class ShieldCompositeTests
     {
         var content = GameContent.Load();
         var shields = new ShieldVisuals(ShieldLook.Load());
-        var hull = new Prospect.Game.Client.HullView { Id = 1, Design = (byte)content.PodDesign, Blocks = content.Pod.FullSet.ToArray(), Stats = content.Pod.Stats, Orientation = Quaternion.Identity, Shield = 1500f };
+        var hull = new Prospect.Game.Client.HullView { Id = 1, Design = (byte)content.StarterDesign, Blocks = content.Starter.FullSet.ToArray(), Stats = content.Starter.Stats, Orientation = Quaternion.Identity, Shield = 1500f };
         var other = hull with { Id = 2 };
         shields.Update([hull, other], content.Designs, 1, 1f / 60f);
         var draws = new ShieldDraw[4];

@@ -1,5 +1,4 @@
 using System.Numerics;
-using System.Text.Json;
 
 namespace Prospect.Game.World;
 
@@ -23,56 +22,6 @@ public sealed record LaserSpec(float Range, float CutRadius, float CutRate, floa
 
     /// <summary>The heat an overheated laser must cool to before it fires again, above 0 and below 1.</summary>
     public float UnlockHeat { get; init; } = 0.3f;
-
-    /// <summary>Reads an optional laser entry; figures outside their bounds refuse the content.</summary>
-    public static LaserSpec? Read(JsonElement block, JsonElement root)
-    {
-        if (!block.TryGetProperty("laser"u8, out var value)) return null;
-        var name = value.GetProperty("quality"u8).GetString();
-        var quality = name switch
-        {
-            "Common" => ModuleQuality.Common,
-            "Uncommon" => ModuleQuality.Uncommon,
-            "Rare" => ModuleQuality.Rare,
-            "Epic" => ModuleQuality.Epic,
-            "Legendary" => ModuleQuality.Legendary,
-            "Alien Tech" => ModuleQuality.AlienTech,
-            _ => throw new InvalidDataException("Unknown laser quality."),
-        };
-        var tier = root.GetProperty("laserTiers"u8).GetProperty(name!);
-        float Figure(string key, string scale, float maximum)
-        {
-            var basis = value.GetProperty(key).GetSingle();
-            var multiplier = tier.GetProperty(scale).GetSingle();
-            var result = basis * multiplier;
-            if (!float.IsFinite(basis) || basis <= 0 || !float.IsFinite(multiplier) || multiplier <= 0
-                || !float.IsFinite(result) || result <= 0 || result > maximum)
-                throw new InvalidDataException("Laser tuning is outside its finite positive bounds.");
-            return result;
-        }
-
-        var gimbal = value.GetProperty("gimbalDegrees"u8).GetSingle();
-        if (!float.IsFinite(gimbal) || gimbal <= 0 || gimbal >= 90)
-            throw new InvalidDataException("A laser's gimbalDegrees is above 0 and below 90: it never aims back over its own face.");
-        float Seconds(string key)
-        {
-            var seconds = value.GetProperty(key).GetSingle();
-            if (!float.IsFinite(seconds) || seconds < 0.5f || seconds > 3600)
-                throw new InvalidDataException($"A laser's {key} is from 0.5 to 3600 seconds.");
-            return seconds;
-        }
-
-        var unlock = value.GetProperty("unlockHeat"u8).GetSingle();
-        if (!float.IsFinite(unlock) || unlock <= 0 || unlock >= 1)
-            throw new InvalidDataException("A laser's unlockHeat is above 0 and below 1: an overheated laser must cool before it fires again.");
-        return new LaserSpec(Figure("range", "range", 1000), Figure("cutRadius", "cutRadius", 2), Figure("cutRate", "cutRate", 10),
-            Figure("power", "power", 10000), gimbal, quality)
-        {
-            HeatRate = 1f / Seconds("heatSeconds"),
-            CoolRate = 1f / Seconds("coolSeconds"),
-            UnlockHeat = unlock,
-        };
-    }
 
     /// <summary>
     /// Whether a beam along <paramref name="direction"/> (unit, any frame) may leave a laser whose face points along

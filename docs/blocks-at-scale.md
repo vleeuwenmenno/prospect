@@ -26,7 +26,7 @@ The goal and the block model are in `direction.md` under "Decided: building".
 - Version 2 adds `"version": 2` and optional `"size": [x, y, z]` per block. Omitted size is `[1, 1, 1]`.
   Unversioned version 1 files still load. `at` names the centre of the minimum occupied cell.
 - The block id is its zero-based file index. Validation never reorders that array.
-- `content/blocks/blocks.json` owns the limits: 64 cells per box side, 4,096 cells across a design,
+- `content/rules/ships.json` owns the limits: 64 cells per box side, 4,096 cells across a design,
   150,000 blocks. Walls are at least one cell thick. Coordinates and exclusive upper edges stay within
   `[-4096, 4096]`, and each occupied axis span is at most 4,096.
 - A 64-cell wall avoids thousands of small blocks; a 4,096-cell span leaves room for stations while bounding
@@ -323,7 +323,7 @@ Protocol 24 and evaluator identity 3 separate the changed simulation from older 
   apertures use the same half extents. Colour remains the design tint; the format has no per-block colour field.
 - Shields: one smooth builder for every design (`ShieldSurface`); see "Smooth shields" below. The square union,
   the unit-cell rounded shell and the per-face rectangle bound are gone.
-- Shared admission budgets live in blocks/blocks.json: 32,768 surface vertices, 196,608 surface indices,
+- Shared admission budgets live in rules/ships.json: 32,768 surface vertices, 196,608 surface indices,
   6,000,000 face-neighbour checks, and the shield's `shieldRoundness` and `shieldBlend`. At most 910 blocks a
   design keep per-block caches bounded.
 - Shell storage: 64 hulls, each 32,768 vertices (768 KiB) and 196,608 16-bit indices (384 KiB): 72 MiB per copy.

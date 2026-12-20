@@ -15,7 +15,16 @@ namespace Prospect.Tests;
 public sealed class StarterShipTests(ITestOutputHelper output)
 {
     private static readonly GameContent Shipped = GameContent.Load();
-    private static readonly GameContent Fitted = Shipped.WithPartShip(Shipped.Starter!);
+    private static readonly GameContent Fitted = Shipped;
+
+    [Fact]
+    public void ThePlayerStartsInOneShipAndTheCatalogueHoldsOnlyItAndTheDrones()
+    {
+        Assert.Empty(Shipped.StartingFleet);
+        Assert.Equal(3, Shipped.Designs.Length);
+        Assert.Equal(HullClass.Ship, Shipped.Starter.Class);
+        Assert.Equal(3, new[] { Shipped.StarterDesign, Shipped.DroneDesign, Shipped.WorkDroneDesign }.Distinct().Count());
+    }
     private static HullDesign Ship => Fitted.Designs[^1];
 
     [Fact]
@@ -65,7 +74,7 @@ public sealed class StarterShipTests(ITestOutputHelper output)
 
         // It is the smallest ship a player is given: lighter than the example ship and the ship of blocks.
         Assert.True(ship.Flight.Mass < Shipped.WithPartShip().Designs[^1].Flight.Mass, "lighter than the Skiff");
-        Assert.True(ship.Flight.Mass < Shipped.Designs[Shipped.PodDesign].Flight.Mass, "lighter than the Prospector");
+        Assert.True(ship.Flight.Mass < Shipped.Designs[Shipped.StarterDesign].Flight.Mass, "lighter than the Prospector");
     }
 
     [Fact]

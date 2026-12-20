@@ -10,7 +10,7 @@ public sealed class JumpLimitsTests
 {
     private static readonly GameContent Content = GameContent.Load();
     private static JumpEligibility Evaluate(double distance, bool charted = false) =>
-        JumpRules.Evaluate(default, new Double3(0, distance, 0), Content.Pod.Flight, Content.Exploration, charted);
+        JumpRules.Evaluate(default, new Double3(0, distance, 0), Content.Starter.Flight, Content.Exploration, charted);
 
     [Fact]
     public void CombinedProtocolIdsAreUniqueAndChartEnvelopeFitsExactly()
@@ -43,7 +43,7 @@ public sealed class JumpLimitsTests
             // The server's own check, and the one a client makes from the data sheet, agree for every design.
             var target = new Double3(0, 0, -120000);
             var server = JumpRules.Evaluate(default, target, flight, Content.Exploration, false);
-            var client = JumpRules.Evaluate(default, target, JumpRules.DriveOf(Content.Pod.Flight, stats), Content.Exploration, false);
+            var client = JumpRules.Evaluate(default, target, JumpRules.DriveOf(Content.Starter.Flight, stats), Content.Exploration, false);
             Assert.Equal(server, client);
         }
     }
@@ -60,7 +60,7 @@ public sealed class JumpLimitsTests
         Assert.Equal(Content.Galaxy.CenterOf(new(x + 6, y, z - 4)), target);
         foreach (var offset in new[] { -19999, 0, 19999 })
             Assert.True(JumpRules.Evaluate(position + new Double3(offset, offset, offset), target,
-                Content.Pod.Flight, Content.Exploration, false).CanIssueOrder);
+                Content.Starter.Flight, Content.Exploration, false).CanIssueOrder);
         options.JumpTo = new(x, y, z - 1);
         Assert.Equal(Content.Galaxy.CenterOf(options.JumpTo.Value), options.JumpTarget(Content.Galaxy, position));
     }
@@ -97,7 +97,7 @@ public sealed class JumpLimitsTests
         Assert.True(Evaluate(800000).CanIssueOrder);
         Assert.Equal(JumpRefusal.TooFar, Evaluate(800001).Reason);
         Assert.Equal(JumpRefusal.InvalidTarget, Evaluate(double.NaN).Reason);
-        Assert.Equal(Evaluate(100000), JumpRules.Evaluate(default, new Double3(60000, 0, 80000), Content.Pod.Flight, Content.Exploration, false));
+        Assert.Equal(Evaluate(100000), JumpRules.Evaluate(default, new Double3(60000, 0, 80000), Content.Starter.Flight, Content.Exploration, false));
     }
 
     [Fact]
@@ -122,7 +122,7 @@ public sealed class JumpLimitsTests
     public void DamagePreservesBlocksAndFloorWithoutAllocations()
     {
         using var store = new BlockStateStore();
-        var design = Content.Pod;
+        var design = Content.Starter;
         var handle = store.Create(design, true);
         var probe = new AllocationProbe();
         for (var i = 0; i < 100; i++)

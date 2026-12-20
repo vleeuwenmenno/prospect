@@ -69,7 +69,7 @@ Reference for feel: Avorion (camera scheme, sector map, ship data sheet). A refe
   Standard and drone emitters currently cost 0.08 and 0.14 MJ/point: 3 MW / 37.5 points/s and 0.7 MW / 5 points/s
   (doubled from 0.04 so recovery is felt on the shipped designs; see the next section).
 - Collapsed shields retain the existing offline state and 8 s damage delay. Recovery to 25% capacity costs 4.5× normal
-  MJ/point (`shieldRestartPowerMultiplier` in `content/blocks/blocks.json`). One standard emitter restarts for 135 MJ
+  MJ/point (`shieldRestartPowerMultiplier` in `content/rules/ships.json`). One standard emitter restarts for 135 MJ
   (13.5 MW for 10 s); one drone emitter for 18.9 MJ (3.15 MW for 6 s). No separate restart fee or new phase state.
 - The last offline tick stops exactly at the threshold; normal recharge resumes next tick. Partial top-ups pay only
   for points restored. Insufficient energy restores fewer points; zero available energy waits. Energy never goes negative.

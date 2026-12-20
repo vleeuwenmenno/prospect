@@ -9,12 +9,11 @@ public sealed class GameContent
 {
     private GameContent(
         Galaxy galaxy,
-        BlockCatalog blocks,
+        ShipRules shipRules,
         WorldSettingCatalog settingCatalog,
         in WorldSettings settings,
         FlightRules rules,
         HullDesign[] designs,
-        int pod,
         int drone,
         int[] startingFleet,
         SocialRules social,
@@ -30,12 +29,14 @@ public sealed class GameContent
         MiningRules mining,
         PartCatalog parts,
         PartShipFile? partShip,
-        PartShipFile? starter
+        PartShipFile starterFile,
+        int starter
     )
     {
         Parts = parts;
         PartShip = partShip;
-        Starter = starter;
+        StarterFile = starterFile;
+        StarterDesign = starter;
         RockEdits = rockEdits;
         Mining = mining;
         Drones = drones;
@@ -49,12 +50,11 @@ public sealed class GameContent
         Social = social;
         DroneDesign = drone;
         Galaxy = galaxy;
-        Blocks = blocks;
+        ShipRules = shipRules;
         SettingCatalog = settingCatalog;
         Settings = settings;
         Rules = rules;
         Designs = designs;
-        PodDesign = pod;
         StartingFleet = startingFleet;
     }
 
@@ -109,31 +109,26 @@ public sealed class GameContent
     /// <summary>The flight rules with <see cref="Settings"/> applied.</summary>
     public FlightRules Rules { get; }
 
-    /// <summary>Index of the command pod's design.</summary>
-    public int PodDesign { get; }
-
     /// <summary>Index of the design of the small craft a player flies after leaving a hull.</summary>
     public int DroneDesign { get; }
 
     /// <summary>Index of the design of the drones a drone bay keeps and launches.</summary>
     public int WorkDroneDesign { get; }
 
-    /// <summary>How drones leave, hold, come home and are limited (<c>content/blocks/drones.json</c>).</summary>
+    /// <summary>How drones leave, hold, come home and are limited (<c>content/rules/drones.json</c>).</summary>
     public DroneRules Drones { get; }
 
-    /// <summary>Designs of the hulls a new player is given besides the pod.</summary>
+    /// <summary>Designs of the hulls a new player is given besides the first ship: none in the shipped files.</summary>
     public int[] StartingFleet { get; }
 
-    public BlockCatalog Blocks { get; }
+    /// <summary>The flight rules before any world's settings, and the limits on a ship's shell, beams and racks.</summary>
+    public ShipRules ShipRules { get; }
 
     /// <summary>Shared container sizes and packing grid.</summary>
     public CargoCatalog Cargo { get; }
 
     /// <summary>The galaxy's rules. Apply a server's seed with <see cref="Galaxy.WithSeed"/> to get its galaxy.</summary>
     public Galaxy Galaxy { get; }
-
-    /// <summary>The command pod every player starts in.</summary>
-    public HullDesign Pod => Designs[PodDesign];
 
     /// <summary>
     /// The catalogue of ship parts (<c>content/parts/industrial.json</c>): what a part design is read under and a
@@ -149,11 +144,17 @@ public sealed class GameContent
     public PartShipFile? PartShip { get; }
 
     /// <summary>
-    /// The ship of parts every new owner starts in (<c>starter</c> in <c>fleet.json</c>, <c>content/parts/starter.json</c>),
-    /// or null when the files name none, as the test fleet's do: a new owner is then given the pod. It is no design of
-    /// the catalogue until a server adds it (<see cref="WithPartShip(PartShipFile)"/>); ship files are in no identity.
+    /// The ship every new owner starts in as the files give it (<c>starter</c> in <c>fleet.json</c>,
+    /// <c>content/parts/starter.json</c>): what a saved world is given when its own catalogue lacks it. Ship files are
+    /// in no identity.
     /// </summary>
-    public PartShipFile? Starter { get; }
+    public PartShipFile StarterFile { get; }
+
+    /// <summary>Index of the starting ship's design: the third of the catalogue, after the two drones.</summary>
+    public int StarterDesign { get; }
+
+    /// <summary>The ship every new owner starts in.</summary>
+    public HullDesign Starter => Designs[StarterDesign];
 
     /// <summary>
     /// This content as a world with the given settings plays by it: the same blocks, designs and galaxy rules,
@@ -168,42 +169,34 @@ public sealed class GameContent
             return this;
 
         // Always from the rules as the files give them, so settings never stack on earlier settings.
-        var rules = Blocks.Rules.Under(SettingCatalog, clean);
+        var rules = ShipRules.Rules.Under(SettingCatalog, clean);
         var designs = new HullDesign[Designs.Length];
         for (var i = 0; i < designs.Length; i++)
             designs[i] = Designs[i].WithRules(rules);
-        return new GameContent(Galaxy.Under(SettingCatalog, clean), Blocks, SettingCatalog, clean, rules, designs, PodDesign, DroneDesign, StartingFleet, Social, Identity, BlockTransfers, Editor, Exploration, Cargo, SaveIdentity, Drones, WorkDroneDesign, RockEdits, Mining, Parts, PartShip, Starter);
+        return new GameContent(Galaxy.Under(SettingCatalog, clean), ShipRules, SettingCatalog, clean, rules, designs, DroneDesign, StartingFleet, Social, Identity, BlockTransfers, Editor, Exploration, Cargo, SaveIdentity, Drones, WorkDroneDesign, RockEdits, Mining, Parts, PartShip, StarterFile, StarterDesign);
     }
 
     /// <summary>
-    /// Whether a catalogue gives each role the kind of design the content's own files give it, or what is wrong. The
-    /// pod is a ship of blocks: it is the template of a new ship of blocks, and goes with the block editor. The
-    /// starting fleet is ships of blocks: only the test fleet has one. The drone a pilot is put in and the drone a bay
-    /// launches are of the kind <paramref name="content"/> gives them (ships of parts in the shipped files, ships of
-    /// blocks in the test fleet), and both are small craft, the bay's without a jump drive. A saved world and a server's manifest are each held to
-    /// this one rule, so neither can hand a role a design its code was not written for. Null when every role fits.
+    /// Whether a catalogue gives each role a design it can play, or what is wrong: the drone a pilot is put in and the
+    /// drone a bay launches are small craft, the bay's without a jump drive. A saved world and a server's manifest are
+    /// each held to this one rule, so neither can hand a role a design its code was not written for. Null when every
+    /// role fits.
     /// </summary>
-    internal static string? RoleKinds(HullDesign[] designs, int pod, int drone, int workDrone, ReadOnlySpan<int> fleet, GameContent content)
+    internal static string? RoleKinds(HullDesign[] designs, int drone, int workDrone, int starter)
     {
-        static string Kind(HullDesign design) => design.Parts is null ? "a ship of blocks" : "a ship built of parts";
-        if (designs[pod].Parts is not null) return "pod is a ship built of parts";
-        foreach (var design in fleet)
-            if (designs[design].Parts is not null) return "starting fleet is a ship built of parts";
-        var ownDrone = content.Designs[content.DroneDesign];
-        var ownWork = content.Designs[content.WorkDroneDesign];
-        if ((designs[drone].Parts is null) != (ownDrone.Parts is null))
-            return $"drone is {Kind(designs[drone])}, and this content's is {Kind(ownDrone)}";
-        if ((designs[workDrone].Parts is null) != (ownWork.Parts is null))
-            return $"work drone is {Kind(designs[workDrone])}, and this content's is {Kind(ownWork)}";
+        if ((uint)starter >= (uint)designs.Length || designs[starter].Class == HullClass.Fighter) return "starting ship is not a ship";
         if (designs[drone].Class != HullClass.Fighter) return "drone is not a small craft";
         if (designs[workDrone].Class != HullClass.Fighter || designs[workDrone].Flight.Ftl != FtlKind.None)
             return "work drone is not a small craft without a jump drive";
         return null;
     }
 
-    internal GameContent WithCatalogue(HullDesign[] designs, int pod, int drone, int[] fleet, int workDrone) =>
-        new(Galaxy, Blocks, SettingCatalog, Settings, Rules, (HullDesign[])designs.Clone(), pod, drone,
-            (int[])fleet.Clone(), Social, Identity, BlockTransfers, Editor, Exploration, Cargo, SaveIdentity, Drones, workDrone, RockEdits, Mining, Parts, PartShip, Starter);
+    internal GameContent WithCatalogue(HullDesign[] designs, int drone, int[] fleet, int workDrone, int starter) =>
+        new(Galaxy, ShipRules, SettingCatalog, Settings, Rules, (HullDesign[])designs.Clone(), drone,
+            (int[])fleet.Clone(), Social, Identity, BlockTransfers, Editor, Exploration, Cargo, SaveIdentity, Drones, workDrone, RockEdits, Mining, Parts, PartShip, StarterFile, starter);
+
+    /// <summary>This content with another design as the starting ship (<see cref="StarterDesign"/>).</summary>
+    internal GameContent WithStarter(int starter) => WithCatalogue(Designs, DroneDesign, StartingFleet, WorkDroneDesign, starter);
 
     /// <summary>
     /// This content with one more design at the end of the catalogue. Every design it had keeps its number and is
@@ -215,7 +208,7 @@ public sealed class GameContent
         var designs = new HullDesign[Designs.Length + 1];
         Designs.CopyTo(designs, 0);
         designs[^1] = design;
-        return new GameContent(Galaxy, Blocks, SettingCatalog, Settings, Rules, designs, PodDesign, DroneDesign, StartingFleet, Social, Identity, BlockTransfers, Editor, Exploration, Cargo, SaveIdentity, Drones, WorkDroneDesign, RockEdits, Mining, Parts, PartShip, Starter);
+        return new GameContent(Galaxy, ShipRules, SettingCatalog, Settings, Rules, designs, DroneDesign, StartingFleet, Social, Identity, BlockTransfers, Editor, Exploration, Cargo, SaveIdentity, Drones, WorkDroneDesign, RockEdits, Mining, Parts, PartShip, StarterFile, StarterDesign);
     }
 
     /// <summary>
@@ -236,7 +229,7 @@ public sealed class GameContent
     public GameContent WithPartShip(PartShipFile ship)
     {
         var bytes = PartShipBytes(ship);
-        return WithDesign(DesignBytes.Decode(bytes, System.Security.Cryptography.SHA256.HashData(bytes), this, parts: true));
+        return WithDesign(DesignBytes.Decode(bytes, System.Security.Cryptography.SHA256.HashData(bytes), this));
     }
 
     /// <summary>
@@ -250,7 +243,7 @@ public sealed class GameContent
     /// <summary>As <see cref="PartShipBytes()"/>, for any ship of parts the files give.</summary>
     internal byte[] PartShipBytes(PartShipFile ship)
     {
-        var built = HullDesign.OfParts(ship.Name, ship.Class, ship.Color, ship.Tree, Rules, Blocks.Limits, "part ship");
+        var built = HullDesign.OfParts(ship.Name, ship.Class, ship.Color, ship.Tree, Rules, ShipRules.Limits, "part ship");
         var bytes = DesignBytes.Encode(built);
         if (bytes.Length > BlockTransfers.MaxBytes)
             throw new InvalidDataException("The part ship exceeds the bulk transfer limit.");
@@ -303,62 +296,25 @@ public sealed class GameContent
             var bytes = identity.Add(name, At(folder, file));
 
             // Cargo tuning has its own migration. Everything else a saved hull is rebuilt under is in a save's
-            // identity, the part catalogue included: a saved part ship's parts, hit points and tanks only fit the
-            // parts as they were, as a block ship's only fit the blocks.
-            if (name == "blocks/cargo.json") return bytes;
-            if (name == "blocks/blocks.json")
-            {
-                var node = System.Text.Json.Nodes.JsonNode.Parse(bytes)!;
-                foreach (var entry in node["blocks"]!.AsObject())
-                    if (entry.Value?["cargo"] is { } capacity && capacity.GetValue<double>() > 0) entry.Value!["cargo"] = 1;
-                saveIdentity.Add(name, System.Text.Encoding.UTF8.GetBytes(node.ToJsonString()));
-            }
-            else saveIdentity.Add(name, bytes);
+            // identity, the part catalogue included: a saved ship's parts, hit points and tanks only fit the parts as
+            // they were.
+            if (name == "rules/cargo.json") return bytes;
+            saveIdentity.Add(name, bytes);
             return bytes;
         }
 
-        var cargo = CargoCatalog.Parse(Shared("blocks", "cargo.json"));
-        var blocks = BlockCatalog.Parse(Shared("blocks", "blocks.json"), At("blocks", "blocks.json"));
-        var drones = DroneRules.Parse(Shared("blocks", "drones.json"));
-        foreach (var type in blocks.Types)
-            if (type.Cargo > 0 && (type.Cargo != CargoPacking.Capacity(cargo, new GridSize(1, 1, 1), 1f)
-                || !type.BoxOnly || (type.SizeRules.TryGetValue("cargo", out var exponent) && exponent != 1)))
-                throw new InvalidDataException("Rack capacity must match the cargo grid and scale linearly.");
+        var cargo = CargoCatalog.Parse(Shared("rules", "cargo.json"));
+        var shipRules = ShipRules.Parse(Shared("rules", "ships.json"), At("rules", "ships.json"));
+        var drones = DroneRules.Parse(Shared("rules", "drones.json"));
         var settingCatalog = WorldSettingCatalog.Parse(Shared("rules", "settings.json"), At("rules", "settings.json"));
         var exploration = ExplorationRules.Parse(Shared("rules", "exploration.json"));
         var rockEdits = RockEditing.RockEditRules.Parse(Shared("rules", "rock_edits.json"));
         var mining = MiningRules.Parse(Shared("rules", "mining.json"));
-        foreach (var type in blocks.Types)
-            if (type.Laser is { } laser && (laser.CutRadius * 1000 < rockEdits.MinRadiusMm || laser.CutRadius * 1000 > rockEdits.MaxRadiusMm
-                || mining.BiteMetres > laser.CutRadius * 2))
-                throw new InvalidDataException($"{type.Id}: a laser's cut radius must be a scrape radius rock_edits.json allows, and mining.json's bite at most its width.");
         var settings = settingCatalog.Defaults;
-        var rules = blocks.Rules.Under(settingCatalog, settings);
+        var rules = shipRules.Rules.Under(settingCatalog, settings);
         using var document = System.Text.Json.JsonDocument.Parse(File.ReadAllBytes(At("ships", "fleet.json")));
         var root = document.RootElement;
         var transfers = BlockTransferRules.Parse(Shared("net", "blocks.json"));
-        long catalogueBytes = 0;
-        var ids = new List<string>();
-        var designs = new List<HullDesign>();
-        foreach (var id in root.GetProperty("designs"u8).EnumerateArray())
-        {
-            if (designs.Count == 255) throw new InvalidDataException("Too many designs.");
-            ids.Add(id.GetString()!);
-            designs.Add(HullDesign.Parse(File.ReadAllBytes(At("ships", ids[^1] + ".json")), At("ships", ids[^1] + ".json"), blocks, rules));
-            var size = DesignBytes.Encode(designs[^1]).Length;
-            catalogueBytes += size;
-            if (size > transfers.MaxBytes || !transfers.AllowsCatalogue(catalogueBytes))
-                throw new InvalidDataException("Catalogue exceeds shared resource budgets.");
-        }
-
-        int Index(string id) =>
-            ids.IndexOf(id) is >= 0 and var index ? index : throw new InvalidDataException($"fleet.json: unknown design \"{id}\"");
-
-        var fleet = new List<int>();
-        foreach (var id in root.GetProperty("startingFleet"u8).EnumerateArray())
-            fleet.Add(Index(id.GetString()!));
-        if (designs.Count is 0 or > byte.MaxValue)
-            throw new InvalidDataException("fleet.json: needs between 1 and 255 designs");
 
         var galaxy = Galaxy.Parse(Shared("galaxy", "galaxy.json"), At("galaxy", "galaxy.json")).Under(settingCatalog, settings);
         galaxy = galaxy.WithInteriors(RockInteriorRules.Parse(Shared("galaxy", "interiors.json"), At("galaxy", "interiors.json")));
@@ -393,27 +349,19 @@ public sealed class GameContent
         if (editor.PartDesignBytes > PartDesigns.MaxBytes(parts))
             throw new InvalidDataException($"net/editor.json: partDesignBytes is more than the largest design the part catalogue admits ({PartDesigns.MaxBytes(parts)}).");
 
-        foreach (var design in designs)
-            if ((long)BlockSet.WordCount(design.BlockCount) * sizeof(ulong) > transfers.MaxBytes)
-                throw new InvalidDataException("A design's block set exceeds the bulk transfer limit.");
-        // The drone a pilot is put in and the drone a bay launches are each either a ship of blocks the designs list
-        // names, or a ship of parts: a design file under parts/ with its name, class and colour, as the starter is.
-        // A ship of parts is appended to the catalogue as any received design is, once the content exists to admit it.
-        var podIndex = Index(root.GetProperty("pod"u8).GetString()!);
-        var droneEntry = root.GetProperty("drone"u8);
-        var workEntry = root.GetProperty("workDrone"u8);
-        int Role(System.Text.Json.JsonElement entry) =>
-            entry.ValueKind == System.Text.Json.JsonValueKind.String ? Index(entry.GetString()!) : podIndex;
+        // Every role is a ship of parts: a design file under parts/ with its name, class and colour in fleet.json.
+        // The drone a pilot is put in comes first, then the drone a bay launches, the starting ship and the starting
+        // fleet, each
+        // appended as any received design is, once the content exists to admit it.
         var content = new GameContent(
             galaxy,
-            blocks,
+            shipRules,
             settingCatalog,
             settings,
             rules,
-            [.. designs],
-            podIndex,
-            Role(droneEntry),
-            [.. fleet],
+            [],
+            0,
+            [],
             social,
             identity.Build(),
             transfers,
@@ -422,33 +370,35 @@ public sealed class GameContent
             cargo,
             saveIdentity.Build(),
             drones,
-            Role(workEntry),
+            1,
             rockEdits,
             mining,
             parts,
             partShip,
-            root.TryGetProperty(StarterKey, out var starter) ? PartShipFile.Read(starter, parts, directory) : null
+            PartShipFile.Read(root.GetProperty(StarterKey), parts, directory),
+            2
         );
-        if (droneEntry.ValueKind == System.Text.Json.JsonValueKind.Object)
+        content = content.WithPartShip(PartShipFile.Read(root.GetProperty("drone"u8), parts, directory));
+        content = content.WithPartShip(PartShipFile.Read(root.GetProperty("workDrone"u8), parts, directory));
+        content = content.WithPartShip(content.StarterFile);
+        var fleet = new List<int>();
+        if (root.TryGetProperty("startingFleet"u8, out var starting))
+            foreach (var entry in starting.EnumerateArray())
+            {
+                content = content.WithPartShip(PartShipFile.Read(entry, parts, directory));
+                fleet.Add(content.Designs.Length - 1);
+            }
+        content = content.WithCatalogue(content.Designs, 0, [.. fleet], 1, 2);
+
+        long catalogueBytes = 0;
+        foreach (var design in content.Designs)
         {
-            content = content.WithPartShip(PartShipFile.Read(droneEntry, parts, directory));
-            content = content.WithCatalogue(content.Designs, content.PodDesign, content.Designs.Length - 1, content.StartingFleet, content.WorkDroneDesign);
+            catalogueBytes += DesignBytes.Encode(design).Length;
+            if (!transfers.AllowsCatalogue(catalogueBytes) || (long)BlockSet.WordCount(design.BlockCount) * sizeof(ulong) > transfers.MaxBytes)
+                throw new InvalidDataException("Catalogue exceeds shared resource budgets.");
         }
 
-        if (workEntry.ValueKind == System.Text.Json.JsonValueKind.Object)
-        {
-            content = content.WithPartShip(PartShipFile.Read(workEntry, parts, directory));
-            content = content.WithCatalogue(content.Designs, content.PodDesign, content.DroneDesign, content.StartingFleet, content.Designs.Length - 1);
-        }
-
-        // The drone a bay launches is a small craft with no drive to leave its base behind with.
-        var workDrone = content.Designs[content.WorkDroneDesign];
-        if (content.WorkDroneDesign == podIndex && workEntry.ValueKind != System.Text.Json.JsonValueKind.String
-            || workDrone.Class != HullClass.Fighter || workDrone.Flight.Ftl != FtlKind.None)
-            throw new InvalidDataException("fleet.json: workDrone must be a small craft without a jump drive");
-        if (content.PodDesign >= designs.Count || content.Pod.Parts is not null)
-            throw new InvalidDataException("fleet.json: pod must be a ship of blocks the designs list names");
-        if (RoleKinds(content.Designs, content.PodDesign, content.DroneDesign, content.WorkDroneDesign, content.StartingFleet, content) is { } wrong)
+        if (RoleKinds(content.Designs, content.DroneDesign, content.WorkDroneDesign, content.StarterDesign) is { } wrong)
             throw new InvalidDataException($"fleet.json: {wrong}");
         return content;
     }
@@ -536,15 +486,12 @@ public ref struct HullBody
     internal ReadOnlySpan<int> CollisionCounts;
 
     /// <summary>
-    /// For the hull of a part ship, the flight scratch of its design: the step then flies it with
-    /// <see cref="PartHull.Step"/> in place of <see cref="FlightModel.Step"/>. Null for a block ship, and for a part
-    /// ship stepped with nothing to run into (<see cref="HullSim.Step(ref HullState, ref HullOrder, in FlightInput, in FlightParams, long)"/>),
-    /// which is then flown from its figures alone.
+    /// The flight scratch of the hull's design, which <see cref="PartHull.Step"/> flies it with.
     /// </summary>
-    internal PartFlight? Parts;
+    internal PartFlight Parts;
 
     /// <summary>
-    /// The one set of flight figures of a hull with <see cref="Parts"/>, to write to: a burn moves its mass, centre
+    /// The hull's one set of flight figures, to write to: a burn moves its mass, centre
     /// and moments within the tick, and its contacts later in that tick read them.
     /// </summary>
     internal Span<FlightParams> Figures;
@@ -601,7 +548,7 @@ public static class HullSim
             // The drive turns the nose onto the destination as it fires. A ship of parts keeps only attitudes the
             // wire carries unchanged (PartHull.Settle), and no part step runs in the tunnel to settle this one: left
             // as the drive wrote it, the pilot's client would arrive on an attitude a rounding from the server's.
-            if (body.Parts is not null && state.Orientation != attitude)
+            if (state.Orientation != attitude)
                 state.Orientation = PartHull.Settle(state.Orientation);
 
             // In the tunnel nothing flies, nothing burns and nothing generates; the drive may still have taken its last charge.
@@ -612,29 +559,17 @@ public static class HullSim
         }
 
         var ftl = (energyBefore - state.Energy) / Dt;
-        PowerFlow flow;
-        FuelFlow fuel;
-        if (body.Parts is { } parts)
-            PartHull.Step(parts, ref state, input, body.Alive, body.Tanks, ref body.Figures[0], out flow, out fuel, body.Cargo, body.Ore);
-        else if (body.Tanks.IsEmpty)
-            FlightModel.Step(ref state, input, flight, Dt, out flow, out fuel);
-        else
-            FlightModel.Step(ref state, input, flight, Dt, body.Tanks, body.Design.Tanks, out flow, out fuel);
+        PartHull.Step(body.Parts, ref state, input, body.Alive, body.Tanks, ref body.Figures[0], out var flow, out var fuel, body.Cargo, body.Ore);
         flow.Ftl = ftl;
         body.Power = flow;
         body.Fuel = fuel;
 
-        // A part ship's mass, centre and moments are those its step ended with; a block ship's did not move.
-        ref readonly var live = ref flight;
-        if (body.Parts is not null)
-            live = ref body.Figures[0];
+        // The mass, centre and moments are those the step ended with: a burn moves them.
+        ref readonly var live = ref body.Figures[0];
 
         // How far the hull came this tick, for finding what it would otherwise have flown straight through.
         var travel = state.Velocity * Dt;
-        // A part ship's contacts are worked out with plain arithmetic; a block ship's as they always were.
-        if (rocks is not null && (body.Design.Collision.Oriented
-            ? Collide<PartFrame>(ref state, live, ref body, rocks, tick, impulses)
-            : Collide<GridFrame>(ref state, live, ref body, rocks, tick, impulses)))
+        if (rocks is not null && Collide(ref state, live, ref body, rocks, tick, impulses))
             return true;
         return hulls is not null && Collide(ref state, live, ref body, hulls, travel);
     }
@@ -821,13 +756,6 @@ public static class HullSim
         }
     }
 
-    /// <summary>Steps a hull with nothing to run into.</summary>
-    public static void Step(ref HullState state, ref HullOrder order, in FlightInput pilot, in FlightParams flight, long tick = 0)
-    {
-        var body = default(HullBody);
-        Step(ref state, ref order, pilot, flight, ref body, tick: tick);
-    }
-
     /// <summary>
     /// Resolves the hull running into asteroids, block by block against each asteroid's real surface. The impact
     /// pushes hull and asteroid apart by their share of the momentum and turns the hull if it lands off-centre.
@@ -835,7 +763,7 @@ public static class HullSim
     /// Returns true if the hull was destroyed. Changes to the asteroids' motion are written to
     /// <paramref name="impulses"/> when given; a predicting client passes none and waits to be told.
     /// </summary>
-    private static bool Collide<T>(ref HullState state, in FlightParams flight, ref HullBody body, RockField rocks, double tick, RockImpulses? impulses) where T : struct, IContactFrame
+    private static bool Collide(ref HullState state, in FlightParams flight, ref HullBody body, RockField rocks, double tick, RockImpulses? impulses)
     {
         var galaxy = rocks.Galaxy;
         var reach = new Double3(flight.Radius, flight.Radius, flight.Radius);
@@ -868,7 +796,7 @@ public static class HullSim
                     {
                         if (moved is not null && moved.EntryOf(i) > 0)
                             continue;
-                        if (Strike<T>(ref state, flight, ref body, rocks, new RockRef(coord, i), content.Asteroids[i], default, default, tick, impulses, ref local))
+                        if (Strike(ref state, flight, ref body, rocks, new RockRef(coord, i), content.Asteroids[i], default, default, tick, impulses, ref local))
                             return true;
                     }
 
@@ -887,7 +815,7 @@ public static class HullSim
                         if ((local - rock.LocalPosition).LengthSquared() >= bound * bound)
                             continue;
                         rocks.DeltaAt(entry).Evaluate(tick, galaxy.DriftDecay, out var rockOffset, out var rockVelocity);
-                        if (Strike<T>(ref state, flight, ref body, rocks, new RockRef(coord, i), rock, rockOffset, rockVelocity, tick, impulses, ref local))
+                        if (Strike(ref state, flight, ref body, rocks, new RockRef(coord, i), rock, rockOffset, rockVelocity, tick, impulses, ref local))
                             return true;
                     }
                 }
@@ -900,7 +828,7 @@ public static class HullSim
     /// asteroid's sector and moves with the hull when the contact pushes it out. Returns true if the hull was
     /// destroyed.
     /// </summary>
-    private static bool Strike<T>(
+    private static bool Strike(
         ref HullState state,
         in FlightParams flight,
         ref HullBody body,
@@ -912,7 +840,7 @@ public static class HullSim
         double tick,
         RockImpulses? impulses,
         ref Vector3 local
-    ) where T : struct, IContactFrame
+    )
     {
         // Broad phase: the hull's sphere against the sphere the asteroid fits in.
         var toHull = local - (rock.LocalPosition + rockOffset);
@@ -936,15 +864,15 @@ public static class HullSim
         var visits = rules.CollisionTreeVisits;
         var tests = rules.CollisionBoxTests;
         var cursor = 0;
-        var rockInHull = T.Rotate(-toHull, Quaternion.Conjugate(state.Orientation));
+        var rockInHull = PartFrame.Rotate(-toHull, Quaternion.Conjugate(state.Orientation));
         var reach = new Vector3(rock.Radius);
-        while (tests > 0 && design.Collision.Next<T>(ref cursor, rockInHull - reach, rockInHull + reach, body.Alive, ref visits, out var b, body.CollisionCounts))
+        while (tests > 0 && design.Collision.Next(ref cursor, rockInHull - reach, rockInHull + reach, body.Alive, ref visits, out var b, body.CollisionCounts))
         {
             ref readonly var box = ref design.Collision.Boxes[b];
-            var arm = T.Rotate(box.Center, state.Orientation);
-            if (typeof(T) != typeof(GridFrame) && Clear(toHull + arm, box.Half, rock.Radius)) continue;
+            var arm = PartFrame.Rotate(box.Center, state.Orientation);
+            if (Clear(toHull + arm, box.Half, rock.Radius)) continue;
             tests--;
-            if (!BoxCollision.Rock<T>(toHull + arm, box.Half, Facing<T>(box, state.Orientation), rock, out var direction, out var depth, out var point, box.Shape, cut))
+            if (!BoxCollision.Rock<PartFrame>(toHull + arm, box.Half, box.In(state.Orientation), rock, out var direction, out var depth, out var point, box.Shape, cut))
                 continue;
             deepest = Math.Max(deepest, depth);
             // Contact storage limits damage and effects, never which blocks need separation.
@@ -956,8 +884,8 @@ public static class HullSim
             {
                 Block = box.Owner,
                 Box = box.Box,
-                Point = T.Rotate(arm + point, Quaternion.Conjugate(state.Orientation)),
-                Normal = T.Rotate(-direction, Quaternion.Conjugate(state.Orientation))
+                Point = PartFrame.Rotate(arm + point, Quaternion.Conjugate(state.Orientation)),
+                Normal = PartFrame.Rotate(-direction, Quaternion.Conjugate(state.Orientation))
             };
             // A part may touch with several of its boxes; what the damage is shared between is the owners.
             if (!BlockSet.Has(touching, box.Owner)) owners++;
@@ -977,30 +905,7 @@ public static class HullSim
         // deepest facet. Spend the remaining narrow-phase budget correcting residual contacts.
         for (var pass = 0; pass < rules.CollisionStrides && tests > 0; pass++)
         {
-            var corrected = false;
-            if (typeof(T) == typeof(GridFrame))
-            {
-                // A block ship looks at its blocks one after another, as it always has: a change of order here
-                // would change where it comes to rest.
-                for (var b = 0; b < design.Collision.Boxes.Length && tests > 0; b++)
-                {
-                    if (!BlockSet.Has(body.Alive, b)) continue;
-                    tests--;
-                    ref readonly var box = ref design.Collision.Boxes[b];
-                    var arm = T.Rotate(box.Center, state.Orientation);
-                    if (!BoxCollision.Rock<T>(local - rock.LocalPosition - rockOffset + arm, box.Half, state.Orientation,
-                        rock, out var outward, out var overlap, out _, box.Shape, cut) || overlap < 0.001f) continue;
-                    var correction = outward * (overlap + 0.001f);
-                    state.Position += correction;
-                    local += correction;
-                    corrected = true;
-                }
-            }
-            else
-            {
-                corrected = Free(ref state, ref local, design, body, rock, rockOffset, cut, ref tests);
-            }
-
+            var corrected = Free(ref state, ref local, design, body, rock, rockOffset, cut, ref tests);
             if (!corrected) break;
         }
 
@@ -1015,7 +920,7 @@ public static class HullSim
 
         // One impulse along the contact normal; the asteroid takes its share without turning.
         var rockMass = rocks.Mass(rock.Radius);
-        var impulse = Bounce<T>(ref state, flight, contact, normal, rockVelocity, movable ? 1f / rockMass : 0f, 0f, out var closing);
+        var impulse = Bounce(ref state, flight, contact, normal, rockVelocity, movable ? 1f / rockMass : 0f, 0f, out var closing);
         if (impulse <= 0)
             return false;
 
@@ -1037,7 +942,7 @@ public static class HullSim
         }
 
         body.Contacts = Scratch(body).OwnContacts.AsSpan(0, touchCount);
-        var shieldPoint = T.Rotate(shieldPointSum / touchCount, Quaternion.Conjugate(state.Orientation));
+        var shieldPoint = PartFrame.Rotate(shieldPointSum / touchCount, Quaternion.Conjugate(state.Orientation));
         ShieldContact(ref state, flight, body.Design, touching, closing, shieldPoint, movable ? flight.Mass * rockMass / (flight.Mass + rockMass) : flight.Mass);
         var damage = ImpactDamage(closing, flight.Mass, flight);
         return damage > 0 && Damage(ref state, flight, ref body, touching, owners, damage, shieldPoint);
@@ -1056,7 +961,7 @@ public static class HullSim
     /// wherever they stand in the ship's order: a ship of thousands of solids is freed whichever of them are in the
     /// rock. They are then taken in the ship's order and not the tree's, because where a hull comes to rest in a pit
     /// hangs on that order, and the tree's follows how the solids happen to lie and be turned. A ship of more solids
-    /// than the marks hold (<see cref="NearWords"/> words) looks at all of them, as a block ship does.
+    /// than the marks hold (<see cref="NearWords"/> words) looks at all of them.
     /// <para>
     /// Each pass has the rules' looks at the tree (<see cref="FlightRules.CollisionTreeVisits"/>) to itself. Shared
     /// with the search of the bounce and the passes before, as they were, a ship with many solids about the rock
@@ -1077,7 +982,7 @@ public static class HullSim
             var rockNow = PartFrame.Rotate(rock.LocalPosition + rockOffset - local, Quaternion.Conjugate(state.Orientation));
             var reach = new Vector3(rock.Radius);
             var walk = 0;
-            while (design.Collision.Next<PartFrame>(ref walk, rockNow - reach, rockNow + reach, body.Alive, ref visits, out var found, body.CollisionCounts))
+            while (design.Collision.Next(ref walk, rockNow - reach, rockNow + reach, body.Alive, ref visits, out var found, body.CollisionCounts))
                 BlockSet.Add(near, found);
         }
 
@@ -1125,7 +1030,6 @@ public static class HullSim
     private static bool Collide(ref HullState state, in FlightParams flight, ref HullBody body, HullField field, Vector3 travel)
     {
         var store = field.Hulls;
-        var oriented = body.Design.Collision.Oriented;
         for (var candidate = 0; candidate < field.CandidateCount; candidate++)
         {
             var j = field.Candidate(candidate);
@@ -1137,10 +1041,7 @@ public static class HullSim
             if (field.IsFull)
                 break;
 
-            // A contact with a part ship in it is worked out with plain arithmetic; two block ships' as it always was.
-            if (oriented || field.Designs[store.Info(j).Design].Collision.Oriented
-                ? Meet<PartFrame>(ref state, flight, ref body, field, j, ref travel)
-                : Meet<GridFrame>(ref state, flight, ref body, field, j, ref travel))
+            if (Meet(ref state, flight, ref body, field, j, ref travel))
                 return true;
         }
 
@@ -1152,7 +1053,7 @@ public static class HullSim
     /// what is left of the hull's flight this tick and is cut short where it strikes. Returns true if the hull was
     /// destroyed.
     /// </summary>
-    private static bool Meet<T>(ref HullState state, in FlightParams flight, ref HullBody body, HullField field, int j, ref Vector3 travel) where T : struct, IContactFrame
+    private static bool Meet(ref HullState state, in FlightParams flight, ref HullBody body, HullField field, int j, ref Vector3 travel)
     {
         var store = field.Hulls;
         var design = body.Design;
@@ -1196,75 +1097,64 @@ public static class HullSim
 
         // The narrow phase runs in the other hull's frame, where its blocks are where its design puts them.
         var toOtherFrame = Quaternion.Conjugate(other.Orientation);
-        var relativeRotation = T.Unit(toOtherFrame, state.Orientation);
+        var relativeRotation = PartFrame.Unit(toOtherFrame, state.Orientation);
 
         // A fast hull covers more than a block in a tick. Walk the path in strides too short to step over
         // a block, and stop at the first place it strikes.
-        float stride;
-        if (typeof(T) == typeof(GridFrame))
+        // Between solids a stride is a quarter of the two thinnest sides that can meet. The thinnest each hull has
+        // anywhere is the shortest it can come to; where that asks for more than one stride, the solids the flight
+        // brings together are looked up and only they count, so an aerial at the far end of a ship does not shorten
+        // every stride of it.
+        var stride = (design.Collision.MinimumSide + otherDesign.Collision.MinimumSide) * 0.25f;
+        if (pathLength > stride)
         {
-            stride = (design.BlockSize * 0.5f + otherDesign.BlockSize * 0.5f) * 0.5f;
-        }
-        else
-        {
-            // Between solids a stride is a quarter of the two thinnest sides that can meet. The thinnest each
-            // hull has anywhere is the shortest it can come to; where that asks for more than one stride, the
-            // solids the flight brings together are looked up and only they count, so an aerial at the far end
-            // of a ship does not shorten every stride of it.
-            stride = (design.Collision.MinimumSide + otherDesign.Collision.MinimumSide) * 0.25f;
-            if (pathLength > stride)
-            {
-                var sides = Meeting(design, relativeRotation, mine, body.CollisionCounts, T.Rotate(apart - path * 0.5f, toOtherFrame), T.Rotate(path, toOtherFrame),
-                    otherDesign, theirs, theirCounts);
-                if (float.IsPositiveInfinity(sides))
-                    return false;
-                stride = sides * 0.25f;
-            }
+            var sides = Meeting(design, relativeRotation, mine, body.CollisionCounts, PartFrame.Rotate(apart - path * 0.5f, toOtherFrame), PartFrame.Rotate(path, toOtherFrame),
+                otherDesign, theirs, theirCounts);
+            if (float.IsPositiveInfinity(sides))
+                return false;
+            stride = sides * 0.25f;
         }
 
-        // Two block ships count their strides as they always have, to the bit: a block is never thin enough for
-        // the count to outgrow a whole number.
-        var strides = typeof(T) != typeof(GridFrame) ? Strides(pathLength, stride, design.CollisionRules.CollisionStrides)
-            : pathLength > stride ? Math.Min(design.CollisionRules.CollisionStrides, (int)MathF.Ceiling(pathLength / stride)) : 1;
+        var strides = Strides(pathLength, stride, design.CollisionRules.CollisionStrides);
         var pushed = Vector3.Zero;
         for (var k = 1; k <= strides; k++)
         {
             var remaining = 1f - (float)k / strides;
             var back = path * remaining;
             var centre = apart - back + pushed;
-            var centreInFrame = T.Rotate(centre, toOtherFrame);
-            if (!Touch<T>(design, relativeRotation, mine, body.CollisionCounts, centreInFrame, otherDesign, theirs, theirCounts, touchMine, touchTheirs, scratch, out var touch))
+            var centreInFrame = PartFrame.Rotate(centre, toOtherFrame);
+            if (!TouchSolids(design, relativeRotation, mine, body.CollisionCounts, centreInFrame, otherDesign, theirs, theirCounts, touchMine, touchTheirs, scratch, out var touch))
                 continue;
 
             // Where the blocks' own directions mostly cancel the hulls are inside each other, and the way
             // out is along the line between their centres.
             var normal =
-                touch.NormalSum.LengthSquared() > 0.01f * touch.Weight * touch.Weight ? Vector3.Normalize(T.Rotate(touch.NormalSum, other.Orientation))
+                touch.NormalSum.LengthSquared() > 0.01f * touch.Weight * touch.Weight ? Vector3.Normalize(PartFrame.Rotate(touch.NormalSum, other.Orientation))
                 : centre.LengthSquared() > 1e-6f ? Vector3.Normalize(centre)
                 : Vector3.UnitY;
             var clearance = 0f;
-            var localNormal = T.Rotate(normal, toOtherFrame);
-            var ownNormal = T.Rotate(localNormal, Quaternion.Conjugate(relativeRotation));
+            var localNormal = PartFrame.Rotate(normal, toOtherFrame);
+            var ownNormal = PartFrame.Rotate(localNormal, Quaternion.Conjugate(relativeRotation));
             for (var pair = 0; pair < touch.Pairs; pair++)
             {
                 ref readonly var a = ref design.Collision.Boxes[scratch.PairA[pair]];
                 ref readonly var b = ref otherDesign.Collision.Boxes[scratch.PairB[pair]];
-                var between = centreInFrame + T.Rotate(a.Center, relativeRotation) - b.Center;
-                var reachAlong = Support<T>(b, localNormal) + Support<T>(a, -ownNormal);
+                var between = centreInFrame + PartFrame.Rotate(a.Center, relativeRotation) - b.Center;
+                var reachAlong = b.Support(localNormal) + a.Support(-ownNormal);
                 clearance = Math.Max(clearance, reachAlong - Vector3.Dot(between, localNormal));
             }
             pushed += normal * clearance;
             centre += normal * clearance;
 
             // The point of contact as each hull sees it, and how freely the other gives way there.
-            var otherArm = T.Rotate(touch.PointSum / touch.Weight, other.Orientation);
-            var otherSpin = T.Rotate(other.AngularVelocity, other.Orientation);
+            var otherArm = PartFrame.Rotate(touch.PointSum / touch.Weight, other.Orientation);
+            var otherSpin = PartFrame.Rotate(other.AngularVelocity, other.Orientation);
             var otherComArm = otherArm - HullRotation.Rotate(otherFlight.CenterOfMass, other.Orientation);
-            var otherLever = Lever<T>(other.Orientation, otherComArm, normal);
+            var otherLever = Lever(other.Orientation, otherComArm, normal);
             var otherInverseMass = 1f / otherFlight.Mass + Vector3.Dot(otherLever / otherFlight.Inertia, otherLever);
 
             // Hulls that only lean on each other do not bounce: at rest they would never settle.
-            var impulse = Bounce<T>(
+            var impulse = Bounce(
                 ref state,
                 flight,
                 otherArm - centre,
@@ -1368,77 +1258,6 @@ public static class HullSim
     }
 
     /// <summary>
-    /// Finds overlapping box pairs. The relative rotation and <paramref name="centre"/> place this hull
-    /// in the other hull's frame. The
-    /// blocks of this hull and of the other that touch are written to <paramref name="touchMine"/> and
-    /// <paramref name="touchTheirs"/>, each a <see cref="BlockSet"/> of its hull's design.
-    /// </summary>
-    private static bool Touch<T>(
-        HullDesign design, Quaternion rotation, ReadOnlySpan<ulong> mine, ReadOnlySpan<int> mineCounts, Vector3 centre,
-        HullDesign other, ReadOnlySpan<ulong> theirs, ReadOnlySpan<int> theirCounts, Span<ulong> touchMine, Span<ulong> touchTheirs, ContactScratch scratch,
-        out BlockTouch touch) where T : struct, IContactFrame
-    {
-        if (typeof(T) != typeof(GridFrame))
-            return TouchSolids(design, rotation, mine, mineCounts, centre, other, theirs, theirCounts, touchMine, touchTheirs, scratch, out touch);
-
-        // Two block ships: every block of this hull near the other, against the other's blocks near it. A block is
-        // its own solid, and its place, size and shape are read from the design's own lists as they always were:
-        // they are smaller than the solids and a broad contact reads many of them.
-        touch = default;
-        touchMine.Clear(); touchTheirs.Clear();
-        scratch.ContactCount = 0;
-        var rules = design.CollisionRules;
-        var visits = rules.CollisionTreeVisits;
-        var tests = rules.CollisionBoxTests;
-        var cursor = 0;
-        var inverse = Quaternion.Conjugate(rotation);
-        var query = T.Rotate(-centre, inverse);
-        var reach = new Vector3(other.Flight.Radius);
-        while (tests > 0 && touch.Pairs < rules.CollisionContacts && design.Collision.Next<T>(ref cursor, query - reach, query + reach, mine, ref visits, out var a, mineCounts))
-        {
-            var block = centre + T.Rotate(design.BlockOffsets[a], rotation);
-            var bounds = T.Bounds(design.BlockHalfExtents[a], rotation);
-            var otherCursor = 0;
-            while (tests > 0 && touch.Pairs < rules.CollisionContacts && other.Collision.Next<T>(ref otherCursor, block - bounds, block + bounds, theirs, ref visits, out var b, theirCounts))
-            {
-                var cost = design.Boxes[a].Shape == BlockShape.Box && other.Boxes[b].Shape == BlockShape.Box ? 1 : 4;
-                if (tests < cost) break;
-                tests -= cost;
-                var between = block - other.BlockOffsets[b];
-                if (!BoxCollision.Contact<T>(between, design.BlockHalfExtents[a], rotation, other.BlockHalfExtents[b], design.Boxes[a].Shape, other.Boxes[b].Shape, out var normal, out var depth)) continue;
-                // Weight the manifold by penetration so grazing edges do not dominate a broad face contact.
-                touch.NormalSum += normal * depth;
-                touch.Weight += depth;
-                touch.PointSum += (block + other.BlockOffsets[b]) * (0.5f * depth);
-                // The visual event uses each box's surface; the impulse keeps its existing manifold point.
-                var middle = (block + other.BlockOffsets[b]) * 0.5f;
-                var minePoint = T.Rotate(middle - centre, inverse) - design.BlockOffsets[a];
-                var ownNormal = T.Rotate(-normal, inverse);
-                var ownSurface = design.BlockOffsets[a] + BoxSurface(minePoint, design.BlockHalfExtents[a], ownNormal, design.Boxes[a].Shape);
-                var otherSurface = other.BlockOffsets[b] + BoxSurface(middle - other.BlockOffsets[b], other.BlockHalfExtents[b], normal, other.Boxes[b].Shape);
-                touch.ShieldMineSum += ownSurface * depth;
-                touch.ShieldTheirsSum += otherSurface * depth;
-                scratch.OwnContacts[touch.Pairs] = new VisualContact
-                {
-                    Block = a,
-                    Point = ownSurface,
-                    Normal = ownNormal
-                };
-                scratch.OtherContacts[touch.Pairs] = new VisualContact
-                {
-                    Block = b,
-                    Point = otherSurface,
-                    Normal = normal
-                };
-                scratch.ContactCount = touch.Pairs + 1;
-                scratch.PairA[touch.Pairs] = a; scratch.PairB[touch.Pairs] = b;
-                BlockSet.Add(touchMine, a); BlockSet.Add(touchTheirs, b); touch.Pairs++;
-            }
-        }
-        return touch.Pairs > 0;
-    }
-
-    /// <summary>
     /// The pairs of a contact with a part ship in it. The two hulls' trees are walked together, so a hull's solids
     /// far from the other cost nothing, and a pair is tested in the second solid's own axes from axes kept with the
     /// trees: no turn is composed and no root taken before a pair's bounds have met. The point of a pair is where
@@ -1479,7 +1298,7 @@ public static class HullSim
             }
             else
             {
-                // A block's wedge, which only a block ship has: the test that knows slants takes a turn.
+                // A wedge: the test that knows slants takes a turn.
                 var facing = first.In(rotation);
                 var relative = turned ? HullCollider.Compose(Quaternion.Conjugate(second.Orientation), facing) : facing;
                 if (!BoxCollision.Contact<PartFrame>(between, first.Half, relative, second.Half, first.Shape, second.Shape, out normal, out depth)) continue;
@@ -1587,20 +1406,6 @@ public static class HullSim
     /// <summary>A vector in the frame whose axes are <paramref name="x"/>, <paramref name="y"/> and <paramref name="z"/>.</summary>
     private static Vector3 Into(Vector3 v, Vector3 x, Vector3 y, Vector3 z) => new(BoxCollision.Dot(v, x), BoxCollision.Dot(v, y), BoxCollision.Dot(v, z));
 
-    /// <summary>
-    /// A solid's own axes in the space <paramref name="frame"/> turns its hull's design into. A block is never
-    /// turned, so between block ships this is the hull's frame itself, untouched.
-    /// </summary>
-    private static Quaternion Facing<T>(in HullCollider box, Quaternion frame) where T : struct, IContactFrame =>
-        typeof(T) == typeof(GridFrame) ? frame : box.In(frame);
-
-    /// <summary>
-    /// How far a solid reaches from its middle along a direction of its design's space. A block is never turned,
-    /// so between block ships the direction is its own.
-    /// </summary>
-    private static float Support<T>(in HullCollider box, Vector3 direction) where T : struct, IContactFrame =>
-        typeof(T) == typeof(GridFrame) ? BlockShapes.Support(box.Shape, box.Half, direction) : box.Support(direction);
-
     // A bounded visual contact estimate on the box, without changing the physical contact manifold.
     private static Vector3 BoxSurface(Vector3 point, Vector3 half, Vector3 outward, BlockShape shape)
     {
@@ -1625,7 +1430,7 @@ public static class HullSim
     /// how freely it gives way. A contact slower than <paramref name="restSpeed"/> does not bounce. Returns the
     /// impulse in tonne metres per second, or zero when the two are not closing.
     /// </summary>
-    private static float Bounce<T>(
+    private static float Bounce(
         ref HullState state,
         in FlightParams flight,
         Vector3 contact,
@@ -1634,16 +1439,16 @@ public static class HullSim
         float otherInverseMass,
         float restSpeed,
         out float closing
-    ) where T : struct, IContactFrame
+    )
     {
         contact -= HullRotation.Rotate(flight.CenterOfMass, state.Orientation);
         // Closing speed at the point of contact, including the hull's spin.
-        var spin = T.Rotate(state.AngularVelocity, state.Orientation);
+        var spin = PartFrame.Rotate(state.AngularVelocity, state.Orientation);
         closing = -Vector3.Dot(state.Velocity + Vector3.Cross(spin, contact) - otherVelocity, normal);
         if (closing <= 0)
             return 0f;
 
-        var lever = Lever<T>(state.Orientation, contact, normal);
+        var lever = Lever(state.Orientation, contact, normal);
         var turning = Vector3.Dot(lever / flight.Inertia, lever);
         var bounce = closing > restSpeed ? flight.CollisionBounce : 0f;
         var impulse = closing * (1f + bounce) / (1f / flight.Mass + otherInverseMass + turning);
@@ -1656,10 +1461,10 @@ public static class HullSim
     /// The turning effect on a hull, about its own axes, of a unit push along <paramref name="normal"/> at
     /// <paramref name="arm"/> from its centre.
     /// </summary>
-    private static Vector3 Lever<T>(Quaternion orientation, Vector3 arm, Vector3 normal) where T : struct, IContactFrame
+    private static Vector3 Lever(Quaternion orientation, Vector3 arm, Vector3 normal)
     {
         var toHullFrame = Quaternion.Conjugate(orientation);
-        return Vector3.Cross(T.Rotate(arm, toHullFrame), T.Rotate(normal, toHullFrame));
+        return Vector3.Cross(PartFrame.Rotate(arm, toHullFrame), PartFrame.Rotate(normal, toHullFrame));
     }
 
     /// <summary>

@@ -12,23 +12,13 @@ namespace Prospect.Tests;
 public sealed class OreIntakeTests
 {
     private static readonly GameContent Content = GameContent.Load();
-    private static readonly GridSize One = new(1, 1, 1);
-
-    private static DesignBox Box(string type, int x, int y, int z, BlockFacing facing = BlockFacing.Back) =>
-        new(new GridSize(x, y, z), One, Content.Blocks.Get(type), BlockShape.Box, facing);
-
-    /// <summary>A core with a generator, a hopper whose intake faces up and two one-cell bins: what a chunk needs.</summary>
+    /// <summary>A cockpit with an ore hopper and two ore bins behind it: what a chunk needs.</summary>
     private static HullDesign Miner(bool hopper = true, bool bins = true)
     {
-        var boxes = new List<DesignBox> { Box("core", 0, 0, 0), Box("generator", 0, -1, 0) };
-        if (hopper) boxes.Add(Box("oreHopper", 2, 0, 0, BlockFacing.Up));
-        if (bins)
-        {
-            boxes.Add(Box("oreBin", 0, -3, 0));
-            boxes.Add(Box("oreBin", 0, -4, 0));
-        }
-
-        return TestDesigns.Of([.. boxes]);
+        var parts = new List<string>();
+        if (hopper) parts.Add("oreHopper");
+        if (bins) parts.AddRange(["oreBin", "oreBin"]);
+        return TestShips.Chain(Content, [.. parts]);
     }
 
     private static double Capacity(HullDesign design, int bin) => design.Bins[bin].Capacity;
@@ -88,7 +78,7 @@ public sealed class OreIntakeTests
         Assert.Equal(OreIntakeState.NoBins, OreIntake.State(ReadOnlySpan<OreBin>.Empty, noHopper.Bins, noHopper.FullSet, 1, 0, 10));
         Assert.Equal(OreIntakeState.NoBins, OreIntake.State(bins, noHopper.Bins, noHopper.FullSet, 1, 0, 0));
 
-        // A bin whose block is gone holds nothing and takes nothing: the shared rule counts only live bins.
+        // A bin whose part is gone holds nothing and takes nothing: the shared rule counts only live bins.
         var design = Miner();
         Span<ulong> alive = design.FullSet.ToArray();
         BlockSet.Remove(alive, design.Bins[0].Block);
@@ -156,9 +146,7 @@ public sealed class OreIntakeTests
     public void TheHeldLineStopsAtTwoNamesAndCountsTheRest()
     {
         // Three bins, each half full of another ore, so three ores keep a fourth out.
-        var boxes = new List<DesignBox> { Box("core", 0, 0, 0), Box("generator", 0, -1, 0), Box("oreHopper", 2, 0, 0, BlockFacing.Up) };
-        for (var i = 0; i < 3; i++) boxes.Add(Box("oreBin", 0, -3 - i, 0));
-        var design = TestDesigns.Of([.. boxes]);
+        var design = TestShips.Chain(Content, "oreHopper", "oreBin", "oreBin", "oreBin");
         var alive = design.FullSet;
         Span<OreBin> bins = [OreBin.Empty, OreBin.Empty, OreBin.Empty];
         for (var i = 0; i < 3; i++)

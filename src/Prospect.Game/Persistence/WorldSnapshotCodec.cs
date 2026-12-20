@@ -28,11 +28,10 @@ namespace Prospect.Game.Persistence;
 public static partial class WorldSnapshotCodec
 {
     /// <summary>
-    /// The layout's version. A save with any other is refused; there are no migrations yet. Version 24 lets the
-    /// saved catalogue hold the design of a ship built of parts, which no earlier build can read, and keeps with
-    /// each hull whether it was last found in a cold cloud (a bit of its flags byte).
+    /// The layout's version. A save with any other is refused; there are no migrations yet. Version 25 is the first
+    /// with ships of parts alone: the catalogue's roles have no pod, and no design of blocks is read.
     /// </summary>
-    public const int Version = 24;
+    public const int Version = 25;
     internal const int ChartBytes = 4 + 12 + 8;
 
     /// <summary>"PWS1": tells a save from any other bytes before its version is believed.</summary>
@@ -148,9 +147,9 @@ public static partial class WorldSnapshotCodec
         writer.WriteUInt64(snapshot.NextEntityId);
 
         writer.WriteByte((byte)snapshot.DesignCount);
-        writer.WriteByte((byte)snapshot.PodDesign);
         writer.WriteByte((byte)snapshot.DroneDesign);
         writer.WriteByte((byte)snapshot.WorkDroneDesign);
+        writer.WriteByte((byte)snapshot.StarterDesign);
         writer.WriteByte((byte)snapshot.StartingFleet.Length);
         foreach (var design in snapshot.StartingFleet)
             writer.WriteByte((byte)design);
@@ -380,9 +379,9 @@ public static partial class WorldSnapshotCodec
         var nextEntity = reader.ReadUInt64();
 
         int designCount = reader.ReadByte();
-        int pod = reader.ReadByte();
         int drone = reader.ReadByte();
         int workDrone = reader.ReadByte();
+        int starter = reader.ReadByte();
         var fleetBytes = reader.ReadBytes(reader.ReadByte());
 
         var owners = reader.ReadInt32();
@@ -415,7 +414,7 @@ public static partial class WorldSnapshotCodec
         }
 
         // Every count against its limit and against the bytes left, before a single array is taken for it.
-        if ((uint)freeCount > FreeContainers.Capacity || designCount < 1 || pod >= designCount || drone >= designCount || workDrone >= designCount
+        if ((uint)freeCount > FreeContainers.Capacity || designCount < 1 || drone >= designCount || workDrone >= designCount || starter >= designCount
             || bayCount < 0 || bayCount > blocks || bayCount > (long)hulls * DroneBayRules.MaxBays
             || binCount < 0 || binCount > blocks || binCount > (long)hulls * OreBins.MaxBins
             || (uint)owners > (uint)limits.MaxOwners || (uint)hulls > (uint)limits.MaxHulls || (uint)blocks > (uint)limits.MaxBlocks
@@ -484,9 +483,9 @@ public static partial class WorldSnapshotCodec
             Designs = designs,
             DesignHashes = hashes,
             DesignCount = designCount,
-            PodDesign = pod,
             DroneDesign = drone,
             WorkDroneDesign = workDrone,
+            StarterDesign = starter,
             StartingFleet = fleet,
             OwnerCount = owners,
             HullCount = hulls,

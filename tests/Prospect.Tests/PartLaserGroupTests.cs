@@ -212,7 +212,7 @@ public sealed class PartLaserGroupTests
         var design = PartMiningTests.Build(Content, tree);
         var whole = DesignBytes.Encode(design);
         Assert.Equal(DesignBytes.Encode(PartMiningTests.Miner(Content)).Length, whole.Length);
-        var back = DesignBytes.Decode(whole, SHA256.HashData(whole), Content, parts: true);
+        var back = DesignBytes.Decode(whole, SHA256.HashData(whole), Content);
         Assert.Equal([3, 0], Groups(back));
         Assert.Equal(whole, DesignBytes.Encode(back));
     }

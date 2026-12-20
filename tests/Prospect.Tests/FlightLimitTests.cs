@@ -12,38 +12,48 @@ public sealed class FlightLimitTests
 {
     private const float Epsilon = 1e-2f;
 
-    private static readonly FlightParams Pod = GameContent.Load().Pod.Flight;
+    private static readonly HullDesign Starter = GameContent.Load().Starter;
+    private static readonly FlightParams Pod = Starter.Flight;
 
-    /// <summary>A hull at rest-spawn heading, flying forward at a speed, with the battery and tanks full.</summary>
-    private static HullState Moving(float speed)
+    /// <summary>The starter in a field of its own, as the server and a predicting client step it.</summary>
+    private sealed class Ship : IDisposable
     {
-        var state = HullState.Spawn(Double3.Zero, Pod);
-        state.Velocity = state.Forward * speed;
-        return state;
-    }
+        private readonly HullStore _hulls = new(1);
+        private readonly HullField _field;
 
-    /// <summary>Steps the hull, topping up the energy each tick so the battery never decides the outcome.</summary>
-    private static void Fly(ref HullState state, in FlightInput input, int ticks, bool refill = true)
-    {
-        for (var i = 0; i < ticks; i++)
+        internal Ship(float speed)
         {
-            if (refill)
-                state.Energy = Pod.EnergyStorage;
-            FlightModel.Step(ref state, input, Pod, HullSim.Dt);
+            _field = new HullField(_hulls, [Starter]);
+            _hulls.Create(1, 0, Starter, Double3.Zero);
+            State.Velocity = State.Forward * speed;
         }
+
+        internal ref HullState State => ref _hulls.State(0);
+
+        /// <summary>Steps the hull, topping up the energy each tick so the battery never decides the outcome.</summary>
+        internal void Fly(in FlightInput input, int ticks, bool refill = true)
+        {
+            for (var i = 0; i < ticks; i++)
+            {
+                if (refill) State.Energy = _hulls.Flight(0).EnergyStorage;
+                _field.BeginRound();
+                _field.Step(0, input);
+            }
+        }
+
+        public void Dispose() => _hulls.Dispose();
     }
 
     [Fact]
     public void RepeatedBoostAndCoolCyclesNeverPassTheBoostLimit()
     {
-        var state = Moving(Pod.MaxSpeed);
+        using var ship = new Ship(Pod.MaxSpeed);
+        ref var state = ref ship.State;
         var fastest = 0f;
         var boosted = false;
         for (var i = 0; i < 60 * 60; i++)
         {
-            state.Energy = Pod.EnergyStorage;
-            state.Fuel = Pod.FuelCapacity;
-            FlightModel.Step(ref state, new FlightInput { Forward = 127, Boost = true }, Pod, HullSim.Dt);
+            ship.Fly(new FlightInput { Forward = 127, Boost = true }, 1);
             boosted |= state.Boosting;
             fastest = Math.Max(fastest, state.Velocity.Length());
         }
@@ -56,30 +66,33 @@ public sealed class FlightLimitTests
     [Fact]
     public void ThrustAddsNothingWhileAboveTheLimitAndTheDampenersAreOff()
     {
-        var state = Moving(Pod.BoostMaxSpeed);
+        using var ship = new Ship(Pod.BoostMaxSpeed);
+        ref var state = ref ship.State;
         var before = state.Velocity.Length();
-        Fly(ref state, new FlightInput { Forward = 127 }, 60 * 30);
+        ship.Fly(new FlightInput { Forward = 127 }, 60 * 30);
         Assert.Equal(before, state.Velocity.Length(), 1);
     }
 
     [Fact]
     public void WithTheDampenersOffAHullKeepsItsSpeed()
     {
-        var state = Moving(Pod.BoostMaxSpeed * 1.5f);
+        using var ship = new Ship(Pod.BoostMaxSpeed * 1.5f);
+        ref var state = ref ship.State;
         var before = state.Velocity.Length();
-        Fly(ref state, default, 60 * 30);
+        ship.Fly(default, 60 * 30);
         Assert.Equal(before, state.Velocity.Length(), 2);
     }
 
     [Fact]
     public void WithTheDampenersOnTheExcessShedsToTheRatedSpeed()
     {
-        var state = Moving(Pod.BoostMaxSpeed);
+        using var ship = new Ship(Pod.BoostMaxSpeed);
+        ref var state = ref ship.State;
         var input = new FlightInput { Dampeners = true, Forward = 127 };
         var last = state.Velocity.Length();
         for (var i = 0; i < 60 * 120 && state.Velocity.Length() > Pod.MaxSpeed + Epsilon; i++)
         {
-            Fly(ref state, input, 1);
+            ship.Fly(input, 1);
             var now = state.Velocity.Length();
             Assert.True(now <= last + Epsilon, "speed rose while shedding");
             last = now;
@@ -91,9 +104,10 @@ public sealed class FlightLimitTests
     [Fact]
     public void SidewaysThrustAboveTheLimitTurnsTheVelocityWithoutRaisingItsSpeed()
     {
-        var state = Moving(Pod.BoostMaxSpeed);
+        using var ship = new Ship(Pod.BoostMaxSpeed);
+        ref var state = ref ship.State;
         var before = state.Velocity.Length();
-        Fly(ref state, new FlightInput { Strafe = 127 }, 60 * 20);
+        ship.Fly(new FlightInput { Strafe = 127 }, 60 * 20);
         Assert.True(state.Velocity.Length() <= before + Epsilon);
         Assert.True(Vector3.Dot(Vector3.Normalize(state.Velocity), state.Forward) < 0.99f, "the velocity never turned");
         Assert.True(state.Velocity.X > 1f, "the hull did not move toward the strafe side");
@@ -102,10 +116,11 @@ public sealed class FlightLimitTests
     [Fact]
     public void RestStaysAtRest()
     {
-        var state = HullState.Spawn(Double3.Zero, Pod);
-        Fly(ref state, new FlightInput { Dampeners = true }, 60);
+        using var ship = new Ship(0);
+        ref var state = ref ship.State;
+        ship.Fly(new FlightInput { Dampeners = true }, 60);
         Assert.Equal(Vector3.Zero, state.Velocity);
-        Fly(ref state, default, 60);
+        ship.Fly(default, 60);
         Assert.Equal(Vector3.Zero, state.Velocity);
     }
 }

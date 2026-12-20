@@ -81,7 +81,7 @@ internal struct ShieldDraw
 
 /// <summary>
 /// The shields of the hulls in view, as drawn: client side only, worked out from what the simulation replicates.
-/// Each hull's shell is built from the blocks it still has and kept while that hull keeps them. A shield is drawn
+/// Each hull's shell is built from the parts it still has and kept while that hull keeps them. A shield is drawn
 /// while it is online, fading in after the simulation brings it back; when it breaks or loses its last emitter it
 /// collapses red and is gone. Every absorbed hit the snapshots report spreads a ripple from where it landed, aged
 /// from when the server says it happened, so a hit long over is never shown as new. Every new publication of
@@ -127,8 +127,7 @@ internal sealed class ShieldVisuals
 
     /// <summary>
     /// How many groups of triangles share one more bound. A ray that misses it is not asked about any of them, so
-    /// what a ray past a fine shell costs follows the shell's size on screen and not its triangle count: a part
-    /// ship's shell has eight times the groups a block ship's has.
+    /// what a ray past a fine shell costs follows the shell's size on screen and not its triangle count.
     /// </summary>
     public const int ExhaustParentGroups = 8;
     private const int ExhaustParents = (ExhaustGroups + ExhaustParentGroups - 1) / ExhaustParentGroups;
@@ -534,7 +533,7 @@ internal sealed class ShieldVisuals
 
         var m = Matrix4x4.CreateFromQuaternion(orientation);
         var design = _designs![shell.Design];
-        var strain = _look.RecoveryWobble * design.BlockSize / Math.Max(design.Flight.Radius, design.BlockSize);
+        var strain = _look.RecoveryWobble / Math.Max(design.Flight.Radius, 1f);
         instances[_drawCount] = _exhaustInstances[_drawCount] = new ShieldInstance
         {
             // System.Numerics matrices transform row vectors, so the rotation's columns are its rows here.
@@ -664,8 +663,7 @@ internal sealed class ShieldVisuals
                 lo = Vector3.Min(lo, at);
                 hi = Vector3.Max(hi, at);
             }
-            if (_designs![design].Parts is not null)
-                outerSquared = Math.Max(outerSquared, Vector3.Max(Vector3.Abs(lo), Vector3.Abs(hi)).LengthSquared());
+            outerSquared = Math.Max(outerSquared, Vector3.Max(Vector3.Abs(lo), Vector3.Abs(hi)).LengthSquared());
             var group = first / ExhaustGroupIndices;
             _exhaustBounds[slot * ExhaustStride + group] = new ExhaustBounds(lo, hi);
             ref var parent = ref _exhaustBounds[slot * ExhaustStride + ExhaustGroups + group / ExhaustParentGroups];
@@ -686,9 +684,9 @@ internal sealed class ShieldVisuals
 
     /// <summary>
     /// Hands a hull waiting for its own shell to the worker when it is free, and puts a finished shell on the hull it
-    /// was built for. One build runs at a time, always of a hull's newest blocks, so losses that come faster than
-    /// builds are taken together. A shell that would not fit is the intact one, kept under the damaged blocks so it
-    /// is not asked for again. A finished shell of blocks the hull has since lost more of still encloses it, and is
+    /// was built for. One build runs at a time, always of a hull's newest parts, so losses that come faster than
+    /// builds are taken together. A shell that would not fit is the intact one, kept under the damaged parts so it
+    /// is not asked for again. A finished shell of parts the hull has since lost more of still encloses it, and is
     /// drawn while the newer one is built. Returns the slot to draw.
     /// </summary>
     private int Worker(ref HullShield shield, uint id, HullDesign[] designs, int design, ReadOnlySpan<ulong> blocks, uint revision, int shell)
@@ -780,16 +778,9 @@ internal sealed class ShieldVisuals
         {
             try
             {
-                if (_hull!.Parts is { } tree)
-                {
-                    // Admission chose the spacing for every set of lost parts, so its preflight is not run again here.
-                    Count = _parts.Build(_hull.Colliders.Span, Blocks.AsSpan(0, Words), _hull.ShellShape,
-                        Output.AsSpan(0, Room), Indices, out IndexCount, _hull.ShellStep, tree.Catalog.ShieldGrid, admitted: true);
-                    return;
-                }
-
-                Count = ShieldSurface.WithShared(this, static (builder, job) =>
-                    builder.Build(job._hull!, job.Blocks.AsSpan(0, job.Words), job._hull!.ShellShape, job.Output.AsSpan(0, job.Room), job.Indices, out job.IndexCount));
+                // Admission chose the spacing for every set of lost parts, so its preflight is not run again here.
+                Count = _parts.Build(_hull!.Colliders.Span, Blocks.AsSpan(0, Words), _hull.ShellShape,
+                    Output.AsSpan(0, Room), Indices, out IndexCount, _hull.ShellStep, _hull.Parts.Catalog.ShieldGrid, admitted: true);
             }
             catch (Exception exception)
             {

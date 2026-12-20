@@ -35,7 +35,7 @@ public sealed class PartShipComputerTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public void TheSwitchIsOneBitOfThePilotsRecordAndAShipOfBlocksNeverReadsIt()
+    public void TheSwitchIsOneBitOfThePilotsRecord()
     {
         Assert.Equal(7, FlightInput.WireSize);
         Span<byte> wire = stackalloc byte[FlightInput.WireSize];
@@ -64,21 +64,6 @@ public sealed class PartShipComputerTests(ITestOutputHelper output)
 
         // Nothing but a pilot's record sets it: a missing record, an order and a jump fly with the computer on.
         Assert.False(Prospect.Game.Protocol.InputTimeline.Fallback.ComputerOff);
-
-        // A ship of blocks has no computer to switch off: the bit changes nothing of its tick, to the last bit.
-        var content = PartShipRig.Shipped;
-        var design = content.Designs[content.PodDesign];
-        Assert.Null(design.Parts);
-        var on = new HullState { Orientation = Quaternion.Identity, Energy = design.Flight.EnergyStorage, Fuel = design.Flight.FuelCapacity, Velocity = new Vector3(3, -2, 9), AngularVelocity = new Vector3(0.2f, -0.1f, 0.3f) };
-        var off = on;
-        var keys = new FlightInput { Forward = 127, Strafe = -60, Roll = 90, Pitch = 20, Boost = true, Dampeners = true };
-        for (var tick = 0; tick < 240; tick++)
-        {
-            FlightModel.Step(ref on, keys, design.Flight, HullSim.Dt, out _, out _);
-            FlightModel.Step(ref off, keys with { ComputerOff = true }, design.Flight, HullSim.Dt, out _, out _);
-        }
-
-        Assert.Equal(on, off);
     }
 
     [Fact]

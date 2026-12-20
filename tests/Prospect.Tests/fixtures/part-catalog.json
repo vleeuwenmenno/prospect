@@ -1,5 +1,6 @@
 {
   "limits": { "maxParts": 64, "maxDepth": 16, "maxBoxes": 80, "maxBoxesPerPart": 4, "maxBytes": 4096, "maxJsonBytes": 32768, "maxExtentMm": 50000 },
+  "hullPerTonne": 100,
   "ores": ["iron", "nickel"],
   "sizes": {
     "S": { "widthMm": 2000, "fits": { "S": 1 } },

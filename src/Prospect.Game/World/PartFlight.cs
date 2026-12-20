@@ -20,6 +20,9 @@ internal sealed class PartFlight
     /// for drift. It moves a hull's end ten metres out at that same speed.</summary>
     internal const double RestSpin = 1e-5;
 
+    /// <summary>How fast a hull above its rated speed sheds the excess, as a share of its strongest acceleration.</summary>
+    internal const float ShedShare = 1.125f;
+
     // Below this, in m/s, a hull without a working gyro may spend drift to end a spin.
     private const double SlowDrift = .01;
 
@@ -328,7 +331,7 @@ internal sealed class PartFlight
             speed = cap;
         }
         if (damp && speed > SpeedLimit)
-            Velocity *= Math.Max(SpeedLimit, speed - strongest * BoxHullSums.ShedShare * Dt) / speed;
+            Velocity *= Math.Max(SpeedLimit, speed - strongest * ShedShare * Dt) / speed;
 
         // Advance the local spin before turning, as in FlightModel. Transport the kicked
         // momentum into the new axes instead of accumulating Euler drift in free rotation.

@@ -216,7 +216,7 @@ Three tracks. A track's steps run in order; the tracks run side by side, each in
    - Hatch: the block's facing, chosen in the editor as the face opposite the one the bay is set against.
      A launch and a docking need the hatch clear for 3 m of the ship's own blocks and mounts.
    - Drones: the `work_drone` design (fleet role `workDrone`), all ion, no shield, no drive. Figures and caps in
-     `blocks/drones.json`: 12 out per player, 16 hulls kept free below the 255-hull ceiling.
+     `rules/drones.json`: 12 out per player, 16 hulls kept free below the 255-hull ceiling.
    - Orders in D1: Hold (a point in the base's frame; by default 14 m out from each hatch, spread on a grid) and
      Recall (line up 6 m out, fly in, dock). A jump recalls; drones still out when the ship leaves are lost.
    - Interface: `.` launches all, `,` recalls all, a DRONES chip over the console. No drone panel yet (D2).
@@ -291,7 +291,7 @@ How to work on it is in `AGENTS.md`, "Drone scans (D3)". This is what exists and
 
 ### Figures
 
-The `scans` entry of `content/blocks/drones.json`, shared content:
+The `scans` entry of `content/rules/drones.json`, shared content:
 
 | Figure | Value |
 | --- | --- |
@@ -383,7 +383,7 @@ headless, at 60 Hz):
 
 The fix, one rule in `Prospect.Game/World/Approach.cs`:
 
-- `Approach.Speed` closes at `approachBrakeShare` (0.7, `blocks/cargo.json`, `tractor.approachBrakeShare`) of that
+- `Approach.Speed` closes at `approachBrakeShare` (0.7, `rules/cargo.json`, `tractor.approachBrakeShare`) of that
   speed, so the braking has 30 % in hand and a skipped tick costs room to spare. The beam's `Steer` and the drone
   carry's `DroneFetch.Pull` both brake by it; the body still creeps the last metres in.
 - `Approach.StopsIn` is whether the room left is enough. `TractorSimulation.AcquireChunk` and `Reaches` ask it before a
@@ -437,7 +437,7 @@ Causes:
 The fix, in the shared rules (`Approach`, `TractorSimulation.Pull` for containers and chunks alike):
 
 - **Carry.** What the ship did in the tick is added to the body first (`Approach.Carry`): the change of velocity of
-  the point the body is steered against, at most `tractor.carryAcceleration` (25 m/s², `blocks/cargo.json`), none
+  the point the body is steered against, at most `tractor.carryAcceleration` (25 m/s², `rules/cargo.json`), none
   without power. `Plan` keeps each hull's motion before the round for it (`HullInfo.Before`). The pull then works
   only on the way in.
 - **Which point.** The leg's target on the way to the staging point; the body's own place on the final glide, so it
@@ -704,7 +704,7 @@ How to work on it is in `AGENTS.md`, "Ore collection (R4)". This is what exists 
   took none. It takes a chunk when it sees the chunk, sees a hopper's intake and the bins have room for all of it.
 - The path: to a point outside the intake (clear of it by the chunk's half edge and 0.15 m), then straight in at
   0.6 m/s. The chunk is gone when its centre is a half edge inside the face. Power, stall and retry are the
-  containers' figures (`tractor` in `blocks/cargo.json`).
+  containers' figures (`tractor` in `rules/cargo.json`).
 - Drones: "Pick up ores" in the popup, per ship, saved. The drones carry a chunk to the hand-over point in front of
   a beam; the beam leads it in. One fetch a body, as many at once as the ship has free drones, up to
   `autoPickupMaxFetches` (4); chunks of one ship spread over its beams (`OreReceiver`'s `busy` mounts), and the ones a

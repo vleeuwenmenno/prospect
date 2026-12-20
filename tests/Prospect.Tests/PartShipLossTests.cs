@@ -94,7 +94,7 @@ public class PartShipLossTests(ITestOutputHelper output)
         rig.State.ShieldOffline = true;
         rig.State.ShieldCooldown = rig.Design.Flight.ShieldDelay;
         hulls.BlockStates.SetHitPoints(rig.Info.BlockState, Tank, 0.01f);
-        var pod = (byte)rig.Server.Content.PodDesign;
+        var pod = (byte)rig.Server.Content.StarterDesign;
         var target = rig.State.Position + HullRotation.Rotate(rig.Design.BlockOffsets[Tank], rig.State.Orientation);
         var across = HullRotation.Rotate(Vector3.UnitY, rig.State.Orientation);
         var rammer = hulls.Create(900, pod, rig.Field.Designs[pod], target + across * 10);
@@ -132,9 +132,9 @@ public class PartShipLossTests(ITestOutputHelper output)
         Assert.Equal(128, parts.Length);
         var leaves = Enumerable.Range(1, parts.Length - 1).Where(i => parts[i].Type != "fuselage" && parts[i].Parent != 0).ToArray();
         var bytes = HostileParts.Design(content.Parts, parts);
-        var design = DesignBytes.Decode(bytes, System.Security.Cryptography.SHA256.HashData(bytes), content, parts: true);
+        var design = DesignBytes.Decode(bytes, System.Security.Cryptography.SHA256.HashData(bytes), content);
         var index = (byte)content.Designs.Length;
-        content = content.WithCatalogue([.. content.Designs, design], content.PodDesign, content.DroneDesign, [], content.WorkDroneDesign);
+        content = content.WithCatalogue([.. content.Designs, design], content.DroneDesign, [], content.WorkDroneDesign, content.StarterDesign);
         using var server = new ServerHost(new ServerConfig { MaxPlayers = 1 }, content, []);
         var hulls = MiningFixtures.Field<HullStore>(server, "_hulls");
         var tick = WreckageTests.Tick(server);
@@ -247,7 +247,7 @@ public class PartShipLossTests(ITestOutputHelper output)
     public void AShipOfBlocksStillLeavesItsDroneAtThePivotAndHalfItsSpeed()
     {
         using var rig = new PartShipRig(configure: (clock, clients) =>
-            new ServerConfig { MaxPlayers = clients, Clock = clock, SpawnSector = new SectorCoord(-5, 0, 0), FirstShip = FirstShipChoice.Pod });
+            new ServerConfig { MaxPlayers = clients, Clock = clock, SpawnSector = new SectorCoord(-5, 0, 0), FirstShip = FirstShipChoice.Starter });
         Assert.Null(rig.Design.Parts);
         rig.State.Velocity = new Vector3(12, 10, 6);
         rig.State.AngularVelocity = new Vector3(0.5f, -0.25f, 0.125f);
@@ -560,7 +560,7 @@ public class PartShipLossTests(ITestOutputHelper output)
     {
         using var rig = new PartShipRig(configure: PartShipRig.OpenSpace);
         var hulls = rig.Hulls;
-        var pod = (byte)rig.Server.Content.PodDesign;
+        var pod = (byte)rig.Server.Content.StarterDesign;
 
         // The world is filled to the 255 hulls a snapshot can name: block ships of another owner, far off.
         while (hulls.Count < 255)

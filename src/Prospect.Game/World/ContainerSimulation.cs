@@ -45,10 +45,7 @@ public sealed class ContainerSimulation
                 if (c.FetchHull != 0 && field.Hulls.Info(h).WorkDrone) continue;
                 ref var state = ref field.Hulls.State(h);
                 if (state.Jump == JumpPhase.Tunnel) continue;
-                // A part ship's solids may be turned on the hull, and its contacts use plain arithmetic.
-                var design = field.Designs[field.Hulls.Info(h).Design];
-                if (design.Collision.Oriented) Hull<PartFrame>(ref c, half, ref state, design, content, field, h, ref budget);
-                else Hull<GridFrame>(ref c, half, ref state, design, content, field, h, ref budget);
+                Hull(ref c, half, ref state, field.Designs[field.Hulls.Info(h).Design], content, field, h, ref budget);
             }
             var slot = containers.Find(c.Id);
             if (slot < 0) continue;
@@ -76,25 +73,23 @@ public sealed class ContainerSimulation
     }
 
     /// <summary>
-    /// One container against one hull: the first of the hull's solids it lies in bounces it and takes its blow.
-    /// Written once for both arithmetics, so a block ship's pass turns nothing it never turned.
+    /// One container against one hull: the first of the hull's solids it lies in bounces it and takes its blow. A
+    /// solid may be turned on the hull, and the contact uses plain arithmetic (<see cref="PartFrame"/>).
     /// </summary>
-    private void Hull<T>(ref FreeContainer c, Vector3 half, ref HullState state, HullDesign design, GameContent content, HullField field, int h, ref int budget)
-        where T : struct, IContactFrame
+    private void Hull(ref FreeContainer c, Vector3 half, ref HullState state, HullDesign design, GameContent content, HullField field, int h, ref int budget)
     {
         var inverse = Quaternion.Conjugate(state.Orientation);
         var local = HullRotation.Rotate(c.Position.RelativeTo(state.Position), inverse);
-        var extent = T.Bounds(half, T.Compose(inverse, c.Orientation));
+        var extent = PartFrame.Bounds(half, PartFrame.Compose(inverse, c.Orientation));
         var cursor = 0;
-        while (design.Collision.Next<T>(ref cursor, local - extent, local + extent, field.Hulls.Blocks(h), ref budget, out var b))
+        while (design.Collision.Next(ref cursor, local - extent, local + extent, field.Hulls.Blocks(h), ref budget, out var b))
         {
             ref readonly var box = ref design.Collision.Boxes[b];
             var position = state.Position + HullRotation.Rotate(box.Center, state.Orientation);
             var before = c.Velocity;
             var hp = c.Hull;
             ref var flight = ref field.Hulls.Flight(h);
-            // A block is never turned: its axes are the hull's.
-            if (!FreeContainers.BoxContact<T>(ref c, content.Cargo, position, typeof(T) == typeof(GridFrame) ? state.Orientation : box.In(state.Orientation), box.Half,
+            if (!FreeContainers.BoxContact<PartFrame>(ref c, content.Cargo, position, box.In(state.Orientation), box.Half,
                 box.Shape, state.Velocity, flight.CollisionSafeSpeed, flight.CollisionDamagePerTonneSpeedSquared, out var normal)) continue;
             var mass = (float)(c.Amount / 1000) + content.Cargo.SpaceShellKg * content.Cargo.Sizes[c.Size].Units / 1000;
             var fraction = flight.Mass / (flight.Mass + mass);

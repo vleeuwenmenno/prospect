@@ -16,7 +16,6 @@ public sealed class EditorRules
     public int MaxOwnedShips { get; init; } = 16;
     public float NewShipDistance { get; init; } = 50;
     public float NewShipClearance { get; init; } = 5;
-    public string NewShipRoot { get; init; } = "core";
 
     /// <summary>
     /// The part a new ship built of parts starts as, alone: a command part of the shared part catalogue
@@ -84,7 +83,7 @@ public sealed class EditorRules
         catch (JsonException error) { throw new InvalidDataException($"{path}: invalid JSON: {error.Message}", error); }
 
         if (rules.NewShipNameChars is < 1 or > 32 || rules.MaxOwnedShips is < 1 or > 128 || !float.IsFinite(rules.NewShipDistance) || rules.NewShipDistance is < 10 or > 1000
-            || !float.IsFinite(rules.NewShipClearance) || rules.NewShipClearance is < 1 or > 100 || string.IsNullOrWhiteSpace(rules.NewShipRoot)
+            || !float.IsFinite(rules.NewShipClearance) || rules.NewShipClearance is < 1 or > 100
             || string.IsNullOrWhiteSpace(rules.NewPartShipRoot) || string.IsNullOrWhiteSpace(rules.NewPartShipSize)
             || rules.PartDesignBytes < 1 || rules.PartDesignBytes > transfers.MaxBytes
             || rules.QuietSeconds is < 0 or > 3600 || rules.Uploads is < 1 or > 16 || (long)rules.Uploads * transfers.MaxBytes > transfers.HeldBytes

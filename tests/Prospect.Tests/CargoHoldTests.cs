@@ -6,40 +6,16 @@ namespace Prospect.Tests;
 public sealed class CargoHoldTests
 {
     private static readonly GameContent Content = GameContent.Load();
-    private static HullDesign Design() => HullDesign.Of(new BoxDesign("Hold", 1,
-        [new(new(0, 0, 0), new(1, 1, 1), Content.Blocks.Get("core")),
-         new(new(1, 0, 0), new(2, 2, 2), Content.Blocks.Get("cargo")),
-         new(new(-1, 0, 0), new(1, 1, 1), Content.Blocks.Get("cargo"))], Content.Blocks.Limits, "test"), Content.Rules);
 
-    [Fact]
-    public void TransferReordersRacksRepacksAndRefusesMissingOrSmallRacksWithoutAllocation()
-    {
-        var from = Design();
-        var boxes = from.Boxes.ToArray();
-        (boxes[1], boxes[2]) = (boxes[2], boxes[1]);
-        var to = HullDesign.Of(new BoxDesign("Hold", 1, boxes, Content.Blocks.Limits, "test"), Content.Rules);
-        HoldContainer[] cargo = [new(1, 4, 0, 100, 500, default), new(1, 0, -1, 0, 50, default)];
-        var output = new HoldContainer[255];
-        var occupied = new byte[64];
-        var probe = new AllocationProbe();
-        while (probe.Measuring()) Assert.True(CargoTransfer.TryPlan(Content, from, to, cargo, output, occupied));
-        Assert.Equal(0, probe.Bytes);
-        Assert.Equal(2, output[0].Rack);
-        Assert.Equal(100, output[0].Amount);
-        boxes[2] = boxes[2] with { Size = new GridSize(1, 1, 1) };
-        to = HullDesign.Of(new BoxDesign("Hold", 1, boxes, Content.Blocks.Limits, "test"), Content.Rules);
-        Assert.False(CargoTransfer.TryPlan(Content, from, to, cargo, output, occupied));
-        boxes[2] = boxes[2] with { At = new GridSize(4, 0, 0), Size = new GridSize(2, 2, 2) };
-        to = HullDesign.Of(new BoxDesign("Hold", 1, boxes, Content.Blocks.Limits, "test"), Content.Rules);
-        Assert.False(CargoTransfer.TryPlan(Content, from, to, cargo, output, occupied));
-    }
+    // A cockpit and two racks behind it: parts 1 and 2 are racks, 0 is none.
+    private static HullDesign Design() => TestShips.Chain(Content, "cargoRack", "cargoRack");
 
     [Fact]
     public void RepackingPreservesPayloadAndRefusalIsAtomic()
     {
         using var store = new BlockStateStore();
         var state = store.Create(Design(), true);
-        var occupied = new byte[64];
+        var occupied = new byte[1024];
         var small = new HoldContainer(1, 0, 0, 100, 30, default);
         var large = new HoldContainer(1, 4, 1, 200, 500, default);
         Assert.True(store.TryAddCargo(state, Content, small, occupied));
@@ -60,7 +36,7 @@ public sealed class CargoHoldTests
     {
         using var store = new BlockStateStore();
         var state = store.Create(Design(), true);
-        var occupied = new byte[64];
+        var occupied = new byte[1024];
         var valid = new HoldContainer(1, 0, 0, 100, 50, default);
         HoldContainer[] invalid = [valid with { Rack = 0 }, valid with { Rack = -1 }, valid with { Rack = 3 },
             valid with { Size = 8 }, valid with { Resource = -2 }, valid with { Resource = Content.Galaxy.Resources.Length },
@@ -82,7 +58,7 @@ public sealed class CargoHoldTests
         var design = Design();
         var source = store.Create(design, true);
         var fragment = store.Create(design, true);
-        var occupied = new byte[64];
+        var occupied = new byte[1024];
         Assert.True(store.TryAddCargo(source, Content, new(1, 0, 0, 100, 50, default), occupied));
         Assert.True(store.TryAddCargo(source, Content, new(2, 0, 1, 200, 50, default), occupied));
         store.CopyFrom(fragment, store, source);
@@ -103,7 +79,7 @@ public sealed class CargoHoldTests
         var design = Design();
         var empty = store.Create(design, true);
         var target = store.Create(design, true);
-        var occupied = new byte[64];
+        var occupied = new byte[1024];
         var probe = new AllocationProbe();
         while (probe.Measuring())
         {

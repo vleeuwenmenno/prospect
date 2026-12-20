@@ -63,7 +63,7 @@ public sealed class FreeContainerTests
     public void ProductionContactPassTransfersMomentumAndRemovesDestroyedContainer()
     {
         using var hulls = new HullStore();
-        var design = Content.Pod;
+        var design = Content.Starter;
         var designIndex = Array.IndexOf(Content.Designs, design);
         var origin = Content.Galaxy.CenterOf(new(0, 100, 0));
         var hull = hulls.Create(1, (byte)designIndex, design, origin);

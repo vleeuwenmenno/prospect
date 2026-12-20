@@ -28,66 +28,11 @@ internal sealed class MeshData
 
 internal static class MeshBuilder
 {
-    /// <summary>
-    /// Meshes a block hull: one polygon for every block face that is not covered by a neighbouring block, centred
-    /// on the hull's centre of mass. A wedge's faces are its two full sides, two triangular caps and the slant, which
-    /// its exterior-face bit (u, +su) stands for; its bit (v, +sv) has no face. A thrust part with a model in
-    /// <paramref name="look"/> is drawn as that model instead (<see cref="PropulsionModels"/>), and its nozzles are
-    /// listed in <see cref="MeshData.Nozzles"/> for the plumes. The parts mounted on block faces follow the blocks,
-    /// each as its model in the small box it fills, or as that box when it has no model.
-    /// </summary>
-    public static MeshData Hull(HullDesign design, PropulsionLook? look = null)
-    {
-        look ??= PropulsionLook.Shared;
-        var mesh = new MeshData();
-        var nozzles = new List<ThrustNozzle>();
-        for (var b = 0; b < design.BlockCount; b++)
-        {
-            var first = mesh.Vertices.Count;
-            if (PropulsionModels.Add(design, b, look, mesh.Vertices, mesh.Indices, nozzles))
-            {
-                for (var i = first; i < mesh.Vertices.Count; i++)
-                {
-                    var p = mesh.Vertices[i].Position;
-                    mesh.BoundingRadius = Math.Max(mesh.BoundingRadius, new Vector3(p.X, p.Y, p.Z).Length());
-                }
-                continue;
-            }
-            for (var side = 0; side < 6; side++)
-            {
-                if ((design.ExteriorFaces[b] & (1 << side)) != 0)
-                    AddFace(mesh, design.Shapes[b], design.BlockOffsets[b], design.BlockHalfExtents[b], side);
-            }
-        }
-
-        for (var m = 0; m < design.Mounts.Length; m++)
-        {
-            var first = mesh.Vertices.Count;
-            if (!PropulsionModels.AddMount(design, m, look, mesh.Vertices, mesh.Indices, nozzles))
-            {
-                // Every side but the one against the block it sits on.
-                var back = (int)Facings.Opposite(design.Mounts[m].Face);
-                for (var side = 0; side < 6; side++)
-                    if (side != back)
-                        AddFace(mesh, BlockShape.Box, design.MountOffsets[m], design.MountHalfExtents[m], side);
-            }
-
-            for (var i = first; i < mesh.Vertices.Count; i++)
-            {
-                var p = mesh.Vertices[i].Position;
-                mesh.BoundingRadius = Math.Max(mesh.BoundingRadius, new Vector3(p.X, p.Y, p.Z).Length());
-            }
-        }
-
-        mesh.Nozzles = [.. nozzles];
-        return mesh;
-    }
-
     /// <summary>The plume a jet that burns nothing leaves: the ion parts' (<c>plumes.ion</c> in <c>propulsion.json</c>).</summary>
     public const string IonPlume = "ion";
 
     /// <summary>
-    /// The catalogue entry of a part ship: no geometry, as its parts are drawn each as its own model
+    /// The catalogue entry of a ship: no geometry, as its parts are drawn each as its own model
     /// (<see cref="ShipPartRenderer"/>), and its nozzles for the plumes, one a nozzle of its engines and thrusters in
     /// the order flight fires them. A nozzle's exit and width are the ones the part's model is built with
     /// (<see cref="PropulsionModels.BuildShipPart"/>); a plume leaves along the hull axis nearest the nozzle's own.
@@ -96,11 +41,11 @@ internal static class MeshBuilder
     {
         look ??= PropulsionLook.Shared;
         parts ??= ShipPartLook.Current;
-        var tree = design.Parts ?? throw new ArgumentException("Not a part ship.", nameof(design));
+        var tree = design.Parts;
         var mesh = new MeshData { BoundingRadius = design.Flight.Radius };
         var engine = look.Plumes.ContainsKey(parts.EnginePlume) ? look.PlumeIndex(parts.EnginePlume) : -1;
         var thruster = look.Plumes.ContainsKey(parts.ThrusterPlume) ? look.PlumeIndex(parts.ThrusterPlume) : -1;
-        // A jet that burns nothing runs on power alone, as an ion part of blocks does, and leaves the ion plume.
+        // A jet that burns nothing runs on power alone, and leaves the ion plume.
         var ion = look.Plumes.ContainsKey(IonPlume) ? look.PlumeIndex(IonPlume) : thruster;
         var nozzles = new ThrustNozzle[design.PartNozzles.Length];
         for (var i = 0; i < nozzles.Length; i++)
@@ -123,7 +68,7 @@ internal static class MeshBuilder
                 radius = 0.5f * nozzle.ClassWidth * parts.BellExit;
             else
             {
-                // A thruster block's nozzles are shares of its own box; the one along the block's axis is the wide one.
+                // A thruster's nozzles are shares of its own box; the one along the part's axis is the wide one.
                 var own = tree.Poses[nozzle.Part].Z;
                 var axial = Math.Abs(own.X * nozzle.Out.X + own.Y * nozzle.Out.Y + own.Z * nozzle.Out.Z) > 0.9;
                 radius = part.Box(0).Max.X / 1000f * parts.ThrusterNozzle * (axial ? parts.ThrusterAxialNozzle : 1f);
@@ -135,55 +80,6 @@ internal static class MeshBuilder
 
         mesh.Nozzles = nozzles;
         return mesh;
-    }
-
-    /// <summary>
-    /// The mesh of the work drone's design: its own model (<see cref="PropulsionModels.BuildWorkDrone"/>) in place of
-    /// the blocks, with the design's thrusters listed as nozzles on the model's pods. Without a work drone look it is
-    /// the block hull, as for any design.
-    /// </summary>
-    public static MeshData WorkDrone(HullDesign design, PropulsionLook? look = null)
-    {
-        look ??= PropulsionLook.Shared;
-        if (look.WorkDrone is not { } drone)
-            return Hull(design, look);
-        var mesh = new MeshData();
-        var nozzles = new List<ThrustNozzle>();
-        PropulsionModels.BuildWorkDrone(design, look, drone, mesh.Vertices, mesh.Indices, nozzles);
-        foreach (var vertex in mesh.Vertices)
-            mesh.BoundingRadius = Math.Max(mesh.BoundingRadius, new Vector3(vertex.Position.X, vertex.Position.Y, vertex.Position.Z).Length());
-        mesh.Nozzles = [.. nozzles];
-        return mesh;
-    }
-
-    /// <summary>
-    /// One block of unit bounding box centred on the origin, for hulls drawn block by block: a cube for
-    /// <see cref="BlockShape.Box"/>, a triangular prism for a wedge. Scaled per axis it is the block at any size;
-    /// the mesh shader turns its normals for that scaling.
-    /// </summary>
-    public static MeshData Primitive(BlockShape shape)
-    {
-        var mesh = new MeshData();
-        for (var side = 0; side < 6; side++)
-            AddFace(mesh, shape, Vector3.Zero, new Vector3(0.5f), side);
-        return mesh;
-    }
-
-    /// <summary>A unit cube centred on the origin: one block, for hulls drawn block by block.</summary>
-    public static MeshData Cube() => Primitive(BlockShape.Box);
-
-    private static void AddFace(MeshData mesh, BlockShape shape, Vector3 center, Vector3 half, int side)
-    {
-        Span<int> corners = stackalloc int[4];
-        var count = BlockShapes.Face(shape, side, corners);
-        if (count == 0)
-            return;
-        var normal = BlockShapes.FaceNormal(shape, half, side);
-        var first = (uint)mesh.Vertices.Count;
-        for (var i = 0; i < count; i++)
-            AddVertex(mesh, center + BlockShapes.Corner(corners[i], half), normal);
-        for (var i = 1; i + 1 < count; i++)
-            mesh.Indices.AddRange([first, first + (uint)i, first + (uint)i + 1]);
     }
 
     /// <summary>

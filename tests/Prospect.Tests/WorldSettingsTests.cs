@@ -22,10 +22,10 @@ public sealed class WorldSettingEffectTests
     [Fact]
     public void FtlSpeedAppliesInMetresPerSecond()
     {
-        Assert.Equal(40000, Content.Pod.Flight.FtlSpeed);
+        Assert.Equal(40000, Content.Starter.Flight.FtlSpeed);
         var world = World("ftlSpeedKmPerSecond=80");
-        Assert.Equal(80000, world.Pod.Flight.FtlSpeed);
-        Assert.Equal(5, HullSim.JumpTravelSeconds(default, new Double3(0, 0, -400000), world.Pod.Flight));
+        Assert.Equal(80000, world.Starter.Flight.FtlSpeed);
+        Assert.Equal(5, HullSim.JumpTravelSeconds(default, new Double3(0, 0, -400000), world.Starter.Flight));
     }
 
     [Theory]
@@ -36,14 +36,14 @@ public sealed class WorldSettingEffectTests
     {
         var world = World($"sectorSize={km}");
         Assert.Equal(km * 1000, world.Galaxy.SectorSize);
-        Assert.Equal(km * 10000, world.Pod.Stats.FtlMaxDistance);
-        Assert.Equal(world.Pod.Stats.FtlMaxDistance, world.Pod.Flight.FtlMaxDistance);
+        Assert.Equal(km * 10000, world.Starter.Stats.FtlMaxDistance);
+        Assert.Equal(world.Starter.Stats.FtlMaxDistance, world.Starter.Flight.FtlMaxDistance);
         Assert.Equal(km * 1000, world.Exploration.BlindSafeDistance);
         Assert.Equal(5000, world.Exploration.JumpMinimum);
         var target = new Double3(5000, 0, 0);
         Assert.Equal(world.Galaxy.SectorOf(default), world.Galaxy.SectorOf(target));
-        Assert.True(JumpRules.Evaluate(default, target, world.Pod.Flight, world.Exploration, false).CanIssueOrder);
-        Assert.Equal(JumpRefusal.TooFar, JumpRules.Evaluate(default, new Double3(km * 10000 + 1, 0, 0), world.Pod.Flight, world.Exploration, true).Reason);
+        Assert.True(JumpRules.Evaluate(default, target, world.Starter.Flight, world.Exploration, false).CanIssueOrder);
+        Assert.Equal(JumpRefusal.TooFar, JumpRules.Evaluate(default, new Double3(km * 10000 + 1, 0, 0), world.Starter.Flight, world.Exploration, true).Reason);
     }
 
     [Theory]
@@ -179,7 +179,7 @@ public sealed class WorldSettingEffectTests
         // Fields are dense: pick a rock of ordinary size with nothing else on the way in.
         var side = -Vector3.UnitX;
         var rock = rocks.Sector(default).Asteroids[fixedRock ? 0 : PowerAndDamageTests.ClearRock(galaxy, default, 80f, 260f, side).Index];
-        var design = world.Pod;
+        var design = world.Starter;
         var flight = design.Flight;
         using var states = new BlockStateStore();
         var body = states.Body(design);
@@ -195,7 +195,7 @@ public sealed class WorldSettingEffectTests
             if (verifyContactBounce && !verified && (state.Velocity - before.Velocity).LengthSquared() > 1f)
             {
                 // Reconstruct the first contact before separation, independently scanning the intact boxes.
-                FlightModel.Step(ref before, default, flight, HullSim.Dt);
+                TestFlight.Step(design, ref before, default);
                 var center = galaxy.CenterOf(default) + rock.LocalPosition;
                 var arm = Vector3.Zero;
                 var normal = Vector3.Zero;
@@ -239,7 +239,7 @@ public sealed class WorldSettingEffectTests
         using var hulls = new HullStore();
         var field = new HullField(hulls, world.Designs);
         var vessel = hulls.Create(1, (byte)Vessel, world.Designs[Vessel], Double3.Zero).Index;
-        var pod = hulls.Create(1, (byte)world.PodDesign, world.Pod, new Double3(30, 0, 0)).Index;
+        var pod = hulls.Create(1, (byte)world.StarterDesign, world.Starter, new Double3(30, 0, 0)).Index;
         hulls.State(pod).Velocity = new Vector3(-speed, 0, 0);
 
         for (var tick = 0; tick < 120; tick++)
@@ -263,30 +263,30 @@ public sealed class WorldSettingEffectTests
         // again, and asking for the same settings twice does not apply them twice.
         var strong = World("hullStrength=2");
         Assert.NotSame(Content, strong);
-        Assert.Equal(Content.Pod.Flight, strong.WithSettings(Content.SettingCatalog.Defaults).Pod.Flight);
-        Assert.Equal(strong.Pod.Flight, strong.WithSettings(strong.Settings).Pod.Flight);
-        Assert.Equal(strong.Pod.Flight, World("hullStrength=4").WithSettings(strong.Settings).Pod.Flight);
+        Assert.Equal(Content.Starter.Flight, strong.WithSettings(Content.SettingCatalog.Defaults).Starter.Flight);
+        Assert.Equal(strong.Starter.Flight, strong.WithSettings(strong.Settings).Starter.Flight);
+        Assert.Equal(strong.Starter.Flight, World("hullStrength=4").WithSettings(strong.Settings).Starter.Flight);
 
         // The loaded content is untouched by the worlds made from it.
         Assert.Equal(Content.SettingCatalog.Defaults, Content.Settings);
-        Assert.Equal(Content.Pod.Stats.HullPoints * 2, strong.Pod.Stats.HullPoints);
+        Assert.Equal(Content.Starter.Stats.HullPoints * 2, strong.Starter.Stats.HullPoints);
     }
 
     [Fact]
     public void CollisionDamageAtZeroStillBouncesButNeverDamages()
     {
         var harmless = World("collisionDamage=0");
-        var pod = harmless.Pod.Flight;
+        var pod = harmless.Starter.Flight;
 
         // An asteroid at a speed that tears blocks off in a plain world.
         Crash(Content, 170, out var plain);
-        Assert.NotEqual(Content.Pod.FullMask(), plain);
+        Assert.NotEqual(Content.Starter.FullMask(), plain);
         var state = Crash(harmless, 170, out var alive, verifyContactBounce: true);
         // The hard, off-centre hit spins the pod; the contact reverses, not necessarily its centre.
         Assert.True(Crash(harmless, 40, out _).Velocity.X < 0, "the gentle impact should bounce the centre back");
         Assert.Equal(pod.ShieldCapacity, state.Shield);
         Assert.Equal(pod.HullPoints, state.Hull);
-        Assert.Equal(harmless.Pod.FullMask(), alive);
+        Assert.Equal(harmless.Starter.FullMask(), alive);
 
         // Another hull: both are shoved, neither is hurt.
         var rammed = Ram(harmless, 80);
@@ -296,7 +296,7 @@ public sealed class WorldSettingEffectTests
         Assert.Equal(pod.HullPoints, rammed.Pod.Hull);
         Assert.Equal(harmless.Designs[Vessel].Flight.ShieldCapacity, rammed.Vessel.Shield);
         Assert.Equal(harmless.Designs[Vessel].Flight.HullPoints, rammed.Vessel.Hull);
-        Assert.Equal(harmless.Pod.FullMask(), rammed.PodBlocks);
+        Assert.Equal(harmless.Starter.FullMask(), rammed.PodBlocks);
         Assert.Equal(harmless.Designs[Vessel].FullMask(), rammed.VesselBlocks);
     }
 
@@ -304,7 +304,7 @@ public sealed class WorldSettingEffectTests
     public void WithShieldsSetToNoneACollisionDamagesBlocksAndLeavesTheShieldFull()
     {
         var bare = World("collisionShields=None");
-        var pod = bare.Pod.Flight;
+        var pod = bare.Starter.Flight;
         var vessel = bare.Designs[Vessel].Flight;
 
         // A bump that only costs shield in a plain world.
@@ -318,7 +318,7 @@ public sealed class WorldSettingEffectTests
         Assert.True(state.Hull < pod.HullPoints, "the blocks should have taken the damage");
 
         // With nothing in the way, the block that touched takes the whole hit and is lost.
-        Assert.NotEqual(bare.Pod.FullMask(), alive);
+        Assert.NotEqual(bare.Starter.FullMask(), alive);
 
         var rammed = Ram(bare, 30);
         Assert.Equal(pod.ShieldCapacity, rammed.Pod.Shield);
@@ -331,22 +331,22 @@ public sealed class WorldSettingEffectTests
     public void AWeakShieldAbsorbsTheSameHitButLosesFourTimesAsMuch()
     {
         var weak = World("collisionShields=Weak");
-        var capacity = Content.Pod.Flight.ShieldCapacity;
+        var capacity = Content.Starter.Flight.ShieldCapacity;
 
         // The factor is the content's, and the content says four.
         var setting = Content.SettingCatalog.Find("collisionShields")!;
         Assert.True(setting.TryParse("Weak", out var option));
         Assert.Equal(4f, setting.Number(option));
-        Assert.Equal(4f, weak.Pod.Flight.CollisionShieldCost);
-        Assert.Equal(1f, Content.Pod.Flight.CollisionShieldCost);
+        Assert.Equal(4f, weak.Starter.Flight.CollisionShieldCost);
+        Assert.Equal(1f, Content.Starter.Flight.CollisionShieldCost);
 
         // The same bump against an asteroid in both worlds.
         var full = capacity - Crash(Content, 20, out _).Shield;
         var state = Crash(weak, 20, out var alive);
         Assert.InRange(full, 20f, capacity / 4 - 1f);
         Assert.Equal(full * 4, capacity - state.Shield, 1);
-        Assert.Equal(weak.Pod.Flight.HullPoints, state.Hull);
-        Assert.Equal(weak.Pod.FullMask(), alive);
+        Assert.Equal(weak.Starter.Flight.HullPoints, state.Hull);
+        Assert.Equal(weak.Starter.FullMask(), alive);
 
         // And against another hull, for both of them.
         var plainRam = Ram(Content, 20);
@@ -361,7 +361,7 @@ public sealed class WorldSettingEffectTests
     public void AWeakShieldThatRunsOutPassesOnOnlyWhatItCouldNotAbsorb()
     {
         var weak = World("collisionShields=Weak");
-        var design = weak.Pod;
+        var design = weak.Starter;
         var flight = design.Flight;
         using var states = new BlockStateStore();
         var body = states.Body(design);
@@ -378,10 +378,10 @@ public sealed class WorldSettingEffectTests
     [Fact]
     public void HullStrengthScalesEveryBlocksHitPoints()
     {
-        var plain = Content.Pod;
+        var plain = Content.Starter;
         foreach (var factor in new[] { 0.25f, 2f, 4f })
         {
-            var design = World($"hullStrength={factor}").Pod;
+            var design = World($"hullStrength={factor}").Starter;
             Assert.Equal(plain.Flight.HullPoints * factor, design.Flight.HullPoints, 2);
             Assert.Equal(plain.Stats.HullPoints * factor, design.Stats.HullPoints, 2);
 
@@ -422,7 +422,7 @@ public sealed class WorldSettingEffectTests
             mostTakenIn = 0;
             for (var i = 0; i < 60 * 120 && state.Jump != JumpPhase.Tunnel; i++)
             {
-                HullSim.Step(ref state, ref order, default, flight);
+                TestFlight.Step(Content.Starter, ref state, ref order, default, flight);
                 if (state.Jump != JumpPhase.Charge)
                     continue;
                 ticks++;
@@ -433,11 +433,11 @@ public sealed class WorldSettingEffectTests
             return ticks * HullSim.Dt;
         }
 
-        var plain = Content.Pod.Flight;
+        var plain = Content.Starter.Flight;
         var normal = SecondsCharging(plain, out var normalEnergy);
         foreach (var factor in new[] { 0.25f, 0.5f, 2f, 4f })
         {
-            var flight = World($"jumpChargeSpeed={factor}").Pod.Flight;
+            var flight = World($"jumpChargeSpeed={factor}").Starter.Flight;
 
             // The drive takes power that much faster; the jump still costs what it cost.
             Assert.Equal(plain.FtlPower * factor, flight.FtlPower, 3);
@@ -455,36 +455,6 @@ public sealed class WorldSettingEffectTests
         }
     }
 
-    [Fact]
-    public void ShieldRechargeScalesHowFastAShieldComesBack()
-    {
-        static float RechargedInOneSecond(in FlightParams flight)
-        {
-            var state = HullState.Spawn(Double3.Zero, flight);
-            state.Shield = 0;
-            for (var i = 0; i < 60; i++)
-                FlightModel.Step(ref state, default, flight, HullSim.Dt);
-            return state.Shield;
-        }
-
-        var plain = Content.Pod.Flight;
-        var normal = RechargedInOneSecond(plain);
-        Assert.InRange(normal, 1f, plain.ShieldCapacity / 4 - 1f);
-        foreach (var factor in new[] { 0.25f, 2f, 4f })
-        {
-            var flight = World($"shieldRecharge={factor}").Pod.Flight;
-            Assert.Equal(plain.ShieldRecharge * factor, flight.ShieldRecharge, 3);
-            Assert.Equal(plain.ShieldPower * factor, flight.ShieldPower, 3);
-            Assert.Equal(plain.ShieldRestartPower * factor, flight.ShieldRestartPower, 3);
-            Assert.Equal(plain.ShieldPower / plain.ShieldRecharge, flight.ShieldPower / flight.ShieldRecharge, 5);
-            Assert.Equal(plain.ShieldRecharge * factor, World($"shieldRecharge={factor}").Pod.Stats.ShieldRecharge, 3);
-            Assert.Equal(normal * factor, RechargedInOneSecond(flight), 1);
-
-            // The wait before it starts, and what it holds, are not part of this setting.
-            Assert.Equal(plain.ShieldDelay, flight.ShieldDelay);
-            Assert.Equal(plain.ShieldCapacity, flight.ShieldCapacity);
-        }
-    }
 }
 
 /// <summary>World settings coming in from the content file, a values file, the command line and the network.</summary>
@@ -949,15 +919,15 @@ public sealed class WorldSettingSessionTests
         Assert.Equal(1f, Content.Galaxy.GasClouds!.Wispiness);
 
         // The figures the client predicts its own hull with, and the hull the server gave it.
-        Assert.Equal(world.Pod.Flight, snapshot.Flight);
-        Assert.Equal(Content.Pod.Flight.HullPoints * 2, snapshot.Flight.HullPoints);
-        Assert.Equal(Content.Pod.Flight.FtlPower * 4, snapshot.Flight.FtlPower);
+        Assert.Equal(world.Starter.Flight, snapshot.Flight);
+        Assert.Equal(Content.Starter.Flight.HullPoints * 2, snapshot.Flight.HullPoints);
+        Assert.Equal(Content.Starter.Flight.FtlPower * 4, snapshot.Flight.FtlPower);
         Assert.Equal(4f, snapshot.Flight.CollisionShieldCost);
-        Assert.Equal(world.Pod.Flight.HullPoints, pod.Hull);
+        Assert.Equal(world.Starter.Flight.HullPoints, pod.Hull);
 
         // The content the client was started with is as it was, for the next server it joins.
         Assert.Equal(catalog.Defaults, Content.Settings);
-        Assert.Equal(1f, Content.Pod.Flight.CollisionShieldCost);
+        Assert.Equal(1f, Content.Starter.Flight.CollisionShieldCost);
 
         // Charging uses the server multiplier; calculation still sets the minimum jump duration.
         var galaxy = snapshot.Galaxy!;
@@ -974,9 +944,9 @@ public sealed class WorldSettingSessionTests
         }
 
         var seconds = (float)Stopwatch.GetElapsedTime(charging).TotalSeconds;
-        var expected = Math.Max(world.Pod.Flight.FtlCalculateSeconds, world.Pod.Flight.FtlEnergy / world.Pod.Flight.FtlPower);
+        var expected = Math.Max(world.Starter.Flight.FtlCalculateSeconds, world.Starter.Flight.FtlEnergy / world.Starter.Flight.FtlPower);
         Assert.InRange(seconds, expected - 0.5f, expected + 0.5f);
-        Assert.Equal(Content.Pod.Flight.FtlCalculateSeconds, world.Pod.Flight.FtlCalculateSeconds);
+        Assert.Equal(Content.Starter.Flight.FtlCalculateSeconds, world.Starter.Flight.FtlCalculateSeconds);
 
         var arrived = WaitFor(session, hull => hull.Jump == JumpPhase.None && galaxy.SectorOf(hull.Position) == far, 20);
         Assert.Equal(pod.Id, arrived.Id);
@@ -995,7 +965,7 @@ public sealed class WorldSettingSessionTests
         var pod = WaitFor(session, _ => true, 10);
         var world = session.Client.AcquireSnapshot().Content;
         Assert.Equal(settings, world.Settings);
-        Assert.Equal(world.Pod.Flight, session.Client.AcquireSnapshot().Flight);
+        Assert.Equal(world.Starter.Flight, session.Client.AcquireSnapshot().Flight);
 
         HullView Vessel(uint id = 0)
         {
@@ -1035,7 +1005,7 @@ public sealed class WorldSettingSessionTests
         Assert.Equal(pod.Id, flown.Id);
         Assert.True(after.Position.RelativeTo(parked.Position).Length() > 1f, "the vessel was not moved");
         Assert.True(after.Shield < vesselFlight.ShieldCapacity, "the vessel was not damaged");
-        Assert.True(flown.Shield < world.Pod.Flight.ShieldCapacity, "the pod was not damaged");
+        Assert.True(flown.Shield < world.Starter.Flight.ShieldCapacity, "the pod was not damaged");
 
         // The same bound the ram at the default settings keeps: the client collided by the server's figures.
         Assert.True(worst < 0.15f, $"prediction was off by up to {worst:0.000} m");

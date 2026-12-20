@@ -13,12 +13,9 @@ namespace Prospect.Game.Server;
 
 public sealed class ServerConfig
 {
-    /// <summary>Bounded private diagnostic scene; no wire command can enable it.</summary>
-    public VisualBenchmarkScene? VisualBenchmark { get; init; }
-
     /// <summary>
     /// Scripted captures only: this many seconds into the run the server breaks the shield of every hull a player
-    /// flies, exactly as a hit that empties it would. Null for never. Like <see cref="VisualBenchmark"/> it needs
+    /// flies, exactly as a hit that empties it would. Null for never. It needs
     /// an unsaved private in-process game, and no wire command can enable it.
     /// </summary>
     public float? ScriptedShieldBreakSeconds { get; init; }
@@ -58,19 +55,12 @@ public sealed class ServerConfig
     public int ScriptedExhaustShield { get; init; }
 
     /// <summary>
-    /// Scripted captures only: this many more copies of the pod (0 to 4) are given to each new player beside the
+    /// Scripted captures only: this many more copies of the first ship (0 to 4) are given to each new player beside the
     /// starting fleet, for fixtures that need other owned hulls (fleet jumps, the exhaust-on-shield pair, the hurt
     /// fleet, the target panel). The shipped content gives a player one ship and no fleet. Only in an unsaved private
     /// in-process game; no wire command can enable it.
     /// </summary>
     public int ScriptedEscorts { get; init; }
-
-    /// <summary>
-    /// Scripted captures only: the escorts of <see cref="ScriptedEscorts"/> are copies of the ship a new owner is
-    /// given instead of the pod, so a run that flies a ship of parts (<see cref="FirstShip"/>) shows other owned ones
-    /// of the same design jump on a fleet order. It says nothing without escorts.
-    /// </summary>
-    public bool ScriptedEscortsAsFirstShip { get; init; }
 
     /// <summary>
     /// Scripted captures only (<c>--hurt-fleet</c>): seconds into the run at which the player's other hulls are hurt, one
@@ -88,8 +78,6 @@ public sealed class ServerConfig
     /// </summary>
     public bool ScriptedFleetHurtTank { get; init; }
     public bool ScriptedFleetHurtCargo { get; init; }
-    /// <summary>Scripted private captures: cut the flown hull across its middle.</summary>
-    public bool ScriptedCutHull { get; init; }
 
     /// <summary>
     /// With <see cref="ScriptedFleetHurtSeconds"/>: instead of hurting the other hulls, the flown ship of parts loses
@@ -587,11 +575,6 @@ public sealed partial class ServerHost : ITickHandler, ITransportHandler, IDispo
         _splitParts = new SplitPart[byte.MaxValue * Math.Min(PartAdmission.MaxParts, content.Parts.Limits.MaxParts)];
         try
         {
-            // A diagnostic scene is an unsaved private game: it never runs in a saved world, so restored fleets and
-            // their persistence are never touched by it.
-            if (config.VisualBenchmark is not null && (config.Visibility != ServerVisibility.Private || world is not null || transports.Any(t => !t.IsInProcess)))
-                throw new InvalidDataException("Visual benchmark requires an unsaved private in-process server.");
-            config.VisualBenchmark?.Validate();
             if (config.ScriptedExhaustShield != 0)
             {
                 if (config.ScriptedExhaustShield is < 1 or > 2 || config.Visibility != ServerVisibility.Private || world is not null || transports.Any(t => !t.IsInProcess))
@@ -603,7 +586,6 @@ public sealed partial class ServerHost : ITickHandler, ITransportHandler, IDispo
                 if (config.ScriptedEscorts is < 0 or > 4 || config.Visibility != ServerVisibility.Private || world is not null || transports.Any(t => !t.IsInProcess))
                     throw new InvalidDataException("Scripted escorts need an unsaved private in-process server and a count of 0 to 4.");
                 _scriptedEscorts = config.ScriptedEscorts;
-                _escortsAsFirstShip = config.ScriptedEscortsAsFirstShip;
             }
             if (config.ScriptedRockScrapeRadius is { } scrapeRadius)
             {
@@ -652,11 +634,9 @@ public sealed partial class ServerHost : ITickHandler, ITransportHandler, IDispo
                 _scriptedFleetHurtBroken = config.ScriptedFleetHurtBroken;
                 _scriptedFleetHurtTank = config.ScriptedFleetHurtTank;
                 _scriptedFleetHurtCargo = config.ScriptedFleetHurtCargo;
-                _scriptedCutHull = config.ScriptedCutHull;
                 _scriptedCutPart = config.ScriptedCutPart;
                 _scriptedFleetHurtTick = (long)MathF.Ceiling(hurtAt / HullSim.Dt);
             }
-            _visualBenchmark = config.VisualBenchmark;
             _maxPlayers = config.MaxPlayers;
             _visibility = config.Visibility;
             _allowDebugFill = config.AllowDebugFill;
@@ -712,13 +692,13 @@ public sealed partial class ServerHost : ITickHandler, ITransportHandler, IDispo
             // brings its settings and its whole catalogue; what the files say about either is not asked.
             if (world is null)
             {
+                // The starting ship is in the catalogue; an example ship a test or a capture asks for is the server's
+                // alone: every client is sent its design and reads it through the one validator.
                 _content = content.WithSettings(config.Settings ?? content.SettingCatalog.Defaults);
-                _firstShip = _content.PodDesign;
-                if (FirstShipFile(config.FirstShip, _content) is { } ship)
+                _firstShip = _content.StarterDesign;
+                if (config.FirstShip == FirstShipChoice.Example)
                 {
-                    // The server's catalogue alone has the ship of parts: every client is sent its design and reads
-                    // it through the one validator, the host's own client included.
-                    _content = _content.WithPartShip(ship);
+                    _content = _content.WithPartShip(ExampleShip(_content));
                     _firstShip = _content.Designs.Length - 1;
                 }
             }
@@ -733,9 +713,11 @@ public sealed partial class ServerHost : ITickHandler, ITransportHandler, IDispo
 
                 // A world keeps the ship of parts its new owners are given in its own catalogue from then on: the one
                 // it has already, or one more at the end, which the next save writes down with the rest.
-                _firstShip = _content.PodDesign;
-                if (FirstShipFile(config.FirstShip, _content) is { } ship)
-                    _content = WithWorldPartShip(_content, world.World, ship, out _firstShip);
+                // The starting ship the files give: the one the world has, or one more at the end.
+                _content = WithWorldPartShip(_content, world.World, _content.StarterFile, out var starter).WithStarter(starter);
+                _firstShip = starter;
+                if (config.FirstShip == FirstShipChoice.Example)
+                    _content = WithWorldPartShip(_content, world.World, ExampleShip(_content), out _firstShip);
                 _compatibility = world.World.Compatibility;
                 _worldId = world.World.WorldId;
                 _worldName = world.World.Name;
@@ -751,10 +733,8 @@ public sealed partial class ServerHost : ITickHandler, ITransportHandler, IDispo
             }
 
             _charts = new SectorChart[checked((world is null ? _maxPlayers : _saveLimits.MaxOwners) * _content.Exploration.ChartsPerOwner)];
-            var cargoSide = _content.Blocks.Limits.MaxBoxSide;
-            var cargoBlockSize = 1f;
-            foreach (var design in _content.Designs) cargoBlockSize = Math.Max(cargoBlockSize, design.BlockSize);
-            CargoScratch = new byte[CargoPacking.Capacity(_content.Cargo, new(cargoSide, cargoSide, cargoSide), cargoBlockSize)];
+            var cargoSide = _content.ShipRules.Limits.MaxRackSide;
+            CargoScratch = new byte[CargoPacking.Capacity(_content.Cargo, new(cargoSide, cargoSide, cargoSide), 1f)];
             _catalogue = new DesignCatalogue(_content);
             _startupDesigns = _catalogue.Count;
             _uploads = new EditUpload[_content.Editor.Uploads];
@@ -778,7 +758,7 @@ public sealed partial class ServerHost : ITickHandler, ITransportHandler, IDispo
 
             // Room for the largest design the editor can add, taken now: a new design costs the tick no memory.
             _wreckSettings = new((int)(_content.Rules.WreckLifetimeTicks / 3600), _content.Rules.WreckMaxPerSector);
-            _field = new HullField(_hulls, _content.Designs, reserveBlocks: Math.Min(_content.Blocks.Limits.MaxBlocks, GeometryAdmission.MaxBlocks)) { ContactObserved = RememberContact };
+            _field = new HullField(_hulls, _content.Designs, reserveBlocks: GeometryAdmission.MaxBlocks) { ContactObserved = RememberContact };
 
             // A slot for every player, and apart from those one for every connection that may be pending: however
             // many stand at the door, there is a slot for whoever is let in. The in-process links are not counted
@@ -1037,7 +1017,6 @@ public sealed partial class ServerHost : ITickHandler, ITransportHandler, IDispo
 
         // Edits move on before the hulls step, so a hull that is replaced steps as the new one this tick.
         TickEditor(tick);
-        TickVisualBenchmark(tick);
         TickScriptedShieldBreak(tick);
         TickScriptedRam(tick);
         TickScriptedCoast(tick);
@@ -1665,20 +1644,16 @@ public sealed partial class ServerHost : ITickHandler, ITransportHandler, IDispo
         var wasDrone = _hulls.Info(lost.Index).EscapeDrone;
         var state = _hulls.State(lost.Index);
         var design = _content.Designs[_hulls.Info(lost.Index).Design];
-        if (design.Parts is not null)
-        {
-            // Leave at the cockpit and drift with it, clear of any surviving wreck. A collision can end the
-            // ship before the wreckage pass, so both ways out must use the same point and velocity here.
-            var place = design.BlockOffsets[0];
-            var center = _hulls.Flight(lost.Index).CenterOfMass;
-            var away = place - center;
-            if (away.LengthSquared() > 1e-6f)
-                place += Vector3.Normalize(away) * _content.Designs[_content.DroneDesign].Flight.Radius;
-            state.Position += HullRotation.Rotate(place, state.Orientation);
-            state.Velocity += HullRotation.Rotate(Vector3.Cross(state.AngularVelocity, place - center), state.Orientation);
-        }
-        else
-            state.Velocity *= 0.5f;
+
+        // Leave at the cockpit and drift with it, clear of any surviving wreck. A collision can end the
+        // ship before the wreckage pass, so both ways out must use the same point and velocity here.
+        var place = design.BlockOffsets[0];
+        var center = _hulls.Flight(lost.Index).CenterOfMass;
+        var away = place - center;
+        if (away.LengthSquared() > 1e-6f)
+            place += Vector3.Normalize(away) * _content.Designs[_content.DroneDesign].Flight.Radius;
+        state.Position += HullRotation.Rotate(place, state.Orientation);
+        state.Velocity += HullRotation.Rotate(Vector3.Cross(state.AngularVelocity, place - center), state.Orientation);
         _hulls.Destroy(lost);
 
         // A new hull with a new durable name. A saved world always has room for it: see HasRoom.
@@ -1762,12 +1737,12 @@ public sealed partial class ServerHost : ITickHandler, ITransportHandler, IDispo
             OwnIsDrone = _hulls.IsAlive(connection.Hull) && _hulls.Info(connection.Hull.Index).EscapeDrone,
         };
 
-        // What each tank of the hull the player flies holds, in single precision: the client burns from these. A
-        // part ship's mass moves with its fuel, so its tanks go out to the last bit.
+        // What each tank of the hull the player flies holds, to the last bit: the client burns from these, and the
+        // ship's mass moves with its fuel.
         if (_hulls.IsAlive(connection.Hull))
         {
             var levels = _hulls.BlockStates.Tanks(_hulls.Info(connection.Hull.Index).BlockState);
-            header.SetTanks(levels, exact: _content.Designs[_hulls.Info(connection.Hull.Index).Design].Parts is not null);
+            header.SetTanks(levels);
 
             // The heat of its lasers, which the client steps on with the same rule between snapshots.
             ref readonly var ownInfo = ref _hulls.Info(connection.Hull.Index);
@@ -1877,7 +1852,6 @@ public sealed partial class ServerHost : ITickHandler, ITransportHandler, IDispo
             sizes[n] = 0;
             if (!_hulls.IsAliveAt(slot)) continue;
             ref readonly var info = ref _hulls.Info(slot);
-            if (_content.Designs[info.Design].Parts is null) continue;
             var tanks = _hulls.BlockStates.Tanks(info.BlockState).Length;
             if (tanks is 0 or > SnapshotTanks.MaxTanks) continue;
             sizes[n] = SnapshotTanks.EntrySize(tanks);
@@ -2104,24 +2078,22 @@ public sealed partial class ServerHost : ITickHandler, ITransportHandler, IDispo
 
     /// <summary>
     /// Gives a new player their fleet. Each player's group arrives in its own lane beside the spawn point, the
-    /// pod in front and the rest of the starting fleet fanned out behind it, so nothing starts inside anything
+    /// first ship in front and the rest of the starting fleet fanned out behind it, so nothing starts inside anything
     /// else that started there. A lane is not checked for hulls that have flown into it since. The shipped content
     /// has no starting fleet; a scripted capture's escorts (<see cref="ServerConfig.ScriptedEscorts"/>), copies of
-    /// the pod (or of the ship a new owner is given, <see cref="ServerConfig.ScriptedEscortsAsFirstShip"/>), take
-    /// the places after it.
+    /// the first ship, take the places after it.
     /// </summary>
     private void SpawnFleet(Connection connection, int lane)
     {
         var origin = SpawnPoint + new Double3((lane + 1) / 2 * 160.0 * (lane % 2 == 0 ? 1 : -1), 0, 0);
         SetHull(connection, CreateHull(connection.PlayerId, (byte)FirstShip, origin, fullTanks: true));
         _hulls.Info(connection.Hull.Index).Piloted = true;
-        // A diagnostic scene places its own population; only then is the ordinary fleet left out.
-        var count = _visualBenchmark is null ? _content.StartingFleet.Length + _scriptedEscorts : 0;
+        var count = _content.StartingFleet.Length + _scriptedEscorts;
         for (var i = 0; i < count; i++)
         {
             var side = (i / 2 + 1) * 45.0 * (i % 2 == 0 ? 1 : -1);
             var position = origin + new Double3(side, 0, 40.0 + 20.0 * (i / 2));
-            var design = i < _content.StartingFleet.Length ? _content.StartingFleet[i] : _escortsAsFirstShip ? FirstShip : _content.PodDesign;
+            var design = i < _content.StartingFleet.Length ? _content.StartingFleet[i] : FirstShip;
             CreateHull(connection.PlayerId, (byte)design, position, fullTanks: true);
         }
     }

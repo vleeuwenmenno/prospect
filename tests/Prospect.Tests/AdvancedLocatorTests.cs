@@ -16,80 +16,6 @@ public sealed class AdvancedLocatorTests
 {
     private static readonly GameContent Content = GameContent.Load();
 
-    private static DesignMount Locator(string type, int parent, BlockFacing face, int u, int v) =>
-        new(parent, face, u, v, Content.Blocks.Get(type));
-
-    private static BoxDesign BothLocatorKinds()
-    {
-        // Two plating blocks side by side, a basic locator on the first block's top face and the advanced one on the
-        // second's: exactly what a ship may not carry.
-        DesignBox[] boxes = [new(new(0, 0, 0), new(1, 1, 1), Content.Blocks.Get("core")), new(new(1, 0, 0), new(1, 1, 1), Content.Blocks.Get("hull"))];
-        return new BoxDesign("both", 1, boxes, Content.Blocks.Limits, "test", HullClass.Ship, default,
-            [Locator("asteroidLocator", 0, BlockFacing.Up, 2, 2), Locator("advancedLocator", 1, BlockFacing.Up, 1, 1)]);
-    }
-
-    [Fact]
-    public void ADesignWithBothKindsOfLocatorIsRefusedByItsBytesAndByTheDraft()
-    {
-        // The constructor does not ask, as it does not ask about drives, so arithmetic tests may build one; every path
-        // a design really takes does ask.
-        var design = BothLocatorKinds();
-        Assert.Equal(ModuleFamily.AsteroidLocator, design.Mounts[0].Type.Module.Family);
-        Assert.NotEqual(design.Mounts[0].Type.Module.Filter, design.Mounts[1].Type.Module.Filter);
-        var bytes = DesignBytes.Encode(HullDesign.Of(design, Content.Rules));
-        var refused = Assert.Throws<InvalidDataException>(() => DesignBytes.Decode(bytes, SHA256.HashData(bytes), Content));
-        Assert.Contains("one kind only", refused.Message);
-
-        // The draft refuses the second kind where it is placed, and says which rule it broke.
-        using var copy = new ContentCopy();
-        var content = copy.Load();
-        var draft = BuildDraft.FromBlueprint(content.Pod, content);
-        var (parent, u, v) = FreeFace(draft, content);
-        var basic = content.Blocks.Get("asteroidLocator");
-        var advanced = content.Blocks.Get("advancedLocator");
-        Assert.Equal(DraftEdit.Done, draft.AddMount(parent, BlockFacing.Up, u, v, basic));
-        // The pod already carries basic locators, so the advanced one is the second kind.
-        Assert.Equal(DraftEdit.MixedLocators, draft.CanAddMount(parent, BlockFacing.Up, u, v, advanced));
-        Assert.Equal(DraftEdit.MixedLocators, draft.AddMount(parent, BlockFacing.Up, u, v, advanced));
-        // Several of the same kind stay allowed: they are redundancy, not a mix. The new part is where it always was.
-        var (second, u2, v2) = FreeFace(draft, content);
-        Assert.Equal(DraftEdit.Done, draft.AddMount(second, BlockFacing.Up, u2, v2, basic));
-        Assert.Equal(DraftEdit.MixedLocators, draft.CanAddMount(second, BlockFacing.Up, u2, v2, advanced));
-    }
-
-    [Fact]
-    public void ADesignFileWithBothKindsIsRefusedOnLoad()
-    {
-        using var copy = new ContentCopy();
-        const string Design = """
-            {"version": 9, "name": "both", "class": "ship", "blockSize": 1, "color": [1, 1, 1],
-             "blocks": [{"type": "core", "at": [0, 0, 0]}, {"type": "hull", "at": [1, 0, 0]}],
-             "mounts": [{"on": 0, "face": "up", "at": [2, 2], "type": "asteroidLocator"},
-                        {"on": 1, "face": "up", "at": [1, 1], "type": "advancedLocator"}]}
-            """;
-        var path = Path.Combine(copy.Root, "both.json");
-        File.WriteAllText(path, Design);
-        var refused = Assert.Throws<InvalidDataException>(() => BoxDesign.Load(path, copy.Load().Blocks));
-        Assert.Contains("one kind only", refused.Message);
-        // One kind on its own loads: the rule is about mixing them.
-        File.WriteAllText(path, Design.Replace("\"asteroidLocator\"", "\"advancedLocator\""));
-        var loaded = BoxDesign.Load(path, copy.Load().Blocks);
-        Assert.True(loaded.Mounts[0].Type.Module.Filter);
-    }
-
-    /// <summary>A top face of the draft with room for an advanced locator: the block, and where on it the part goes.</summary>
-    private static (int Parent, int U, int V) FreeFace(BuildDraft draft, GameContent content)
-    {
-        var advanced = content.Blocks.Get("asteroidLocator");
-        var boxes = draft.Boxes.ToArray();
-        for (var index = 0; index < boxes.Length; index++)
-            for (var u = 0; u < FaceMounts.PerCell; u++)
-                for (var v = 0; v < FaceMounts.PerCell; v++)
-                    if (draft.CanAddMount(index, BlockFacing.Up, u, v, advanced) == DraftEdit.Done)
-                        return (index, u, v);
-        throw new InvalidOperationException($"the pod has no free top face for a locator ({boxes.Length} blocks, {draft.CanAddMount(0, BlockFacing.Up, 0, 0, advanced)})");
-    }
-
     [Fact]
     public void TheFilterTravelsWithThePulseAndItsBoundsAreChecked()
     {
@@ -131,8 +57,8 @@ public sealed class AdvancedLocatorTests
         using (var rig = new ModuleScanTests.Rig(locator: "advancedLocator"))
         {
             rig.PlaceNearRock();
-            var range = rig.Content.Pod.Stats.AsteroidLocator.Range;
-            Assert.True(rig.Content.Pod.Stats.AsteroidLocator.Filter);
+            var range = rig.Content.Starter.Stats.AsteroidLocator.Range;
+            Assert.True(rig.Content.Starter.Stats.AsteroidLocator.Filter);
             rig.Server.RequestModuleScan(rig.Owner(), new(ModuleFamily.AsteroidLocator, default));
             rig.Until(() => rig.Scan().State == ModuleScanState.Completed);
             var records = rig.Server.ModuleKnowledge(rig.Owner()).ToArray();
@@ -229,7 +155,7 @@ public sealed class AdvancedLocatorTests
     {
         using var rig = new ModuleScanTests.Rig();
         rig.PlaceNearRock();
-        Assert.False(rig.Content.Pod.Stats.AsteroidLocator.Filter);
+        Assert.False(rig.Content.Starter.Stats.AsteroidLocator.Filter);
         // The basic chip pulses as it always did: no filter, and its records word no size.
         rig.Clients[0].Input.PulseAsteroidLocator();
         rig.Until(() => rig.Scan().State == ModuleScanState.Completed);

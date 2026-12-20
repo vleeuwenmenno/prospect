@@ -59,15 +59,10 @@ public class PartShipSensorTests(ITestOutputHelper output)
         Assert.Equal(0, ship.PartSensorReach(Alive(ship, 0)));
         Assert.Equal(5000, ship.PartSensorReach(Alive(ship, 1, 20)));
 
-        // A ship of blocks is not asked this way: its sensor blocks sense the content's one radius.
-        var pod = Shipped.Designs[Shipped.PodDesign];
-        Assert.Equal(0, pod.PartSensorReach(default));
-
         // What the Ship window words: the reach and whether the hull charts, for both kinds of ship.
         var rules = Shipped.Exploration;
         Assert.Equal((5000, true), (SensorCoverage.RangeOf(ship, Alive(ship), rules, out var charts), charts));
         Assert.Equal((rules.ProximityRadius, false), (SensorCoverage.RangeOf(ship, Alive(ship, 0), rules, out charts), charts));
-        Assert.Equal((rules.SensorRadius, true), (SensorCoverage.RangeOf(pod, default, rules, out charts), charts));
 
         // The figure is the catalogue's: another figure there, another reach, and the longest of the catalogue is
         // what a gas cache is sized by.
@@ -172,13 +167,13 @@ public class PartShipSensorTests(ITestOutputHelper output)
         var mixed = With("ftlWormhole");
         Assert.Equal(PartRefusal.MixedDrives, PartAdmission.Check(mixed, out var problem));
         Assert.Contains("one kind", problem);
-        var refused = Assert.Throws<InvalidDataException>(() => HullDesign.OfParts("Mixed", HullClass.Ship, Vector3.One, mixed, content.Rules, content.Blocks.Limits));
+        var refused = Assert.Throws<InvalidDataException>(() => HullDesign.OfParts("Mixed", HullClass.Ship, Vector3.One, mixed, content.Rules, content.ShipRules.Limits));
         Assert.Contains("one kind", refused.Message);
 
         // Two of one kind are admitted. The first the hull still has says the kind and the reach; each adds its power.
         var twin = With("ftl");
         Assert.Equal(PartRefusal.None, PartAdmission.Check(twin, out _));
-        var design = HullDesign.OfParts("Twin", HullClass.Ship, Vector3.One, twin, content.Rules, content.Blocks.Limits);
+        var design = HullDesign.OfParts("Twin", HullClass.Ship, Vector3.One, twin, content.Rules, content.ShipRules.Limits);
         var drives = Enumerable.Range(0, design.BlockCount).Where(i => twin.Resolved[i].Definition.Role == "ftl").ToArray();
         Assert.Equal(2, drives.Length);
         Assert.Equal((FtlKind.Hyperspace, 16f, 10 * content.Rules.SectorSize), (design.Flight.Ftl, design.Flight.FtlPower, design.Flight.FtlMaxDistance));
@@ -197,7 +192,7 @@ public class PartShipSensorTests(ITestOutputHelper output)
         var list = alone["parts"]!.AsArray();
         list[^1]!["type"] = "ftlWormhole";
         Assert.True(PartBytes.TryJson(content.Parts, System.Text.Encoding.UTF8.GetBytes(alone.ToJsonString()), out var wormhole, out var why), why);
-        var holed = HullDesign.OfParts("Holed", HullClass.Ship, Vector3.One, wormhole!, content.Rules, content.Blocks.Limits);
+        var holed = HullDesign.OfParts("Holed", HullClass.Ship, Vector3.One, wormhole!, content.Rules, content.ShipRules.Limits);
         Assert.Equal((FtlKind.Wormhole, 4 * content.Rules.SectorSize), (holed.Flight.Ftl, holed.Flight.FtlMaxDistance));
     }
 
@@ -296,7 +291,7 @@ public class PartShipSensorTests(ITestOutputHelper output)
         using var rig = new PartShipRig(configure: PartShipRig.OpenSpace);
         var hulls = rig.Hulls;
         var owner = rig.Info.Owner;
-        var pod = (byte)rig.Server.Content.PodDesign;
+        var pod = (byte)rig.Server.Content.StarterDesign;
         var at = rig.State.Position;
 
         // Two ships of nobody the player knows, 4 km and 6 km off: inside and outside the cockpit's 5 km.
@@ -330,7 +325,7 @@ public class PartShipSensorTests(ITestOutputHelper output)
         });
         using var rig = new PartShipRig(configure: PartShipRig.OpenSpace, content: files.Load());
         var hulls = rig.Hulls;
-        var pod = (byte)rig.Server.Content.PodDesign;
+        var pod = (byte)rig.Server.Content.StarterDesign;
         var at = rig.State.Position;
         var near = hulls.Create(900, pod, rig.Field.Designs[pod], at + new Double3(inside, 0, 0));
         var far = hulls.Create(900, pod, rig.Field.Designs[pod], at + new Double3(-outside, 0, 0));
@@ -355,7 +350,7 @@ public class PartShipSensorTests(ITestOutputHelper output)
         });
         using var rig = new PartShipRig(configure: PartShipRig.OpenSpace, content: files.Load());
         var hulls = rig.Hulls;
-        var pod = (byte)rig.Server.Content.PodDesign;
+        var pod = (byte)rig.Server.Content.StarterDesign;
         var at = rig.State.Position;
         var proximity = rig.Server.Content.Exploration.ProximityRadius;
         Assert.Equal(0, rig.Design.PartSensorReach(default));
@@ -496,7 +491,7 @@ public class PartShipSensorTests(ITestOutputHelper output)
         }
 
         // A reach is a hull's, and never the proximity radius's less.
-        Assert.Equal(content.Exploration.ProximityRadius, ship.SensorRadius(Alive(ship, 0, 14, 17), false, content.Exploration));
+        Assert.Equal(content.Exploration.ProximityRadius, ship.SensorRadius(Alive(ship, 0, 14, 17), content.Exploration));
     }
 
     [Theory]
@@ -516,14 +511,14 @@ public class PartShipSensorTests(ITestOutputHelper output)
         var rules = rig.Server.Content.Exploration;
         Assert.Equal(250, rules.ProximityRadius);
         var hulls = rig.Hulls;
-        var pod = (byte)rig.Server.Content.PodDesign;
+        var pod = (byte)rig.Server.Content.StarterDesign;
         var at = rig.State.Position;
         var near = hulls.Create(900, pod, rig.Field.Designs[pod], at + new Double3(0, metres - 60, 0));
         var far = hulls.Create(900, pod, rig.Field.Designs[pod], at + new Double3(0, -(metres + 200), 0));
         rig.Step(30);
         Assert.True(rig.Server.Covered(rig.Info.Owner, hulls.State(near.Index).Position));
         Assert.False(rig.Server.Covered(rig.Info.Owner, hulls.State(far.Index).Position));
-        Assert.Equal(metres, rig.Design.SensorRadius(hulls.Blocks(rig.Slot), true, rules));
+        Assert.Equal(metres, rig.Design.SensorRadius(hulls.Blocks(rig.Slot), rules));
 
         // The Ship window reads the same rule ...
         Assert.Equal(metres, SensorCoverage.RangeOf(rig.Design, hulls.Blocks(rig.Slot), rules, out var charts));
@@ -552,7 +547,7 @@ public class PartShipSensorTests(ITestOutputHelper output)
         });
         using var rig = new PartShipRig(configure: PartShipRig.OpenSpace, content: files.Load());
         var hulls = rig.Hulls;
-        var pod = (byte)rig.Server.Content.PodDesign;
+        var pod = (byte)rig.Server.Content.StarterDesign;
         const int Gyro = 14;
         Assert.Equal("gyro", rig.Design.Parts!.Resolved[Gyro].Definition.Role);
         var other = hulls.Create(900, pod, rig.Field.Designs[pod], rig.State.Position + new Double3(0, 7000, 0));
@@ -623,7 +618,7 @@ public class PartShipSensorTests(ITestOutputHelper output)
         Assert.True(containers.Add(content, Container(-outside), out _));
         Assert.True(chunks.Add(content, Chunk(inside), out _));
         Assert.True(chunks.Add(content, Chunk(-outside), out _));
-        var pod = (byte)content.PodDesign;
+        var pod = (byte)content.StarterDesign;
         var wrecks = new[] { inside, outside }.Select((metres, n) =>
         {
             var wreck = rig.Hulls.Create(0, pod, rig.Field.Designs[pod], at + new Double3(0, 0, n == 0 ? metres : -metres));
@@ -646,7 +641,7 @@ public class PartShipSensorTests(ITestOutputHelper output)
     public void AShipOfBlocksKeepsPausingAgeByTheContentsOneRadius()
     {
         // No part ship here: the pod's pilot pauses what lies within the content's 5 km, as it always did.
-        using var rig = new PartShipRig(configure: (clock, clients) => new() { MaxPlayers = clients, Clock = clock, SpawnSector = new SectorCoord(-5, 0, 0), FirstShip = FirstShipChoice.Pod });
+        using var rig = new PartShipRig(configure: (clock, clients) => new() { MaxPlayers = clients, Clock = clock, SpawnSector = new SectorCoord(-5, 0, 0), FirstShip = FirstShipChoice.Starter });
         var rules = rig.Server.Content.Exploration;
         Assert.Null(rig.Design.Parts);
         var chunks = MiningFixtures.Field<OreChunks>(rig.Server, "_chunks");
@@ -700,7 +695,7 @@ public class PartShipSensorTests(ITestOutputHelper output)
             copy["parts"]!.AsArray()[14]!["type"] = first;
             copy["parts"]!.AsArray()[20]!["type"] = last;
             Assert.True(PartBytes.TryJson(content.Parts, System.Text.Encoding.UTF8.GetBytes(copy.ToJsonString()), out var tree, out var error), error);
-            return HullDesign.OfParts("Twin", HullClass.Ship, Vector3.One, tree!, content.Rules, content.Blocks.Limits);
+            return HullDesign.OfParts("Twin", HullClass.Ship, Vector3.One, tree!, content.Rules, content.ShipRules.Limits);
         }
 
         var sector = content.Rules.SectorSize;

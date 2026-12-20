@@ -149,7 +149,7 @@ internal sealed class DesignAppend : IDisposable
         _worker = Task.Run(() =>
         {
             if (token.IsCancellationRequested) return null;
-            try { return DesignBytes.Decode(bytes.AsSpan(0, length), hash, content, parts: true); }
+            try { return DesignBytes.Decode(bytes.AsSpan(0, length), hash, content); }
             catch (Exception error) when (error is InvalidDataException or ArgumentException or KeyNotFoundException or OverflowException)
             { return null; }
         });

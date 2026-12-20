@@ -11,7 +11,7 @@ namespace Prospect.Tests;
 /// the fixtures, so retuning the game moves no recorded flight.</summary>
 public sealed class PartFlightTests
 {
-    internal static readonly FlightRules Rules = BlockCatalog.Load(Fixture("part-flight-blocks.json")).Rules;
+    internal static readonly FlightRules Rules = ShipRules.Load(Fixture("part-flight-rules.json")).Rules;
     internal static readonly string Industrial = File.ReadAllText(Fixture("part-flight-catalog.json"));
     private static readonly FlightInput Forward = new() { Forward = 127 };
 

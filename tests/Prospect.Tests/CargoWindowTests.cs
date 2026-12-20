@@ -34,13 +34,7 @@ public sealed class CargoWindowTests
         return snapshot;
     }
 
-    private static byte ShipDesignIndex()
-    {
-        for (byte i = 0; i < Content.Designs.Length; i++)
-            if (Content.Designs[i].BlockSize >= 1f)
-                return i;
-        throw new InvalidOperationException("No ship design found.");
-    }
+    private static byte ShipDesignIndex() => (byte)Content.StarterDesign;
 
     private static byte DroneDesignIndex()
     {

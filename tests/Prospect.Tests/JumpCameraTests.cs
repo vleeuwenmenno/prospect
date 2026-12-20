@@ -37,7 +37,7 @@ public sealed class JumpCameraTests : IDisposable
     {
         // These visual fixtures exercise long transit independently of production drive range tuning.
         using var files = new ContentCopy(fleet: true);
-        files.Write("blocks/blocks.json", files.Read("blocks/blocks.json").Replace("\"ftlMaxSectors\": 10", "\"ftlMaxSectors\": 25"));
+        files.Write("rules/ships.json", files.Read("rules/ships.json").Replace("\"ftlMaxSectors\": 10", "\"ftlMaxSectors\": 25"));
         var content = files.Load();
         _client = new ClientSession(_link.Client, content, "Pilot");
         _server = new ServerHost(new ServerConfig { MaxPlayers = 1 }, content, [_link.Server]);
@@ -478,7 +478,7 @@ public sealed class JumpCameraTests : IDisposable
             foreach (var at in OwnBlocks(snapshot))
                 deepest = Math.Max(deepest, Vector3.Dot(at - cut, axis));
             // Well into it: the nose a block and a half through, the stern still out, the camera on the world's side.
-            if (_world.Own.Jump == JumpPhase.Charge && deepest > 1.5f * snapshot.Content.Designs[_world.Own.Design].BlockSize && _world.JumpThrough < 0.01f)
+            if (_world.Own.Jump == JumpPhase.Charge && deepest > 1.5f && _world.JumpThrough < 0.01f)
                 break;
         }
 

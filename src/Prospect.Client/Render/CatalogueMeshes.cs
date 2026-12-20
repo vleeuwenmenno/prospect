@@ -45,10 +45,8 @@ internal sealed class CatalogueMeshes(JobSystem jobs)
 
     /// <summary>
     /// Polls on the render thread. Null abandons admission without waiting for or publishing old work.
-    /// <paramref name="workDrone"/> is the design drawn as the work drone's own model (<see cref="MeshBuilder.WorkDrone"/>),
-    /// or -1 for none; a catalogue keeps its work drone for as long as it lives.
     /// </summary>
-    public MeshData[]? Prepare(HullDesign[]? designs, int workDrone = -1)
+    public MeshData[]? Prepare(HullDesign[]? designs)
     {
         if (!ReferenceEquals(_requested, designs))
         {
@@ -70,7 +68,7 @@ internal sealed class CatalogueMeshes(JobSystem jobs)
 
         // A catalogue that only grew keeps the meshes it has: the worker builds the new designs alone.
         var kept = Installed(designs);
-        _pending = new BuildJob(designs, kept > 0 ? _installedMeshes : null, kept, workDrone);
+        _pending = new BuildJob(designs, kept > 0 ? _installedMeshes : null, kept);
         _handle = jobs.Schedule(_pending, 3);
         return null;
     }
@@ -84,7 +82,7 @@ internal sealed class CatalogueMeshes(JobSystem jobs)
         _installedMeshes = meshes;
     }
 
-    private sealed class BuildJob(HullDesign[] designs, MeshData[]? kept, int keptCount, int workDrone) : IJob
+    private sealed class BuildJob(HullDesign[] designs, MeshData[]? kept, int keptCount) : IJob
     {
         public HullDesign[] Designs => designs;
         public MeshData[]? Result;
@@ -104,14 +102,13 @@ internal sealed class CatalogueMeshes(JobSystem jobs)
                     }
 
                     // Every design reaches a catalogue admitted; one that somehow did not is admitted here, on the
-                    // worker, so a hull of it is never drawn without a shield to fall back to. A part design is
-                    // admitted without its shell, which only a client needs: it is built here, once, off the frame.
+                    // worker, so a hull of it is never drawn without a shield to fall back to. A design is admitted
+                    // without its shell, which only a client needs: it is built here, once, off the frame.
                     if (!designs[i].ShieldAdmitted)
                         GeometryAdmission.Validate(designs[i]);
                     if (!GeometryAdmission.Shell(designs[i]))
                         Prospect.Engine.Diagnostics.Logs.App.Error($"Could not build the shield shell of design {i}.");
-                    meshes[i] = designs[i].Parts is not null ? MeshBuilder.PartHull(designs[i])
-                        : i == workDrone ? MeshBuilder.WorkDrone(designs[i]) : MeshBuilder.Hull(designs[i]);
+                    meshes[i] = MeshBuilder.PartHull(designs[i]);
                 }
                 Result = meshes;
             }

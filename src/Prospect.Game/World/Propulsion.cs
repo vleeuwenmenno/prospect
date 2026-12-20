@@ -163,17 +163,10 @@ public readonly record struct DesignTank(int Block, FuelKind Kind, float Capacit
 public static class TankFuel
 {
     /// <summary>
-    /// The most tanks a design may have: a snapshot tells the pilot of every one, and its count is a byte. Content
-    /// may allow fewer (<c>limits.maxTanks</c> in <c>blocks.json</c>), never more.
+    /// The most tanks a design may have. A ship's mass moves with its fuel, so a snapshot tells its pilot the
+    /// kilograms in each tank in double precision, eight bytes a tank, and its count is a byte.
     /// </summary>
-    public const int MaxTanks = byte.MaxValue;
-
-    /// <summary>
-    /// The most tanks a part ship's design may have. A part ship's mass moves with its fuel, so a snapshot tells its
-    /// pilot the kilograms in each tank in double precision: eight bytes a tank, which for this many is no more than
-    /// the four bytes a tank of <see cref="MaxTanks"/>, so the snapshot's header is no larger for it.
-    /// </summary>
-    public const int MaxPartTanks = 127;
+    public const int MaxTanks = 127;
 
     /// <summary>What the tanks hold of each fuel, added up in tank order.</summary>
     public static FuelTanks Total(ReadOnlySpan<double> levels, ReadOnlySpan<DesignTank> tanks)

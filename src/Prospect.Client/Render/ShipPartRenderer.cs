@@ -86,7 +86,7 @@ internal sealed unsafe class ShipPartRenderer : IDisposable
     /// Draws the parts of one ship at its pose. <paramref name="material"/> is the hull's own as <c>mesh.vert</c>
     /// reads it (<see cref="WorldView.Material"/>: the pilot's own hull inside its jump, or the opening that cuts a
     /// hull seen jumping), zero for an ordinary hull; <paramref name="stretch"/> draws the whole ship out along its
-    /// own length, as a jump does a hull of blocks, so every part is stretched about the ship's origin, not its own.
+    /// own length, as a jump does, so every part is stretched about the ship's origin, not its own.
     /// </summary>
     internal bool Draw(ReadOnlySpan<ShipPartDraw> parts, Double3 origin, Quaternion turn, Double3 camera,
         int selected = -1, int hovered = -1, bool ghost = false, bool refused = false, ReadOnlySpan<bool> selection = default, float[]? loose = null,

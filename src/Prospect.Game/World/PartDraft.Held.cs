@@ -383,7 +383,7 @@ public sealed partial class PartDraft
     {
         if (!branch.Place(pose)) return PartEdit.InvalidBranch;
         branch.Expand();
-        var solids = new BoxCollision(branch.Solids, true);
+        var solids = new BoxCollision(branch.Solids);
         var alive = new ulong[BlockSet.WordCount(branch.Parts.Length)];
         BlockSet.Fill(alive, branch.Parts.Length);
         return PartOverlap.Clash(solids, branch.Exact, alive, branch.Parts, branch.Resolved, branch.Poses, 0, branch.Parts.Length, out _, out _)

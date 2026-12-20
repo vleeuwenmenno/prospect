@@ -13,7 +13,7 @@ public sealed class MiningSaveTests
 {
     private static readonly GameContent Content = MiningFixtures.Content;
 
-    private static HullHandle Pod(SaveRig rig) { var own = rig.Link.LastSnapshot.OwnHull; return new((int)(own & 0xFFFF), (int)(own >> 16)); }
+    private static HullHandle Ship(SaveRig rig) { var own = rig.Link.LastSnapshot.OwnHull; return new((int)(own & 0xFFFF), (int)(own >> 16)); }
 
     private static OreChunk Chunk(Double3 at, long born, int resource = 0, float grade = 0.4f, float mass = 250) => new()
     {
@@ -36,33 +36,33 @@ public sealed class MiningSaveTests
         rig.Tick(3);
     }
 
-    /// <summary>A world with a few chunks of its own (one aged) and two changed groups on the pod, saved and closed.</summary>
-    private static (MemoryWorld Folder, WorldSnapshot Saved, uint Next, int PodIndex) Saved()
+    /// <summary>A world with a few chunks of its own (one aged) and two changed groups on the Miner, saved and closed.</summary>
+    private static (MemoryWorld Folder, WorldSnapshot Saved, uint Next, int ShipIndex) Saved()
     {
         var folder = SaveRig.NewWorld(Content);
         using var rig = new SaveRig(folder, Content);
         rig.Join();
         var chunks = rig.Get<OreChunks>("_chunks");
-        var hull = rig.Hulls.State(Pod(rig).Index).Position;
+        var hull = rig.Hulls.State(Ship(rig).Index).Position;
         Assert.True(chunks.Add(Content, Chunk(hull + new Vector3(0, 30, 0), rig.WorldTick, 0, 0.4f, 250), out var first));
         Assert.True(chunks.Add(Content, Chunk(hull + new Vector3(10, 30, 0), rig.WorldTick, 1, 0.9f, 80), out var second));
         Assert.True(chunks.Add(Content, Chunk(hull + new Double3(0, 0, 60_000), rig.WorldTick, 2, 1f, 5000), out var far));
         Assert.Equal(new[] { 1u, 2u, 3u }, new[] { first, second, far });
         chunks.Remove(chunks.Find(second));
-        var design = Content.Pod;
+        var design = Content.Starter;
         SetGroup(rig, MiningFixtures.PartA(design), 6);
         SetGroup(rig, MiningFixtures.PartB(design), ActionGroups.None);
         rig.Tick(250);
         Assert.True(rig.Close().Clean);
         var snapshot = folder.Decode();
-        var index = Enumerable.Range(0, snapshot.HullCount).First(i => snapshot.Hulls[i].Design == Content.PodDesign);
+        var index = Enumerable.Range(0, snapshot.HullCount).First(i => snapshot.Hulls[i].Design == Content.StarterDesign);
         return (folder, snapshot, chunks.NextId, index);
     }
 
     [Fact]
-    public void TheSaveLayoutIsVersion24WithTheMiningSectionOfVersion20()
+    public void TheSaveLayoutIsVersion25WithTheMiningSectionOfVersion20()
     {
-        Assert.Equal(24, WorldSnapshotCodec.Version);
+        Assert.Equal(25, WorldSnapshotCodec.Version);
         Assert.Equal(WorldSnapshotCodec.OreChunkBytes, OreChunkMessage.RecordBytes + 8 + 8);
         Assert.Equal(6, WorldSnapshotCodec.ActionGroupBytes);
     }
@@ -70,7 +70,7 @@ public sealed class MiningSaveTests
     [Fact]
     public void ACloseSavesEveryChunkAndEveryChangedGroupExactly()
     {
-        var (_, saved, next, podIndex) = Saved();
+        var (_, saved, next, shipIndex) = Saved();
         Assert.Equal(2, saved.OreChunkCount);
         Assert.Equal(4u, saved.NextOreChunkId);
         Assert.Equal(next, saved.NextOreChunkId);
@@ -83,10 +83,10 @@ public sealed class MiningSaveTests
         Assert.True(far.Age is > 200 and <= 300, $"a chunk out of every sensor's reach had aged {far.Age} ticks");
         Assert.True(far.Born + far.Age <= saved.NextWorldTick);
 
-        var design = Content.Pod;
+        var design = Content.Starter;
         Assert.Equal(2, saved.ActionGroupCount);
         var groups = saved.ActionGroups.AsSpan(0, 2).ToArray().OrderBy(g => g.Part).ToArray();
-        Assert.Equal(new[] { new SavedActionGroup(podIndex, (byte)MiningFixtures.PartA(design), 6), new SavedActionGroup(podIndex, (byte)MiningFixtures.PartB(design), 0) }.OrderBy(g => g.Part),
+        Assert.Equal(new[] { new SavedActionGroup(shipIndex, (byte)MiningFixtures.PartA(design), 6), new SavedActionGroup(shipIndex, (byte)MiningFixtures.PartB(design), 0) }.OrderBy(g => g.Part),
             groups);
     }
 
@@ -100,9 +100,9 @@ public sealed class MiningSaveTests
         Assert.Equal(saved.NextOreChunkId, chunks.NextId);
         Assert.Equal(-1, chunks.Find(2));
 
-        // The hull of the saved pod has the saved changes, and nothing else changed.
-        var design = Content.Pod;
-        var slot = Enumerable.Range(0, rig.Hulls.Slots).First(i => rig.Hulls.IsAliveAt(i) && rig.Hulls.Info(i).Design == Content.PodDesign);
+        // The hull of the saved Miner has the saved changes, and nothing else changed.
+        var design = Content.Starter;
+        var slot = Enumerable.Range(0, rig.Hulls.Slots).First(i => rig.Hulls.IsAliveAt(i) && rig.Hulls.Info(i).Design == Content.StarterDesign);
         Assert.Equal(6, rig.Server.GroupOf(slot, design, MiningFixtures.PartA(design)));
         Assert.Equal(0, rig.Server.GroupOf(slot, design, MiningFixtures.PartB(design)));
         Assert.Equal(0, rig.Server.GroupOf(slot, design, MiningFixtures.PartC(design)));
@@ -143,7 +143,7 @@ public sealed class MiningSaveTests
     [Fact]
     public void TheCodecRefusesWhatNoServerCouldHaveSaved()
     {
-        var (_, saved, _, podIndex) = Saved();
+        var (_, saved, _, shipIndex) = Saved();
         bool Decodes(Action<WorldSnapshot> change)
         {
             var copy = Copy(saved);
@@ -169,8 +169,8 @@ public sealed class MiningSaveTests
         Assert.False(Decodes(w => w.OreChunks[0].Resource = Galaxy.MaxResources), "a resource no galaxy has");
         Assert.False(Decodes(w => w.ActionGroups[0] = new SavedActionGroup(w.HullCount, 0, 3)), "a hull that is not saved");
         Assert.False(Decodes(w => w.ActionGroups[0] = new SavedActionGroup(-1, 0, 3)), "a negative hull");
-        Assert.False(Decodes(w => w.ActionGroups[0] = new SavedActionGroup(podIndex, ActionGroupsMessage.MaxParts, 3)), "a part past the most");
-        Assert.False(Decodes(w => w.ActionGroups[0] = new SavedActionGroup(podIndex, 1, 11)), "a group that is no group");
+        Assert.False(Decodes(w => w.ActionGroups[0] = new SavedActionGroup(shipIndex, ActionGroupsMessage.MaxParts, 3)), "a part past the most");
+        Assert.False(Decodes(w => w.ActionGroups[0] = new SavedActionGroup(shipIndex, 1, 11)), "a group that is no group");
         Assert.False(Decodes(w => w.ActionGroups[1] = w.ActionGroups[0]), "one part changed twice");
     }
 
@@ -180,7 +180,7 @@ public sealed class MiningSaveTests
     [Fact]
     public void AServerRefusesASaveWhoseChunksOrGroupsItsRulesDoNotAllowAndReleasesTheStore()
     {
-        var (folder, _, _, podIndex) = Saved();
+        var (folder, _, _, shipIndex) = Saved();
         var cases = new (string What, Action<WorldSnapshot> Change)[]
         {
             ("a resource this galaxy does not have", w => w.OreChunks[0].Resource = Content.Galaxy.Resources.Length),
@@ -191,10 +191,10 @@ public sealed class MiningSaveTests
             ("a chunk that is not a unit turn", w => w.OreChunks[0].Orientation = new Quaternion(2, 0, 0, 0)),
             ("a chunk beyond the pool", w => w.OreChunkCount = OreChunks.Capacity + 1),
             ("a group of a hull that is not there", w => w.ActionGroups[0] = new SavedActionGroup(w.HullCount + 3, 0, 3)),
-            ("a group of a part the design has not", w => w.ActionGroups[0] = new SavedActionGroup(podIndex, 3, 3)),
-            ("a group of a part far past the design", w => w.ActionGroups[0] = new SavedActionGroup(podIndex, 60, 3)),
-            ("a group that is no group", w => w.ActionGroups[0] = new SavedActionGroup(podIndex, 0, 11)),
-            ("a group on a hull with no lasers", w => w.ActionGroups[0] = new SavedActionGroup(Enumerable.Range(0, w.HullCount).First(i => w.Hulls[i].Design != Content.PodDesign), 0, 3)),
+            ("a group of a part the design has not", w => w.ActionGroups[0] = new SavedActionGroup(shipIndex, 3, 3)),
+            ("a group of a part far past the design", w => w.ActionGroups[0] = new SavedActionGroup(shipIndex, 60, 3)),
+            ("a group that is no group", w => w.ActionGroups[0] = new SavedActionGroup(shipIndex, 0, 11)),
+            ("a group on a hull with no lasers", w => w.ActionGroups[0] = new SavedActionGroup(Enumerable.Range(0, w.HullCount).First(i => w.Hulls[i].Design != Content.StarterDesign), 0, 3)),
         };
         foreach (var (what, change) in cases)
         {

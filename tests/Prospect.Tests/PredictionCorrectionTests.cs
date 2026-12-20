@@ -1,5 +1,6 @@
 using System.Numerics;
 using System.Reflection;
+using Prospect.Engine.IO;
 using Prospect.Engine.Net;
 using Prospect.Engine.Time;
 using Prospect.Game.Client;
@@ -12,19 +13,11 @@ namespace Prospect.Tests;
 /// <summary>
 /// What each snapshot corrects of the flown hull, on the shipped ship, through a real server and a real predicting
 /// client ticked by hand. A hull that touches nothing is predicted exactly, whatever it does and carries: every
-/// snapshot must find the client where the server is. The last test only measures, and prints what it finds: a ship
-/// that manoeuvres while its drones fetch is struck by them.
+/// snapshot must find the client where the server is.
 /// </summary>
-public sealed class PredictionCorrectionTests(ITestOutputHelper output)
+public sealed class PredictionCorrectionTests
 {
     private static readonly GameContent Shipped = GameContent.Load();
-
-    /// <summary>The shipped content with drone ore hauling switched on, for the measurement of what that did.</summary>
-    private static readonly Lazy<GameContent> OreFetchOn = new(() =>
-    {
-        using var copy = new ContentCopy().Replace("blocks/drones.json", "\"oreFetch\": false", "\"oreFetch\": true");
-        return copy.Load();
-    });
 
     // What counts as agreement: metres, radians, metres a second and radians a second. Positions are doubles on both
     // sides and velocities floats, so a hull that is predicted exactly differs by rounding in the last place only.
@@ -60,12 +53,14 @@ public sealed class PredictionCorrectionTests(ITestOutputHelper output)
         /// <inheritdoc cref="Jolts" />
         internal float Jolt;
 
-        internal Rig(bool overRock = false, GameContent? content = null)
+        internal Rig(bool overRock = false, string? ship = null)
         {
-            content ??= Shipped;
+            // The Starter, or the shipped example named: the Miner for mining, the Surveyor for drones.
+            var content = ship is null ? Shipped : GameContent.Load(AppPaths.Content(), ship);
+            var first = ship is null ? FirstShipChoice.Starter : FirstShipChoice.Example;
             var config = overRock
-                ? new ServerConfig { MaxPlayers = 1, Clock = _clock, ScriptedRockScrapeRadius = 100, ScriptedRockScrapeStandoff = 25, FirstShip = FirstShipChoice.Pod }
-                : new ServerConfig { MaxPlayers = 1, Clock = _clock, FirstShip = FirstShipChoice.Pod };
+                ? new ServerConfig { MaxPlayers = 1, Clock = _clock, ScriptedRockScrapeRadius = 100, ScriptedRockScrapeStandoff = 25, FirstShip = first }
+                : new ServerConfig { MaxPlayers = 1, Clock = _clock, FirstShip = first };
             Server = new ServerHost(config, content, [_link.Server]);
             Client = new ClientSession(_link.Client, content, "Pilot", clock: _clock);
             _world = (ClientWorld)typeof(ClientSession).GetField("_world", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(Client)!;
@@ -221,22 +216,22 @@ public sealed class PredictionCorrectionTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public void MiningToOverheatAndAFlatBatteryWithOreComingAboardNeverCorrectsThePose()
+    public void MiningToOverheatWithOreComingAboardNeverCorrectsThePose()
     {
-        using var rig = new Rig(overRock: true);
+        using var rig = new Rig(overRock: true, GameContent.MiningShipKey);
         var mass = rig.Hulls.Flight(rig.Slot).Mass;
         rig.Fire(true);
-        bool overheated = false, waited = false;
+        var overheated = false;
         for (var n = 0; n < 3000; n++)
         {
             rig.Step();
             overheated |= rig.Info.Lasers.Locked != 0;
-            waited |= rig.Info.Lasers.AwaitingPower;
         }
 
-        // All of it happened: the lasers shut down hot, the beams brought ore aboard, and the battery ran flat.
+        // All of it happened: the lasers shut down hot and the beams brought ore aboard. The Miner's reactor pays
+        // for its lasers, so its battery never runs flat; the wait for power is held through a predicting client by
+        // LaserHeatTests.
         Assert.True(overheated, "a laser overheated");
-        Assert.True(waited, "the lasers waited for power");
         Assert.True(rig.OreAboard() > 1000, $"the bins hold {rig.OreAboard():0} kg");
         Assert.True(rig.Hulls.Flight(rig.Slot).Mass > mass + 1f, "the ore is part of what the hull weighs");
         rig.AssertNeverCorrected("mining at rest");
@@ -258,7 +253,7 @@ public sealed class PredictionCorrectionTests(ITestOutputHelper output)
     [Fact]
     public void DronesHoldingStationAreNotStruckInOrdinaryFlight()
     {
-        using var rig = new Rig();
+        using var rig = new Rig(ship: GameContent.SurveyShipKey);
         rig.Client.Input.LaunchDrones(rig.Own, 3);
         rig.Step(600);
         Assert.Equal(4, rig.Hulls.Count);
@@ -280,64 +275,4 @@ public sealed class PredictionCorrectionTests(ITestOutputHelper output)
         rig.AssertNeverCorrected("flying with drones holding station");
     }
 
-    /// <summary>
-    /// Measurement, not a rule yet: a ship that mines, has its drones fetch the ore and moves about is struck by the
-    /// drones that carry it (they brake at 5.3 m/s², the ship at over 6), and a contact moves the ship as far as it
-    /// moves the drone, whatever they weigh. The figures are printed; the fix that takes them to zero is undecided.
-    /// </summary>
-    [Fact]
-    public void MeasuresAShipManoeuvringWhileItsDronesFetchOre()
-    {
-        using var rig = new Rig(overRock: true, OreFetchOn.Value);
-        rig.Client.Input.LaunchDrones(rig.Own, 3);
-        rig.Step(18);
-        rig.Client.Input.SetDroneSettings(rig.Own, true, true);
-        rig.Fire(true);
-        rig.Reset();
-        var fetched = false;
-        for (var leg = 0; leg < 40; leg++)
-        {
-            var way = leg % 2 == 0 ? 1 : -1;
-            rig.Client.Input.Submit(leg % 4 < 2 ? new PlayerControls { Strafe = way } : new PlayerControls { Vertical = way });
-            for (var n = 0; n < 240; n++)
-            {
-                rig.Step();
-                fetched |= rig.Snap().DroneCarryCount > 0;
-            }
-        }
-
-        // The scenario is what it says: drones were out and carried ore while the ship flew.
-        Assert.True(rig.Hulls.Count >= 4, $"{rig.Hulls.Count} hulls");
-        Assert.True(fetched, "a drone carried a chunk");
-        output.WriteLine($"MEASURE 160 s of mining, strafing and climbing with drones fetching: {rig.Contacts} contacts between the ship and a drone; the server moved the ship unevenly in {rig.Jolts} ticks (at most {rig.Jolt:0.000} m in one); {rig.Figures}");
-    }
-
-    /// <summary>
-    /// The shipped content has drone ore hauling off: with "pick up ores" asked for, drones launched and the ship mining
-    /// and strafing, no drone carries a chunk and the server never has to correct the ship's prediction.
-    /// </summary>
-    [Fact]
-    public void WithTheShippedContentMiningWhileStrafingWithDronesOutNeedsNoCorrection()
-    {
-        using var rig = new Rig(overRock: true);
-        rig.Client.Input.LaunchDrones(rig.Own, 3);
-        rig.Step(18);
-        rig.Client.Input.SetDroneSettings(rig.Own, true, true);
-        rig.Fire(true);
-        rig.Reset();
-        for (var leg = 0; leg < 40; leg++)
-        {
-            var way = leg % 2 == 0 ? 1 : -1;
-            rig.Client.Input.Submit(leg % 4 < 2 ? new PlayerControls { Strafe = way } : new PlayerControls { Vertical = way });
-            for (var n = 0; n < 240; n++)
-            {
-                rig.Step();
-                Assert.Equal(0, rig.Snap().DroneCarryCount);
-            }
-        }
-
-        Assert.True(rig.Hulls.Count >= 4, $"{rig.Hulls.Count} hulls");
-        Assert.Equal(0, rig.Contacts);
-        rig.AssertNeverCorrected("mining and strafing with drones out");
-    }
 }

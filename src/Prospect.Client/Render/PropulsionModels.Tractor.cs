@@ -12,27 +12,6 @@ internal static partial class PropulsionModels
     private const float TurretLensRecess = 0.07f;
     private const float TurretBarLift = 0.015f;
 
-    /// <summary>Total height from the block face to the trunnion pivot of a tractor turret of half-width <paramref name="small"/>.</summary>
-    public static float TractorPivotOffset(float small, TractorLook tractor) => tractor.Turret.PivotOffset(small);
-
-    /// <summary>Height from the block face to the top of the bearing collar where the yoke sits.</summary>
-    public static float TractorCollarOffset(float small, TractorLook tractor) => tractor.Turret.CollarOffset(small);
-
-    /// <summary>Distance from the trunnion pivot along the aimed axis to the glowing bars of the emitter face.</summary>
-    public static float TractorLensOffset(float small, TractorLook tractor) =>
-        small * tractor.TurretBaseRadius * tractor.TurretHeadLength * (TurretHeadFront - TurretLensRecess + TurretBarLift);
-
-    /// <summary>
-    /// Builds the tractor turret's base (<see cref="BuildTurretBase"/>), its bearing collar banded in the colour of the
-    /// tractor's tier (<c>modules.json</c>, as on the editor card).
-    /// </summary>
-    public static void BuildTractorBase(in PartBox box, TractorLook tractor, TractorSpec spec, List<MeshVertex> vertices, List<uint> indices) =>
-        BuildTurretBase(box, tractor.Turret, PaintRgb(ModuleLook.Current.Tier(spec.Quality).Rgb), vertices, indices);
-
-    /// <summary>Builds the tractor turret's yoke (<see cref="BuildTurretYoke"/>).</summary>
-    public static void BuildTractorYoke(float small, TractorLook tractor, List<MeshVertex> vertices, List<uint> indices) =>
-        BuildTurretYoke(small, tractor.Turret, vertices, indices);
-
     /// <summary>
     /// Builds the pitching emitter head in its own space (origin at the trunnion, +Z the way it aims, -Y its top when
     /// it looks along the hull): a chamfered box tapering to its back, an accent band behind a dark bezel, and inside

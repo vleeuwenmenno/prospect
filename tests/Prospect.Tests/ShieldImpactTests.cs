@@ -13,7 +13,7 @@ public sealed class ShieldImpactTests
     public void EnergyCurveIsMonotonicAndDroneTapsAreFaint()
     {
         var drone = Content.Designs[Content.DroneDesign].Flight;
-        var pod = Content.Pod.Flight;
+        var pod = Content.Starter.Flight;
         byte Strength(float speed, FlightParams flight) => ShieldImpact.Strength(0.5f * flight.Mass * speed * speed, 0, flight.ShieldCapacity, flight.ShieldImpactEnergyFraction);
         Console.WriteLine($"Shield calibration: drone mass {drone.Mass}, capacity {drone.ShieldCapacity}, tap {Strength(0.3f, drone)}, ram {Strength(8, drone)}; pod mass {pod.Mass}, capacity {pod.ShieldCapacity}, ram {Strength(8, pod)}");
         Assert.InRange(Strength(0.3f, drone), (byte)1, (byte)12);
@@ -58,7 +58,7 @@ public sealed class ShieldImpactTests
         var parts = content.PartShip!.Tree.Parts.ToArray();
         parts[4] = parts[4] with { Join = parts[4].Join with { Angles = new(Z: 30) } };
         Assert.True(PartRules.TryCreate(content.Parts, parts, out var tree, out var error), error);
-        var design = HullDesign.OfParts("Twisted", HullClass.Ship, Vector3.One, tree!, content.Rules, content.Blocks.Limits);
+        var design = HullDesign.OfParts("Twisted", HullClass.Ship, Vector3.One, tree!, content.Rules, content.ShipRules.Limits);
         var solids = design.Colliders.Span;
         var other = Quaternion.Normalize(Quaternion.CreateFromYawPitchRoll(0.7f, -0.3f, 0.2f));
         var hull = Quaternion.Normalize(Quaternion.CreateFromYawPitchRoll(-1.1f, 0.4f, 0.9f));
@@ -145,11 +145,9 @@ public sealed class ShieldImpactTests
         Assert.Equal(Vector3.UnitY, ShieldPatch.BlockNormal(new Vector3(0, 1.01f, 0), Vector3.One, BlockShape.Box));
     }
 
-    private static HullDesign Box(int width) => HullDesign.Of(new BoxDesign("Shield contact", 1,
-        [new(new(0, 0, 0), new(width, 2, 2), new BlockType
-        {
-            Id = "test", Name = "Shielded core", Core = true, Mass = 1, Hull = 10000, Shield = 10000
-        })], Content.Blocks.Limits, "shield contact"), Content.Rules);
+    /// <summary>One solid of <paramref name="width"/> by 2 by 2 metres, centred on the hull.</summary>
+    private static HullDesign Box(int width) => TestDesigns.Carrier(1, hull: 10000).WithSolids(
+        [new HullCollider(0, 0, Vector3.Zero, new Vector3(width, 2, 2) * 0.5f, Quaternion.Identity, BlockShape.Box)]);
 
     [Theory]
     [InlineData(1, 0f, 2f)]

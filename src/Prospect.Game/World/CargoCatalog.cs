@@ -7,7 +7,7 @@ public readonly record struct ContainerSize(string Name, int Units, GridSize Sha
 
 /// <summary>
 /// How a tractor guides a held container home: staging point, final glide, settling and the time-out. Read once from
-/// the <c>tractor</c> entry of <c>blocks/cargo.json</c>; every figure is validated there.
+/// the <c>tractor</c> entry of <c>rules/cargo.json</c>; every figure is validated there.
 /// </summary>
 /// <param name="StagingMarginMetres">Gap between the container's near face and the rack's open face at the staging point.</param>
 /// <param name="ToleranceMetres">How close counts as arrived, at the staging point and at the slot.</param>

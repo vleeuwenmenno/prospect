@@ -426,17 +426,15 @@ internal sealed unsafe class SceneRenderer : IDisposable
     private ShieldLookConstants _shieldLook;
     private readonly VkDescriptorSet _shieldSet;
     // At most 48 MB of triangle vertices per frame slot, independent of catalogue size.
-    private readonly int DamageVertices = CollisionDetail.Load().FrameVertices;
-    private readonly GpuBuffer[] _damageVertices = new GpuBuffer[FrameRenderer.FramesInFlight];
-    private readonly GpuBuffer[] _damageInstances = new GpuBuffer[FrameRenderer.FramesInFlight];
+    private readonly int DynamicVertices = CollisionDetail.Load().FrameVertices;
+    private readonly GpuBuffer[] _dynamicVertices = new GpuBuffer[FrameRenderer.FramesInFlight];
+    private readonly GpuBuffer[] _dynamicInstances = new GpuBuffer[FrameRenderer.FramesInFlight];
     /// <summary>
-    /// Draws of triangles uploaded each frame: up to 64 damaged hulls, the sparks, and thrust part models drawn one at a
-    /// time (the editor's draft and ghost, far hulls that have lost blocks; <see cref="AddTriangles"/>).
+    /// Draws of triangles uploaded each frame: the sparks, and models drawn one at a time (<see cref="AddTriangles"/>).
     /// </summary>
     private const int DynamicDraws = 448;
-    private const int DamageDrawLimit = 64;
-    private readonly MeshRange[] _damageRanges = new MeshRange[DynamicDraws];
-    private int _damageCount, _damageUsed, _damageMeshes, _modelDraws;
+    private readonly MeshRange[] _dynamicRanges = new MeshRange[DynamicDraws];
+    private int _dynamicCount, _dynamicUsed, _modelDraws;
     /// <summary>The most scraped rocks drawn with their patch in one frame.</summary>
     public const int RockPatchDraws = 64;
 
@@ -568,8 +566,8 @@ internal sealed unsafe class SceneRenderer : IDisposable
                 if (i == 0) _rockPatchVertices = GpuBuffer.CreateMapped(gpu, VkBufferUsageFlags.VertexBufferBit, sizeof(MeshVertex) * RockPatchCapacity);
                 if (i == 0) _shieldVertexBuffer = GpuBuffer.CreateMapped(gpu, VkBufferUsageFlags.VertexBufferBit, sizeof(MeshVertex) * ShieldVisuals.PagedVertices);
                 if (i == 0) _shieldIndexBuffer = GpuBuffer.CreateMapped(gpu, VkBufferUsageFlags.IndexBufferBit, sizeof(ushort) * ShieldVisuals.PagedIndices);
-                _damageVertices[i] = GpuBuffer.CreateMapped(gpu, VkBufferUsageFlags.VertexBufferBit, sizeof(MeshVertex) * DamageVertices);
-                _damageInstances[i] = GpuBuffer.CreateMapped(gpu, VkBufferUsageFlags.VertexBufferBit, sizeof(MeshInstance) * DynamicDraws);
+                _dynamicVertices[i] = GpuBuffer.CreateMapped(gpu, VkBufferUsageFlags.VertexBufferBit, sizeof(MeshVertex) * DynamicVertices);
+                _dynamicInstances[i] = GpuBuffer.CreateMapped(gpu, VkBufferUsageFlags.VertexBufferBit, sizeof(MeshInstance) * DynamicDraws);
                 _shieldInstanceBuffers[i] = GpuBuffer.CreateMapped(gpu, VkBufferUsageFlags.VertexBufferBit, sizeof(ShieldInstance) * ShieldVisuals.MaxShields);
                 _pulseWaveBuffers[i] = GpuBuffer.CreateMapped(gpu, VkBufferUsageFlags.UniformBufferBit, sizeof(ScanWaveObject) * ScanWaves.Capacity);
             }
@@ -1310,14 +1308,14 @@ internal sealed unsafe class SceneRenderer : IDisposable
             KeepScene(commands, _rocksImage, true, ref color, ref depth);
         DrawMeshes(commands, frameIndex, hulls, _hullPipeline);
         ShipParts?.Record(commands, _hullPipeline);
-        if (_damageCount > 0)
+        if (_dynamicCount > 0)
         {
-            Span<VkBuffer> damageBuffers = [_damageVertices[frameIndex].Buffer, _damageInstances[frameIndex].Buffer];
+            Span<VkBuffer> dynamicBuffers = [_dynamicVertices[frameIndex].Buffer, _dynamicInstances[frameIndex].Buffer];
             Span<ByteSize64> damageOffsets = [zero, zero];
             commands.BindPipeline(VkPipelineBindPoint.Graphics, _hullPipeline);
-            commands.BindVertexBuffers(0, damageBuffers, damageOffsets);
-            for (var i = 0; i < _damageCount; i++)
-                commands.Draw(_damageRanges[i].IndexCount, 1, _damageRanges[i].FirstIndex, i);
+            commands.BindVertexBuffers(0, dynamicBuffers, damageOffsets);
+            for (var i = 0; i < _dynamicCount; i++)
+                commands.Draw(_dynamicRanges[i].IndexCount, 1, _dynamicRanges[i].FirstIndex, i);
         }
 
         commands.BindDescriptorSets(VkPipelineBindPoint.Graphics, _scenePipelineLayout, 0, new ReadOnlySpan<VkDescriptorSet>(in set), []);
@@ -1454,55 +1452,42 @@ internal sealed unsafe class SceneRenderer : IDisposable
         _shipMeshes = ranges;
     }
 
-    /// <summary>Called after the current frame fence, before any dynamic triangle uploads.</summary>
-    public int DamageDraws => _damageMeshes;
-
-    /// <summary>Thrust part models drawn from uploaded triangles this frame.</summary>
+    /// <summary>Models drawn from uploaded triangles this frame.</summary>
     public int ModelDraws => _modelDraws;
     public int SparkVertices { get; private set; }
-    public int DynamicBytes => _damageUsed * sizeof(MeshVertex) + _damageCount * sizeof(MeshInstance);
-    public void BeginDamage() { _damageCount = 0; _damageUsed = 0; _damageMeshes = 0; _modelDraws = 0; SparkVertices = 0; }
+    public int DynamicBytes => _dynamicUsed * sizeof(MeshVertex) + _dynamicCount * sizeof(MeshInstance);
 
-    /// <summary>Refuses the whole mesh before touching mapped memory when its budget is exhausted.</summary>
-    public bool AddDamage(int frame, DamageMesh mesh, in MeshInstance instance, float fade)
-    {
-        var n = mesh.Dented.Length;
-        if (_damageMeshes >= DamageDrawLimit || _damageCount >= DynamicDraws - 1 || n > DamageVertices - _damageUsed) return false;
-        var destination = new Span<MeshVertex>((void*)_damageVertices[frame].Mapped, DamageVertices).Slice(_damageUsed, n);
-        mesh.CopyTo(destination, fade);
-        FinishDamage(frame, n, instance);
-        _damageMeshes++;
-        return true;
-    }
+    /// <summary>Called after the current frame fence, before any dynamic triangle uploads.</summary>
+    public void BeginModels() { _dynamicCount = 0; _dynamicUsed = 0; _modelDraws = 0; SparkVertices = 0; }
 
     /// <summary>
-    /// Draws a triangle list (three vertices a triangle, no indices) with the hull pipeline this frame: a thrust part's
-    /// model where no design mesh holds it. Refuses, touching nothing, when the frame's draws or vertices are used up;
+    /// Draws a triangle list (three vertices a triangle, no indices) with the hull pipeline this frame: a model built
+    /// on a worker and drawn on its own (a container, an ore chunk, a drone's lights). Refuses, touching nothing, when the frame's draws or vertices are used up;
     /// one draw is always kept for the sparks.
     /// </summary>
     public bool AddTriangles(int frame, ReadOnlySpan<MeshVertex> vertices, in MeshInstance instance)
     {
-        if (vertices.IsEmpty || _damageCount >= DynamicDraws - 1 || vertices.Length > DamageVertices - _damageUsed) return false;
-        vertices.CopyTo(new Span<MeshVertex>((void*)_damageVertices[frame].Mapped, DamageVertices).Slice(_damageUsed));
-        FinishDamage(frame, vertices.Length, instance);
+        if (vertices.IsEmpty || _dynamicCount >= DynamicDraws - 1 || vertices.Length > DynamicVertices - _dynamicUsed) return false;
+        vertices.CopyTo(new Span<MeshVertex>((void*)_dynamicVertices[frame].Mapped, DynamicVertices).Slice(_dynamicUsed));
+        FinishDynamic(frame, vertices.Length, instance);
         _modelDraws++;
         return true;
     }
 
     public void AddSparks(int frame, ReadOnlySpan<MeshVertex> vertices)
     {
-        if (vertices.IsEmpty || vertices.Length > DamageVertices - _damageUsed || _damageCount == DynamicDraws) return;
+        if (vertices.IsEmpty || vertices.Length > DynamicVertices - _dynamicUsed || _dynamicCount == DynamicDraws) return;
         SparkVertices = vertices.Length;
-        vertices.CopyTo(new Span<MeshVertex>((void*)_damageVertices[frame].Mapped, DamageVertices).Slice(_damageUsed));
+        vertices.CopyTo(new Span<MeshVertex>((void*)_dynamicVertices[frame].Mapped, DynamicVertices).Slice(_dynamicUsed));
         var instance = WorldView.MeshTransform(System.Numerics.Vector3.Zero, System.Numerics.Quaternion.Identity, System.Numerics.Vector3.One, new System.Numerics.Vector3(7, 2, 0.2f), -1, 1);
-        FinishDamage(frame, vertices.Length, instance);
+        FinishDynamic(frame, vertices.Length, instance);
     }
 
-    private void FinishDamage(int frame, int count, in MeshInstance instance)
+    private void FinishDynamic(int frame, int count, in MeshInstance instance)
     {
-        new Span<MeshInstance>((void*)_damageInstances[frame].Mapped, DynamicDraws)[_damageCount] = instance;
-        _damageRanges[_damageCount++] = new MeshRange(_damageUsed, count, 0);
-        _damageUsed += count;
+        new Span<MeshInstance>((void*)_dynamicInstances[frame].Mapped, DynamicDraws)[_dynamicCount] = instance;
+        _dynamicRanges[_dynamicCount++] = new MeshRange(_dynamicUsed, count, 0);
+        _dynamicUsed += count;
     }
 
     /// <summary>
@@ -2080,8 +2065,8 @@ internal sealed unsafe class SceneRenderer : IDisposable
             if (i == 0) _rockPatchVertices.Destroy(_gpu);
             if (i == 0) _shieldVertexBuffer.Destroy(_gpu);
             if (i == 0) _shieldIndexBuffer.Destroy(_gpu);
-            _damageVertices[i].Destroy(_gpu);
-            _damageInstances[i].Destroy(_gpu);
+            _dynamicVertices[i].Destroy(_gpu);
+            _dynamicInstances[i].Destroy(_gpu);
             _shieldInstanceBuffers[i].Destroy(_gpu);
             _pulseWaveBuffers[i].Destroy(_gpu);
         }

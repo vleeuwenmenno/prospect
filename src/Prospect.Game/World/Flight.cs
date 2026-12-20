@@ -28,8 +28,7 @@ public struct FlightInput
     /// The pilot has switched the flight computer off: the keys fire a ship of parts' thruster groups directly, with
     /// no auto-stop and no balancing (<see cref="PartFlight.Step"/>). It travels in the pilot's record with the
     /// keys, so the server and the predicting client fly the tick the same way. Only a pilot sets it: an order's
-    /// autopilot, a jump and a missing record all fly with the computer on. A ship of blocks has no computer to
-    /// switch off and never reads it.
+    /// autopilot, a jump and a missing record all fly with the computer on.
     /// </summary>
     public bool ComputerOff;
 
@@ -485,12 +484,9 @@ public static class HullRotation
 }
 
 /// <summary>
-/// The rigid-body flight model. Space is frictionless: velocity persists until thrust changes it. Each thrust part
-/// pushes the hull the opposite way to its facing and burns its own fuel, or, an ion part, only power; a direction
-/// with no part facing away from it, or whose parts have run dry, cannot be pushed. Dampeners are the hull's computer firing those same parts
-/// against any drift the pilot is not commanding, and burn fuel as they do. Thrust, boost and shield recharge all
-/// draw power; the generator refills the battery with whatever is left over. This one function is the whole of
-/// flight; the server runs it for authority and the client runs it to predict.
+/// What every ship's flight shares with its interface: the heat boost unlocks at, the speed below which a drift is
+/// rest, and the power bills a step pays after thrust, in the order it pays them (shield, tractors, lasers).
+/// <see cref="PartFlight"/> flies a ship; the server runs it for authority and the client to predict.
 /// </summary>
 public static class FlightModel
 {
@@ -503,246 +499,8 @@ public static class FlightModel
     /// arithmetic (a collision's push-out, a turn of the frame). Real drift is far above it and is braked as before.
     /// </summary>
     public const float RestSpeed = 1e-4f;
-    private const float AxisScale = 1f / 127f;
 
-    public static void Step(ref HullState state, in FlightInput input, in FlightParams p, float dt) =>
-        Step(ref state, input, p, dt, out _, out _);
-
-    public static void Step(ref HullState state, in FlightInput input, in FlightParams p, float dt, out PowerFlow flow) =>
-        Step(ref state, input, p, dt, out flow, out _);
-
-    /// <summary>
-    /// Advances the hull one tick and reports where its power went in <paramref name="flow"/> and what its tanks
-    /// hold and burnt in <paramref name="fuel"/>, worked out by the same lines that move the battery and empty the
-    /// tanks. The jump drive's draw is not here: it is taken before flight steps. This form flies the hull from
-    /// <see cref="HullState.Fuel"/> alone; a hull with a block state steps over its tanks.
-    /// </summary>
-    public static void Step(ref HullState state, in FlightInput input, in FlightParams p, float dt, out PowerFlow flow, out FuelFlow fuel)
-    {
-        // A hull stepped without its tanks, such as one a client only knows the motion of, is flown as if each
-        // fuel sat in one tank: the same arithmetic, on three figures.
-        Span<double> levels = [state.Fuel.Nitrogen, state.Fuel.Hydrazine, state.Fuel.Bipropellant];
-        ReadOnlySpan<DesignTank> tanks =
-        [
-            new(-1, FuelKind.Nitrogen, p.FuelCapacity.Nitrogen),
-            new(-1, FuelKind.Hydrazine, p.FuelCapacity.Hydrazine),
-            new(-1, FuelKind.Bipropellant, p.FuelCapacity.Bipropellant),
-        ];
-        Step(ref state, input, p, dt, levels, tanks, out flow, out fuel);
-    }
-
-    /// <summary>
-    /// Advances the hull one tick over its own tanks: <paramref name="levels"/> holds the kilograms in each tank of
-    /// <paramref name="tanks"/>, the hull's design's, and is what the step burns from. What the hull has of a fuel
-    /// is read off them before the step and written to <see cref="HullState.Fuel"/> after it.
-    /// </summary>
-    public static void Step(ref HullState state, in FlightInput input, in FlightParams p, float dt, Span<double> levels, ReadOnlySpan<DesignTank> tanks, out PowerFlow flow, out FuelFlow fuel)
-    {
-        if (levels.Length != tanks.Length)
-            throw new ArgumentException("A hull's tank levels are those of its design's tanks.", nameof(levels));
-
-        var oldCenter = HullRotation.Rotate(p.CenterOfMass, state.Orientation);
-
-        // Rotation: the commanded rate is approached at a limited angular acceleration.
-        var target = new Vector3(input.Pitch * p.TurnRate.X, -input.Yaw * p.TurnRate.Y, -input.Roll * p.TurnRate.Z) * AxisScale;
-        var maxDelta = p.TurnAcceleration * dt;
-        state.AngularVelocity += Vector3.Clamp(target - state.AngularVelocity, -maxDelta, maxDelta);
-
-        var angle = state.AngularVelocity.Length() * dt;
-        if (angle > 1e-7f)
-        {
-            var spin = Quaternion.CreateFromAxisAngle(Vector3.Normalize(state.AngularVelocity), angle);
-            state.Orientation = Quaternion.Normalize(state.Orientation * spin);
-        }
-
-        // Boost and heat. Boost needs a cool drive and charge in the battery: to start, the battery must be above
-        // its floor; once running, boost holds on until the battery is empty, then stays off until the battery is
-        // back above the floor. A hull without a battery never boosts.
-        var thrust = new Vector3(input.Strafe, input.Vertical, -input.Forward) * AxisScale;
-
-        // Fuel: the tanks as they stand before the step decide which parts can fire in it. A tank that runs dry
-        // during the step still feeds it to the end, so nothing here depends on the order parts are added up in.
-        Span<double> sums = stackalloc double[Fuels.Count + 1];
-        TankFuel.Sum(levels, tanks, sums);
-        var held = TankFuel.Fuel(sums);
-        var nitrogen = held.Nitrogen > 0f;
-        var hydrazine = held.Hydrazine > 0f;
-        var bipropellant = held.Bipropellant > 0f;
-
-        // What each direction can push with: the parts of the fuels left, and the ion parts, which need none.
-        var velocity = HullRotation.Unrotate(state.Velocity, state.Orientation);
-        var pushRight = p.Push(BlockFacing.Right, held);
-        var pushLeft = p.Push(BlockFacing.Left, held);
-        var pushUp = p.Push(BlockFacing.Up, held);
-        var pushDown = p.Push(BlockFacing.Down, held);
-        var pushBack = p.Push(BlockFacing.Back, held);
-        var pushFront = p.Push(BlockFacing.Front, held);
-
-        // Boost only runs, and only heats the drive, while a part can push the way the pilot asks: a key held
-        // with every tank of that direction dry, or with no part facing that way, boosts nothing.
-        var pushing = Asked(thrust.X, pushRight, pushLeft) || Asked(thrust.Y, pushUp, pushDown) || Asked(thrust.Z, pushBack, pushFront);
-        var boosting = input.Boost
-            && !state.BoostLocked
-            && pushing
-            && state.Energy > 0f
-            && (state.Boosting || state.Energy >= p.BoostEnergyFloor);
-        state.Heat = Math.Clamp(state.Heat + (boosting ? p.HeatRateHere : -p.CoolRateHere) * dt, 0f, 1f);
-        if (state.Heat >= 1f)
-            state.BoostLocked = true;
-        else if (state.BoostLocked && state.Heat <= BoostUnlockHeat)
-            state.BoostLocked = false;
-
-        // Power: what the hull wants this tick against what the generator makes. The battery covers a shortfall
-        // and takes the surplus; with the battery flat, thrust is cut back to what the generator alone can feed.
-        // Propulsion has priority over shield recovery; only the remaining energy can restore shield points.
-        // Pumps and valves of parts with nothing left to pump draw nothing. Ion parts spend nothing but power, so
-        // each direction pays for the throttle it is asked for, the dampeners' braking included.
-        var thrustUse = Math.Max(MathF.Abs(thrust.X), Math.Max(MathF.Abs(thrust.Y), MathF.Abs(thrust.Z)));
-        var thrustPower = (nitrogen ? p.ThrustPowerByFuel.Nitrogen : 0f) + (hydrazine ? p.ThrustPowerByFuel.Hydrazine : 0f) + (bipropellant ? p.ThrustPowerByFuel.Bipropellant : 0f);
-        var ionDemand = IonAsked(velocity.X, thrust.X, pushRight, pushLeft, input.Dampeners, dt, p.IonPower[BlockFacing.Right], p.IonPower[BlockFacing.Left])
-            + IonAsked(velocity.Y, thrust.Y, pushUp, pushDown, input.Dampeners, dt, p.IonPower[BlockFacing.Up], p.IonPower[BlockFacing.Down])
-            + IonAsked(velocity.Z, thrust.Z, pushBack, pushFront, input.Dampeners, dt, p.IonPower[BlockFacing.Back], p.IonPower[BlockFacing.Front]);
-        var thrustDemand = (thrustPower * thrustUse + ionDemand) * (boosting ? p.BoostPowerMultiplier : 1f);
-        var demand = p.IdlePower + thrustDemand;
-        var available = Math.Max(0f, state.Energy + (p.PowerGenerated - demand) * dt);
-        state.Boosting = boosting && available > 0f;
-        flow = new PowerFlow { Generated = p.PowerGenerated, Idle = p.IdlePower };
-
-        var thrustScale = 1f;
-        if (available <= 0f && demand > p.PowerGenerated)
-            thrustScale = thrustDemand > 0f ? Math.Clamp((p.PowerGenerated - p.IdlePower) / thrustDemand, 0f, 1f) : 1f;
-        flow.Thrust = thrustDemand * thrustScale;
-
-        Recharge(ref state, p, dt, ref available, ref flow);
-        PayTractors(p, dt, ref available, ref flow);
-        PayLasers(p, dt, ref available, ref flow);
-        state.Energy = Math.Min(available, p.EnergyStorage);
-
-        // Translation, in the hull's frame so each direction uses the parts that push that way. Forward is -Z.
-        // Each axis reports the throttle it used toward its plus and its minus direction, which is what burns fuel.
-        var gain = (boosting ? p.BoostMultiplier : 1f) * thrustScale;
-        var speedBefore = velocity.Length();
-        Drive(ref velocity.X, thrust.X, pushRight, pushLeft, input.Dampeners, gain, thrustScale, dt, out var right, out var left);
-        Drive(ref velocity.Y, thrust.Y, pushUp, pushDown, input.Dampeners, gain, thrustScale, dt, out var up, out var down);
-        Drive(ref velocity.Z, thrust.Z, pushBack, pushFront, input.Dampeners, gain, thrustScale, dt, out var back, out var front);
-
-        // What the parts burnt: each direction's rate at the throttle it ran at. Boost burns more for the thrust
-        // it adds; the dampeners never boost, but share the multiplier in a tick where the pilot does.
-        var rate = boosting ? p.BoostFuelMultiplier : 1f;
-        var burn = new FuelTanks
-        {
-            Nitrogen = nitrogen ? Burnt(p.Burn, FuelKind.Nitrogen, right, left, up, down, back, front) * rate : 0f,
-            Hydrazine = hydrazine ? Burnt(p.Burn, FuelKind.Hydrazine, right, left, up, down, back, front) * rate : 0f,
-            Bipropellant = bipropellant ? Burnt(p.Burn, FuelKind.Bipropellant, right, left, up, down, back, front) * rate : 0f,
-        };
-
-        // Every tank of a fuel gives its share of what was burnt, and what is left is added up again.
-        var burnt = new FuelTanks { Nitrogen = burn.Nitrogen * dt, Hydrazine = burn.Hydrazine * dt, Bipropellant = burn.Bipropellant * dt };
-        state.Fuel = TankFuel.Drain(levels, tanks, sums, burnt);
-        var ion = p.Thrust[ThrustTable.IonIndex(BlockFacing.Right)] * right + p.Thrust[ThrustTable.IonIndex(BlockFacing.Left)] * left
-            + p.Thrust[ThrustTable.IonIndex(BlockFacing.Up)] * up + p.Thrust[ThrustTable.IonIndex(BlockFacing.Down)] * down
-            + p.Thrust[ThrustTable.IonIndex(BlockFacing.Back)] * back + p.Thrust[ThrustTable.IonIndex(BlockFacing.Front)] * front;
-        state.Thrust = ThrustState.Of(right - left, up - down, back - front, burn.Nitrogen > 0f, burn.Hydrazine > 0f, burn.Bipropellant > 0f, ion > 0f, state.Boosting);
-        fuel = new FuelFlow { Amount = state.Fuel, Capacity = p.FuelCapacity, Burn = burn };
-
-        // Rated speed caps what thrust can add: the drive may turn the velocity at any speed, but never raises the
-        // speed past the limit (twice the rating while boosting), so boosting, cooling and boosting again cannot
-        // ratchet a hull up. A speed that was already above the limit (a collision, an ended boost) is the most
-        // thrust may leave it at. Fuel and power for thrust this cap wastes are still billed above.
-        var limit = boosting ? p.BoostMaxSpeed : p.MaxSpeed;
-        var speed = velocity.Length();
-        var speedCap = Math.Max(limit, speedBefore);
-        if (speed > speedCap)
-        {
-            velocity *= speedCap / speed;
-            speed = speedCap;
-        }
-
-        // Only the dampeners bleed speed above the limit, and they shed it rather than cutting it instantly. With
-        // them off the hull keeps whatever speed it has.
-        if (input.Dampeners && speed > limit)
-            velocity *= Math.Max(limit, speed - p.ShedAcceleration * dt) / speed;
-
-        state.Velocity = HullRotation.Rotate(velocity, state.Orientation);
-        state.Position += state.Velocity * dt + (oldCenter - HullRotation.Rotate(p.CenterOfMass, state.Orientation));
-    }
-
-    /// <summary>
-    /// The megawatts the ion parts along one axis are asked for this tick, before any cut for power: the pilot's
-    /// throttle toward the plus or minus direction, or, with no command, the share of one tick's thrust the dampeners
-    /// need to stop the drift, as <see cref="Drive"/> works it out.
-    /// </summary>
-    private static float IonAsked(float speed, float command, float plus, float minus, bool dampeners, float dt, float ionPlus, float ionMinus)
-    {
-        if (command > 0f)
-            return command * ionPlus;
-        if (command < 0f)
-            return -command * ionMinus;
-        if (!dampeners || MathF.Abs(speed) < RestSpeed)
-            return 0f;
-        if (speed > 0f && minus > 0f)
-            return Math.Min(speed, minus * dt) / (minus * dt) * ionMinus;
-        if (speed < 0f && plus > 0f)
-            return Math.Min(-speed, plus * dt) / (plus * dt) * ionPlus;
-        return 0f;
-    }
-
-    /// <summary>
-    /// Moves the hull's speed along one of its own axes for a tick. A command pushes toward the axis's plus or
-    /// minus direction with that direction's acceleration; with none, the dampeners brake with the direction that
-    /// opposes the drift, as far as one tick's thrust reaches and no further. The throttle used toward each
-    /// direction comes back from 0 to 1: a braking tick that needs only part of the thrust burns only that part.
-    /// </summary>
-    private static void Drive(ref float speed, float command, float plus, float minus, bool dampeners, float gain, float scale, float dt, out float usedPlus, out float usedMinus)
-    {
-        usedPlus = 0f;
-        usedMinus = 0f;
-        if (command > 0f)
-        {
-            speed += command * plus * gain * dt;
-            usedPlus = plus > 0f ? command * scale : 0f;
-        }
-        else if (command < 0f)
-        {
-            speed += command * minus * gain * dt;
-            usedMinus = minus > 0f ? -command * scale : 0f;
-        }
-        else if (dampeners && MathF.Abs(speed) < RestSpeed)
-        {
-            // At rest: nothing fires. Only parts that could brake this way, with power to do it, hold it there.
-            if ((speed > 0f ? minus : plus) > 0f && scale > 0f)
-                speed = 0f;
-        }
-        else if (dampeners)
-        {
-            // The dampeners are cut back with the rest of thrust when there is not the power for it, so a hull with
-            // no power left brakes no more than it can push.
-            if (speed > 0f && minus > 0f)
-            {
-                var reach = minus * scale * dt;
-                var taken = Math.Min(speed, reach);
-                speed -= taken;
-                usedMinus = taken / (minus * dt);
-            }
-            else if (speed < 0f && plus > 0f)
-            {
-                var reach = plus * scale * dt;
-                var taken = Math.Min(-speed, reach);
-                speed += taken;
-                usedPlus = taken / (plus * dt);
-            }
-        }
-    }
-
-    /// <summary>Whether the command on one axis asks for a direction that has thrust to give.</summary>
-    private static bool Asked(float command, float plus, float minus) => command > 0f ? plus > 0f : command < 0f && minus > 0f;
-
-    /// <summary>Kilograms a second of one fuel the six directions burn at the throttles they ran at.</summary>
-    private static float Burnt(in ThrustTable burn, FuelKind fuel, float right, float left, float up, float down, float back, float front) =>
-        burn[ThrustTable.Index(BlockFacing.Right, fuel)] * right + burn[ThrustTable.Index(BlockFacing.Left, fuel)] * left
-        + burn[ThrustTable.Index(BlockFacing.Up, fuel)] * up + burn[ThrustTable.Index(BlockFacing.Down, fuel)] * down
-        + burn[ThrustTable.Index(BlockFacing.Back, fuel)] * back + burn[ThrustTable.Index(BlockFacing.Front, fuel)] * front;
-
+    /// <summary>The tractor beams' bill, all or nothing and after the shield.</summary>
     internal static void PayTractors(in FlightParams p, float dt, ref float available, ref PowerFlow flow)
     {
         if (p.TractorPower > 0 && available >= p.TractorPower * dt)
@@ -754,7 +512,7 @@ public static class FlightModel
 
     /// <summary>
     /// The mining lasers' bill, all or nothing and after the tractors: what the step pays is what
-    /// <see cref="LaserHeat.Step"/> heats by and the server cuts by. One place, for a ship of blocks and of parts.
+    /// <see cref="LaserHeat.Step"/> heats by and the server cuts by. One place.
     /// </summary>
     internal static void PayLasers(in FlightParams p, float dt, ref float available, ref PowerFlow flow)
     {

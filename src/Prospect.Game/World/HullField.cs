@@ -106,19 +106,19 @@ public sealed class HullField
     private ContactScratch _scratch;
     private readonly int[] _lost = new int[MaxContacts];
 
-    // The flight scratch of each part design, by design number; null for a block design. One hull steps at a time,
-    // and a part hull's tick starts from its own state alone, so every hull of a design shares the one scratch. It
-    // has room for every design number there can be, so a catalogue that grows by block designs takes no memory.
+    // The flight scratch of each design, by design number. One hull steps at a time, and a hull's tick starts from
+    // its own state alone, so every hull of a design shares the one scratch. It has room for every design number
+    // there can be, so a catalogue that grows takes no memory for the table.
     private PartFlight?[] _partFlights = new PartFlight?[byte.MaxValue + 1];
 
-    // The figures last worked out for a ship of parts, and the design, wreck flag, alive bits and tank kilograms
+    // The figures last worked out for a ship, and the design, wreck flag, alive bits and tank kilograms
     // they were worked out from, one entry for each slot modulo FigureEntries. The figures are a function of those
     // alone, so where they are what the entry holds to the bit the entry's figures are the very ones the work would
     // give, and a ship at rest, or read again with nothing changed since the end of its last step, takes a copy.
-    // Made only once the field has a part design; null for a field of blocks alone.
+    // Made once the field has a design.
     private const int FigureEntries = 256;
 
-    // The pieces a ship of parts has come apart into, for whichever hull was asked last: room for the largest
+    // The pieces a ship has come apart into, for whichever hull was asked last: room for the largest
     // tree a design may have, taken once, so asking in a tick takes no memory.
     private readonly PartBranches _branches = new();
     private HullDesign?[]? _figureDesigns;
@@ -170,25 +170,23 @@ public sealed class HullField
 
     public HullStore Hulls => _hulls;
 
-    // Gives every part design a flight scratch of its own design and rules; one it already has is kept.
+    // Gives every design a flight scratch of its own design and rules; one it already has is kept.
     private void PrepareParts()
     {
         if (_designs.Length > _partFlights.Length)
             Array.Resize(ref _partFlights, _designs.Length);
         for (var i = 0; i < _partFlights.Length; i++)
         {
-            var drives = i < _designs.Length ? _designs[i].Drives : null;
-            if (drives is null)
+            if (i >= _designs.Length)
                 _partFlights[i] = null;
-            else if (_partFlights[i] is not { } has || has.Drives != drives || has.Rules != _designs[i].CollisionRules)
-                _partFlights[i] = new PartFlight(drives, _designs[i].CollisionRules);
+            else if (_partFlights[i] is not { } has || has.Drives != _designs[i].Drives || has.Rules != _designs[i].CollisionRules)
+                _partFlights[i] = new PartFlight(_designs[i].Drives, _designs[i].CollisionRules);
         }
 
-        // Room in the figures' entries for the largest part design: made or grown here, between steps, never in one.
+        // Room in the figures' entries for the largest design: made or grown here, between steps, never in one.
         var (words, tanks, any) = (0, 0, false);
         foreach (var design in _designs)
         {
-            if (design.Drives is null) continue;
             any = true;
             words = Math.Max(words, BlockSet.WordCount(design.BlockCount));
             tanks = Math.Max(tanks, Math.Max(design.Tanks.Length, design.Drives.Tanks.Length));
@@ -205,7 +203,7 @@ public sealed class HullField
         _figureTanks = new double[FigureEntries * tanks];
     }
 
-    /// <summary>How often the figures of a ship of parts were worked out, rather than copied from what they last were.</summary>
+    /// <summary>How often the figures of a ship were worked out, rather than copied from what they last were.</summary>
     internal long FiguresWorked { get; private set; }
 
     /// <summary>
@@ -337,10 +335,9 @@ public sealed class HullField
         IsFirstStep = info.Round != _round;
         Refit(index);
 
-        // A part ship's figures move with its fuel, so each tick starts from the figures of the parts and tanks it
-        // has now, whatever an earlier tick left: the server and a client that hold the same hull read the same.
-        if (_partFlights[info.Design] is not null)
-            ReadFigures(index, ref info);
+        // A ship's figures move with its fuel, so each tick starts from the figures of the parts and tanks it has
+        // now, whatever an earlier tick left: the server and a client that hold the same hull read the same.
+        ReadFigures(index, ref info);
         _hulls.Flight(index).TractorPower = info.TractorDemand;
         _hulls.Flight(index).LaserPower = info.LaserDemand;
         _hulls.Flight(index).Cold = info.Cold;
@@ -357,12 +354,11 @@ public sealed class HullField
             info.DamageTick = (long)tick;
         Refit(index);
 
-        // Between ticks a part ship's figures are those of the parts and tanks it has, read the one way, and never
+        // Between ticks a ship's figures are those of the parts and tanks it has, read the one way, and never
         // what its tick started from: a hull that strikes it before its next tick, a client that is told its tanks
         // and a world loaded from a save all read these, and must read what the hull that flew on holds. A loss was
         // refitted above, from the centre the tick left, so the velocity already goes with the new one.
-        if (_partFlights[info.Design] is not null)
-            ReadFigures(index, ref info);
+        ReadFigures(index, ref info);
 
         // What the hulls that step after this one need to know of it: that it has flown, and how far.
         // Transit is not a collision sweep, including the interval that reaches the destination.
@@ -404,41 +400,32 @@ public sealed class HullField
         return destroyed;
     }
 
-    /// <summary>Whether the hull in a slot is a ship of parts, which flies by <see cref="PartHull.Step"/> alone.</summary>
     /// <summary>
-    /// Reads a ship of parts' figures again off what it has and holds now, after something outside a step changed
-    /// its tanks or parts: between ticks its figures are those of what it holds. Does nothing for a ship of blocks.
+    /// Reads a ship's figures again off what it has and holds now, after something outside a step changed its tanks
+    /// or parts: between ticks its figures are those of what it holds.
     /// </summary>
-    internal void ReadPartFigures(int index)
-    {
-        if (IsPartHull(index)) ReadFigures(index, ref _hulls.Info(index));
-    }
-
-    internal bool IsPartHull(int index) => _partFlights[_hulls.Info(index).Design] is not null;
+    internal void ReadPartFigures(int index) => ReadFigures(index, ref _hulls.Info(index));
 
     /// <summary>
-    /// The pieces the ship of parts in a slot has come apart into, by the one rule (<see cref="PartBranches"/>): a
-    /// lost part takes its branch with it. Null for a ship of blocks, which comes apart by its touching faces. The
-    /// labels are good until the next hull is asked.
+    /// The pieces the ship in a slot has come apart into, by the one rule (<see cref="PartBranches"/>): a lost part
+    /// takes its branch with it. The labels are good until the next hull is asked.
     /// </summary>
-    internal PartBranches? Branches(int index)
+    internal PartBranches Branches(int index)
     {
         ref var info = ref _hulls.Info(index);
-        if (_designs[info.Design].Parts is not { } tree)
-            return null;
-        _branches.Find(tree, _hulls.Blocks(index), info.Wreck);
+        _branches.Find(_designs[info.Design].Parts, _hulls.Blocks(index), info.Wreck);
         return _branches;
     }
 
     /// <summary>
-    /// Takes from the ship of parts in a slot every part that no longer hangs on it: the branches below the parts it
+    /// Takes from the ship in a slot every part that no longer hangs on it: the branches below the parts it
     /// has lost, which leave it in the tick the part went. The hull keeps the piece <see cref="PartBranches.Kept"/>
     /// names, its figures are read again off the parts it has left and the velocity goes over to its new centre, as
     /// after any loss. The server calls this once it has made a wreck of each piece that left; a predicting client
     /// calls it after its own round, on the isolated copy it predicts with, so a hull that it saw lose a part flies on
     /// without the branch in the very tick the server's does. What became of the branch the client is told.
     /// <para>
-    /// Does nothing for a ship of blocks, for a hull that has lost no part since it was last looked at, and for a
+    /// Does nothing for a hull that has lost no part since it was last looked at, and for a
     /// ship that has lost its command part: that ship has ended, which only the server brings about. Returns true
     /// when parts were taken. Takes no memory.
     /// </para>
@@ -449,8 +436,7 @@ public sealed class HullField
         var revision = _hulls.Revision(index);
         if (info.ConnectivityRevision == revision)
             return false;
-        if (Branches(index) is not { } branches)
-            return false;
+        var branches = Branches(index);
         if (branches.Kept < 0)
             return false;
         info.ConnectivityRevision = revision;
@@ -469,11 +455,9 @@ public sealed class HullField
     }
 
     /// <summary>
-    /// Advances the stored ship of parts in a slot one tick with nothing to run into, exactly as <see cref="Step"/>
+    /// Advances the stored ship in a slot one tick with nothing to run into, exactly as <see cref="Step"/>
     /// flies it: its shield clock, the figures of the parts and tanks it has now, then the part step under its order.
-    /// A client brings a hull it was last told of some ticks ago forward to a snapshot's tick with this. A ship of
-    /// blocks is brought forward from its state alone; a ship of parts has no flight but its own step, and brought
-    /// forward as blocks it left the server's hull within a tick, which the ticks that follow then carried on.
+    /// A client brings a hull it was last told of some ticks ago forward to a snapshot's tick with this.
     /// </summary>
     internal void AgeParts(int index, in FlightInput input, long tick)
     {
@@ -495,6 +479,12 @@ public sealed class HullField
     // worked out and kept. A ship at rest is never worked out again, a burning one once a tick (its tanks change in
     // the step), though Step and AgeParts read the figures before and after it. Only a hull with an empty hold and
     // empty bins keeps an entry: what it carries is part of what it weighs, and nothing the entry is found by says so.
+    /// <summary>
+    /// Reads a stored ship's figures again from the parts and tanks it holds now, as every tick ends: for a caller that
+    /// changed its tanks or parts between ticks (a test or a scripted fixture).
+    /// </summary>
+    internal void ReadFigures(int index) => ReadFigures(index, ref _hulls.Info(index));
+
     private void ReadFigures(int index, ref HullInfo info)
     {
         var design = _designs[info.Design];
@@ -509,12 +499,17 @@ public sealed class HullField
             && System.Runtime.InteropServices.MemoryMarshal.AsBytes(tanks).SequenceEqual(System.Runtime.InteropServices.MemoryMarshal.AsBytes(keptTanks)))
         {
             flight = _figures[entry];
+            flight.Cold = info.Cold;
             return;
         }
 
         FiguresWorked++;
         _hulls.BlockStates.Figures(design, info.BlockState, out flight, out _);
         if (info.Wreck) flight.MakeWreck();
+
+        // Whether the hull is in a cold cloud is the server's look at the gas (HullInfo.Cold), not a figure of its
+        // parts: the figures read between ticks keep it, so a readout shows the rates the next step will use.
+        flight.Cold = info.Cold;
         if (!kept)
             return;
         _figureDesigns![entry] = design;
@@ -527,13 +522,12 @@ public sealed class HullField
     internal HullBody Body(int index)
     {
         ref var info = ref _hulls.Info(index);
-        var parts = _partFlights[info.Design];
         return new HullBody
         {
-            Parts = parts,
-            Cargo = parts is null ? default : _hulls.BlockStates.Cargo(info.BlockState),
-            Ore = parts is null ? default : _hulls.BlockStates.Bins(info.BlockState),
-            Figures = parts is null ? default : System.Runtime.InteropServices.MemoryMarshal.CreateSpan(ref _hulls.Flight(index), 1),
+            Parts = _partFlights[info.Design]!,
+            Cargo = _hulls.BlockStates.Cargo(info.BlockState),
+            Ore = _hulls.BlockStates.Bins(info.BlockState),
+            Figures = System.Runtime.InteropServices.MemoryMarshal.CreateSpan(ref _hulls.Flight(index), 1),
             Design = _designs[info.Design],
             Visual = _authoritative ? System.Runtime.InteropServices.MemoryMarshal.CreateSpan(ref info.Visual, 1) : default,
             Alive = _hulls.Blocks(index),

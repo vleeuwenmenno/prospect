@@ -353,54 +353,6 @@ public sealed class PartShipSessionTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public void ACommitThatNamesThePartShipsBytesNeverTurnsABlockShipIntoOne()
-    {
-        // A commit that names bytes the catalogue already has is checked against the edited hull by name, class,
-        // block size and colour alone. In the shipped content the example differs from the pod in name and colour;
-        // a player may name a ship anything, so here the two agree in all four.
-        using var copy = new ContentCopy();
-        var content = copy.Replace(
-            "ships/fleet.json",
-            "\"name\": \"Skiff\", \"class\": \"ship\", \"color\": [0.46, 0.48, 0.52]",
-            "\"name\": \"Prospector\", \"class\": \"ship\", \"color\": [0.42, 0.38, 0.30]").Load();
-        using var rig = new PartShipRig(configure: (clock, players) => new ServerConfig { MaxPlayers = players, Clock = clock, FirstShip = FirstShipChoice.Example, ScriptedEscorts = 1 }, content: content);
-        var escort = rig.Escort();
-        var block = rig.Hulls.HandleAt(escort).Packed;
-        var blocks = rig.Hulls.Info(escort).Design;
-        var pod = rig.Field.Designs[blocks];
-        Assert.Null(pod.Parts);
-        Assert.Equal((pod.Name, pod.Class, pod.BlockSize, pod.Color), (rig.Design.Name, rig.Design.Class, rig.Design.BlockSize, rig.Design.Color));
-
-        // The player takes the block ship beside the part ship and opens an edit of it, as anyone may.
-        rig.Clients[0].Input.RequestControl(block);
-        for (var n = 0; n < 240 && (rig.Snap().OwnHull < 0 || rig.View().Id != block); n++) rig.Step();
-        Assert.Equal(block, rig.View().Id);
-        rig.Clients[0].Input.RequestEdit(block);
-        for (var n = 0; n < 240 && rig.Snap().Editor.Phase != EditorPhase.Open; n++) rig.Step();
-        Assert.Equal((EditorPhase.Open, EditorReason.None), (rig.Snap().Editor.Phase, rig.Snap().Editor.Reason));
-
-        // Then it commits the part ship's bytes by their hash and length: nothing is uploaded, nothing is decoded.
-        var bytes = DesignBytes.Encode(rig.Design);
-        var request = new byte[EditorRequestMessage.MaxWireSize];
-        var writer = new NetWriter(request);
-        new EditorRequestMessage { Kind = EditorRequestKind.Commit, Token = rig.Snap().Editor.Token, Total = bytes.Length }.Write(ref writer, SHA256.HashData(bytes));
-        rig.Raw(0, NetChannel.Reliable, writer.Written);
-        for (var n = 0; n < 600 && rig.Snap().Editor.Reason == EditorReason.None; n++)
-        {
-            rig.Step();
-            rig.Clients[0].Input.ReportInstalledDesigns(rig.Snap().Content.Designs.Length);
-        }
-
-        // The block ship is the hull it was, of the design it had, and the edit is still open for a real design.
-        Assert.Equal((EditorPhase.Open, EditorReason.WrongKind), (rig.Snap().Editor.Phase, rig.Snap().Editor.Reason));
-        Assert.True(rig.Hulls.IsAlive(new HullHandle(escort, (int)(block >> 16))), "the block ship was replaced");
-        Assert.Equal(blocks, rig.Hulls.Info(escort).Design);
-        for (var i = 0; i < rig.Hulls.Slots; i++)
-            Assert.True(i == rig.Slot || !rig.Hulls.IsAliveAt(i) || rig.Field.Designs[rig.Hulls.Info(i).Design].Parts is null, $"hull {i} became a part ship");
-        rig.Step(120);
-    }
-
-    [Fact]
     public void ASecondClientIsSentTheDesignAndSeesTheFirstPlayersPartShipFly()
     {
         using var rig = new PartShipRig(clients: 2);

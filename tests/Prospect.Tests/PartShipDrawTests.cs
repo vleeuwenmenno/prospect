@@ -87,7 +87,7 @@ public sealed class PartShipDrawTests(ITestOutputHelper output)
             if (draft.Option(i, PartOption.Cover) == PartOption.Open)
                 Assert.Equal(PartEdit.Done, draft.SetOption(i, PartOption.Cover, PartOption.Closed));
         var tree = draft.Tree;
-        var design = HullDesign.OfParts("Covered", HullClass.Ship, Vector3.One, tree, Content.Rules, Content.Blocks.Limits);
+        var design = HullDesign.OfParts("Covered", HullClass.Ship, Vector3.One, tree, Content.Rules, Content.ShipRules.Limits);
         var list = WorldView.ListPartHulls([design], out _, out var longest)[0]!;
         Assert.Equal(tree.Parts.Length, longest);
         var covered = 0;
@@ -229,5 +229,5 @@ public sealed class PartShipDrawTests(ITestOutputHelper output)
 
     [Fact]
     public void ADesignThatIsNoPartShipIsRefused() =>
-        Assert.Throws<ArgumentException>(() => MeshBuilder.PartHull(Content.Designs[Content.PodDesign], Look, Parts));
+        Assert.Throws<ArgumentException>(() => MeshBuilder.PartHull(Content.Designs[Content.StarterDesign], Look, Parts));
 }

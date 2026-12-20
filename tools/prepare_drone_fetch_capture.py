@@ -21,7 +21,7 @@ def main() -> None:
     if not (source / "content").is_dir() or target == source or target in source.parents or source in target.parents:
         raise SystemExit("Supply a client build and a separate destination folder.")
     shutil.copytree(source, target, dirs_exist_ok=True)
-    cargo_path = target / "content/blocks/cargo.json"
+    cargo_path = target / "content/rules/cargo.json"
     cargo = json.loads(cargo_path.read_text())
     cargo["space"]["jettisonSpeed"] = 6
     cargo_path.write_text(json.dumps(cargo, indent=2) + "\n")

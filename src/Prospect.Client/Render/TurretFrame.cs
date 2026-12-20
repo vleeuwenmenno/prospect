@@ -72,11 +72,3 @@ internal readonly record struct TurretFrame(
         && Arm is >= 0.04f and <= 0.2f && Hub >= Arm && Hub <= 0.4f
         && BodyColor <= 0xFFFFFF && DarkColor <= 0xFFFFFF && AccentColor <= 0xFFFFFF && SlotColor <= 0xFFFFFF;
 }
-
-/// <summary>Which posed turret a worker-built set of parts is for (<see cref="PartModels.TryGetTurret"/>).</summary>
-internal enum TurretKind : byte
-{
-    None,
-    Tractor,
-    Laser,
-}

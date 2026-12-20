@@ -18,125 +18,53 @@ public enum FtlKind : byte
     Rift = 3,
 }
 
-/// <summary>A kind of block a hull can be built from, loaded from <c>content/blocks</c>.</summary>
+/// <summary>
+/// What one part of a ship is to the block state and to the rules that ask of a part by its index: worked out from the
+/// part when its design is made (<see cref="PartHull.Types"/>), never loaded from a file. The name is the block era's:
+/// a hull's alive bits, hit points and losses are still kept "by block", one block a part.
+/// </summary>
 public sealed class BlockType
 {
-    /// <summary>Per-stat volume exponents; omitted stats grow linearly with volume.</summary>
-    public IReadOnlyDictionary<string, double> SizeRules { get; init; } = new Dictionary<string, double>();
-
+    /// <summary>The part's definition id in the part catalogue.</summary>
     public required string Id { get; init; }
+
+    /// <summary>The part's role in the part catalogue.</summary>
     public required string Name { get; init; }
 
-    /// <summary>Tonnes.</summary>
+    /// <summary>Tonnes, dry.</summary>
     public required float Mass { get; init; }
+
+    /// <summary>Hit points before the world's hull strength.</summary>
     public required float Hull { get; init; }
-
-    /// <summary>Kilonewtons. A thrust part pushes the hull the opposite way to the block's facing, and no other.</summary>
-    public float Thrust { get; init; }
-
-    /// <summary>The fuel a thrust part burns; without it in the tanks the part gives no thrust. None for an ion part.</summary>
-    public FuelKind Fuel { get; init; }
-
-    /// <summary>
-    /// True for an ion part: a thrust part that burns no fuel and runs on power alone (<see cref="PowerDraw"/> at
-    /// full thrust). Without power it gives no thrust; it never needs a tank.
-    /// </summary>
-    public bool Ion { get; init; }
-
-    /// <summary>Kilograms of <see cref="Fuel"/> the part burns a second at full thrust, without boost.</summary>
-    public float FuelBurn { get; init; }
 
     /// <summary>The fuel a tank holds, and how many kilograms of it.</summary>
     public FuelKind Tank { get; init; }
     public float FuelCapacity { get; init; }
 
-    /// <summary>The most cells a block of the type may measure along any side; zero for the content's general limit.</summary>
-    public int MaxSide { get; init; }
-
-    /// <summary>
-    /// Set for a part that sits on the face of a block and fills no grid cell (<see cref="DesignMount"/>); null for
-    /// a block. Its figures are those of one unit of the part: a part placed larger (<see cref="MountSpec.Sizes"/>,
-    /// <see cref="DesignMount.Size"/>) counts them once for each unit, and nothing else scales them.
-    /// </summary>
-    public MountSpec? Mount { get; init; }
-
-    /// <summary>Optional automatic cargo tractor, present only on a face mount.</summary>
+    /// <summary>A tractor beam's figures, for a beam part.</summary>
     public TractorSpec? Tractor { get; init; }
 
-    /// <summary>Set for a drone bay: a box block that keeps drones and lets them out through one hatch face.</summary>
+    /// <summary>A drone bay's figures, for a bay part.</summary>
     public BaySpec? Bay { get; init; }
 
-    /// <summary>Optional mining laser, present only on a face mount. Such a part belongs to an action group.</summary>
+    /// <summary>A mining laser's figures, for a laser part. Such a part belongs to an action group.</summary>
     public LaserSpec? Laser { get; init; }
 
-    /// <summary>
-    /// Kilograms of raw ore an ore bin holds for each cubic metre of its box (<c>"oreKgPerCubicMetre"</c>); zero for
-    /// every block that is no bin. A bin holds one ore at a time (<see cref="OreBin"/>).
-    /// </summary>
+    /// <summary>Kilograms of raw ore an ore bin holds when full (its <c>ore</c> figure); zero for every part that is no bin.</summary>
     public float OreCapacity { get; init; }
 
-    /// <summary>
-    /// True for an ore hopper (<c>"hopper": true</c>): a box block with one intake face, its facing, through which
-    /// ore chunks reach the hull's bins.
-    /// </summary>
+    /// <summary>True for an ore hopper: a part with one intake face, through which ore chunks reach the hull's bins.</summary>
     public bool Hopper { get; init; }
 
-    /// <summary>
-    /// True for a block with one open face that must look away from what it is set against: a cargo rack's opening, a
-    /// drone bay's hatch and an ore hopper's intake. The face is the block's facing, chosen when it is placed by
-    /// <see cref="OpenFaces.Choose"/> and mirrored with it.
-    /// </summary>
-    public bool FacesOut => Bay is not null || Hopper || Cargo > 0;
-
-    /// <summary>
-    /// True for a block that is always a box and never a wedge (<c>"boxOnly"</c> in <c>blocks.json</c>): tanks, whose
-    /// round vessels a slant would cut, and sensors and scanners. <see cref="BoxDesign.ShapeAllowed"/> is the one rule.
-    /// </summary>
-    public bool BoxOnly { get; init; }
-
-    /// <summary>
-    /// True for a part built for the escape drone's 0.25 m blocks (<c>"drone"</c> in <c>blocks.json</c>); every other
-    /// part is built for a ship. <see cref="FitsClass"/> is the one rule the editor's palette and its placements ask.
-    /// </summary>
-    public bool Drone { get; init; }
-
-    /// <summary>
-    /// Whether the part belongs on a craft of <paramref name="craft"/>: drone parts on small craft (the drone is the
-    /// one design of class <see cref="HullClass.Fighter"/>), every other part on the rest.
-    /// </summary>
-    public bool FitsClass(HullClass craft) => Drone == (craft == HullClass.Fighter);
-
-    /// <summary>True for the block a hull cannot exist without; losing it destroys the hull.</summary>
+    /// <summary>True for the command part, the tree's root: losing it ends the ship.</summary>
     public bool Core { get; init; }
+
+    /// <summary>True for a part that senses (<c>sensor</c> figure), and for one that charts its sector.</summary>
     public bool Sensor { get; init; }
     public bool Charting { get; init; }
 
-    /// <summary>Optional module identity and evaluated content figures.</summary>
-    public ModuleSpec Module { get; init; }
-
-    /// <summary>The faster-than-light drive this block provides, if any.</summary>
-    public FtlKind Ftl { get; init; }
-
-    /// <summary>Megawatts the drive can take while charging for a jump.</summary>
-    public float FtlPower { get; init; }
-    /// <summary>Maximum XYZ jump distance in sectors; hull evaluation converts to metres. Neither block size nor duplicates increase it.</summary>
-    public float FtlMaxSectors { get; init; }
-
-    /// <summary>Kilonewton-metres of turning effort.</summary>
-    public float Torque { get; init; }
-
-    /// <summary>Megawatts produced, and megawatts drawn when the block is working.</summary>
-    public float PowerOutput { get; init; }
-    public float PowerDraw { get; init; }
-
-    /// <summary>Megajoules.</summary>
-    public float EnergyStorage { get; init; }
-    public float Shield { get; init; }
-    public float ShieldRecharge { get; init; }
-
-    /// <summary>Cargo capacity in u per ship cell.</summary>
+    /// <summary>Containers a cargo rack holds, in u.</summary>
     public float Cargo { get; init; }
-    public int Crew { get; init; }
 }
 
 /// <summary>
@@ -283,15 +211,9 @@ public sealed record FlightRules
         };
 }
 
-public sealed class BlockCatalog
+public sealed class ShipRules
 {
-    private readonly Dictionary<string, BlockType> _types;
-
-    private BlockCatalog(Dictionary<string, BlockType> types, FlightRules rules)
-    {
-        _types = types;
-        Rules = rules;
-    }
+    private ShipRules(FlightRules rules) => Rules = rules;
 
     /// <summary>The rules as the content files give them, before any world's settings.</summary>
     public FlightRules Rules { get; }
@@ -299,30 +221,10 @@ public sealed class BlockCatalog
     /// <summary>Content limits for versioned box designs.</summary>
     public DesignLimits Limits { get; private init; } = null!;
 
-    public BlockType Get(string id) =>
-        _types.TryGetValue(id, out var type) ? type : throw new InvalidDataException($"Unknown block type \"{id}\"");
-
-    /// <summary>Every block type, in the order the file lists them: what a parts palette offers.</summary>
-    public IReadOnlyList<BlockType> Types { get; private init; } = [];
-
-    // A mount's entry: its unit square and depth in tenths of a cell, the block an old file's part becomes, and, for a
-    // part placed in several sizes, the sizes and the one a file that names none means.
-    private static MountSpec ReadMount(JsonElement mount)
-    {
-        var spec = new MountSpec(mount.GetProperty("side"u8).GetInt32(), mount.GetProperty("depth"u8).GetInt32(), mount.GetProperty("legacyBlock"u8).GetString()!,
-            mount.TryGetProperty("blockThrough"u8, out var through) ? through.GetInt32() : 4);
-        if (!mount.TryGetProperty("sizes"u8, out var listed))
-            return mount.TryGetProperty("defaultSize"u8, out var lone) ? spec with { DefaultSize = lone.GetInt32() } : spec;
-        var sizes = new int[listed.GetArrayLength()];
-        for (var i = 0; i < sizes.Length; i++)
-            sizes[i] = listed[i].GetInt32();
-        return spec with { Sizes = sizes, DefaultSize = mount.TryGetProperty("defaultSize"u8, out var chosen) ? chosen.GetInt32() : sizes.Length > 0 ? sizes[0] : 1 };
-    }
-
-    public static BlockCatalog Load(string path) => Parse(File.ReadAllBytes(path), path);
+    public static ShipRules Load(string path) => Parse(File.ReadAllBytes(path), path);
 
     /// <summary>Reads the catalogue from a file's bytes. <paramref name="path"/> names where they came from in error messages.</summary>
-    public static BlockCatalog Parse(ReadOnlyMemory<byte> json, string path)
+    public static ShipRules Parse(ReadOnlyMemory<byte> json, string path)
     {
         using var document = JsonDocument.Parse(json);
         var root = document.RootElement;
@@ -400,129 +302,17 @@ public sealed class BlockCatalog
         if (!float.IsFinite(rules.FtlTunnelSeconds) || rules.FtlTunnelSeconds < 0 || rules.FtlTunnelSeconds > HullSim.MaxJumpTravelSeconds)
             throw new InvalidDataException($"{path}: ftlTunnelSeconds is outside the supported duration");
 
-        static float Number(JsonElement block, ReadOnlySpan<byte> name) =>
-            block.TryGetProperty(name, out var value) ? value.GetSingle() : 0f;
-
-        var types = new Dictionary<string, BlockType>();
-        foreach (var entry in root.GetProperty("blocks"u8).EnumerateObject())
-        {
-            var block = entry.Value;
-            types[entry.Name] = new BlockType
-            {
-                SizeRules = BoxDesign.ReadSizeRules(block, path + ": " + entry.Name),
-                Id = entry.Name,
-                Module = ModuleSpec.Read(block, root),
-                Tractor = TractorSpec.Read(block, root),
-                Laser = LaserSpec.Read(block, root),
-                Bay = BaySpec.Read(block, root),
-                OreCapacity = Number(block, "oreKgPerCubicMetre"u8),
-                Hopper = block.TryGetProperty("hopper"u8, out var hopper) && hopper.GetBoolean(),
-                Name = block.GetProperty("name"u8).GetString()!,
-                Mass = block.GetProperty("mass"u8).GetSingle(),
-                Hull = block.GetProperty("hull"u8).GetSingle(),
-                Thrust = Number(block, "thrust"u8),
-                Fuel = block.TryGetProperty("fuel"u8, out var fuel) ? Fuels.Parse(fuel.GetString(), path + ": " + entry.Name) : FuelKind.None,
-                FuelBurn = Number(block, "fuelBurn"u8),
-                Ion = block.TryGetProperty("ion"u8, out var ion) && ion.GetBoolean(),
-                Tank = block.TryGetProperty("tank"u8, out var tank) ? Fuels.Parse(tank.GetString(), path + ": " + entry.Name) : FuelKind.None,
-                FuelCapacity = Number(block, "fuelCapacity"u8),
-                MaxSide = block.TryGetProperty("maxSide"u8, out var maxSide) ? maxSide.GetInt32() : 0,
-                Mount = block.TryGetProperty("mount"u8, out var mount) ? ReadMount(mount) : null,
-                BoxOnly = block.TryGetProperty("boxOnly"u8, out var boxOnly) && boxOnly.GetBoolean(),
-                Drone = block.TryGetProperty("drone"u8, out var drone) && drone.GetBoolean(),
-                Sensor = block.TryGetProperty("sensor"u8, out var sensor) && sensor.GetBoolean(),
-                Charting = block.TryGetProperty("charting"u8, out var charting) && charting.GetBoolean(),
-                Core = block.TryGetProperty("core"u8, out var core) && core.GetBoolean(),
-                Ftl = block.TryGetProperty("ftl"u8, out var ftl)
-                    ? ftl.GetString() switch
-                    {
-                        "hyperspace" => FtlKind.Hyperspace,
-                        "wormhole" => FtlKind.Wormhole,
-                        "rift" => FtlKind.Rift,
-                        var other => throw new InvalidDataException($"{path}: unknown ftl drive \"{other}\""),
-                    }
-                    : FtlKind.None,
-                FtlPower = Number(block, "ftlPower"u8),
-                FtlMaxSectors = Number(block, "ftlMaxSectors"u8),
-                Torque = Number(block, "torque"u8),
-                PowerOutput = Number(block, "powerOutput"u8),
-                PowerDraw = Number(block, "powerDraw"u8),
-                EnergyStorage = Number(block, "energyStorage"u8),
-                Shield = Number(block, "shield"u8),
-                ShieldRecharge = Number(block, "shieldRecharge"u8),
-                Cargo = Number(block, "cargo"u8),
-                Crew = (int)Number(block, "crew"u8),
-            };
-        }
-
         var limits = DesignLimits.Read(root.GetProperty("limits"u8), path);
-        foreach (var type in types.Values)
-        {
-            if (type.Ftl != FtlKind.None && (!float.IsFinite(type.FtlMaxSectors) || type.FtlMaxSectors <= 0))
-                throw new InvalidDataException($"{path}: a drive needs a positive finite ftlMaxSectors");
-
-            // Thrust and fuel go together: a part that pushes names what it burns and how fast, and nothing else does.
-            // An ion part is the one exception: it burns no fuel, so it names none and draws its power instead.
-            if (!float.IsFinite(type.Thrust) || type.Thrust < 0 || (type.Thrust > 0) != (type.Fuel != FuelKind.None || type.Ion))
-                throw new InvalidDataException($"{path}: {type.Id}: a block with thrust names its fuel or is an ion part, and only such a block does");
-            if (type.Ion && (type.Fuel != FuelKind.None || !(float.IsFinite(type.PowerDraw) && type.PowerDraw > 0)))
-                throw new InvalidDataException($"{path}: {type.Id}: an ion part burns no fuel and needs a positive finite powerDraw");
-            if (type.Fuel != FuelKind.None ? !(float.IsFinite(type.FuelBurn) && type.FuelBurn > 0) : type.FuelBurn != 0)
-                throw new InvalidDataException($"{path}: {type.Id}: a thrust part needs a positive finite fuelBurn, and only such a part has one");
-            if (type.Tank != FuelKind.None ? !(float.IsFinite(type.FuelCapacity) && type.FuelCapacity > 0) : type.FuelCapacity != 0)
-                throw new InvalidDataException($"{path}: {type.Id}: a tank needs a positive finite fuelCapacity, and only a tank has one");
-            if (type.MaxSide < 0 || type.MaxSide > limits.MaxBoxSide)
-                throw new InvalidDataException($"{path}: {type.Id}: maxSide must be from 1 to {limits.MaxBoxSide}, or left out");
-
-            // A mount has no independent block state: its figures go into the sums
-            // with its parent block, and it has no hit points, size or identity of its own.
-            if (type.Tractor is not null && (type.Mount is null || type.Thrust != 0 || type.PowerDraw != 0))
-                throw new InvalidDataException($"{path}: {type.Id}: a tractor requires a non-thrust mount with active-only power");
-
-            // A laser draws its power only while it fires, through the flight model's laser share.
-            if (type.Laser is not null && (type.Mount is null || type.Thrust != 0 || type.PowerDraw != 0 || type.Tractor is not null || type.Module.Family != ModuleFamily.None))
-                throw new InvalidDataException($"{path}: {type.Id}: a mining laser is a mount with no thrust, tractor, module or standing power draw");
-
-            // A bay is one box with one hatch, its facing: never a mount, a wedge or a part of the drone itself.
-            if (type.Bay is not null && (type.Mount is not null || !type.BoxOnly || type.Drone || type.Thrust != 0 || type.Tank != FuelKind.None || type.Cargo != 0 || type.Core))
-                throw new InvalidDataException($"{path}: {type.Id}: a drone bay is a box-only ship block and nothing else");
-
-            // A bin and a hopper are plain box blocks of a ship: neither a mount, a tank, a rack, a bay nor each other.
-            var plain = type.Mount is null && type.BoxOnly && !type.Drone && type.Thrust == 0 && type.Tank == FuelKind.None && type.Cargo == 0 && !type.Core && type.Bay is null;
-            if (!float.IsFinite(type.OreCapacity) || type.OreCapacity < 0 || type.OreCapacity > 1e6f || (type.OreCapacity > 0 && (!plain || type.Hopper)))
-                throw new InvalidDataException($"{path}: {type.Id}: an ore bin is a box-only ship block with a positive finite oreKgPerCubicMetre and nothing else");
-            if (type.Hopper && !plain)
-                throw new InvalidDataException($"{path}: {type.Id}: an ore hopper is a box-only ship block and nothing else");
-            if (type.Mount is not { } spec)
-                continue;
-            if (spec.Side is < 1 or > FaceMounts.MaxSide || spec.Depth is < 1 or > FaceMounts.MaxDepth)
-                throw new InvalidDataException($"{path}: {type.Id}: a mount's side is 1 to {FaceMounts.MaxSide} tenths of a cell and its depth 1 to {FaceMounts.MaxDepth}");
-
-            // Sizes: whole units a side, rising, the largest still within a cell; the default is one of them. Only a
-            // thrust part is sized: its figures are per unit, and a tractor, a laser or a scanner is one device.
-            var sizesValid = spec.Sizes.Count is >= 1 and <= MountSpec.MaxSize && spec.Allows(spec.DefaultSize);
-            for (var i = 0; sizesValid && i < spec.Sizes.Count; i++)
-                sizesValid = spec.Sizes[i] is >= 1 and <= MountSpec.MaxSize && (i == 0 || spec.Sizes[i] > spec.Sizes[i - 1]);
-            if (!sizesValid || spec.LargestSide > FaceMounts.MaxSide)
-                throw new InvalidDataException($"{path}: {type.Id}: a mount's sizes are rising whole numbers from 1 to {MountSpec.MaxSize}, the largest no wider than a cell ({FaceMounts.MaxSide} tenths), and defaultSize is one of them");
-            if (spec.Sizable && !(type.Thrust > 0))
-                throw new InvalidDataException($"{path}: {type.Id}: only a thrust part is placed in more than one size");
-            if (!(type.Thrust > 0 || type.Tractor is not null || type.Laser is not null || type.Module.Family != ModuleFamily.None) || type.Core || type.Sensor || type.Charting || type.Ftl != FtlKind.None || type.Tank != FuelKind.None
-                || (type.Module.Family != ModuleFamily.None && (type.Thrust != 0 || type.Tractor is not null)) || type.Crew != 0 || type.MaxSide != 0 || type.SizeRules.Count != 0 || type.BoxOnly)
-                throw new InvalidDataException($"{path}: {type.Id}: only a thrust part, tractor, mining laser or module scanner mounts on a face, and it has no size rules, maxSide or boxOnly");
-            if (spec.LastBlockVersion is < 4 or >= BoxDesign.FormatVersion)
-                throw new InvalidDataException($"{path}: {type.Id}: blockThrough must name a design file version from 4 up to the one before {BoxDesign.FormatVersion}");
-            if (!types.TryGetValue(spec.LegacyBlock, out var legacy) || legacy.Mount is not null)
-                throw new InvalidDataException($"{path}: {type.Id}: legacyBlock must name a block type that is no mount");
-        }
-
-        // A dictionary does not promise an order; the file's is kept apart for whoever lists the types.
-        var listed = new List<BlockType>(types.Count);
-        foreach (var entry in root.GetProperty("blocks"u8).EnumerateObject())
-            if (!listed.Contains(types[entry.Name])) listed.Add(types[entry.Name]);
-        return new BlockCatalog(types, rules) { Limits = limits, Types = listed.AsReadOnly() };
+        return new ShipRules(rules) { Limits = limits };
     }
 }
+
+/// <summary>
+/// One tractor beam or mining laser of a ship: <paramref name="Parent"/> is its part's index, <paramref name="Type"/>
+/// that part's figures, and <paramref name="Group"/> its action group (<see cref="ActionGroups"/>): 1 to 10, or 0 for
+/// none; only a mining laser has one. A mount has no state of its own: a hull has it exactly while it has its part.
+/// </summary>
+public readonly record struct DesignMount(int Parent, BlockType Type, byte Group = 0);
 
 /// <summary>
 /// One nozzle of a part ship in the hull's frame: the part it is on, where its exit is in metres, the way its gas
@@ -627,81 +417,47 @@ public enum HullClass : byte
 /// </summary>
 public sealed class HullDesign
 {
-    internal int CargoCapacity { get; private set; }
+    internal int CargoCapacity { get; }
     internal readonly int[] SensorBlocks;
     internal readonly int[] ChartingBlocks;
-    private readonly BoxDesign _boxes;
     private FlightRules _rules = null!;
-    internal BoxCollision Collision { get; private set; }
+    internal BoxCollision Collision { get; }
 
-    /// <summary>
-    /// The hull's solids, owner by owner: what collides and is picked, whatever is drawn. A block ship has one a
-    /// block, in block order.
-    /// </summary>
+    /// <summary>The hull's solids, owner by owner (a part's owner is its index): what collides and is picked, whatever is drawn.</summary>
     public ReadOnlyMemory<HullCollider> Colliders => Collision.Boxes;
 
     /// <summary>
-    /// Whether the solids are a part ship's, which may be turned on the hull and are no longer the blocks: picking
-    /// then reads <see cref="Colliders"/>, where a block ship is picked from its blocks as it always was.
+    /// The ship's tree of parts. A hull names a part by its index here wherever the code says "block": alive bits,
+    /// hit points, losses, the wire's block ids and a tank's index.
     /// </summary>
-    public bool HasPartSolids => Collision.Oriented;
+    public PartTree Parts { get; }
+
+    /// <summary>The nozzles, tanks and modules of the ship, laid out once.</summary>
+    internal PartDrives Drives { get; }
 
     /// <summary>
-    /// This design with a part ship's solids in place of its blocks' boxes, for running part colliders through the
-    /// shared contact code before parts have sums, hit points and a shield of their own (stage 2 of the ships
-    /// rework). The tree needs as many parts as the design has blocks: part <c>i</c> lives, takes damage and weighs
-    /// as block <c>i</c> does. Only contact and picking read the solids; the shield shell, wreck splitting and every
-    /// rule of blocks still read the blocks, so such a design is for tests and never reaches a session.
+    /// Whether the pilot's flight computer switch does anything in a hull of this design: any ship that is no drone.
+    /// A drone is flown with its computer on.
     /// </summary>
-    internal HullDesign WithColliders(PartTree tree) => WithColliders(HullCollider.Expand(tree));
+    public bool ComputerSwitch => Drives.Switch;
 
-    /// <summary>As the other form, from solids already laid out: one owner a block, in owner order.</summary>
-    internal HullDesign WithColliders(HullCollider[] solids)
-    {
-        var collision = new BoxCollision(solids, oriented: true);
-        if (collision.Owners != BlockCount) throw new ArgumentException("A design needs one owner of solids a block.", nameof(solids));
-        var design = (HullDesign)MemberwiseClone();
-        design.Collision = collision;
-        design.Apply(_rules);
-        return design;
-    }
+    /// <summary>The ship's mass by part, compiled once and only ever read.</summary>
+    internal PartMassSums PartSums { get; }
 
-    /// <summary>
-    /// The part tree of a part ship, or null for a block ship. A part ship's blocks are stand-ins, one a part in the
-    /// tree's order (<see cref="PartHull"/>): block <c>i</c> is part <c>i</c> wherever a block is named, and nothing
-    /// may read a stand-in's place, size, faces or type as if it were built of them.
-    /// </summary>
-    public PartTree? Parts { get; }
-
-    /// <summary>The nozzles, tanks and modules of a part ship, laid out once; null for a block ship.</summary>
-    internal PartDrives? Drives { get; }
-
-    /// <summary>
-    /// Whether the pilot's flight computer switch does anything in a hull of this design: a ship of parts that is no
-    /// drone. A ship of blocks has no flight computer, and a drone of parts is flown with its computer on.
-    /// </summary>
-    public bool ComputerSwitch => Drives is { Switch: true };
-
-    /// <summary>A part ship's mass by part, compiled once and only ever read; null for a block ship.</summary>
-    internal PartMassSums? PartSums { get; }
-
-    /// <summary>The box a part ship's solids lie in, in metres; zero for a block ship.</summary>
+    /// <summary>The box the ship's solids lie in, in metres.</summary>
     internal Vector3 PartExtent { get; }
 
-    private readonly HullNozzle[] _nozzles = [];
+    private readonly HullNozzle[] _nozzles;
 
-    /// <summary>
-    /// A part ship's nozzles in the hull's frame, in the order flight fires them, for whoever draws their exhaust;
-    /// empty for a block ship.
-    /// </summary>
+    /// <summary>The ship's nozzles in the hull's frame, in the order flight fires them, for whoever draws their exhaust.</summary>
     public ReadOnlySpan<HullNozzle> PartNozzles => _nozzles;
 
     /// <summary>
-    /// A part ship as a design a hull can be made of: the tree's hidden boxes as its solids, a stand-in block a part
-    /// for the block state, and its figures from the parts. Refused by <see cref="PartAdmission.Check"/> when the
-    /// tree has more parts, tanks or nozzles than a part ship in play may or parts that lie inside each other, and
-    /// when its catalogue names no hit points. It need not fly, like any design. This is the one place a part
-    /// design is made, so nothing a file, a catalogue, a saved world or a player hands in gets past that check.
+    /// A ship of parts as a design a hull can be made of: the tree's hidden boxes as its solids, the figures of a
+    /// part (<see cref="Types"/>) for the block state, and its flight figures from the parts. Refused by
+    /// <see cref="PartAdmission.Check"/> when the tree has more parts, tanks or nozzles than a ship in play may or
+    /// parts that lie inside each other, and when its catalogue names no hit points. It need not fly. This is the one
+    /// place a design is made, so nothing a file, a catalogue, a saved world or a player hands in gets past that check.
     /// </summary>
     internal static HullDesign OfParts(string name, HullClass kind, Vector3 color, PartTree tree, FlightRules rules, DesignLimits limits, string source = "part ship")
     {
@@ -709,7 +465,8 @@ public sealed class HullDesign
         PartDrives drives;
         try { drives = new PartDrives(tree); }
         catch (ArgumentException error) { throw new InvalidDataException($"{source}: {error.Message}", error); }
-        var design = new HullDesign(PartHull.Carrier(name, kind, color, tree, drives, limits, source), rules, tree, drives, solids);
+        var design = new HullDesign(name, kind, color, PartHull.Types(tree, drives, source), rules, tree, drives,
+            solids ?? new BoxCollision(HullCollider.Expand(tree)));
         // Only the completed design has both the oriented solids and the shared surface budgets.
         // The workshop's cheap tree checks must never build a shell while drawing a frame.
         GeometryAdmission.Validate(design, limits);
@@ -721,198 +478,95 @@ public sealed class HullDesign
     private readonly ulong[] _fullSet;
     private readonly ulong[] _coreSet;
 
-    private HullDesign(BoxDesign boxes, FlightRules rules, PartTree? parts = null, PartDrives? drives = null, BoxCollision? solids = null)
+    private HullDesign(string name, HullClass kind, Vector3 color, BlockType[] types, FlightRules rules, PartTree parts, PartDrives drives, BoxCollision solids)
     {
-        _boxes = boxes;
-        var blocks = boxes.Blocks;
-        Cells = new (int, int, int)[blocks.Length];
-        Types = new BlockType[blocks.Length];
-        BlockOffsets = new Vector3[blocks.Length];
-        BlockHalfExtents = new Vector3[blocks.Length];
-        var mounts = boxes.Mounts;
-        var tractors = new List<int>();
-        for (var i = 0; i < mounts.Length; i++) if (mounts[i].Type.Tractor is not null) tractors.Add(i);
-        Tractors = tractors.ToArray();
-        var lasers = new List<int>();
-        for (var i = 0; i < mounts.Length; i++) if (mounts[i].Type.Laser is not null) lasers.Add(i);
-        Lasers = lasers.ToArray();
-        MountOffsets = new Vector3[mounts.Length];
-        MountHalfExtents = new Vector3[mounts.Length];
-        for (var i = 0; i < mounts.Length; i++)
-        {
-            MountOffsets[i] = boxes.MountOffset(mounts[i]);
-            MountHalfExtents[i] = BoxDesign.MountSize(mounts[i]) * (boxes.BlockSize * 0.5f);
-        }
-
-        ExteriorFaces = new byte[blocks.Length];
-        TouchedFaces = new byte[blocks.Length];
-        Shapes = new BlockShape[blocks.Length];
-        _fullSet = new ulong[BlockSet.WordCount(blocks.Length)];
+        Name = name;
+        Class = kind;
+        Color = color;
+        Types = types;
+        Parts = parts;
+        Drives = drives;
+        PartSums = new PartMassSums(parts);
+        // Admission built the tree of the solids already.
+        Collision = solids;
+        BlockOffsets = new Vector3[types.Length];
+        BlockHalfExtents = new Vector3[types.Length];
+        PartHull.Bounds(Collision.Boxes, BlockOffsets, BlockHalfExtents);
+        _fullSet = new ulong[BlockSet.WordCount(types.Length)];
         _coreSet = new ulong[_fullSet.Length];
-        BlockSet.Fill(_fullSet, blocks.Length);
-
-        for (var i = 0; i < blocks.Length; i++)
+        BlockSet.Fill(_fullSet, types.Length);
+        for (var i = 0; i < types.Length; i++)
         {
-            ref readonly var box = ref blocks[i];
-            // An arithmetic shift rounds down at any sign: the whole cell a place between cells falls in.
-            Cells[i] = (box.At.X4 >> 2, box.At.Y4 >> 2, box.At.Z4 >> 2);
-            Types[i] = box.Type;
-            if (box.Type.Cargo > 0) CargoCapacity = BlockStateStore.MaxContainers;
-            BlockOffsets[i] = boxes.Offset(box);
-            BlockHalfExtents[i] = boxes.HalfExtents(box);
-            Shapes[i] = box.Shape;
-            if (box.Type.Core)
-                BlockSet.Add(_coreSet, i);
+            if (types[i].Cargo > 0) CargoCapacity = BlockStateStore.MaxContainers;
+            if (types[i].Core) BlockSet.Add(_coreSet, i);
         }
 
-        SensorBlocks = Enumerable.Range(0, Types.Length).Where(i => Types[i].Sensor).ToArray();
-        ChartingBlocks = Enumerable.Range(0, Types.Length).Where(i => Types[i].Charting).ToArray();
+        SensorBlocks = Enumerable.Range(0, types.Length).Where(i => types[i].Sensor).ToArray();
+        ChartingBlocks = Enumerable.Range(0, types.Length).Where(i => types[i].Charting).ToArray();
 
-        UsesRoundedUnitShell = true;
-        foreach (var box in blocks) UsesRoundedUnitShell &= box.Shape == BlockShape.Box && box.Size == new GridSize(1, 1, 1) && box.At.IsWhole;
-
-        Collision = new BoxCollision(HullCollider.Grid(BlockOffsets, BlockHalfExtents, Shapes));
-        // Partial adjacency retains a whole face, shared with picking. Adjacent boxes never overlap in area. Edges
-        // and areas are in quarter cells, the unit a block's place is whole in, so a block set half a cell over
-        // touches, and covers part of a face, exactly.
-        Span<long> covered = stackalloc long[6];
-        Span<int> lo = stackalloc int[3];
-        Span<int> hi = stackalloc int[3];
-        for (var i = 0; i < blocks.Length; i++)
-        {
-            covered.Clear();
-            var box = blocks[i];
-            for (var axis = 0; axis < 3; axis++)
-            {
-                lo[axis] = box.Low4(axis);
-                hi[axis] = box.High4(axis);
-            }
-
-            var cursor = 0;
-            var visits = int.MaxValue;
-            var padding = new Vector3(0.001f);
-            while (Collision.Next(ref cursor, BlockOffsets[i] - BlockHalfExtents[i] - padding,
-                BlockOffsets[i] + BlockHalfExtents[i] + padding, _fullSet, ref visits, out var j))
-            {
-                if (i == j) continue;
-                var other = blocks[j];
-                if (other.Shape != BlockShape.Box) continue;
-                for (var axis = 0; axis < 3; axis++)
-                {
-                    var u = (axis + 1) % 3;
-                    var v = (axis + 2) % 3;
-                    var area = (long)Math.Max(0, Math.Min(hi[u], other.High4(u)) - Math.Max(lo[u], other.Low4(u)))
-                        * Math.Max(0, Math.Min(hi[v], other.High4(v)) - Math.Max(lo[v], other.Low4(v)));
-                    if (hi[axis] == other.Low4(axis)) covered[2 * axis] += area;
-                    if (lo[axis] == other.High4(axis)) covered[2 * axis + 1] += area;
-                }
-            }
-            var faces = 0x3F;
-            var touched = 0;
-            for (var side = 0; side < 6; side++)
-            {
-                if (covered[side] > 0)
-                    touched |= 1 << side;
-                var u = (side / 2 + 1) % 3;
-                var v = (side / 2 + 2) % 3;
-                if (covered[side] >= (long)(hi[u] - lo[u]) * (long)(hi[v] - lo[v]))
-                    faces &= ~(1 << side);
-            }
-            ExteriorFaces[i] = box.Shape == BlockShape.Box ? (byte)faces : (byte)0x3F;
-            TouchedFaces[i] = (byte)touched;
-        }
-
-        Sums = new BoxHullSums(boxes);
-
-        // The tanks, in block order: a tank's index here names it wherever its kilograms are kept or sent.
-        var tanks = new List<DesignTank>();
-        for (var i = 0; i < blocks.Length; i++)
-            if (blocks[i].Type.Tank != FuelKind.None)
-                tanks.Add(new DesignTank(i, blocks[i].Type.Tank, (float)Sums.TankCapacity(i, blocks[i].Type.Tank)));
-        _tanks = [.. tanks];
-
-        // The bays, in block order: a bay's index here names it in the server's records, on the wire and in a save.
+        // The bays, in part order: a bay's index here names it in the server's records, on the wire and in a save.
+        // The ore bins and hoppers are found the same way; a bin holds what its own figure says, in double
+        // precision from the catalogue on every machine.
         var bays = new List<int>();
-        for (var i = 0; i < blocks.Length; i++)
-            if (blocks[i].Type.Bay is not null) bays.Add(i);
-        Bays = [.. bays];
-
-        // The ore bins, in block order: a bin's index here names it wherever what it holds is kept, sent or saved.
-        // What a bin holds when full follows from its volume. The hoppers, in block order, are found the same way.
         var bins = new List<DesignBin>();
         var hoppers = new List<int>();
-        var cubic = (double)boxes.BlockSize * boxes.BlockSize * boxes.BlockSize;
-        for (var i = 0; i < blocks.Length; i++)
+        for (var i = 0; i < types.Length; i++)
         {
-            if (blocks[i].Type.OreCapacity > 0)
-                bins.Add(new DesignBin(i, blocks[i].Type.OreCapacity * cubic * BoxDesign.Volume(blocks[i])));
-            if (blocks[i].Type.Hopper) hoppers.Add(i);
+            if (types[i].Bay is not null) bays.Add(i);
+            if (types[i].OreCapacity > 0) bins.Add(new DesignBin(i, 1000 * parts.Resolved[i].Figure(PartMining.OreFigure)));
+            if (types[i].Hopper) hoppers.Add(i);
         }
+
+        Bays = [.. bays];
         _bins = [.. bins];
         Hoppers = [.. hoppers];
-        if (parts is not null)
+
+        _cargoSolids = new HullCollider[types.Length];
+        var beams = new List<DesignMount>();
+        foreach (ref readonly var solid in Collision.Boxes.AsSpan())
         {
-            // The stand-ins gave the block state its layout; where the hull is, what it weighs and what it can do
-            // come from the parts.
-            Parts = parts;
-            Drives = drives!;
-            PartSums = new PartMassSums(parts);
-            // Admission built the tree of the same solids already.
-            Collision = solids ?? new BoxCollision(HullCollider.Expand(parts), oriented: true);
-            PartHull.Bounds(Collision.Boxes, BlockOffsets, BlockHalfExtents);
-
-            _cargoSolids = new HullCollider[blocks.Length];
-            var beams = new List<DesignMount>();
-            foreach (ref readonly var solid in Collision.Boxes.AsSpan())
-            {
-                var owner = solid.Owner;
-                _cargoSolids[owner] = solid;
-                // A beam and a laser are each one solid (the catalogue holds them to it), so each is one mount here,
-                // in the order of the parts. A laser's group is the one chosen for the part (PartOption.Group), group 1
-                // unless the player chose another; a beam has none.
-                if (Types[owner].Tractor != null || Types[owner].Laser != null)
-                    beams.Add(new(owner, BlockFacing.Back, 0, 0, Types[owner], Types[owner].Laser != null ? PartOption.GroupOf(parts.Resolved[owner]) : ActionGroups.None));
-            }
-            _partMounts = beams.ToArray();
-            tractors.Clear();
-            lasers.Clear();
-            for (var m = 0; m < beams.Count; m++) (beams[m].Type.Tractor != null ? tractors : lasers).Add(m);
-            Tractors = tractors.ToArray();
-            Lasers = lasers.ToArray();
-            MountOffsets = new Vector3[beams.Count];
-            MountHalfExtents = new Vector3[beams.Count];
-            for (var m = 0; m < beams.Count; m++)
-            {
-                // The middle of the part's outer face: where a beam leaves it, a tractor's and a laser's alike.
-                var emitter = CargoSolids[beams[m].Parent];
-                MountOffsets[m] = emitter.Center + Vector3.Transform(Vector3.UnitZ * emitter.Half.Z, emitter.Orientation);
-            }
-
-            // A bin part holds what its own figure says, in double precision from the catalogue on every machine:
-            // the stand-in's single-precision capacity only marks the part as a bin.
-            for (var b = 0; b < _bins.Length; b++)
-                _bins[b] = new DesignBin(_bins[b].Block, 1000 * parts.Resolved[_bins[b].Block].Figure(PartMining.OreFigure));
-            var low = new Vector3(float.PositiveInfinity);
-            var high = new Vector3(float.NegativeInfinity);
-            for (var i = 0; i < BlockOffsets.Length; i++)
-            {
-                low = Vector3.Min(low, BlockOffsets[i] - BlockHalfExtents[i]);
-                high = Vector3.Max(high, BlockOffsets[i] + BlockHalfExtents[i]);
-            }
-
-            PartExtent = high - low;
-            _nozzles = new HullNozzle[drives!.Jets.Length];
-            for (var i = 0; i < _nozzles.Length; i++)
-            {
-                ref readonly var jet = ref drives.Jets[i];
-                _nozzles[i] = new HullNozzle(jet.Owner, jet.Position.RelativeTo(default), new Vector3((float)-jet.Push.X, (float)-jet.Push.Y, (float)-jet.Push.Z), jet.Fuel,
-                    parts.Catalog.Sizes[parts.Resolved[jet.Owner].Definition.Size].WidthMm / 1000f);
-            }
-
-            _tanks = [.. drives.Tanks];
-            UsesRoundedUnitShell = false;
+            var owner = solid.Owner;
+            _cargoSolids[owner] = solid;
+            // A beam and a laser are each one solid (the catalogue holds them to it), so each is one mount here,
+            // in the order of the parts. A laser's group is the one chosen for the part (PartOption.Group), group 1
+            // unless the player chose another; a beam has none.
+            if (types[owner].Tractor != null || types[owner].Laser != null)
+                beams.Add(new(owner, types[owner], types[owner].Laser != null ? PartOption.GroupOf(parts.Resolved[owner]) : ActionGroups.None));
         }
 
+        _mounts = [.. beams];
+        var tractors = new List<int>();
+        var lasers = new List<int>();
+        for (var m = 0; m < beams.Count; m++) (beams[m].Type.Tractor != null ? tractors : lasers).Add(m);
+        Tractors = [.. tractors];
+        Lasers = [.. lasers];
+        MountOffsets = new Vector3[beams.Count];
+        MountHalfExtents = new Vector3[beams.Count];
+        for (var m = 0; m < beams.Count; m++)
+        {
+            // The middle of the part's outer face: where a beam leaves it, a tractor's and a laser's alike.
+            var emitter = CargoSolids[beams[m].Parent];
+            MountOffsets[m] = emitter.Center + Vector3.Transform(Vector3.UnitZ * emitter.Half.Z, emitter.Orientation);
+        }
+
+        var low = new Vector3(float.PositiveInfinity);
+        var high = new Vector3(float.NegativeInfinity);
+        for (var i = 0; i < BlockOffsets.Length; i++)
+        {
+            low = Vector3.Min(low, BlockOffsets[i] - BlockHalfExtents[i]);
+            high = Vector3.Max(high, BlockOffsets[i] + BlockHalfExtents[i]);
+        }
+
+        PartExtent = high - low;
+        _nozzles = new HullNozzle[drives.Jets.Length];
+        for (var i = 0; i < _nozzles.Length; i++)
+        {
+            ref readonly var jet = ref drives.Jets[i];
+            _nozzles[i] = new HullNozzle(jet.Owner, jet.Position.RelativeTo(default), new Vector3((float)-jet.Push.X, (float)-jet.Push.Y, (float)-jet.Push.Z), jet.Fuel,
+                parts.Catalog.Sizes[parts.Resolved[jet.Owner].Definition.Size].WidthMm / 1000f);
+        }
+
+        _tanks = [.. drives.Tanks];
         KeepOut = KeepOutShape.Holding(BlockOffsets, BlockHalfExtents, MountOffsets, MountHalfExtents);
         Apply(rules);
     }
@@ -940,7 +594,7 @@ public sealed class HullDesign
     /// A hopper's intake face in its own frame: the block's facing, or the face a hopper part names. On a ship of
     /// parts that frame is the part's turned solid (<see cref="CargoSolids"/>), never the stand-in grid.
     /// </summary>
-    public BlockFacing HopperFace(int hopper) => Parts is null ? Boxes[hopper].Facing : Parts.Resolved[hopper].Definition.Hopper!.Face;
+    public BlockFacing HopperFace(int hopper) => Parts.Resolved[hopper].Definition.Hopper!.Face;
 
     /// <summary>The blocks that are drone bays, in block order. At most <see cref="DroneBayRules.MaxBays"/>.</summary>
     public int[] Bays { get; }
@@ -949,9 +603,9 @@ public sealed class HullDesign
     /// A bay's hatch face in its own frame: the block's facing, or the face a bay part names. On a ship of parts that
     /// frame is the part's turned solid (<see cref="CargoSolids"/>), never the stand-in grid.
     /// </summary>
-    public BlockFacing BayFace(int bay) => Parts is null ? Boxes[bay].Facing : Parts.Resolved[bay].Definition.Bay!.Face;
+    public BlockFacing BayFace(int bay) => Parts.Resolved[bay].Definition.Bay!.Face;
 
-    private DesignTank[] _tanks;
+    private readonly DesignTank[] _tanks;
 
     /// <summary>
     /// The design's tanks in block order: which block each is, its fuel and what it holds when full. A hull keeps
@@ -994,10 +648,10 @@ public sealed class HullDesign
     public float ShellStep => _intact.Step;
 
     /// <summary>
-    /// Whether admission found room for this design's shield. A block design then has its intact shell; a part design
+    /// Whether admission found room for this design's shield. The design then
     /// has its spacing, and its shell only where <see cref="GeometryAdmission.Shell"/> built it for drawing.
     /// </summary>
-    public bool ShieldAdmitted => Parts is null ? !_intact.Vertices.AsSpan().IsEmpty : _intact.Step > 0;
+    public bool ShieldAdmitted => _intact.Step > 0;
 
     // One object, swapped whole, so a reader on another thread never sees vertices of one build with indices of another.
     private IntactShellData _intact = new([], [], ShellShape.Default);
@@ -1006,28 +660,21 @@ public sealed class HullDesign
 
     internal void Admit(ShellVertex[] vertices, ushort[] indices, ShellShape shape, float step = 0) => _intact = new IntactShellData(vertices, indices, shape, step);
 
-    /// <summary>Only box-only unit designs on whole cells may use the rounded cell shell.</summary>
-    public bool UsesRoundedUnitShell { get; }
+    /// <summary>The ship's name.</summary>
+    public string Name { get; }
 
-    public string Name => _boxes.Name;
-    public HullClass Class => _boxes.Class;
+    /// <summary>What kind of hull the ship is.</summary>
+    public HullClass Class { get; }
 
-    /// <summary>Metres per grid cell.</summary>
-    public float BlockSize => _boxes.BlockSize;
-    public Vector3 Color => _boxes.Color;
-
-    /// <summary>
-    /// The blocks as the file has them: each a box of whole cells, placed on quarter cells (<see cref="GridPoint"/>),
-    /// and a type. A block's id is its index here.
-    /// </summary>
-    public ReadOnlySpan<DesignBox> Boxes => _boxes.Blocks;
+    /// <summary>The ship's colour, linear.</summary>
+    public Vector3 Color { get; }
 
     /// <summary>
-    /// The parts mounted on block faces, ordered by parent block. A hull has a mount exactly while it has the
-    /// mount's parent: there is no other state for one, on the wire or in a saved world.
+    /// The tractor beams and mining lasers, one a part, in part order. A hull has a mount exactly while it has the
+    /// mount's part: there is no other state for one, on the wire or in a saved world.
     /// </summary>
-    private readonly DesignMount[]? _partMounts;
-    public ReadOnlySpan<DesignMount> Mounts => _partMounts is null ? _boxes.Mounts : _partMounts;
+    private readonly DesignMount[] _mounts;
+    public ReadOnlySpan<DesignMount> Mounts => _mounts;
 
     /// <summary>
     /// The capsule round the box that holds every block or part and mount, lost ones included, in the hull's own frame:
@@ -1036,39 +683,32 @@ public sealed class HullDesign
     /// </summary>
     public KeepOutShape KeepOut { get; }
 
-    /// <summary>Part-local geometry for cargo. Block ships use the grid.</summary>
+    /// <summary>One solid of each part, by part, in the hull's frame: where racks, bays and hoppers are read from.</summary>
     public ReadOnlySpan<HullCollider> CargoSolids => _cargoSolids;
     private readonly HullCollider[] _cargoSolids = [];
 
     /// <summary>Usable rack dimensions in packing cells.</summary>
-    public GridSize RackSize(int rack) => Parts is null ? Boxes[rack].Size : Parts.Resolved[rack].Definition.Rack!.Size(Parts.Resolved[rack]);
+    public GridSize RackSize(int rack) => Parts.Resolved[rack].Definition.Rack!.Size(Parts.Resolved[rack]);
 
     /// <summary>Metres per packing cell. A part rack measures in millimetres.</summary>
-    public float RackCell => Parts is null ? BlockSize : PartRack.Cell;
+    public float RackCell => PartRack.Cell;
 
     /// <summary>The open face in the rack's frame.</summary>
-    public BlockFacing RackFace(int rack) => Parts is null ? Boxes[rack].Facing : Parts.Resolved[rack].Definition.Rack!.Face;
+    public BlockFacing RackFace(int rack) => Parts.Resolved[rack].Definition.Rack!.Face;
 
-    /// <summary>The mounts of one block, as a range of <see cref="Mounts"/>.</summary>
-    public void MountsOf(int block, out int start, out int end) => _boxes.MountsOf(block, out start, out end);
-
-    /// <summary>Each mount's centre relative to <see cref="Pivot"/>, in metres, in the hull's own frame.</summary>
+    /// <summary>Each mount's emitter about the command pivot, in metres, in the hull's own frame: the middle of its part's outer face.</summary>
     public Vector3[] MountOffsets { get; }
 
-    /// <summary>Half of each mount's width, height and length, in metres. It stands out along its face's axis.</summary>
+    /// <summary>Half of each mount's width, height and length, in metres: zero, since a mount is its part's face.</summary>
     public Vector3[] MountHalfExtents { get; }
 
     /// <summary>
-    /// The whole cell each block's place falls in (a place between cells rounded down), in block order. Nothing that
-    /// builds, collides or draws a hull reads it: those take <see cref="Boxes"/>, <see cref="BlockOffsets"/> and
-    /// <see cref="BlockHalfExtents"/>, which are exact for a block set between cells.
+    /// What each part is to the block state and the rules that ask of one, in part order: its dry mass, hit points,
+    /// tank, rack, beam, laser, bay, bin, hopper, sensor and charting, worked out from the part (<see cref="PartHull.Types"/>).
     /// </summary>
-    public (int X, int Y, int Z)[] Cells { get; }
-
-    /// <summary>Each block's type, in block order.</summary>
     public BlockType[] Types { get; }
 
-    /// <summary>How many blocks the design has. A block's id is its index in <see cref="Boxes"/>.</summary>
+    /// <summary>How many parts the design has. A part's id is its index in the tree.</summary>
     public int BlockCount => Types.Length;
 
     /// <summary>Tractor mount indices, prepared with the immutable design off the tick.</summary>
@@ -1077,76 +717,25 @@ public sealed class HullDesign
     /// <summary>Mining laser mount indices, in mount order, prepared with the immutable design off the tick.</summary>
     public int[] Lasers { get; }
 
-    /// <summary>The immutable design pivot in grid units.</summary>
-    public Double3 Pivot => _boxes.Center;
-
-    /// <summary><see cref="Pivot"/> in single precision, for building a mesh about it.</summary>
-    public Vector3 CenterOfMass => new((float)_boxes.Center.X, (float)_boxes.Center.Y, (float)_boxes.Center.Z);
-
-    /// <summary>Each block's centre relative to <see cref="Pivot"/>, in metres, in the hull's own frame.</summary>
+    /// <summary>The middle of the box each part's solids lie in, about the command pivot, in metres, in the hull's own frame.</summary>
     public Vector3[] BlockOffsets { get; }
 
-    /// <summary>Half of each block's width, height and length, in metres.</summary>
+    /// <summary>Half of the width, height and length of the box each part's solids lie in, in metres.</summary>
     public Vector3[] BlockHalfExtents { get; }
-
-    /// <summary>
-    /// Each block's shape, in block order, for callers that keep arrays rather than the design: a wedge fills half of
-    /// the box <see cref="BlockOffsets"/> and <see cref="BlockHalfExtents"/> describe.
-    /// </summary>
-    public BlockShape[] Shapes { get; }
 
     /// <summary>The <see cref="BlockSet"/> of the intact hull: every block of the design. Never changes.</summary>
     public ReadOnlySpan<ulong> FullSet => _fullSet;
 
-    /// <summary>
-    /// For each block, the faces not wholly covered by adjacent boxes. Face bit <c>2 * axis + (negative ? 1 : 0)</c>, so +x, -x, +y, -y, +z, -z, the order
-    /// <c>MeshBuilder.Hull</c> walks them. Partial adjacency retains the whole face.
-    /// </summary>
-    public byte[] ExteriorFaces { get; }
-
-    /// <summary>
-    /// For each block, the faces an adjacent box touches over any area, bits as in <see cref="ExteriorFaces"/>. A part
-    /// drawn as an open frame (a tank) closes these, since a neighbour leaves out a face the part wholly covers.
-    /// Wedges are not counted: a wedge draws all its faces.
-    /// </summary>
-    public byte[] TouchedFaces { get; }
-
     /// <summary>The <see cref="BlockSet"/> of the blocks whose loss destroys the hull. Never changes.</summary>
     public ReadOnlySpan<ulong> CoreSet => _coreSet;
-
-    /// <summary>
-    /// What each block adds to the hull's figures and the sums of the intact hull. A hull's own sums, kept with
-    /// its block state, are laid out by this and start as a copy of <see cref="BoxHullSums.Intact"/>.
-    /// </summary>
-    public BoxHullSums Sums { get; }
 
     /// <summary>The intact hull's data sheet and flight figures.</summary>
     public HullStats Stats { get; private set; }
     public FlightParams Flight { get; private set; }
 
-    /// <summary>Loads a design and works out its figures under a world's rules.</summary>
-    public static HullDesign Load(string path, BlockCatalog catalog, FlightRules rules) => Parse(File.ReadAllBytes(path), path, catalog, rules);
-
-    /// <summary>
-    /// Reads a design from a file's bytes and works out its figures under a world's rules.
-    /// <paramref name="path"/> names where the bytes came from in error messages.
-    /// </summary>
-    public static HullDesign Parse(ReadOnlyMemory<byte> json, string path, BlockCatalog catalog, FlightRules rules)
-    {
-        using var document = JsonDocument.Parse(json);
-        var boxes = BoxDesign.Parse(document.RootElement, catalog, path);
-        GeometryAdmission.Count(boxes.Blocks.Length, catalog.Limits);
-
-        var design = new HullDesign(boxes, rules);
-        GeometryAdmission.Validate(design, catalog.Limits);
-        if (design.Flight.StrongestPush <= 0 || design.Flight.TurnRate.X <= 0 || design.Flight.PowerGenerated <= 0 || !BlockSet.Any(design._coreSet))
-            throw new InvalidDataException($"{path}: a hull needs a core, a thruster, a gyro and a generator to fly");
-        return design;
-    }
-
     /// <summary>
     /// The first fuel that parts of a hull burn and none of its tanks holds, or <see cref="FuelKind.None"/> when
-    /// every thrust part can be fed. Such parts never fire: the editor warns of it, and no shipped design has it.
+    /// every thrust part can be fed. Such parts never fire: the workshop warns of it, and no shipped design has it.
     /// </summary>
     public static FuelKind MissingTank(in FlightParams flight)
     {
@@ -1157,10 +746,9 @@ public sealed class HullDesign
     }
 
     /// <summary>
-    /// The same design in a world with other rules: the same blocks in the same places, with the figures that
+    /// The same design in a world with other rules: the same parts in the same places, with the figures that
     /// follow from them worked out again. The original is left as it was, so two worlds in one process, or a
-    /// server and a client that disagree, each keep their own. The sums are shared: nothing in them depends on
-    /// a world's rules.
+    /// server and a client that disagree, each keep their own.
     /// </summary>
     public HullDesign WithRules(FlightRules rules)
     {
@@ -1168,12 +756,6 @@ public sealed class HullDesign
         design.Apply(rules);
         return design;
     }
-
-    /// <summary>
-    /// Builds a design straight from validated boxes, of any size and number, with no check that it can fly:
-    /// used by isolated storage and arithmetic tests. Public loading also checks runtime resource budgets.
-    /// </summary>
-    internal static HullDesign Of(BoxDesign boxes, FlightRules rules) => new(boxes, rules);
 
     /// <summary>
     /// Whether a hull of this design has anything to repair: it has lost a block, which its
@@ -1191,44 +773,25 @@ public sealed class HullDesign
     internal double IntactHitTotal { get; private set; }
 
     /// <summary>
-    /// A hull's flight figures and data sheet read off its sums, in the world the design was evaluated for.
-    /// Constant time: this is what a hull is refitted with when it loses blocks.
+    /// How far a ship senses with the parts it still has, in metres: the longest <c>sensor</c> figure among them,
+    /// from the part catalogue, and zero with no sensing part left. An empty <paramref name="alive"/> is the whole
+    /// ship. The server decides what is seen by this; a client draws its coverage by it. Takes no memory.
     /// </summary>
-    public void Figures(ReadOnlySpan<HullSum> sums, out FlightParams flight, out HullStats stats, ReadOnlySpan<HoldContainer> cargo = default, ReadOnlySpan<OreBin> ore = default)
-    {
-        Sums.Evaluate(sums, _rules, out flight, out stats, cargo, ore);
-
-        // The sphere every contact starts from must hold the solids, which for parts are not the blocks.
-        if (Collision.Oriented) flight.Radius = Collision.Radius;
-    }
+    public double PartSensorReach(ReadOnlySpan<ulong> alive) => PartHull.SensorReach(this, alive);
 
     /// <summary>
-    /// A part ship's flight figures and data sheet, from the parts it still has (<paramref name="alive"/>) and the
+    /// How far a hull of this design senses with the parts it still has, in metres: the one rule the server (what an
+    /// owner is sent, what is covered) and the client (rings, fog, the map, the Ship window) both read, so they never
+    /// differ. A ship senses as far as its longest live sensing part says, and no hull senses less than the proximity
+    /// radius, whatever a catalogue's figure is. Takes no memory.
+    /// </summary>
+    public double SensorRadius(ReadOnlySpan<ulong> alive, ExplorationRules rules) => Math.Max(PartSensorReach(alive), rules.ProximityRadius);
+
+    /// <summary>
+    /// The ship's flight figures and data sheet, from the parts it still has (<paramref name="alive"/>) and the
     /// kilograms in its tanks, in the world the design was evaluated for; an empty <paramref name="kilograms"/> is
-    /// full tanks. A part ship's figures are never read off its stand-in blocks' sums: ask
-    /// <see cref="BlockStateStore.Figures"/>, which knows which kind of ship a hull is.
+    /// full tanks. A hull in play asks <see cref="BlockStateStore.Figures"/>, which knows its tanks and loads.
     /// </summary>
-    /// <summary>
-    /// How far a ship of parts senses with the parts it still has, in metres: the longest <c>sensor</c> figure among
-    /// them, from the part catalogue. Zero for a ship of blocks, whose sensor blocks sense the content's one radius,
-    /// and for a ship of parts with no sensing part left. An empty <paramref name="alive"/> is the whole ship.
-    /// The server decides what is seen by this; a client draws its coverage by it. Takes no memory.
-    /// </summary>
-    public double PartSensorReach(ReadOnlySpan<ulong> alive) => Parts is null ? 0 : PartHull.SensorReach(this, alive);
-
-    /// <summary>
-    /// How far a hull of this design senses with the blocks or parts it still has, in metres: the one rule the server
-    /// (what an owner is sent, what is covered) and the client (rings, fog, the map, the Ship window) both read, so
-    /// they never differ. A ship of blocks senses the content's one radius while it has a sensor block
-    /// (<paramref name="hasSensorBlock"/>), a ship of parts as far as its longest live sensing part says; and no
-    /// hull senses less than the proximity radius, whatever a catalogue's figure is. Takes no memory.
-    /// </summary>
-    public double SensorRadius(ReadOnlySpan<ulong> alive, bool hasSensorBlock, ExplorationRules rules)
-    {
-        if (Parts is null) return hasSensorBlock ? rules.SensorRadius : rules.ProximityRadius;
-        return Math.Max(PartSensorReach(alive), rules.ProximityRadius);
-    }
-
     internal void PartFigures(ReadOnlySpan<ulong> alive, ReadOnlySpan<double> kilograms, out FlightParams flight, out HullStats stats,
         ReadOnlySpan<HoldContainer> cargo = default, ReadOnlySpan<OreBin> ore = default) =>
         PartHull.Figures(this, _rules, alive, kilograms, out flight, out stats, cargo, ore);
@@ -1237,13 +800,13 @@ public sealed class HullDesign
     {
         _rules = rules;
 
-        // A block's hit points follow from its type and size, times the world's hull strength. A part's are its
-        // stand-in's, and its figures count them, so they come first.
+        // A part's hit points are its type's (its dry mass times the catalogue's hit points a tonne), times the
+        // world's hull strength. Its figures count them, so they come first.
         var points = new float[BlockCount];
         var total = 0.0;
         for (var i = 0; i < points.Length; i++)
         {
-            points[i] = (float)Sums.HullPoints(i) * rules.HullStrength;
+            points[i] = Types[i].Hull * rules.HullStrength;
             total += points[i];
         }
 
@@ -1251,8 +814,7 @@ public sealed class HullDesign
         IntactHitTotal = total;
         FlightParams flight;
         HullStats stats;
-        if (Parts is null) Figures(Sums.Intact, out flight, out stats);
-        else PartFigures(_fullSet, default, out flight, out stats);
+        PartFigures(_fullSet, default, out flight, out stats);
         Flight = flight;
         Stats = stats;
     }

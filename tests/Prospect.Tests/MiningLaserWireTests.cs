@@ -14,7 +14,7 @@ public sealed class MiningLaserWireTests
     [Fact]
     public void TheProtocolVersionAndMiningMessageIdsArePinned()
     {
-        Assert.Equal(86u, ProtocolInfo.Version);
+        Assert.Equal(87u, ProtocolInfo.Version);
         Assert.Equal(44, (byte)MessageId.LaserAim);
         Assert.Equal(45, (byte)MessageId.SetActionGroup);
         Assert.Equal(46, (byte)MessageId.LaserBeams);

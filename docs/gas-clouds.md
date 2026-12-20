@@ -574,7 +574,7 @@ Cold clouds and heat (decided, built; protocol 72, evaluator 21):
 
 - A hull whose centre is inside a cold cloud's smooth envelope (`GasSensors.Contains`) heats slower and cools faster.
 - It applies to boost heat (`FlightModel.Step`) and to mining laser heat (`LaserHeat.Step`) alike.
-- Figures are shared content, `rules` in `blocks/blocks.json`: `coldCloudHeating` 0.5, `coldCloudCooling` 2.
+- Figures are shared content, `rules` in `rules/ships.json`: `coldCloudHeating` 0.5, `coldCloudCooling` 2.
 - The server looks once every `coldCloudCheckSeconds` (0.25) a hull, staggered by slot, and keeps the answer in
   `HullInfo.Cold`. The flight step never asks the gas.
 - A client predicts with the `InColdCloud` flag hull records already carry. No wire field was added for it.

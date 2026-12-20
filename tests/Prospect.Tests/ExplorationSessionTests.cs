@@ -192,7 +192,7 @@ public sealed class ExplorationSessionTests
             if (rig.Hulls.IsAliveAt(i)) rig.Hulls.State(i).Position = center + new Double3(i % 12 * 400 - 2000, i / 12 * 400 - 1000, 0);
         for (var owner = 0; owner < 32; owner++)
             for (var j = 0; j < 3; j++)
-                rig.Hulls.Create(rig.Owner(owner), (byte)Content.PodDesign, Content.Pod,
+                rig.Hulls.Create(rig.Owner(owner), (byte)Content.StarterDesign, Content.Starter,
                     center + new Double3(owner % 8 * 400 - 1500, owner / 8 * 400 - 600, 500 + j * 400));
         rig.Step(150);
         var watch = System.Diagnostics.Stopwatch.StartNew();
@@ -294,7 +294,7 @@ public sealed class ExplorationSessionTests
     {
         using var rig = new Rig();
         var own = (int)(rig.Own(0) & 65535);
-        var handle = rig.Hulls.Create(rig.Owner(0), (byte)Content.PodDesign, Content.Pod,
+        var handle = rig.Hulls.Create(rig.Owner(0), (byte)Content.StarterDesign, Content.Starter,
             rig.Hulls.State(own).Position + new Double3(0, 100000, 0));
         var target = rig.Hulls.State(handle.Index).Position + new Double3(0, 0, -900000);
         rig.Clients[0].Input.IssueFleetOrder(handle.Packed, new HullOrder { Kind = OrderKind.Jump, Target = target });
@@ -312,7 +312,7 @@ public sealed class ExplorationSessionTests
     {
         using var rig = new Rig();
         var position = rig.Hulls.State((int)(rig.Own(0) & 65535)).Position + new Vector3(0, 1000, 0);
-        var hull = rig.Hulls.Create(rig.Owner(1), (byte)Content.PodDesign, Content.Pod, position);
+        var hull = rig.Hulls.Create(rig.Owner(1), (byte)Content.StarterDesign, Content.Starter, position);
         rig.Hulls.Info(hull.Index).Order = new HullOrder { Kind = OrderKind.MoveTo, Target = position + new Vector3(0, 1000, 0) };
         rig.Wires[0].ForbiddenOwner = rig.Owner(1);
         rig.Step(20);
@@ -364,7 +364,7 @@ public sealed class ExplorationSessionTests
         {
             rig.MoveOwner(owner, origin + new Double3(0, owner * 20000, 0));
             for (var i = 0; i < 3; i++)
-                rig.Hulls.Create(rig.Owner(owner), (byte)Content.PodDesign, Content.Pod, origin + new Vector3(i * 100, owner * 20000 + 1000, 0));
+                rig.Hulls.Create(rig.Owner(owner), (byte)Content.StarterDesign, Content.Starter, origin + new Vector3(i * 100, owner * 20000 + 1000, 0));
         }
         rig.Step(60);
         var watch = System.Diagnostics.Stopwatch.StartNew();
@@ -443,7 +443,7 @@ public sealed class ExplorationSessionTests
     {
         using var rig = new Rig();
         var position = rig.Hulls.State((int)(rig.Own(0) & 65535)).Position + new Vector3(0, 1000, 0);
-        var hull = rig.Hulls.Create(rig.Owner(1), (byte)Content.PodDesign, Content.Pod, position);
+        var hull = rig.Hulls.Create(rig.Owner(1), (byte)Content.StarterDesign, Content.Starter, position);
         rig.Step(20);
         Assert.Contains(rig.Snap(0).Exploration.Contacts.Take(rig.Snap(0).Exploration.ContactCount), c => c.Hull == hull.Packed);
         rig.Hulls.Destroy(hull);
@@ -456,12 +456,12 @@ public sealed class ExplorationSessionTests
     {
         using var rig = new Rig();
         var position = rig.Hulls.State((int)(rig.Own(0) & 65535)).Position + new Vector3(0, 1000, 0);
-        var old = rig.Hulls.Create(rig.Owner(1), (byte)Content.PodDesign, Content.Pod, position);
+        var old = rig.Hulls.Create(rig.Owner(1), (byte)Content.StarterDesign, Content.Starter, position);
         rig.Step(10);
         rig.Hulls.State(old.Index).Position += new Double3(0, 1_000_000, 0);
         rig.Step(10);
         rig.Hulls.Destroy(old);
-        var replacement = rig.Hulls.Create(rig.Owner(1), (byte)Content.PodDesign, Content.Pod, position);
+        var replacement = rig.Hulls.Create(rig.Owner(1), (byte)Content.StarterDesign, Content.Starter, position);
         Assert.Equal(old.Index, replacement.Index);
         rig.Step(10);
         var view = rig.Snap(0).Exploration;
@@ -487,11 +487,11 @@ public sealed class ExplorationSessionTests
         rig.Step(10);
         var other = rig.Own(1);
         var position = rig.Hulls.State((int)(other & 65535)).Position;
-        var scout = rig.Hulls.Create(rig.Owner(0), (byte)Content.PodDesign, Content.Pod, position + new Vector3(1000, 0, 0));
+        var scout = rig.Hulls.Create(rig.Owner(0), (byte)Content.StarterDesign, Content.Starter, position + new Vector3(1000, 0, 0));
         rig.Step(10);
         Assert.Contains(rig.Snap(0).Exploration.Contacts.Take(rig.Snap(0).Exploration.ContactCount), c => c.Hull == other && c.Live);
         Assert.Equal(0, rig.Snap(0).Exploration.ChartCount);
-        var sensor = Array.FindIndex(Content.Pod.Types, t => t.Sensor);
+        var sensor = Array.FindIndex(Content.Starter.Types, t => t.Sensor);
         Assert.True(rig.Hulls.BlockStates.Lose(rig.Hulls.Info(scout.Index).BlockState, sensor));
         rig.Step(10);
         Assert.Contains(rig.Snap(0).Exploration.Contacts.Take(rig.Snap(0).Exploration.ContactCount), c => c.Hull == other && !c.Live);
@@ -504,7 +504,7 @@ public sealed class ExplorationSessionTests
         rig.Clients[0].Input.RequestScan();
         rig.Step(10);
         var slot = (int)(rig.Own(0) & 65535);
-        var charting = Array.FindIndex(Content.Pod.Types, t => t.Charting);
+        var charting = Array.FindIndex(Content.Starter.Types, t => t.Charting);
         Assert.True(rig.Hulls.BlockStates.Lose(rig.Hulls.Info(slot).BlockState, charting));
         rig.Step(5);
         Assert.Equal(ScanState.Cancelled, rig.Snap(0).Exploration.Scan.State);
@@ -536,7 +536,7 @@ public sealed class ExplorationSessionTests
         rig.MoveOwner(0, origin);
         rig.MoveOwner(1, origin);
         for (var i = 0; i < 122; i++)
-            rig.Hulls.Create(rig.Owner(i % 2), (byte)Content.PodDesign, Content.Pod, origin + new Vector3(0, 500 + i * 20, 0));
+            rig.Hulls.Create(rig.Owner(i % 2), (byte)Content.StarterDesign, Content.Starter, origin + new Vector3(0, 500 + i * 20, 0));
         rig.Step(150);
         var watch = System.Diagnostics.Stopwatch.StartNew();
         var probe = new AllocationProbe();

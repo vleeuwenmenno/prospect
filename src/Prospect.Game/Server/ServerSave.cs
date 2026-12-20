@@ -247,7 +247,7 @@ public sealed partial class ServerHost
 
         var count = world.DesignCount;
         if (count is < 1 or > SaveLimits.MaxDesigns || world.Designs.Length < count || world.DesignHashes.Length < count
-            || (uint)world.PodDesign >= (uint)count || (uint)world.DroneDesign >= (uint)count || (uint)world.WorkDroneDesign >= (uint)count
+            || (uint)world.DroneDesign >= (uint)count || (uint)world.WorkDroneDesign >= (uint)count || (uint)world.StarterDesign >= (uint)count
             || world.StartingFleet.Length > byte.MaxValue)
             throw new InvalidDataException("The saved design catalogue does not hold together.");
         foreach (var design in world.StartingFleet)
@@ -284,7 +284,7 @@ public sealed partial class ServerHost
             {
                 // The catalogue is the server's own, so it may hold a ship built of parts: its bytes go through
                 // the one validator, as a client's copy of them does.
-                designs[i] = DesignBytes.Decode(bytes, world.DesignHashes[i], under, parts: true);
+                designs[i] = DesignBytes.Decode(bytes, world.DesignHashes[i], under);
             }
             catch (Exception e) when (e is not OutOfMemoryException)
             {
@@ -293,15 +293,14 @@ public sealed partial class ServerHost
             }
         }
 
-        // Each role is the kind of design this content gives it (GameContent.RoleKinds): the pod and a starting
-        // fleet are ships of blocks, the two drones are what the files make them, and both drones are small craft.
-        if (GameContent.RoleKinds(designs, world.PodDesign, world.DroneDesign, world.WorkDroneDesign, world.StartingFleet, content) is { } role)
+        // Each role is a design it can play (GameContent.RoleKinds): both drones are small craft, the starting ship is not.
+        if (GameContent.RoleKinds(designs, world.DroneDesign, world.WorkDroneDesign, world.StarterDesign) is { } role)
             throw new InvalidDataException($"The saved {role}.");
 
         // The drone a bay launches stays a small craft without a drive, whatever the catalogue was saved with.
         if (designs[world.WorkDroneDesign].Class != HullClass.Fighter || designs[world.WorkDroneDesign].Flight.Ftl != FtlKind.None)
             throw new InvalidDataException("The saved work drone is not a small craft without a jump drive.");
-        return under.WithCatalogue(designs, world.PodDesign, world.DroneDesign, world.StartingFleet, world.WorkDroneDesign);
+        return under.WithCatalogue(designs, world.DroneDesign, world.StartingFleet, world.WorkDroneDesign, world.StarterDesign);
     }
 
     /// <summary>
@@ -378,7 +377,7 @@ public sealed partial class ServerHost
             // other ship that said it was one would be spared the room every other hull leaves, be refused ejecting,
             // offer the drone's edit and new ship, and be destroyed when its owner took control of another ship.
             if (saved.EscapeDrone && saved.Design != world.DroneDesign)
-                throw new InvalidDataException($"Saved hull {i} is a {(design.Parts is null ? "ship of blocks" : "ship built of parts")} that calls itself an escape drone.");
+                throw new InvalidDataException($"Saved hull {i} is a ship that calls itself an escape drone.");
             var owner = OwnerSlot(saved.Owner);
 
             // The ranges are checked against the running totals: a hull cannot claim another hull's blocks.
@@ -396,13 +395,13 @@ public sealed partial class ServerHost
             if (_hulls.Revision(handle.Index) == (uint)saved.Blocks)
                 throw new InvalidDataException($"Saved hull {i} is a hull that was destroyed.");
 
-            // A ship of parts holds together by its tree. What a tick leaves standing is one piece: a ship with
+            // A ship holds together by its tree. What a tick leaves standing is one piece: a ship with
             // its command part and all that hangs on it, or a wreck that is one branch. Parts in several pieces
             // are a hull the server never finished taking apart, and a ship without its command part has ended.
-            if (design.Parts is { } tree && !partPieces.Whole(tree, _hulls.Blocks(handle.Index), wreck: saved.Owner == 0))
+            if (!partPieces.Whole(design.Parts, _hulls.Blocks(handle.Index), wreck: saved.Owner == 0))
                 throw new InvalidDataException(saved.Owner != 0 && !BlockSet.Has(_hulls.Blocks(handle.Index), 0)
-                    ? $"Saved hull {i} is a ship of parts that has lost its command part."
-                    : $"Saved hull {i} is a ship of parts whose parts do not hang together.");
+                    ? $"Saved hull {i} is a ship that has lost its command part."
+                    : $"Saved hull {i} is a ship whose parts do not hang together.");
 
             // A tank holds what it was saved with, and only what such a tank can: one figure for each tank of the
             // design, a number from nothing to the tank's capacity, and nothing in a tank that was lost.
@@ -619,9 +618,9 @@ public sealed partial class ServerHost
         buffer.Designs = _catalogue.Bytes;
         buffer.DesignHashes = _catalogue.Hashes;
         buffer.DesignCount = buffer.Designs.Length;
-        buffer.PodDesign = _content.PodDesign;
         buffer.DroneDesign = _content.DroneDesign;
         buffer.WorkDroneDesign = _content.WorkDroneDesign;
+        buffer.StarterDesign = _content.StarterDesign;
         buffer.StartingFleet = _content.StartingFleet;
 
         buffer.HullCount = 0;

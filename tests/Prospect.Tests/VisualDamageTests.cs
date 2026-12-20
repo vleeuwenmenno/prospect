@@ -24,10 +24,11 @@ public sealed class VisualDamageTests
     }
 
     private static readonly GameContent Content = ReplicationContent();
-    // A fixture held in the drone's slot is a small craft, as every drone must be (GameContent.RoleKinds).
-    private static HullDesign Design(int count = 1, BlockShape shape = BlockShape.Box, HullClass kind = HullClass.Ship) => HullDesign.Of(new BoxDesign("Dent fixture", 1,
-        Enumerable.Range(0, count).Select(i => new DesignBox(new(i * 3, 0, 0), new(2, 2, 2), new BlockType
-        { Id = "dent", Name = "Hull", Core = i == 0, Mass = 10, Hull = 100, Shield = 10000 }, shape)).ToArray(), Content.Blocks.Limits, "dent", kind), Content.Rules);
+    // A fixture held in the drone's slot is a small craft, as every drone must be (GameContent.RoleKinds). Its parts
+    // collide as cubes of 2 m, 3 m apart along X.
+    private static HullDesign Design(int count = 1, BlockShape shape = BlockShape.Box, HullClass kind = HullClass.Ship) =>
+        TestDesigns.Carrier(count, hull: 100).WithSolids(Enumerable.Range(0, count)
+            .Select(i => new HullCollider(i, 0, new Vector3(i * 3, 0, 0), Vector3.One, Quaternion.Identity, shape)).ToArray(), kind);
 
     [Fact]
     public void StrongestCapPruningAndAllFacesAreBounded()
@@ -61,7 +62,6 @@ public sealed class VisualDamageTests
 
     [Theory]
     [InlineData(false, 20, true)]
-    [InlineData(true, 20, false)]
     [InlineData(false, 2, false)]
     [InlineData(false, 1000, false)]
     public void BothCollisionSidesGateOnSurvivingPostShieldDamage(bool shield, float speed, bool dent)
@@ -138,9 +138,9 @@ public sealed class VisualDamageTests
     [Fact]
     public void BulkIsAtomicAndRejectsGapsMalformedStaleAndWrongIdentity()
     {
-        var content = ReplicationContent(); var design = content.Pod;
+        var content = ReplicationContent(); var design = content.Starter;
         using var replica = new BlockReplica(content);
-        var record = new HullRecord { Id = 65536, Design = (byte)content.PodDesign, VisualVersion = 2 };
+        var record = new HullRecord { Id = 65536, Design = (byte)content.StarterDesign, VisualVersion = 2 };
         Assert.True(replica.Accept(record, 0));
         var state = new VisualDamageState(); state.Hit(design, 0, design.BlockHitPoints(0) * 0.2f, design.BlockOffsets[0], Vector3.UnitX, 1);
         var data = new byte[168]; var w = new NetWriter(data); state.Write(ref w);
@@ -206,7 +206,7 @@ public sealed class VisualDamageTests
     [InlineData(true, false)]
     public void CosmeticRetriesDoNotStarveOtherHullsRecovery(bool activeCosmetic, bool lossRecovery)
     {
-        var design = Content.Pod;
+        var design = Content.Starter;
         using var hulls = new HullStore(2);
         var a = hulls.Create(1, 0, design, default);
         var b = hulls.Create(2, 0, design, default);
@@ -253,7 +253,7 @@ public sealed class VisualDamageTests
         content.Designs[content.DroneDesign] = design;
         using var link = new LoopbackLink(); using var lateLink = new LoopbackLink(); using var observerLink = new LoopbackLink();
         var wire = new RefuseVisual(link.Server);
-        using var server = new ServerHost(new ServerConfig { MaxPlayers = 3, FirstShip = FirstShipChoice.Pod }, content, wire, lateLink.Server, observerLink.Server);
+        using var server = new ServerHost(new ServerConfig { MaxPlayers = 3, FirstShip = FirstShipChoice.Starter }, content, wire, lateLink.Server, observerLink.Server);
         using var client = new ClientSession(link.Client, content, "Dent observer");
         using var observer = new ClientSession(observerLink.Client, content, "Second observer");
         var hulls = (HullStore)typeof(ServerHost).GetField("_hulls", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(server)!;
@@ -300,7 +300,7 @@ public sealed class VisualDamageTests
     {
         var content = ReplicationContent(); var design = Design(kind: HullClass.Fighter); content.Designs[content.DroneDesign] = design;
         using var link = new LoopbackLink();
-        using var server = new ServerHost(new ServerConfig { MaxPlayers = 1, FirstShip = FirstShipChoice.Pod }, content, link.Server);
+        using var server = new ServerHost(new ServerConfig { MaxPlayers = 1, FirstShip = FirstShipChoice.Starter }, content, link.Server);
         using var client = new ClientSession(link.Client, content, "Rock observer");
         var hulls = (HullStore)typeof(ServerHost).GetField("_hulls", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(server)!;
         long tick = 0;
@@ -347,7 +347,7 @@ public sealed class VisualDamageTests
     [Fact]
     public void TuningIsHashedAndStateSizeIsFixed()
     {
-        using var copy = new ContentCopy(); copy.Replace("blocks/blocks.json", "\"dentThreshold\": 0.02", "\"dentThreshold\": 0.03");
+        using var copy = new ContentCopy(); copy.Replace("rules/ships.json", "\"dentThreshold\": 0.02", "\"dentThreshold\": 0.03");
         Assert.NotEqual(Content.Identity, copy.Load().Identity);
         Assert.Equal(12, Marshal.SizeOf<DentProfile>());
         Assert.InRange(Marshal.SizeOf<VisualDamageState>(), 220, 240);

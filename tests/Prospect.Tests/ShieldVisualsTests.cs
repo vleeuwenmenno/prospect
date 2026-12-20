@@ -9,206 +9,13 @@ using Xunit;
 
 namespace Prospect.Tests;
 
-/// <summary>
-/// The shield's shell for unit-cell and shipped designs, built by the smooth builder every design shares: wound to
-/// face out, closed edge for edge, every block inside it and every triangle's interior clear of the blocks, whole or
-/// damaged; round where the old square shell had corners; and losing a block changes the shell without opening it.
-/// The square fallback this class once checked is gone: a damaged hull whose own shell would not fit keeps its intact
-/// one (see <see cref="SmoothShieldTests"/>).
-/// </summary>
-public sealed class ShieldShellTests
-{
-    private static readonly GameContent Content = GameContent.Load();
-    private static readonly BlockCatalog Catalog = BlockCatalog.Load(AppPaths.Content("blocks", "blocks.json"));
-    private static readonly HullDesign Cube2 = Grid(2);
-    private static readonly HullDesign Cube3 = Grid(3);
-
-    /// <summary>A design with blocks at these cells, two metres a block; the first five are the parts a hull needs to fly.</summary>
-    private static HullDesign Design(IReadOnlyList<(int X, int Y, int Z)> cells)
-    {
-        var dir = Path.Combine(Path.GetTempPath(), $"prospect-shell-{Guid.NewGuid():N}");
-        Directory.CreateDirectory(dir);
-        try
-        {
-            var blocks = new List<string>();
-            for (var i = 0; i < cells.Count; i++)
-            {
-                var type = i switch { 0 => "core", 1 => "shield", 2 => "engine", 3 => "gyro", 4 => "generator", _ => "hull" };
-                blocks.Add($"{{ \"at\": [{cells[i].X}, {cells[i].Y}, {cells[i].Z}], \"type\": \"{type}\" }}");
-            }
-
-            var path = Path.Combine(dir, "test.json");
-            File.WriteAllText(path, $"{{ \"name\": \"T\", \"class\": \"ship\", \"blockSize\": 2.0, \"color\": [0.5, 0.5, 0.5], \"blocks\": [{string.Join(",", blocks)}] }}");
-            return HullDesign.Load(path, Catalog, Catalog.Rules);
-        }
-        finally
-        {
-            Directory.Delete(dir, true);
-        }
-    }
-
-    private static HullDesign Grid(int n)
-    {
-        var cells = new List<(int, int, int)>();
-        for (var i = 0; i < n * n * n; i++)
-            cells.Add((i % n, i / n % n, i / (n * n)));
-        return Design(cells);
-    }
-
-    /// <summary>Sixty-four blocks: a 4 x 4 x 4 cube, a line, touching only at edges, or only at corners.</summary>
-    private static HullDesign Sixty(string shape)
-    {
-        var cells = new List<(int, int, int)>();
-        for (var i = 0; i < 64; i++)
-        {
-            cells.Add(shape switch
-            {
-                "cube" => (i % 4, i / 4 % 4, i / 16),
-                "line" => (0, 0, i),
-                "staircase" => (i / 2, (i + 1) / 2, 0),
-                "diagonal" => (i, i, i),
-                // Every other cell of an 8 x 8 x 2 slab.
-                _ => (i % 8, i / 8 % 4 * 2 + (i % 8 + i / 32) % 2, i / 32),
-            });
-        }
-
-        return Design(cells);
-    }
-
-    private static ShellVertex[] Shell(HullDesign design, ulong alive)
-    {
-        var shell = SmoothShieldTests.Triangles(design, [alive], design.ShellShape);
-        Assert.True(shell is not null, "the shell does not fit");
-        return shell!;
-    }
-
-    public static TheoryData<int> Designs()
-    {
-        var data = new TheoryData<int>();
-        // Ships of blocks: a ship of parts (the drones) is held by PartShipShieldTests and PartShieldSurfaceTests.
-        for (var i = 0; i < Content.Designs.Length; i++)
-            if (Content.Designs[i].Parts is null)
-                data.Add(i);
-        return data;
-    }
-
-    [Theory]
-    [MemberData(nameof(Designs))]
-    public void EveryDesignWholeOrDamagedGetsAClosedShellClearOfItsBlocks(int index)
-    {
-        var design = Content.Designs[index];
-        Assert.False(design.IntactShell.IsEmpty);
-        SmoothShieldTests.Holds(design, design.FullSet, SmoothShieldTests.Intact(design));
-        var random = new Random(index * 31 + 7);
-        for (var i = 0; i < 6; i++)
-        {
-            var alive = design.FullMask() & ((ulong)random.NextInt64() | (ulong)random.NextInt64() << 1);
-            if (alive != 0)
-                SmoothShieldTests.Holds(design, [alive], Shell(design, alive));
-        }
-    }
-
-    [Fact]
-    public void EveryArrangementOfTwoByTwoByTwoBlocksHolds()
-    {
-        // Blocks touching along an edge or only at a corner, with and without the blocks between.
-        for (ulong alive = 1; alive < 256; alive++)
-            SmoothShieldTests.Holds(Cube2, [alive], Shell(Cube2, alive));
-    }
-
-    [Fact]
-    public void RandomArrangementsOfThreeByThreeByThreeBlocksHold()
-    {
-        var random = new Random(13);
-        for (var i = 0; i < 40; i++)
-        {
-            var alive = Cube3.FullMask() & (ulong)random.NextInt64();
-            if (alive != 0)
-                SmoothShieldTests.Holds(Cube3, [alive], Shell(Cube3, alive));
-        }
-    }
-
-    [Theory]
-    [InlineData("cube")]
-    [InlineData("line")]
-    [InlineData("staircase")]
-    [InlineData("checker")]
-    [InlineData("diagonal")]
-    public void SixtyFourBlocksHold(string shape)
-    {
-        var design = Sixty(shape);
-        SmoothShieldTests.Holds(design, design.FullSet, SmoothShieldTests.Intact(design));
-    }
-
-    [Fact]
-    public void ARoundShellLosesTheCubesCornersAndKeepsItsFaces()
-    {
-        // One cube: straight out of a face's middle the shell is the margin off, as a square one was; out of a
-        // corner it is about the margin off too, where a square shell's corner was √3 times that.
-        var design = HullDesign.Of(new BoxDesign("cube", 2f, [new DesignBox(default, new GridSize(1, 1, 1), Catalog.Get("core"))], Catalog.Limits, "cube"), Catalog.Rules);
-        var shell = Shell(design, 1UL);
-        var half = design.BlockSize * 0.5f;
-        var margin = design.BlockSize * GeometryAdmission.Margin;
-        // Rays start a hair off the vertices a fan or a run shares, so a hit is never lost on an edge.
-        var nudge = new Vector3(0.0013f, 0.0007f, 0.0011f);
-        Assert.Equal(margin, Hit(shell, new Vector3(half, 0, 0) + nudge, Vector3.UnitX), 2);
-        var corner = Hit(shell, new Vector3(half) + nudge, Vector3.Normalize(Vector3.One));
-        Assert.InRange(corner, margin * 0.85f, margin * 1.3f);
-        Assert.True(corner < margin * MathF.Sqrt(3) * 0.8f, $"the corner is {corner} out, as a square shell's would be");
-        var edge = Hit(shell, new Vector3(half, half, 0) + nudge, Vector3.Normalize(new Vector3(1, 1, 0)));
-        Assert.True(edge < margin * MathF.Sqrt(2) * 0.85f, $"the edge is {edge} out, as a square shell's would be");
-    }
-
-    /// <summary>How far along a ray from a point the shell is first met.</summary>
-    private static float Hit(ReadOnlySpan<ShellVertex> shell, Vector3 from, Vector3 direction)
-    {
-        var best = float.MaxValue;
-        for (var i = 0; i < shell.Length; i += 3)
-        {
-            var a = shell[i].Position;
-            var e1 = shell[i + 1].Position - a;
-            var e2 = shell[i + 2].Position - a;
-            var p = Vector3.Cross(direction, e2);
-            var det = Vector3.Dot(e1, p);
-            if (MathF.Abs(det) < 1e-12f) continue;
-            var t0 = from - a;
-            var u = Vector3.Dot(t0, p) / det;
-            var q = Vector3.Cross(t0, e1);
-            var v = Vector3.Dot(direction, q) / det;
-            if (u < 0 || v < 0 || u + v > 1) continue;
-            var t = Vector3.Dot(e2, q) / det;
-            if (t > 0) best = Math.Min(best, t);
-        }
-        return best;
-    }
-
-    [Fact]
-    public void LosingABlockChangesTheShellAndOpensNoHole()
-    {
-        // Where the lost block was need not be outside: a gap of a block or so is closed over on purpose.
-        var design = Content.Pod;
-        var emitter = Array.FindIndex(design.Types, t => t.Shield > 0);
-        var damaged = design.FullMask() & ~(1UL << emitter);
-        var shell = Shell(design, damaged);
-        SmoothShieldTests.Holds(design, [damaged], shell);
-        var intact = SmoothShieldTests.Intact(design);
-        var same = intact.Length == shell.Length;
-        for (var i = 0; same && i < shell.Length; i++)
-            same = intact[i].Position == shell[i].Position;
-        Assert.False(same, "losing the emitter should change the shell");
-    }
-}
-
-/// <summary>
-/// Each hull's shield as drawn: online it glows, a break collapses it once and it is gone until the simulation
-/// brings it back, when it fades in; every newly reported hit ripples, and an old one is never shown as new.
-/// </summary>
 public sealed class ShieldVisualsTests
 {
     private const float Dt = 1f / 60f;
-    private static readonly GameContent Content = GameContent.Load();
-    private static readonly HullDesign Pod = Content.Pod;
-    private static readonly int Emitter = Array.FindIndex(Pod.Types, t => t.Shield > 0);
+    // The Skiff in the starting ship's place: the Starter has no shield.
+    private static readonly GameContent Content = TestShips.Starting("skiff", "Skiff");
+    private static readonly HullDesign Pod = Content.Starter;
+    private static readonly int Emitter = Pod.Parts!.Resolved.ToArray().ToList().FindIndex(p => p.Definition.Role == "shield");
     private static readonly ShieldLook Look = ShieldLook.Load();
 
     private readonly ShieldVisuals _shields = new(Look);
@@ -221,7 +28,7 @@ public sealed class ShieldVisualsTests
         new()
         {
             Id = id,
-            Design = (byte)Content.PodDesign,
+            Design = (byte)Content.StarterDesign,
             Blocks = BlockMasks.Set(blocks ?? Pod.FullMask()),
             Stats = Pod.StatsOf([blocks ?? Pod.FullMask()]),
             Orientation = Quaternion.Identity,
@@ -374,116 +181,6 @@ public sealed class ShieldVisualsTests
     }
 
     [Fact]
-    public void AHullWithNoEmitterTakesNoShellAndNoBuildWhateverItLoses()
-    {
-        // A wreck, or a ship whose emitter went before it came into view, losing block after block: every loss was
-        // a damaged shell built on the worker and kept in a slot, for a shield nothing would ever draw.
-        var shields = new ShieldVisuals(Look);
-        var blocks = Pod.FullMask() & ~(1UL << Emitter);
-        uint revision = 0;
-        void Draw(params HullView[] hulls)
-        {
-            for (var i = 0; i < hulls.Length; i++)
-                hulls[i].ShownTick = _shownTick;
-            shields.Update(hulls, Content.Designs, ++_publication, Dt);
-            shields.Begin(_draws);
-            foreach (var hull in hulls)
-                shields.Add(hull.Id, Vector3.Zero, Quaternion.Identity, 1f, 1f, _instances, _vertices, _indices);
-        }
-
-        HullView Wreck()
-        {
-            var hull = Hull(7, 0f, blocks: blocks);
-            hull.Revision = revision;
-            return hull;
-        }
-
-        Draw(Wreck());
-        for (var b = 0; b < Pod.BlockCount && revision < 4; b++)
-        {
-            if (b == Emitter || Pod.Types[b].Core)
-                continue;
-            blocks &= ~(1UL << b);
-            revision++;
-            Draw(Wreck());
-            Draw(Wreck());
-        }
-
-        Assert.Equal(4u, revision);
-        Assert.Equal(0, shields.Draws.Length);
-        Assert.Equal(0, shields.ShellsKept);
-        Assert.Equal(0, shields.Builds);
-
-        // Beside it a shielded hull that loses a block is given its own shell as before, and the bare hull beside
-        // it neither draws that shell nor keeps it from being replaced.
-        var damaged = Pod.FullMask() & ~(1UL << (Emitter == 1 ? 2 : 1));
-        var shielded = Hull(8, blocks: damaged);
-        shielded.Revision = 1;
-        Draw(Wreck(), shielded);
-        Assert.Equal(1, shields.Draws.Length);
-        Assert.Equal(8u, shields.Draws[0].Hull);
-        Assert.Equal(1, shields.Builds);
-        Assert.Equal(SmoothShieldTests.Count(Pod, [damaged], Pod.ShellShape, out _), shields.Draws[0].VertexCount);
-
-        var both = new[] { Wreck(), shielded };
-        var allocation = new AllocationProbe();
-        while (allocation.Measuring()) Draw(both);
-        Assert.Equal(0, allocation.Bytes);
-        Assert.Equal(1, shields.Builds);
-    }
-
-    [Fact]
-    public void AShieldThatLosesItsEmitterKeepsItsShellUntilTheCollapseIsOverAndNoLonger()
-    {
-        var shields = new ShieldVisuals(Look);
-        var lost = Pod.FullMask() & ~(1UL << Emitter);
-        ShieldInstance? Draw(HullView hull)
-        {
-            _shownTick += 1;
-            hull.ShownTick = _shownTick;
-            shields.Update([hull], Content.Designs, ++_publication, Dt);
-            shields.Begin(_draws);
-            shields.Add(hull.Id, Vector3.Zero, Quaternion.Identity, 1f, 1f, _instances, _vertices, _indices);
-            return shields.Draws.Length > 0 ? _instances[0] : null;
-        }
-
-        Draw(Hull(1));
-        Assert.Equal(1, shields.ShellsKept);
-
-        // The emitter goes: the shield goes out round the hull as it is now, so that shell is built and drawn.
-        var gone = Hull(1, 0f, blocks: lost);
-        gone.Revision = 1;
-        Assert.True(Draw(gone)!.Value.Params.Z > 0f);
-        Assert.Equal(1, shields.Builds);
-        Assert.Equal(SmoothShieldTests.Count(Pod, [lost], Pod.ShellShape, out _), shields.Draws[0].VertexCount);
-        var frames = 1;
-        for (; frames < 400; frames++)
-        {
-            gone.ShieldChangeAge = frames * Dt;
-            if (Draw(gone) is null)
-                break;
-        }
-
-        Assert.InRange(frames * Dt, Look.CollapseSeconds - 2 * Dt, Look.CollapseSeconds + 2 * Dt);
-
-        // Out for good: what the hull loses from here on builds nothing.
-        var less = lost & ~(1UL << (Emitter == 1 ? 2 : 1));
-        var later = Hull(1, 0f, blocks: less, changeAge: 5f);
-        later.Revision = 2;
-        for (var i = 0; i < 5; i++)
-            Assert.Null(Draw(later));
-        Assert.Equal(1, shields.Builds);
-
-        // A correction that takes the change back to a moment ago shows the collapse part-way again. The hull has
-        // no shell by then: the frame that learns of it draws nothing rather than whatever its old slot holds now,
-        // and the next has found the hull a shell.
-        later.ShieldChangeAge = 0.1f;
-        Assert.Null(Draw(later));
-        later.ShieldChangeAge += Dt;
-        Assert.True(Draw(later)!.Value.Params.Z > 0f);
-    }
-
-    [Fact]
     public void LosingTheLastEmitterWhileOnlineCollapsesTheShieldOnce()
     {
         Frame(Hull(1));
@@ -578,45 +275,6 @@ public sealed class ShieldVisualsTests
     }
 
     [Fact]
-    public void HullsThatLostAsManyBlocksButNotTheSameOnesEachGetTheirOwnShell()
-    {
-        // Two blocks whose loss leaves shells of different sizes, neither of them the emitter.
-        int Size(ulong mask) => SmoothShieldTests.Count(Pod, [mask], Pod.ShellShape, out _);
-        var first = -1;
-        var second = -1;
-        for (var b = 1; b < Pod.Cells.Length && second < 0; b++)
-        {
-            if (b == Emitter)
-                continue;
-            if (first < 0)
-                first = b;
-            else if (Size(Pod.FullMask() & ~(1UL << b)) != Size(Pod.FullMask() & ~(1UL << first)))
-                second = b;
-        }
-
-        Assert.True(second > 0);
-        var lostFirst = Pod.FullMask() & ~(1UL << first);
-        var lostSecond = Pod.FullMask() & ~(1UL << second);
-
-        // The same revision, one block lost each: the blocks themselves tell the shells apart.
-        var a = Hull(1, blocks: lostFirst) with { Revision = 1 };
-        var b2 = Hull(2, blocks: lostSecond) with { Revision = 1 };
-        Frame(a, b2);
-        Assert.Equal(Size(lostFirst), _shields.Draws[0].VertexCount);
-        Assert.Equal(Size(lostSecond), _shields.Draws[1].VertexCount);
-
-        // A view's blocks live in its snapshot's memory, which is used again: the shell keeps its own copy, so
-        // memory that now reads other blocks is not taken for the old ones.
-        var words = new[] { lostFirst };
-        Frame(Hull(3, blocks: lostFirst) with { Revision = 1, Blocks = words });
-        Assert.Equal(Size(lostFirst), _shields.Draws[0].VertexCount);
-        words[0] = lostSecond;
-        Frame(Hull(4, blocks: lostSecond) with { Revision = 1, Blocks = words }, Hull(5, blocks: lostFirst) with { Revision = 1 });
-        Assert.Equal(Size(lostSecond), _shields.Draws[0].VertexCount);
-        Assert.Equal(Size(lostFirst), _shields.Draws[1].VertexCount);
-    }
-
-    [Fact]
     public void LowChargeMakesTheShellUnstableSmoothly()
     {
         var full = Frame(Hull(1, 1500f))!.Value.Params.Y;
@@ -664,7 +322,7 @@ public sealed class ShieldVisualsTests
         var charging = Frame(Hull(1, capacity * 0.52f))!.Value;
         Assert.Equal(1f, charging.Recovery.Y);
         Assert.Equal(Look.RecoveryHz, charging.Recovery.Z);
-        var strain = Look.RecoveryWobble * Pod.BlockSize / Pod.Flight.Radius;
+        var strain = Look.RecoveryWobble / Math.Max(Pod.Flight.Radius, 1f);
         Assert.Equal(strain, charging.Recovery.X, 5);
 
         // As a remote hull's charge reads, new only every third publication: it keeps shivering between.
@@ -776,7 +434,7 @@ public sealed class ShieldVisualsTests
 
         // And one at another capacity: a lost block that held no emitter keeps it, one that held an emitter not.
         Frame(hull);
-        var other = Array.FindIndex(Pod.Types, t => t.Shield <= 0f && t != Pod.Types[0]);
+        var other = Emitter == 1 ? 2 : 1;
         hull.Blocks = BlockMasks.Set(Pod.FullMask() & ~(1UL << other));
         hull.Shield = capacity * 0.72f;
         Assert.Equal(1f, Frame(hull)!.Value.Recovery.Y);
@@ -788,35 +446,6 @@ public sealed class ShieldVisualsTests
         Assert.Equal(0f, Frame(seen)!.Value.Recovery.Y);
         seen.Shield = capacity * 0.32f;
         Assert.Equal(1f, Frame(seen)!.Value.Recovery.Y);
-    }
-
-    [Fact]
-    public void ACapacityChangeIsNotARecharge()
-    {
-        // Two emitters: losing one halves the capacity, and the charge it reads is no rise.
-        var design = TwoEmitters.Value;
-        HullView Two(float shield, ulong blocks) =>
-            new() { Id = 7, Design = 0, Blocks = BlockMasks.Set(blocks), Stats = design.StatsOf([blocks]), Orientation = Quaternion.Identity, Shield = shield };
-        HullDesign[] designs = [design];
-        var emitter = Array.FindIndex(design.Types, t => t.Shield > 0f);
-        var capacity = design.Flight.ShieldCapacity;
-        ShieldInstance Draw(HullView hull)
-        {
-            _publication += 977;
-            _shownTick += 1;
-            hull.ShownTick = _shownTick;
-            _shields.Update([hull], designs, _publication, Dt);
-            _shields.Begin(_draws);
-            _shields.Add(hull.Id, Vector3.Zero, Quaternion.Identity, 1f, 1f, _instances, _vertices, _indices);
-            return _instances[0];
-        }
-
-        Draw(Two(capacity * 0.3f, design.FullMask()));
-        Draw(Two(capacity * 0.31f, design.FullMask()));
-        var damaged = design.FullMask() & ~(1UL << emitter);
-        Assert.Equal(0f, Draw(Two(capacity * 0.4f, damaged)).Recovery.Y);
-        Assert.Equal(0f, Draw(Two(capacity * 0.41f, damaged)).Recovery.Y);
-        Assert.Equal(1f, Draw(Two(capacity * 0.42f, damaged)).Recovery.Y);
     }
 
     /// <summary>Charges the hull up until it shivers fully, and returns the charge it reached.</summary>
@@ -897,98 +526,11 @@ public sealed class ShieldVisualsTests
         hull.Shield += capacity * 0.01f;
         Assert.Equal(1f, Frame(hull)!.Value.Recovery.Y);
 
-        // A lost block that held no emitter keeps the capacity and the run: losing the emitter is another matter
-        // (ACapacityChangeIsNotARecharge). Here the capacity holds and the next rise goes on shivering.
-        var other = Array.FindIndex(Pod.Types, t => t.Shield <= 0f && t != Pod.Types[0]);
+        // A lost part that held no emitter keeps the capacity and the run: the next rise goes on shivering.
+        var other = Emitter == 1 ? 2 : 1;
         hull.Blocks = BlockMasks.Set(Pod.FullMask() & ~(1UL << other));
         hull.Shield += capacity * 0.01f;
         Assert.Equal(1f, Frame(hull)!.Value.Recovery.Y);
-    }
-
-    [Fact]
-    public void ACapacityChangeWhileShiveringDoesNotRestartIt()
-    {
-        var design = TwoEmitters.Value;
-        HullDesign[] designs = [design];
-        var emitter = Array.FindIndex(design.Types, t => t.Shield > 0f);
-        var capacity = design.Flight.ShieldCapacity;
-        float Draw(float shield, ulong blocks)
-        {
-            _publication += 977;
-            _shownTick += 1;
-            var hull = new HullView { Id = 7, Design = 0, Blocks = BlockMasks.Set(blocks), Stats = design.StatsOf([blocks]), Orientation = Quaternion.Identity, Shield = shield, ShownTick = _shownTick };
-            _shields.Update([hull], designs, _publication, Dt);
-            _shields.Begin(_draws);
-            _shields.Add(hull.Id, Vector3.Zero, Quaternion.Identity, 1f, 1f, _instances, _vertices, _indices);
-            return _instances[0].Recovery.Y;
-        }
-
-        for (var i = 0; i < 4; i++)
-            Draw(capacity * (0.3f + 0.01f * i), design.FullMask());
-        Assert.Equal(1f, Draw(capacity * 0.35f, design.FullMask()));
-        var settling = Draw(capacity * 0.35f, design.FullMask());
-        var damaged = design.FullMask() & ~(1UL << emitter);
-        var changed = Draw(capacity * 0.45f, damaged);
-        Assert.True(changed < settling);
-        Assert.True(Draw(capacity * 0.46f, damaged) < changed);
-    }
-
-    private static readonly Lazy<HullDesign> TwoEmitters = new(() =>
-    {
-        var dir = Path.Combine(Path.GetTempPath(), $"prospect-two-{Guid.NewGuid():N}");
-        Directory.CreateDirectory(dir);
-        try
-        {
-            var path = Path.Combine(dir, "two.json");
-            string[] types = ["core", "shield", "shield", "engine", "gyro", "generator"];
-            var blocks = string.Join(",", types.Select((t, i) => $"{{ \"at\": [0, 0, {i}], \"type\": \"{t}\" }}"));
-            File.WriteAllText(path, $"{{ \"name\": \"Two\", \"class\": \"ship\", \"blockSize\": 2.0, \"color\": [0.5, 0.5, 0.5], \"blocks\": [{blocks}] }}");
-            var catalog = BlockCatalog.Load(AppPaths.Content("blocks", "blocks.json"));
-            return HullDesign.Load(path, catalog, catalog.Rules);
-        }
-        finally
-        {
-            Directory.Delete(dir, true);
-        }
-    });
-
-    [Fact]
-    public void EveryShellOfAFullSnapshotIsDrawnWhateverItsShape()
-    {
-        // Sixty-four hulls whose blocks touch only at their edges: each shell falls back to fit its room, none is
-        // left out and none is cut short.
-        var cells = new List<string>();
-        for (var i = 0; i < 64; i++)
-        {
-            var type = i switch { 0 => "core", 1 => "shield", 2 => "engine", 3 => "gyro", 4 => "generator", _ => "hull" };
-            cells.Add($"{{ \"at\": [{i % 8}, {i / 8 % 4 * 2 + (i % 8 + i / 32) % 2}, {i / 32}], \"type\": \"{type}\" }}");
-        }
-
-        var dir = Path.Combine(Path.GetTempPath(), $"prospect-checker-{Guid.NewGuid():N}");
-        Directory.CreateDirectory(dir);
-        HullDesign checker;
-        try
-        {
-            var path = Path.Combine(dir, "checker.json");
-            File.WriteAllText(path, $"{{ \"name\": \"C\", \"class\": \"ship\", \"blockSize\": 2.0, \"color\": [0.5, 0.5, 0.5], \"blocks\": [{string.Join(",", cells)}] }}");
-            var catalog = BlockCatalog.Load(AppPaths.Content("blocks", "blocks.json"));
-            checker = HullDesign.Load(path, catalog, catalog.Rules);
-        }
-        finally
-        {
-            Directory.Delete(dir, true);
-        }
-
-        var hulls = new HullView[ShieldVisuals.MaxShields];
-        for (var i = 0; i < hulls.Length; i++)
-            hulls[i] = new HullView { Id = (uint)i + 1, Design = 0, Blocks = BlockMasks.Set(checker.FullMask() & ~(1UL << (5 + i % 50))), Stats = checker.StatsOf([checker.FullMask() & ~(1UL << (5 + i % 50))]), Orientation = Quaternion.Identity, Shield = 1f, ShownTick = 1 };
-        _shields.Update(hulls, [checker], 1, Dt);
-        _shields.Begin(_draws);
-        foreach (var hull in hulls)
-            _shields.Add(hull.Id, Vector3.Zero, Quaternion.Identity, 1f, 1f, _instances, _vertices, _indices);
-        Assert.Equal(hulls.Length, _shields.Draws.Length);
-        foreach (var draw in _shields.Draws)
-            Assert.InRange(draw.VertexCount, 36, ShieldVisuals.ShellVertices);
     }
 
     [Fact]
@@ -996,7 +538,7 @@ public sealed class ShieldVisualsTests
     {
         var hulls = new HullView[ShieldVisuals.MaxShields];
         for (var i = 0; i < hulls.Length; i++)
-            hulls[i] = Hull((uint)i + 1, 700f, blocks: Pod.FullMask() & ~(1UL << (i % Pod.Cells.Length)));
+            hulls[i] = Hull((uint)i + 1, 700f, blocks: Pod.FullMask() & ~(1UL << (i % Pod.BlockCount)));
         for (var warm = 0; warm < 3; warm++)
             Frame(hulls);
 

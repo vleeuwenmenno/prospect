@@ -18,8 +18,8 @@ public sealed partial class ServerHost
         if (invalid != EditorReason.None) { EndEdit(connection, invalid); return; }
         if (connection.EditHull != connection.Hull || _hulls.Info(connection.EditHull.Index).Owner != connection.PlayerId)
         { ReplyEdit(connection, EditorReason.FillRefused); return; }
-        if (_content.Designs[_hulls.Info(connection.EditHull.Index).Design] is { Parts: not null, CargoCapacity: 0 })
-        { ReplyEdit(connection, EditorReason.PartShip); return; }
+        if (_content.Designs[_hulls.Info(connection.EditHull.Index).Design] is { CargoCapacity: 0 })
+        { ReplyEdit(connection, EditorReason.NoRack); return; }
         if (_tick < connection.EditNextFill) { ReplyEdit(connection, EditorReason.TooSoon, 1); return; }
         connection.EditNextFill = _tick + FillIntervalTicks;
         if (!HasRoom(0, 0)) { ReplyEdit(connection, EditorReason.HullLimit); return; }

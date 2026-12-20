@@ -30,11 +30,8 @@ public static class TractorPath
         ReadOnlySpan<HoldContainer> stowed, Span<byte> occupied, out TractorGuide guide)
     {
         guide = default;
-        var boxes = design.Boxes; var cell = design.BlockSize;
         if ((uint)size >= (uint)cargo.Sizes.Length || stowed.Length >= BlockStateStore.MaxContainers
-            || (design.Parts != null ? !TractorReach.PartOpening(design, alive, mount, rack)
-                : !TractorReach.Rack(boxes, design.Mounts, alive, cell, mount, rack, out _, out _))) return false;
-        var side = design.RackFace(rack);
+            || !TractorReach.PartOpening(design, alive, mount, rack)) return false;
         Span<int> sizes = stackalloc int[BlockStateStore.MaxContainers];
         Span<CargoPlacement> placements = stackalloc CargoPlacement[BlockStateStore.MaxContainers];
         var count = 0; var mine = -1;
@@ -45,28 +42,13 @@ public static class TractorPath
         }
         if (!CargoPacking.TryPack(cargo, design.RackSize(rack), design.RackCell, sizes[..count], occupied, placements)) return false;
 
-        if (design.Parts != null)
-        {
-            var owner = design.Mounts[mount].Parent;
-            var radius = FreeContainers.Half(cargo, size);
-            var outward = Vector3.Transform(Vector3.UnitZ, design.CargoSolids[owner].Orientation);
-            guide = new TractorGuide(PartRack.Point(design, cargo, rack, size, placements[mine].At),
-                PartRack.Point(design, cargo, rack, size, placements[mine].At, cargo.Tractor.StagingMarginMetres),
-                design.MountOffsets[mount] + outward * (radius.Length() + cargo.UnitSize * .1f), radius,
-                design.CargoSolids[rack].Half.Length() * 2);
-            return true;
-        }
-        var box = boxes[rack]; var shape = cargo.Sizes[size].Shape; var at = placements[mine].At;
-        var corner = new Vector3(box.At.X, box.At.Y, box.At.Z) * cell;
-        var slot = corner + new Vector3(at.X + shape.X * .5f, at.Y + shape.Y * .5f, at.Z + shape.Z * .5f) * cargo.UnitSize;
-        var half = FreeContainers.Half(cargo, size);
-        var axis = Facings.Axis(side); var sign = Facings.Sign(side);
-        var plane = TractorReach.Middle(box, cell)[axis] + sign * TractorReach.Half(box, cell)[axis];
-        var staging = slot;
-        staging[axis] = plane + sign * (half[axis] + cargo.Tractor.StagingMarginMetres);
-        var exit = TractorReach.Emitter(boxes, design.Mounts[mount], cell)
-            + Facings.Vector(design.Mounts[mount].Face) * (half.Length() + cargo.UnitSize * .1f);
-        guide = new TractorGuide(slot, staging, exit, half, TractorReach.Half(box, cell).Length() * 2);
+        var owner = design.Mounts[mount].Parent;
+        var radius = FreeContainers.Half(cargo, size);
+        var outward = Vector3.Transform(Vector3.UnitZ, design.CargoSolids[owner].Orientation);
+        guide = new TractorGuide(PartRack.Point(design, cargo, rack, size, placements[mine].At),
+            PartRack.Point(design, cargo, rack, size, placements[mine].At, cargo.Tractor.StagingMarginMetres),
+            design.MountOffsets[mount] + outward * (radius.Length() + cargo.UnitSize * .1f), radius,
+            design.CargoSolids[rack].Half.Length() * 2);
         return true;
     }
 
@@ -80,34 +62,15 @@ public static class TractorPath
     public static bool TryGuideIntake(HullDesign design, ReadOnlySpan<ulong> alive, int mount, int hopper, float half, float margin, out TractorGuide guide)
     {
         guide = default;
-        if (design.Parts is not null)
-        {
-            // A hopper part's intake is a face of its turned solid: the same path, worked out along that face's own
-            // normal in the hull's frame, so a hopper rolled onto its side is entered through the side it opens to.
-            if (!TractorReach.PartIntake(design, alive, mount, hopper)) return false;
-            PartMining.Intake(design, hopper, out var face, out var normal, out _, out _);
-            var solid = design.CargoSolids[hopper];
-            var depth = solid.Half[Facings.Axis(design.HopperFace(hopper))];
-            guide = new TractorGuide(face - normal * Math.Min(half, depth), face + normal * (half + margin),
-                design.MountOffsets[mount] + PartMining.Outward(design, mount) * (half * 1.75f + margin), new Vector3(half),
-                solid.Half.Length() * 2);
-            return true;
-        }
-
-        var boxes = design.Boxes; var cell = design.BlockSize;
-        if (!TractorReach.Intake(boxes, design.Mounts, alive, cell, mount, hopper, out _)) return false;
-        var box = boxes[hopper];
-        var side = box.Facing;
-        var axis = Facings.Axis(side); var sign = Facings.Sign(side);
-        var middle = TractorReach.Middle(box, cell); var extent = TractorReach.Half(box, cell);
-        var plane = middle[axis] + sign * extent[axis];
-        var slot = middle;
-        slot[axis] = plane - sign * Math.Min(half, extent[axis]);
-        var staging = middle;
-        staging[axis] = plane + sign * (half + margin);
-        var exit = TractorReach.Emitter(boxes, design.Mounts[mount], cell)
-            + Facings.Vector(design.Mounts[mount].Face) * (half * 1.75f + margin);
-        guide = new TractorGuide(slot, staging, exit, new Vector3(half), extent.Length() * 2);
+        // A hopper part's intake is a face of its turned solid: the same path, worked out along that face's own
+        // normal in the hull's frame, so a hopper rolled onto its side is entered through the side it opens to.
+        if (!TractorReach.PartIntake(design, alive, mount, hopper)) return false;
+        PartMining.Intake(design, hopper, out var face, out var normal, out _, out _);
+        var solid = design.CargoSolids[hopper];
+        var depth = solid.Half[Facings.Axis(design.HopperFace(hopper))];
+        guide = new TractorGuide(face - normal * Math.Min(half, depth), face + normal * (half + margin),
+            design.MountOffsets[mount] + PartMining.Outward(design, mount) * (half * 1.75f + margin), new Vector3(half),
+            solid.Half.Length() * 2);
         return true;
     }
 }

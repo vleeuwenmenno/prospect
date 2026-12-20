@@ -14,9 +14,9 @@ public readonly record struct BlockStateHandle(int Index, int Generation)
 }
 
 /// <summary>
-/// What a hull adds to its design: which blocks it still has, how many it has lost, the running sums its
-/// figures are read from, the kilograms of fuel in each of its tanks and, where the hull is decided, the hit
-/// points each block has left and their total. Unmanaged memory addressed by handle, sized to the hull's design.
+/// What a hull adds to its design: which parts ("blocks") it still has, how many it has lost, the collision
+/// tree's live counts, the kilograms of fuel in each of its tanks and, where the hull is decided, the hit
+/// points each part has left and their total. Unmanaged memory addressed by handle, sized to the hull's design.
 /// <para>
 /// A block state lasts as long as its hull is known, and one party owns it. On the server that is the
 /// <see cref="HullStore"/> the hull lives in: it takes the state when the hull is created and gives it back when
@@ -29,12 +29,12 @@ public readonly record struct BlockStateHandle(int Index, int Generation)
 /// <para>
 /// A state is only read from outside. A block goes by <see cref="Lose"/>, or by <see cref="Hit"/> where there
 /// are hit points, and that one call takes the block from the set, counts the loss, empties the tank it was and
-/// brings the sums and the hit total up to date, so they can never disagree. The one thing written from outside
+/// brings the collision counts and the hit total up to date, so they can never disagree. The one thing written from outside
 /// is what the tanks hold (<see cref="TankLevels"/>): the flight step burns from it.
 /// </para>
 /// <para>
 /// Memory is taken when a state is created and kept for the next one when it is released; losing a block takes
-/// none. The sums start as a copy of the design's intact sums, so creating a state looks at no block. A state
+/// none. A state
 /// never moves while it is in use, so spans over it stay good when other states come and go: the memory is cut
 /// from chunks that are never reallocated, in sizes of powers of two with a free list each, and a state too big
 /// for a chunk gets a block of its own that is kept for the next big one. The table of handles is separate and
@@ -43,7 +43,7 @@ public readonly record struct BlockStateHandle(int Index, int Generation)
 /// </summary>
 public sealed unsafe partial class BlockStateStore : IDisposable
 {
-    /// <summary>The smallest piece handed out is 256 bytes: the header, one word of blocks and one node of sums.</summary>
+    /// <summary>The smallest piece handed out is 256 bytes: the header, one word of blocks and a little more.</summary>
     private const int SmallestShift = 8;
 
     /// <summary>A chunk is 64 KiB, and is also the largest piece cut from one.</summary>
@@ -53,14 +53,13 @@ public sealed unsafe partial class BlockStateStore : IDisposable
 
     /// <summary>
     /// What sits in front of a state's memory; fifty-six bytes, so what follows stays aligned. After it come the
-    /// alive words, then the sums, then the hit points if the state has them.
+    /// alive words, then the hit points if the state has them.
     /// </summary>
     [StructLayout(LayoutKind.Sequential, Size = 56)]
     private struct Header
     {
         public int Blocks;
         public uint Revision;
-        public int Nodes;
         public int CoresLost;
 
         /// <summary>The hit points of every block left, added up; kept right from the blocks that are touched.</summary>
@@ -88,7 +87,7 @@ public sealed unsafe partial class BlockStateStore : IDisposable
     {
         public byte* Memory;
 
-        /// <summary>The design the state was taken for: it knows what each block adds to the sums.</summary>
+        /// <summary>The design the state was taken for.</summary>
         public HullDesign? Design;
         public int Generation;
 
@@ -125,7 +124,7 @@ public sealed unsafe partial class BlockStateStore : IDisposable
 
     /// <summary>The bytes the state of one hull of a design takes, before the store rounds it up to a piece it hands out.</summary>
     public static long BytesFor(HullDesign design, bool hitPoints) =>
-        sizeof(Header) + (long)BlockSet.WordCount(design.BlockCount) * sizeof(ulong) + design.Sums.StorageBytes + (hitPoints ? (long)design.BlockCount * sizeof(float) : 0) + (long)design.BlockCount * sizeof(int) + (long)design.Collision.IntactCounts.Length * sizeof(int)
+        sizeof(Header) + (long)BlockSet.WordCount(design.BlockCount) * sizeof(ulong) + (hitPoints ? (long)design.BlockCount * sizeof(float) : 0) + (long)design.BlockCount * sizeof(int) + (long)design.Collision.IntactCounts.Length * sizeof(int)
         + TankPadding(design.BlockCount, design.Collision.NodeCount, hitPoints) + (long)design.Tanks.Length * sizeof(double)
         + (long)CargoCapacityFor(design) * sizeof(HoldContainer) + (long)design.Bins.Length * sizeof(OreBin);
 
@@ -135,7 +134,7 @@ public sealed unsafe partial class BlockStateStore : IDisposable
 
     /// <summary>
     /// Takes the block state of an intact hull of a design: every block alive, none lost, every tank full, every
-    /// ore bin empty, and the design's intact sums, copied. With <paramref name="hitPoints"/> it also holds each block's hit points,
+    /// ore bin empty. With <paramref name="hitPoints"/> it also holds each block's hit points,
     /// full; a prediction baseline also needs these to reproduce block losses.
     /// </summary>
     public BlockStateHandle Create(HullDesign design, bool hitPoints)
@@ -169,9 +168,8 @@ public sealed unsafe partial class BlockStateStore : IDisposable
 
         var header = (Header*)slot.Memory;
         var tanks = design.Tanks;
-        *header = new Header { Blocks = blocks, CollisionNodes = design.Collision.NodeCount, Nodes = design.Sums.NodeCount, HasHitPoints = hitPoints ? 1 : 0, Tanks = tanks.Length, CargoCapacity = CargoCapacityFor(design), Bins = design.Bins.Length };
+        *header = new Header { Blocks = blocks, CollisionNodes = design.Collision.NodeCount, HasHitPoints = hitPoints ? 1 : 0, Tanks = tanks.Length, CargoCapacity = CargoCapacityFor(design), Bins = design.Bins.Length };
         BlockSet.Fill(new Span<ulong>(header + 1, words), blocks);
-        design.Sums.Intact.CopyTo(SumsOf(header));
         design.Collision.IntactCounts.CopyTo(CollisionCountsOf(header));
         if (hitPoints)
         {
@@ -210,8 +208,7 @@ public sealed unsafe partial class BlockStateStore : IDisposable
     /// Brings a state that was just created, intact and with hit points, to what a save holds: the blocks lost,
     /// in the order they went, each remaining block's hit points and the hit total as it was kept. The losses are
     /// replayed through <see cref="Lose"/>, so the block set, the revision, the lost cores, the collision counts
-    /// and the sums come out as that order of losses makes them; the sums are recomputed in a fixed order and do
-    /// not depend on it. Nothing is trusted: a loss out of range or named twice, hit points that are no number,
+    /// come out as that order of losses makes them. Nothing is trusted: a loss out of range or named twice, hit points that are no number,
     /// not above zero for a block that is left, not zero for one that is gone, or above the block's intact hit
     /// points, and a total further from the hit points than <see cref="HitTotalTolerance"/> allows are refused.
     /// Returns false with the reason; the state is then half restored and only fit to be released.
@@ -347,18 +344,10 @@ public sealed unsafe partial class BlockStateStore : IDisposable
     public int CoresLost(BlockStateHandle handle) => Find(handle)->CoresLost;
 
     /// <summary>
-    /// The hull's running sums, laid out by its design's <see cref="HullDesign.Sums"/>; read the hull's figures
-    /// off them with <see cref="HullDesign.Figures"/>. The span stays good until the state is released.
-    /// </summary>
-    public ReadOnlySpan<HullSum> Sums(BlockStateHandle handle) => SumsOf(Find(handle));
-
-    /// <summary>
     /// Takes a block from the hull: out of the set, counted as a loss, its hit points gone from the total and the
-    /// sums brought up to date, all here. Returns false, and changes nothing, if the block was gone already.
+    /// collision counts brought up to date, all here. Returns false, and changes nothing, if the block was gone already.
     /// </summary>
-    public bool Lose(BlockStateHandle handle, int block) => Lose(handle, block, true);
-
-    private bool Lose(BlockStateHandle handle, int block, bool updateSums)
+    public bool Lose(BlockStateHandle handle, int block)
     {
         var header = Find(handle);
         ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual((uint)block, (uint)header->Blocks);
@@ -386,17 +375,15 @@ public sealed unsafe partial class BlockStateStore : IDisposable
 
         RemoveCargoOf(header, block);
         RemoveOreOf(header, design, block);
-        if (updateSums) design.Sums.Lose(SumsOf(header), alive, block);
         design.Collision.Lose(CollisionCountsOf(header), block);
         return true;
     }
 
-    /// <summary>Removes detached branches in part order, rebuilding the sums once for the whole change.</summary>
+    /// <summary>Removes detached branches in part order.</summary>
     internal void ShedParts(BlockStateHandle handle, ReadOnlySpan<int> pieces)
     {
         for (var i = 0; i < pieces.Length; i++)
-            if (pieces[i] > 0) Lose(handle, i, false);
-        Design(handle).Sums.Build(SumsOf(Find(handle)), Alive(handle));
+            if (pieces[i] > 0) Lose(handle, i);
     }
 
     /// <summary>
@@ -452,7 +439,6 @@ public sealed unsafe partial class BlockStateStore : IDisposable
         if (kept) header->OreRevision++;
         header->Revision = (uint)revision;
         header->HitTotal = total;
-        design.Sums.Build(SumsOf(header), alive);
     }
 
     /// <summary>
@@ -496,32 +482,10 @@ public sealed unsafe partial class BlockStateStore : IDisposable
     }
 
     /// <summary>
-    /// Sets what each tank holds from the figures a server sends of the hull a client predicts, which travel in
-    /// single precision. Each is brought into what its tank may hold: no number and less than nothing are
-    /// nothing, more than the tank's capacity is the capacity, and a tank that is lost holds nothing whatever
-    /// is said. A count that is not the design's changes nothing and returns false.
-    /// </summary>
-    public bool SetTanks(BlockStateHandle handle, ReadOnlySpan<float> kilograms)
-    {
-        var header = Find(handle);
-        var levels = TanksOf(header);
-        if (kilograms.Length != levels.Length)
-            return false;
-
-        var tanks = _slots[handle.Index].Design!.Tanks;
-        var alive = AliveOf(header);
-        for (var i = 0; i < levels.Length; i++)
-        {
-            var most = BlockSet.Has(alive, tanks[i].Block) ? tanks[i].Capacity : 0f;
-            levels[i] = kilograms[i] > most ? most : kilograms[i] >= 0f ? kilograms[i] : 0.0;
-        }
-
-        return true;
-    }
-
-    /// <summary>
-    /// As the single-precision form, for the hull of a part ship: its mass moves with its fuel, so a client that
-    /// predicts it is told each tank to the last bit and gets the tick the server got.
+    /// Sets what each tank holds from the figures a server sends of a hull a client predicts. A ship's mass moves with
+    /// its fuel, so a client is told each tank to the last bit and gets the tick the server got. Each is brought into
+    /// what its tank may hold (<see cref="PartHull.Level"/>), and a tank that is lost holds nothing whatever is said.
+    /// A count that is not the design's changes nothing and returns false.
     /// </summary>
     public bool SetTanks(BlockStateHandle handle, ReadOnlySpan<double> kilograms)
     {
@@ -539,16 +503,14 @@ public sealed unsafe partial class BlockStateStore : IDisposable
 
     /// <summary>
     /// The flight figures and data sheet of the hull this state is of, whichever kind of ship
-    /// <paramref name="design"/> is: a block ship's off its running sums, with what its racks and bins hold when
-    /// <paramref name="loads"/> is set; a part ship's from the parts it still has and what its tanks hold
-    /// (<see cref="HullDesign.PartFigures"/>). The one way to ask a hull's figures. Takes no memory.
+    /// <paramref name="design"/> is: from the parts it still has and what its tanks hold, with what its racks and
+    /// bins hold when <paramref name="loads"/> is set (<see cref="HullDesign.PartFigures"/>). The one way to ask a
+    /// hull's figures. Takes no memory.
     /// </summary>
     public void Figures(HullDesign design, BlockStateHandle handle, out FlightParams flight, out HullStats stats, bool loads = true)
     {
         var header = Find(handle);
-        if (design.Parts is not null) design.PartFigures(AliveOf(header), TanksOf(header), out flight, out stats, loads ? Cargo(handle) : default, loads ? Bins(handle) : default);
-        else if (loads) design.Figures(SumsOf(header), out flight, out stats, Cargo(handle), Bins(handle));
-        else design.Figures(SumsOf(header), out flight, out stats);
+        design.PartFigures(AliveOf(header), TanksOf(header), out flight, out stats, loads ? Cargo(handle) : default, loads ? Bins(handle) : default);
     }
 
     /// <summary>
@@ -595,26 +557,24 @@ public sealed unsafe partial class BlockStateStore : IDisposable
     }
 
     private static Span<int> LossesOf(Header* header) => new(
-        (byte*)(header + 1) + BlockSet.WordCount(header->Blocks) * sizeof(ulong) + (nint)header->Nodes * sizeof(HullSum)
+        (byte*)(header + 1) + BlockSet.WordCount(header->Blocks) * sizeof(ulong)
         + (header->HasHitPoints != 0 ? (nint)header->Blocks * sizeof(float) : 0), header->Blocks);
 
     internal ReadOnlySpan<int> CollisionCounts(BlockStateHandle handle) => CollisionCountsOf(Find(handle));
 
     private static Span<int> CollisionCountsOf(Header* header) => new(
-        (byte*)(header + 1) + BlockSet.WordCount(header->Blocks) * sizeof(ulong) + (nint)header->Nodes * sizeof(HullSum)
+        (byte*)(header + 1) + BlockSet.WordCount(header->Blocks) * sizeof(ulong)
         + (header->HasHitPoints != 0 ? (nint)header->Blocks * sizeof(float) : 0) + (nint)header->Blocks * sizeof(int), header->CollisionNodes);
 
     private static Span<double> TanksOf(Header* header) => new(
-        (byte*)(header + 1) + BlockSet.WordCount(header->Blocks) * sizeof(ulong) + (nint)header->Nodes * sizeof(HullSum)
+        (byte*)(header + 1) + BlockSet.WordCount(header->Blocks) * sizeof(ulong)
         + (header->HasHitPoints != 0 ? (nint)header->Blocks * sizeof(float) : 0) + (nint)header->Blocks * sizeof(int) + (nint)(header->CollisionNodes) * sizeof(int)
         + TankPadding(header->Blocks, header->CollisionNodes, header->HasHitPoints != 0), header->Tanks);
 
     private static Span<ulong> AliveOf(Header* header) => new(header + 1, BlockSet.WordCount(header->Blocks));
 
-    private static Span<HullSum> SumsOf(Header* header) => new((byte*)(header + 1) + BlockSet.WordCount(header->Blocks) * sizeof(ulong), header->Nodes);
-
     private static Span<float> HitPointsOf(Header* header) =>
-        new((byte*)(header + 1) + BlockSet.WordCount(header->Blocks) * sizeof(ulong) + (nint)header->Nodes * sizeof(HullSum), header->Blocks);
+        new((byte*)(header + 1) + BlockSet.WordCount(header->Blocks) * sizeof(ulong), header->Blocks);
 
     /// <summary>Frees every chunk. Spans and handles from the store are dead after this.</summary>
     public void Dispose()

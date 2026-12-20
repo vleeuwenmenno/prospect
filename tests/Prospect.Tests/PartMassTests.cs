@@ -118,31 +118,6 @@ public sealed class PartMassTests
     }
 
     [Fact]
-    public void BlockOracleWithOneBoxLost()
-    {
-        var blocks = TestDesigns.Content.Blocks;
-        var design = TestDesigns.Of(
-            new DesignBox(new GridSize(-1, -1, 0), new(2, 2, 1), blocks.Get("core")),
-            new DesignBox(new GridSize(-1, -1, 1), new(2, 2, 1), blocks.Get("hull")));
-        var json = JsonNode.Parse(Source)!;
-        foreach (var part in json["parts"]!.AsArray())
-            if (part!["size"]!.GetValue<string>() == "S" && part["id"]!.GetValue<string>() is "cab" or "bay")
-                part["figures"]!["mass"]!["fixed"] = design.Sums.BlockMass(part["id"]!.GetValue<string>() == "cab" ? 0 : 1);
-        var sums = new PartMassSums(Build(PartCatalog.Load(json.ToJsonString()), Cab, Bay));
-        foreach (ulong bits in new ulong[] { 3, 2, 1 })
-        {
-            var live = new HullSum[design.Sums.NodeCount];
-            design.Sums.Build(live, [bits]);
-            design.Figures(live, out var flight, out _);
-            var part = sums.Refresh([bits]);
-            Assert.Equal(flight.Mass, (float)part.Mass);
-            Near(design.Pivot + new Double3(.5, .5, .5) + flight.CenterOfMass, part.Center, 1e-6);
-            Near(new Double3(flight.Inertia.X, flight.Inertia.Y, flight.Inertia.Z),
-                new Double3(part.Inertia.XX, part.Inertia.YY, part.Inertia.ZZ), 1e-6);
-        }
-    }
-
-    [Fact]
     public void IndustrialTankFollowsFillAndOwner()
     {
         var catalog = PartCatalog.Load(File.ReadAllText(AppPaths.Content("parts", "industrial.json")));

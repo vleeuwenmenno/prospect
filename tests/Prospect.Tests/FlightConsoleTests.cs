@@ -351,7 +351,7 @@ public sealed class FlightConsoleTests
     [Fact]
     public void ADamagedHullReadsAgainstItsBlueprintAndAnEmptyShieldIsAnEmptyBar()
     {
-        var design = Content.Pod;
+        var design = Content.Starter;
         var index = (byte)Array.IndexOf(Content.Designs, design);
         var damaged = design.Flight;
         damaged.HullPoints = design.Flight.HullPoints * 0.6f;

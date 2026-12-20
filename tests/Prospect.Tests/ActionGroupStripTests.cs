@@ -193,7 +193,7 @@ public sealed class ActionGroupStripTests
     [Fact]
     public void TheStripReadsTheFlownHullsLaserHeatFromTheSnapshotAndNoOtherHulls()
     {
-        var design = MiningFixtures.Content.Pod;
+        var design = MiningFixtures.Content.Starter;
         var snapshot = new Prospect.Game.Client.SessionSnapshot(MiningFixtures.Content);
         var a = MiningFixtures.PartA(design);
         var b = MiningFixtures.PartB(design);
@@ -258,7 +258,7 @@ public sealed class ActionGroupStripTests
     [Fact]
     public void TheStripReadsTheFlownHullsWaitForPowerAndItsBatteryFromTheSnapshot()
     {
-        var design = MiningFixtures.Content.Pod;
+        var design = MiningFixtures.Content.Starter;
         var snapshot = new Prospect.Game.Client.SessionSnapshot(MiningFixtures.Content);
         snapshot.LaserHeatHull = 9;
         snapshot.LaserHeat.AwaitingPower = true;

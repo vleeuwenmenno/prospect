@@ -23,7 +23,7 @@ public sealed class PartDroneTests(ITestOutputHelper output)
     internal static HullDesign Surveyor(GameContent? content = null) => Build(content ?? Content, (content ?? Content).PartShip!.Tree);
 
     internal static HullDesign Build(GameContent content, PartTree tree) =>
-        HullDesign.OfParts("Surveyor", HullClass.Ship, Vector3.One, tree, content.Rules, content.Blocks.Limits);
+        HullDesign.OfParts("Surveyor", HullClass.Ship, Vector3.One, tree, content.Rules, content.ShipRules.Limits);
 
     internal static HullDesign Build(GameContent content, params PartInstance[] parts)
     {
@@ -32,6 +32,17 @@ public sealed class PartDroneTests(ITestOutputHelper output)
     }
 
     /// <summary>The shipped content with the Surveyor as its part ship and the part catalogue changed by <paramref name="parts"/>.</summary>
+    [Fact]
+    public void TheWorkshopWarnsOfNoEngineOrReactorOnNeitherDrone()
+    {
+        foreach (var design in new[] { Content.Designs[Content.DroneDesign], Content.Designs[Content.WorkDroneDesign] })
+        {
+            var warnings = new PartDraft(design.Parts!).Warnings.ToArray();
+            Assert.DoesNotContain(new PartWarning(PartWarningKind.NoEngine), warnings);
+            Assert.DoesNotContain(new PartWarning(PartWarningKind.NoPower), warnings);
+        }
+    }
+
     internal static GameContent Variant(Action<JsonArray>? parts = null, Action<ContentCopy>? other = null)
     {
         using var copy = new ContentCopy();
@@ -110,15 +121,6 @@ public sealed class PartDroneTests(ITestOutputHelper output)
         Assert.True(stats.AsteroidLocator.Filter);
         Assert.False(stats.GasScanner.Filter);
 
-        // The figures a block ship's scanners have, to the digit.
-        foreach (var (family, id) in new[] { (ModuleFamily.GasScanner, "gasScanner"), (ModuleFamily.AsteroidScanner, "asteroidScanner"), (ModuleFamily.AsteroidLocator, "advancedLocator") })
-        {
-            var block = Content.Blocks.Get(id).Module;
-            var part = stats.Module(family);
-            Assert.Equal((block.Quality, block.Mark, block.Range, block.Accuracy, block.ScanSeconds, block.PowerDraw, block.CooldownSeconds, block.Filter),
-                (part.Quality, part.Mark, part.Range, part.Accuracy, part.ScanSeconds, part.PowerDraw, part.CooldownSeconds, part.Filter));
-        }
-
         // What drones go round is the ship itself: a capsule along its length that just holds every part, not the
         // flight radius, which for a ship of parts is measured from its first part and is nearly its length.
         var keep = design.KeepOut;
@@ -136,7 +138,7 @@ public sealed class PartDroneTests(ITestOutputHelper output)
             }
 
         // A ship of blocks no longer than it is wide is the sphere through its box's corners.
-        var pod = Content.Pod;
+        var pod = Content.Starter;
         Assert.True(pod.KeepOut.Radius <= pod.Flight.Radius + 1e-3f);
 
         // The mast senses farther than the cockpit, and only the cockpit charts.

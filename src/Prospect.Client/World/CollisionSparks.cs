@@ -44,7 +44,7 @@ internal sealed class CollisionSparks
         var age = (float)((tick - spark.Tick) / TickLoop.SimulationHz);
         if (!visible || age < 0 || age >= tuning.Seconds || (uint)spark.Contact.Block >= design.BlockCount) return;
         var p = spark.Contact;
-        var normal = Vector3.Transform(BlockShapes.FaceNormal(design.Shapes[p.Block], design.BlockHalfExtents[p.Block], p.Face), orientation);
+        var normal = Vector3.Transform(BlockShapes.FaceNormal(BlockShape.Box, design.BlockHalfExtents[p.Block], p.Face), orientation);
         for (var i = 0; i < tuning.SparkCapacity; i++)
         {
             if (_bursts[i].Live && (tick - _bursts[i].Tick) / TickLoop.SimulationHz < tuning.Seconds) continue;

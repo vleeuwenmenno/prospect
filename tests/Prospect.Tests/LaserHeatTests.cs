@@ -16,27 +16,36 @@ public sealed class LaserHeatTests
 {
     private static readonly Vector3 Up = Vector3.UnitY;
 
-    /// <summary>The fixtures' pod, whose three lasers are the shipped mining laser.</summary>
-    private static HullDesign Pod => MiningFixtures.Content.Pod;
+    /// <summary>The fixtures' Miner, whose three lasers are the shipped mining laser.</summary>
+    private static HullDesign Miner => MiningFixtures.Content.Starter;
 
-    private static LaserSpec Spec => Pod.Mounts[Pod.Lasers[0]].Type.Laser!;
+    private static LaserSpec Spec => Miner.Mounts[Miner.Lasers[0]].Type.Laser!;
 
     /// <summary>The content with a laser that overheats in two seconds of firing and cools from full in four.</summary>
-    private static GameContent Quick() => MiningFixtures.Make(blocks: root =>
+    private static GameContent Quick() => MiningFixtures.Make(laser: laser =>
     {
-        var laser = root["blocks"]!["miningLaser"]!["laser"]!;
         laser["heatSeconds"] = 2;
         laser["coolSeconds"] = 4;
     });
+
+    /// <summary>
+    /// The content with lasers that draw a megawatt more each than half the Miner's spare power, so two firing run
+    /// its battery down by two megawatts.
+    /// </summary>
+    private static GameContent Hungry()
+    {
+        var flight = Miner.Flight;
+        return MiningFixtures.Make(laser: laser => laser["power"] = (flight.PowerGenerated - flight.IdlePower + 2f) / 2f);
+    }
 
     // ---------------------------------------------------------------- the rule
 
     [Fact]
     public void ALaserHeatsOnlyInAStepItFiredInAndThatWasPaidForAndCoolsOtherwise()
     {
-        var flight = Pod.Flight;
+        var flight = Miner.Flight;
         var lasers = new LaserHeatState { Firing = 0b011 };
-        for (var t = 0; t < 60; t++) LaserHeat.Step(ref lasers, Pod, paid: true, energy: 0f, cold: false, flight, HullSim.Dt);
+        for (var t = 0; t < 60; t++) LaserHeat.Step(ref lasers, Miner, paid: true, energy: 0f, cold: false, flight, HullSim.Dt);
 
         // The two asked to fire gained a second of heat; the third, which was not, none.
         Assert.Equal(Spec.HeatRate, lasers.Heat[0], 4);
@@ -45,12 +54,12 @@ public sealed class LaserHeatTests
         Assert.Equal(0ul, lasers.Locked);
 
         // A step the hull could not pay its lasers in fires none of them: they cool, however they were asked.
-        for (var t = 0; t < 30; t++) LaserHeat.Step(ref lasers, Pod, paid: false, energy: 0f, cold: false, flight, HullSim.Dt);
+        for (var t = 0; t < 30; t++) LaserHeat.Step(ref lasers, Miner, paid: false, energy: 0f, cold: false, flight, HullSim.Dt);
         Assert.Equal(Spec.HeatRate - Spec.CoolRate * 0.5f, lasers.Heat[0], 4);
 
         // And one that is not asked cools to nothing and stays there.
         lasers.Firing = 0;
-        for (var t = 0; t < 600; t++) LaserHeat.Step(ref lasers, Pod, paid: true, energy: 0f, cold: false, flight, HullSim.Dt);
+        for (var t = 0; t < 600; t++) LaserHeat.Step(ref lasers, Miner, paid: true, energy: 0f, cold: false, flight, HullSim.Dt);
         Assert.Equal(0f, lasers.Heat[0]);
         Assert.Equal(0f, lasers.Heat[1]);
     }
@@ -58,12 +67,12 @@ public sealed class LaserHeatTests
     [Fact]
     public void AtFullHeatALaserLocksAndStaysShutDownUntilItHasCooledToItsMark()
     {
-        var flight = Pod.Flight;
+        var flight = Miner.Flight;
         var lasers = new LaserHeatState { Firing = 0b001 };
         var ticks = 0;
         while (!lasers.IsLocked(0) && ticks < 10_000)
         {
-            LaserHeat.Step(ref lasers, Pod, true, 0f, false, flight, HullSim.Dt);
+            LaserHeat.Step(ref lasers, Miner, true, 0f, false, flight, HullSim.Dt);
             ticks++;
         }
 
@@ -77,7 +86,7 @@ public sealed class LaserHeatTests
         while (lasers.IsLocked(0) && cooling < 10_000)
         {
             var before = lasers.Heat[0];
-            LaserHeat.Step(ref lasers, Pod, true, 0f, false, flight, HullSim.Dt);
+            LaserHeat.Step(ref lasers, Miner, true, 0f, false, flight, HullSim.Dt);
             Assert.True(lasers.Heat[0] < before, "a locked laser cools even while it is asked to fire");
             cooling++;
         }
@@ -88,14 +97,14 @@ public sealed class LaserHeatTests
 
         // And the next step it is asked in heats it again.
         var unlocked = lasers.Heat[0];
-        LaserHeat.Step(ref lasers, Pod, true, 0f, false, flight, HullSim.Dt);
+        LaserHeat.Step(ref lasers, Miner, true, 0f, false, flight, HullSim.Dt);
         Assert.True(lasers.Heat[0] > unlocked);
     }
 
     [Fact]
     public void InsideAColdCloudALaserHeatsSlowerAndCoolsFasterByTheContentsFigures()
     {
-        var flight = Pod.Flight;
+        var flight = Miner.Flight;
         Assert.Equal((0.5f, 2f), (flight.ColdHeating, flight.ColdCooling));
         Assert.Equal((0.5f, 2f, 0.25f), (MiningFixtures.Content.Rules.ColdCloudHeating, MiningFixtures.Content.Rules.ColdCloudCooling, MiningFixtures.Content.Rules.ColdCloudCheckSeconds));
 
@@ -103,8 +112,8 @@ public sealed class LaserHeatTests
         var cold = new LaserHeatState { Firing = 1 };
         for (var t = 0; t < 120; t++)
         {
-            LaserHeat.Step(ref open, Pod, true, 0f, false, flight, HullSim.Dt);
-            LaserHeat.Step(ref cold, Pod, true, 0f, true, flight, HullSim.Dt);
+            LaserHeat.Step(ref open, Miner, true, 0f, false, flight, HullSim.Dt);
+            LaserHeat.Step(ref cold, Miner, true, 0f, true, flight, HullSim.Dt);
         }
 
         Assert.Equal(Spec.HeatRate * 2f, open.Heat[0], 4);
@@ -115,8 +124,8 @@ public sealed class LaserHeatTests
         open.Firing = cold.Firing = 0;
         for (var t = 0; t < 60; t++)
         {
-            LaserHeat.Step(ref open, Pod, true, 0f, false, flight, HullSim.Dt);
-            LaserHeat.Step(ref cold, Pod, true, 0f, true, flight, HullSim.Dt);
+            LaserHeat.Step(ref open, Miner, true, 0f, false, flight, HullSim.Dt);
+            LaserHeat.Step(ref cold, Miner, true, 0f, true, flight, HullSim.Dt);
         }
 
         Assert.Equal(0.8f - Spec.CoolRate, open.Heat[0], 4);
@@ -126,31 +135,32 @@ public sealed class LaserHeatTests
     [Fact]
     public void TheBoostDriveHeatsSlowerAndCoolsFasterInsideAColdCloud()
     {
-        var flight = Pod.Flight;
+        var flight = Miner.Flight;
         var input = new FlightInput { Forward = 127, Boost = true, Dampeners = true };
 
-        float Heated(bool cold, int ticks)
+        // The Miner in a field of its own, as the server steps it, in or out of a cold cloud.
+        float Fly(bool cold, int ticks, in FlightInput pilot, float heat = 0f)
         {
-            var p = flight;
-            p.Cold = cold;
-            var state = HullState.Spawn(Double3.Zero, p);
-            for (var t = 0; t < ticks; t++) FlightModel.Step(ref state, input, p, HullSim.Dt);
-            Assert.True(state.Boosting, "control: the pod boosts for this long");
-            return state.Heat;
+            using var hulls = new HullStore(1);
+            var field = new HullField(hulls, [Miner]);
+            hulls.Create(1, 0, Miner, Double3.Zero);
+            hulls.Info(0).Cold = cold;
+            hulls.State(0).Heat = heat;
+            for (var t = 0; t < ticks; t++)
+            {
+                field.BeginRound();
+                field.Step(0, pilot);
+            }
+            if (pilot.Boost) Assert.True(hulls.State(0).Boosting, "control: the ship boosts for this long");
+            return hulls.State(0).Heat;
         }
+
+        float Heated(bool cold, int ticks) => Fly(cold, ticks, input);
 
         Assert.Equal(flight.HeatRate, Heated(false, 60), 4);
         Assert.Equal(flight.HeatRate * flight.ColdHeating, Heated(true, 60), 4);
 
-        float Cooled(bool cold)
-        {
-            var p = flight;
-            p.Cold = cold;
-            var state = HullState.Spawn(Double3.Zero, p);
-            state.Heat = 0.9f;
-            for (var t = 0; t < 60; t++) FlightModel.Step(ref state, default, p, HullSim.Dt);
-            return state.Heat;
-        }
+        float Cooled(bool cold) => Fly(cold, 60, default, 0.9f);
 
         Assert.Equal(0.9f - flight.CoolRate, Cooled(false), 4);
         Assert.Equal(0.9f - flight.CoolRate * flight.ColdCooling, Cooled(true), 4);
@@ -165,7 +175,7 @@ public sealed class LaserHeatTests
     [Fact]
     public void TheFieldStepsLaserHeatWithTheHullAndTakesTheColdFromTheHullsInfo()
     {
-        var design = Pod;
+        var design = Miner;
         using var hulls = new HullStore(4);
         var handle = hulls.Create(1, (byte)Array.IndexOf(MiningFixtures.Content.Designs, design), design, Double3.Zero);
         var field = new HullField(hulls, MiningFixtures.Content.Designs);
@@ -210,44 +220,44 @@ public sealed class LaserHeatTests
     [Fact]
     public void LasersTheBatteryCouldNotPayWaitUntilItHoldsItsFloorAgain()
     {
-        var flight = Pod.Flight;
+        var flight = Miner.Flight;
         var floor = flight.LaserEnergyFloor;
         Assert.Equal(flight.EnergyStorage * 0.2f, floor, 4);
         Assert.True(floor > 0f);
 
         // Asked and paid: nothing waits, however little the battery holds.
         var lasers = new LaserHeatState { Firing = 0b011 };
-        LaserHeat.Step(ref lasers, Pod, paid: true, energy: 0f, cold: false, flight, HullSim.Dt);
+        LaserHeat.Step(ref lasers, Miner, paid: true, energy: 0f, cold: false, flight, HullSim.Dt);
         Assert.False(lasers.AwaitingPower);
         Assert.True(LaserHeat.MayFire(lasers));
 
         // Asked and not paid: the battery is empty, and the lasers wait. Nothing may be asked to fire meanwhile.
-        LaserHeat.Step(ref lasers, Pod, paid: false, energy: 0f, cold: false, flight, HullSim.Dt);
+        LaserHeat.Step(ref lasers, Miner, paid: false, energy: 0f, cold: false, flight, HullSim.Dt);
         Assert.True(lasers.AwaitingPower);
         Assert.False(LaserHeat.MayFire(lasers));
 
         // The trickle of a generator does not end the wait: only the floor does, to the megajoule.
         lasers.Firing = 0;
-        for (var t = 0; t < 600; t++) LaserHeat.Step(ref lasers, Pod, paid: false, energy: floor * 0.99f, cold: false, flight, HullSim.Dt);
+        for (var t = 0; t < 600; t++) LaserHeat.Step(ref lasers, Miner, paid: false, energy: floor * 0.99f, cold: false, flight, HullSim.Dt);
         Assert.True(lasers.AwaitingPower);
-        LaserHeat.Step(ref lasers, Pod, paid: false, energy: floor, cold: false, flight, HullSim.Dt);
+        LaserHeat.Step(ref lasers, Miner, paid: false, energy: floor, cold: false, flight, HullSim.Dt);
         Assert.False(lasers.AwaitingPower);
         Assert.True(LaserHeat.MayFire(lasers));
 
         // A step that was not asked anything starts no wait, whatever the battery holds.
-        LaserHeat.Step(ref lasers, Pod, paid: false, energy: 0f, cold: false, flight, HullSim.Dt);
+        LaserHeat.Step(ref lasers, Miner, paid: false, energy: 0f, cold: false, flight, HullSim.Dt);
         Assert.False(lasers.AwaitingPower);
 
         // Asked again on a battery that still cannot pay, the wait starts again, even with the floor reached: a
         // step either starts a wait or ends one.
         lasers.Firing = 0b001;
-        LaserHeat.Step(ref lasers, Pod, paid: false, energy: floor, cold: false, flight, HullSim.Dt);
+        LaserHeat.Step(ref lasers, Miner, paid: false, energy: floor, cold: false, flight, HullSim.Dt);
         Assert.True(lasers.AwaitingPower);
 
         // Lasers that wait cool like any that do not fire, and a wait neither locks nor unlocks one.
         lasers = new LaserHeatState { AwaitingPower = true };
         lasers.Heat[0] = 0.5f;
-        LaserHeat.Step(ref lasers, Pod, paid: false, energy: 0f, cold: false, flight, HullSim.Dt);
+        LaserHeat.Step(ref lasers, Miner, paid: false, energy: 0f, cold: false, flight, HullSim.Dt);
         Assert.True(lasers.Heat[0] < 0.5f);
         Assert.Equal(0ul, lasers.Locked);
 
@@ -261,15 +271,15 @@ public sealed class LaserHeatTests
     [Fact]
     public void TheFieldStartsTheWaitWhenTheBatteryRunsEmptyAndEndsItAtTheFloor()
     {
-        var design = Pod;
+        var design = Miner;
         using var hulls = new HullStore(4);
         var handle = hulls.Create(1, (byte)Array.IndexOf(MiningFixtures.Content.Designs, design), design, Double3.Zero);
         var field = new HullField(hulls, MiningFixtures.Content.Designs);
         ref HullInfo Info() => ref hulls.Info(handle.Index);
         ref HullState State() => ref hulls.State(handle.Index);
         var flight = hulls.Flight(handle.Index);
-        var power = Spec.Power * 2;
-        Assert.True(power > flight.PowerGenerated - flight.IdlePower, "two lasers draw more than the generator spares");
+        // Two lasers that draw a megawatt more than the generator spares, as the old pod's did.
+        var power = flight.PowerGenerated - flight.IdlePower + 1f;
 
         // What a plan does each tick: lasers are asked to fire only while they may.
         var fired = 0;
@@ -312,7 +322,8 @@ public sealed class LaserHeatTests
         while (burst < 6000 && Tick()) burst++;
         Assert.True(Info().Lasers.AwaitingPower);
         var drain = power - (flight.PowerGenerated - flight.IdlePower);
-        Assert.InRange(burst, flight.LaserEnergyFloor / drain * 60f - 8f, flight.LaserEnergyFloor / drain * 60f + 8f);
+        var lasts = flight.LaserEnergyFloor / drain * 60f;
+        Assert.InRange(burst, lasts * 0.99f - 8f, lasts * 1.01f + 8f);
     }
 
     [Fact]
@@ -321,11 +332,11 @@ public sealed class LaserHeatTests
         var from = new LaserHeatState { AwaitingPower = true, Firing = 0b1 };
 
         // A repair and an edit both keep the wait: rebuilding fills no battery. A hull left with no laser has none.
-        Assert.True(LaserHeat.Carry(from, sameDesign: true, Pod).AwaitingPower);
-        Assert.True(LaserHeat.Carry(from, sameDesign: false, Pod).AwaitingPower);
+        Assert.True(LaserHeat.Carry(from, sameDesign: true, Miner).AwaitingPower);
+        Assert.True(LaserHeat.Carry(from, sameDesign: false, Miner).AwaitingPower);
         var bare = MiningFixtures.Content.Designs.First(d => d.Lasers.Length == 0);
         Assert.False(LaserHeat.Carry(from, sameDesign: false, bare).AwaitingPower);
-        Assert.False(LaserHeat.Carry(default, sameDesign: false, Pod).AwaitingPower);
+        Assert.False(LaserHeat.Carry(default, sameDesign: false, Miner).AwaitingPower);
     }
 
     [Fact]
@@ -336,19 +347,19 @@ public sealed class LaserHeatTests
         from.Heat[1] = 0.9f;
 
         // A repair is the same design: each laser keeps its own heat and its lock; nothing is asked to fire.
-        var repaired = LaserHeat.Carry(from, sameDesign: true, Pod);
+        var repaired = LaserHeat.Carry(from, sameDesign: true, Miner);
         Assert.Equal((0.4f, 0.9f, 0b10ul, 0ul), (repaired.Heat[0], repaired.Heat[1], repaired.Locked, repaired.Firing));
 
         // An edit may have moved the lasers: all three start as hot as the hottest, shut down as it was.
-        var edited = LaserHeat.Carry(from, sameDesign: false, Pod);
-        Assert.Equal(3, LaserHeat.Count(Pod));
+        var edited = LaserHeat.Carry(from, sameDesign: false, Miner);
+        Assert.Equal(3, LaserHeat.Count(Miner));
         Assert.Equal((0.9f, 0.9f, 0.9f, 0f), (edited.Heat[0], edited.Heat[1], edited.Heat[2], edited.Heat[3]));
         Assert.Equal(0b111ul, edited.Locked);
 
         // Cool lasers stay cool, and a hot one that was not shut down shuts nothing down.
-        Assert.Equal(default, LaserHeat.Carry(default, false, Pod).Locked);
+        Assert.Equal(default, LaserHeat.Carry(default, false, Miner).Locked);
         from.Locked = 0;
-        Assert.Equal(0ul, LaserHeat.Carry(from, false, Pod).Locked);
+        Assert.Equal(0ul, LaserHeat.Carry(from, false, Miner).Locked);
 
         // A design with no laser keeps nothing.
         var bare = MiningFixtures.Content.Designs.First(d => d.Lasers.Length == 0);
@@ -378,7 +389,7 @@ public sealed class LaserHeatTests
     [Fact]
     public void SteppingLaserHeatTakesNoManagedMemory()
     {
-        var design = Pod;
+        var design = Miner;
         var flight = design.Flight;
         var lasers = new LaserHeatState { Firing = 0b101 };
         var probe = new AllocationProbe();
@@ -409,11 +420,11 @@ public sealed class LaserHeatTests
     [InlineData("unlockHeat", 1.0)]
     [InlineData("unlockHeat", -0.2)]
     public void ALasersHeatFigureOutsideItsBoundsIsRefused(string key, double value) =>
-        Assert.ThrowsAny<Exception>(() => MiningFixtures.Make(blocks: root => root["blocks"]!["miningLaser"]!["laser"]![key] = value));
+        Assert.ThrowsAny<Exception>(() => MiningFixtures.Make(laser: laser => laser[key] = value));
 
     [Fact]
     public void ALaserWithoutItsHeatFiguresIsRefused() =>
-        Assert.ThrowsAny<Exception>(() => MiningFixtures.Make(blocks: root => root["blocks"]!["miningLaser"]!["laser"]!.AsObject().Remove("heatSeconds")));
+        Assert.ThrowsAny<Exception>(() => MiningFixtures.Make(laser: laser => laser.AsObject().Remove("heatSeconds")));
 
     [Theory]
     [InlineData("coldCloudHeating", 0.0)]
@@ -423,32 +434,32 @@ public sealed class LaserHeatTests
     [InlineData("coldCloudCheckSeconds", 0.0)]
     [InlineData("coldCloudCheckSeconds", 11.0)]
     public void AColdCloudFigureOutsideItsBoundsIsRefused(string key, double value) =>
-        Assert.ThrowsAny<Exception>(() => MiningFixtures.Make(blocks: root => root["rules"]![key] = value));
+        Assert.ThrowsAny<Exception>(() => MiningFixtures.Make(rules: root => root["rules"]![key] = value));
 
     [Theory]
     [InlineData(-0.01)]
     [InlineData(1.01)]
     [InlineData(double.NaN)]
     public void ABatteryFloorForLasersOutsideItsBoundsIsRefused(double value) =>
-        Assert.ThrowsAny<Exception>(() => MiningFixtures.Make(blocks: root => root["rules"]!["laserResumeBattery"] = value));
+        Assert.ThrowsAny<Exception>(() => MiningFixtures.Make(rules: root => root["rules"]!["laserResumeBattery"] = value));
 
     [Fact]
     public void TheBatteryFloorForLasersIsSharedContentAndWithoutItLasersWaitForNoFloor()
     {
         // The shipped figure: a fifth of the battery, in megajoules of each design's own.
-        Assert.Equal(Pod.Flight.EnergyStorage * 0.2f, Pod.Flight.LaserEnergyFloor, 4);
-        var half = MiningFixtures.Make(blocks: root => root["rules"]!["laserResumeBattery"] = 0.5);
-        Assert.Equal(half.Pod.Flight.EnergyStorage * 0.5f, half.Pod.Flight.LaserEnergyFloor, 4);
+        Assert.Equal(Miner.Flight.EnergyStorage * 0.2f, Miner.Flight.LaserEnergyFloor, 4);
+        var half = MiningFixtures.Make(rules: root => root["rules"]!["laserResumeBattery"] = 0.5);
+        Assert.Equal(half.Starter.Flight.EnergyStorage * 0.5f, half.Starter.Flight.LaserEnergyFloor, 4);
         Assert.NotEqual(MiningFixtures.Content.Identity, half.Identity);
 
         // Content from before the figure: no floor, so a wait ends with the first step that was asked nothing.
-        var without = MiningFixtures.Make(blocks: root => root["rules"]!.AsObject().Remove("laserResumeBattery"));
-        Assert.Equal(0f, without.Pod.Flight.LaserEnergyFloor);
+        var without = MiningFixtures.Make(rules: root => root["rules"]!.AsObject().Remove("laserResumeBattery"));
+        Assert.Equal(0f, without.Starter.Flight.LaserEnergyFloor);
         var lasers = new LaserHeatState { Firing = 1 };
-        LaserHeat.Step(ref lasers, without.Pod, paid: false, energy: 0f, cold: false, without.Pod.Flight, HullSim.Dt);
+        LaserHeat.Step(ref lasers, without.Starter, paid: false, energy: 0f, cold: false, without.Starter.Flight, HullSim.Dt);
         Assert.True(lasers.AwaitingPower);
         lasers.Firing = 0;
-        LaserHeat.Step(ref lasers, without.Pod, paid: false, energy: 0f, cold: false, without.Pod.Flight, HullSim.Dt);
+        LaserHeat.Step(ref lasers, without.Starter, paid: false, energy: 0f, cold: false, without.Starter.Flight, HullSim.Dt);
         Assert.False(lasers.AwaitingPower);
     }
 
@@ -457,16 +468,16 @@ public sealed class LaserHeatTests
     {
         // Both sides simulate from them, so a server and a client that differ in one do not pass for the same content.
         Assert.NotEqual(MiningFixtures.Content.Identity, Quick().Identity);
-        Assert.NotEqual(MiningFixtures.Content.Identity, MiningFixtures.Make(blocks: root => root["rules"]!["coldCloudCooling"] = 3).Identity);
+        Assert.NotEqual(MiningFixtures.Content.Identity, MiningFixtures.Make(rules: root => root["rules"]!["coldCloudCooling"] = 3).Identity);
 
-        var without = MiningFixtures.Make(blocks: root =>
+        var without = MiningFixtures.Make(rules: root =>
         {
             var rules = root["rules"]!.AsObject();
             rules.Remove("coldCloudHeating");
             rules.Remove("coldCloudCooling");
             rules.Remove("coldCloudCheckSeconds");
         });
-        Assert.Equal((1f, 1f), (without.Pod.Flight.ColdHeating, without.Pod.Flight.ColdCooling));
+        Assert.Equal((1f, 1f), (without.Starter.Flight.ColdHeating, without.Starter.Flight.ColdCooling));
     }
 
     // ---------------------------------------------------------------- the wire
@@ -482,15 +493,15 @@ public sealed class LaserHeatTests
         lasers.Heat[2] = 0.3333f;
         lasers.Heat[5] = 0.7f;
         var header = new SnapshotHeader { ServerTick = 9, OwnHull = 7, HullCount = 0, OwnTankCount = 1 };
-        header.OwnTanks[0] = 12f;
+        header.OwnTankKilograms[0] = 12;
         header.SetLasers(lasers, 3);
 
         Span<byte> buffer = stackalloc byte[SnapshotHeader.MaxWireSize];
         var writer = new NetWriter(buffer);
         header.Write(ref writer);
 
-        // A count, two bytes a laser and a byte for every eight of them.
-        Assert.Equal(25 + 1 + 4 + 1 + 3 * 2 + 1, writer.Length);
+        // A tank is a count and a double; the lasers a count, two bytes a laser and a byte for every eight of them.
+        Assert.Equal(25 + 1 + 8 + 1 + 3 * 2 + 1, writer.Length);
         Assert.Equal(header.WireSize, writer.Length);
         var reader = new NetReader(writer.Written[1..]);
         Assert.True(SnapshotHeader.TryRead(ref reader, out var read));
@@ -520,7 +531,7 @@ public sealed class LaserHeatTests
         writer = new NetWriter(buffer);
         header.Write(ref writer);
         var bytes = writer.Written.ToArray();
-        bytes[25 + 1 + 4] = LaserHeat.MaxLasers + 1;
+        bytes[25 + 1 + 8] = LaserHeat.MaxLasers + 1;
         reader = new NetReader(bytes.AsSpan(1));
         Assert.False(SnapshotHeader.TryRead(ref reader, out _));
         reader = new NetReader(writer.Written[1..^1]);
@@ -605,7 +616,7 @@ public sealed class LaserHeatTests
     [Fact]
     public void LasersThatRunTheBatteryEmptyShutOffAndFireAgainAtTheFloorAndTheirPilotIsToldEveryStep()
     {
-        using var rig = new MiningRig();
+        using var rig = new MiningRig(Hungry());
         var design = rig.DesignOf();
         var a = MiningFixtures.PartA(design);
         var b = MiningFixtures.PartB(design);
@@ -628,7 +639,8 @@ public sealed class LaserHeatTests
             Assert.Equal(rig.Own(0), snapshot.LaserHeatHull);
             Assert.True(snapshot.LaserHeat.AwaitingPower == Info().Lasers.AwaitingPower, $"{when}: the client has waiting {snapshot.LaserHeat.AwaitingPower}, the server {Info().Lasers.AwaitingPower}");
             var shown = snapshot.Hulls[snapshot.OwnHull].Energy;
-            Assert.True(MathF.Abs(shown - State().Energy) < 1.5f, $"{when}: the client shows {shown:0.00} MJ, the server has {State().Energy:0.00} MJ");
+            // The client is a few ticks ahead, and the battery moves by up to the generator's spare power a tick.
+            Assert.True(MathF.Abs(shown - State().Energy) < 1.5f + 6 * spare * HullSim.Dt, $"{when}: the client shows {shown:0.00} MJ, the server has {State().Energy:0.00} MJ");
         }
 
         // Both groups fire on a battery with a megajoule left: the two lasers draw more than the generator spares.

@@ -233,7 +233,7 @@ public static class OreChunkMessage
     /// <summary>A claim a server could have sent: none at all, or a hull, one of a design's mounts and a stage.</summary>
     public static bool ValidClaim(GameContent content, in OreChunk c) => c.TractorHull == 0
         ? c.TractorMount == 0 && c.TractorStage == 0 && !c.TractorPowered
-        : c.TractorHull >> 16 != 0 && (uint)c.TractorMount < (uint)content.Blocks.Limits.MaxMounts && c.TractorStage <= 1;
+        : c.TractorHull >> 16 != 0 && (uint)c.TractorMount < (uint)content.ShipRules.Limits.MaxMounts && c.TractorStage <= 1;
 
     /// <summary>Writes a full set; an empty set withdraws every earlier chunk.</summary>
     public static void Write(ref NetWriter writer, long tick, ReadOnlySpan<OreChunk> items)

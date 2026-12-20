@@ -188,10 +188,10 @@ public sealed class MiningActionGroupTests
         rig.Until(() => rig.Snap().GroupOf(old, design, a) == 6);
         Assert.Equal(6, rig.Server.GroupOf(rig.Slot(), design, a));
 
-        // Lose the plating at the top of the wall, so there is something to repair, and rebuild the hull as its own design.
+        // Lose the laser under the fuselage, a part nothing hangs on, so there is something to repair, and rebuild the hull as its own design.
         var slot = rig.Slot();
         var blocks = rig.Hulls.Info(slot).BlockState;
-        var top = Enumerable.Range(0, design.BlockCount).First(i => design.Boxes[i] is { At: { X: 3, Y: 3, Z: 0 } });
+        var top = MiningFixtures.PartOfC(design);
         Assert.True(rig.Hulls.BlockStates.Lose(blocks, top));
         rig.Hulls.State(slot).Hull = (float)rig.Hulls.BlockStates.HitTotal(blocks);
         var serial = rig.Snap().Editor.Serial;

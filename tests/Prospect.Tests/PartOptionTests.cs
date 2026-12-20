@@ -412,8 +412,8 @@ public sealed class PartOptionTests
         Assert.Equal(PartEdit.UnknownOption, d.SetOptionEverywhere(PartOption.Skin, "chrome"));
 
         var content = GameContent.Load();
-        var a = HullDesign.OfParts("a", HullClass.Ship, Vector3.One, starter!, content.Rules, content.Blocks.Limits);
-        var b = HullDesign.OfParts("b", HullClass.Ship, Vector3.One, d.Tree, content.Rules, content.Blocks.Limits);
+        var a = HullDesign.OfParts("a", HullClass.Ship, Vector3.One, starter!, content.Rules, content.ShipRules.Limits);
+        var b = HullDesign.OfParts("b", HullClass.Ship, Vector3.One, d.Tree, content.Rules, content.ShipRules.Limits);
         Assert.Equal(a.Flight.Mass, b.Flight.Mass);
         Assert.Equal(a.Flight.PowerGenerated, b.Flight.PowerGenerated);
         Assert.Equal(a.Flight.EnergyStorage, b.Flight.EnergyStorage);
@@ -433,7 +433,7 @@ public sealed class PartOptionTests
     {
         Assert.True(PartRules.TryCreate(Industrial, [new("cockpit", "XS")], out var tree, out var error), error);
         var content = GameContent.Load();
-        var flight = HullDesign.OfParts("cab", HullClass.Ship, Vector3.One, tree!, content.Rules, content.Blocks.Limits).Flight;
+        var flight = HullDesign.OfParts("cab", HullClass.Ship, Vector3.One, tree!, content.Rules, content.ShipRules.Limits).Flight;
         Assert.Equal(2f, flight.PowerGenerated);
         Assert.Equal(12f, flight.EnergyStorage);
         Assert.True(flight.TurnRate.X > 0 && flight.TurnRate.Y > 0 && flight.TurnRate.Z > 0);

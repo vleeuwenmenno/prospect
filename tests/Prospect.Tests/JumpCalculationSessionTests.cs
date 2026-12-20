@@ -16,7 +16,7 @@ public sealed class JumpCalculationSessionTests
         files.Replace("rules/exploration.json", "5000", "2000000");
         // These replication fixtures deliberately see across the whole jump, independent of gas.
         files.Replace("rules/exploration.json", "\"gasOpticalPenalty\": 1.0", "\"gasOpticalPenalty\": 0.0");
-        var blocks = Path.Combine(files.Root, "blocks", "blocks.json");
+        var blocks = Path.Combine(files.Root, "rules", "ships.json");
         File.WriteAllText(blocks, File.ReadAllText(blocks).Replace("\"ftlMaxSectors\": 10", "\"ftlMaxSectors\": 25"));
         return files.Load();
     }
@@ -98,11 +98,11 @@ public sealed class JumpCalculationSessionTests
         var path = Path.GetTempFileName();
         try
         {
-            var source = Path.Combine(AppContext.BaseDirectory, "content", "blocks", "blocks.json");
+            var source = Path.Combine(AppContext.BaseDirectory, "content", "rules", "ships.json");
             var json = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(source))!;
             json["rules"]!["ftlCalculateSeconds"] = System.Text.Json.Nodes.JsonNode.Parse(number);
             File.WriteAllText(path, json.ToJsonString());
-            Assert.Contains("ftlCalculateSeconds", Assert.Throws<InvalidDataException>(() => BlockCatalog.Load(path)).Message);
+            Assert.Contains("ftlCalculateSeconds", Assert.Throws<InvalidDataException>(() => ShipRules.Load(path)).Message);
         }
         finally { File.Delete(path); }
     }
@@ -116,11 +116,11 @@ public sealed class JumpCalculationSessionTests
         var path = Path.GetTempFileName();
         try
         {
-            var source = Path.Combine(AppContext.BaseDirectory, "content", "blocks", "blocks.json");
+            var source = Path.Combine(AppContext.BaseDirectory, "content", "rules", "ships.json");
             var json = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(source))!;
             json["rules"]!["ftlSpeed"] = System.Text.Json.Nodes.JsonNode.Parse(number);
             File.WriteAllText(path, json.ToJsonString());
-            Assert.Contains("ftlSpeed", Assert.Throws<InvalidDataException>(() => BlockCatalog.Load(path)).Message);
+            Assert.Contains("ftlSpeed", Assert.Throws<InvalidDataException>(() => ShipRules.Load(path)).Message);
         }
         finally { File.Delete(path); }
     }
@@ -153,8 +153,8 @@ public sealed class JumpCalculationSessionTests
         Step(780);
         Assert.Equal(JumpPhase.Charge, Own().Jump);
         Assert.Equal(12f, Own().JumpCalculation);
-        Assert.InRange(Own().JumpTimer, 1, content.Pod.Flight.FtlEnergy - 1);
-        var expectedTicks = (int)MathF.Ceiling(content.Pod.Flight.FtlEnergy / content.Pod.Flight.FtlPower / HullSim.Dt);
+        Assert.InRange(Own().JumpTimer, 1, content.Starter.Flight.FtlEnergy - 1);
+        var expectedTicks = (int)MathF.Ceiling(content.Starter.Flight.FtlEnergy / content.Starter.Flight.FtlPower / HullSim.Dt);
         Step(expectedTicks - 780 + 5);
         Assert.Equal(JumpPhase.Tunnel, Own().Jump);
         Assert.Equal(12f, Own().JumpCalculation);
@@ -229,7 +229,7 @@ public sealed class JumpCalculationSessionTests
         Step(570);
         Assert.Equal(JumpPhase.Charge, Own().Jump);
         Assert.InRange(Own().JumpCalculation, 10.3f, 10.6f);
-        Assert.Equal(content.Pod.Flight.FtlEnergy, Own().JumpTimer);
+        Assert.Equal(content.Starter.Flight.FtlEnergy, Own().JumpTimer);
         Assert.Equal(JumpPhase.Tunnel, Seen(client, fleet.Id).Jump);
         Step(100);
         Assert.Equal(JumpPhase.Tunnel, Own().Jump);

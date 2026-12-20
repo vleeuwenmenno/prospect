@@ -79,8 +79,11 @@ public sealed partial class PartDraft
                 engine |= def.MainEngine;
                 power |= tree.Resolved[i].Figure("generation") > 0 && !bare;
             }
-            if (!engine) warnings.Add(new(PartWarningKind.NoEngine));
-            if (!power) warnings.Add(new(PartWarningKind.NoPower));
+            // A craft is the whole ship and carries its own jets, power and battery: it pushes every way with no
+            // main engine, so neither ship-wide warning applies to it.
+            var craft = tree.Parts.Length > 0 && tree.Resolved[0].Definition.Craft;
+            if (!engine && !craft) warnings.Add(new(PartWarningKind.NoEngine));
+            if (!power && !craft) warnings.Add(new(PartWarningKind.NoPower));
             Warnings = warnings.ToArray();
         }
     }

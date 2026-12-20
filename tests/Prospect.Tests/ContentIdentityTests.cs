@@ -53,13 +53,13 @@ internal sealed class ContentCopy : IDisposable
     public void Dispose() => Directory.Delete(Root, recursive: true);
 }
 
-/// <summary>Content a server and a client must not share: the shipped content with one block's hull points changed.</summary>
+/// <summary>Content a server and a client must not share: the shipped content with the parts' hit points changed.</summary>
 internal static class OtherContent
 {
     private static readonly Lazy<GameContent> Loaded = new(() =>
     {
         using var copy = new ContentCopy();
-        return copy.Replace("blocks/blocks.json", "\"Hull plating\", \"mass\": 2.0, \"hull\": 400", "\"Hull plating\", \"mass\": 2.0, \"hull\": 401").Load();
+        return copy.Replace("parts/industrial.json", "\"hullPerTonne\": 100", "\"hullPerTonne\": 101").Load();
     });
 
     public static GameContent Value => Loaded.Value;
@@ -71,12 +71,10 @@ public sealed class ContentIdentityTests
     private static readonly GameContent Content = GameContent.Load();
 
     [Fact]
-    public void ModuleTiersAndGasMixturesAreSharedContent()
+    public void ScannerFiguresAndGasMixturesAreSharedContent()
     {
         using var copy = new ContentCopy();
-        var blocks = System.Text.Json.Nodes.JsonNode.Parse(copy.Read("blocks/blocks.json"))!;
-        blocks["moduleTiers"]!["Rare"]!["range"] = 1.75;
-        copy.Write("blocks/blocks.json", blocks.ToJsonString());
+        copy.Write("parts/industrial.json", copy.Read("parts/industrial.json").Replace("\"range\": 1500,", "\"range\": 1600,"));
         var changed = copy.Load();
         Assert.NotEqual(Content.Identity, changed.Identity);
         var galaxy = System.Text.Json.Nodes.JsonNode.Parse(copy.Read("galaxy/galaxy.json"))!;
@@ -116,12 +114,10 @@ public sealed class ContentIdentityTests
         Assert.Equal(Content.Identity, spaced.Load().Identity);
         Assert.Equal(Content.Identity, GameContent.Load().Identity);
 
-        // The laser's own tiers are in blocks.json, which is shared already.
-        using var tiers = new ContentCopy();
-        var blocks = System.Text.Json.Nodes.JsonNode.Parse(tiers.Read("blocks/blocks.json"))!;
-        blocks["laserTiers"]!["Rare"]!["cutRate"] = 1.8;
-        tiers.Write("blocks/blocks.json", blocks.ToJsonString());
-        Assert.NotEqual(Content.Identity, tiers.Load().Identity);
+        // The laser's own figures are in the part catalogue, which is shared already.
+        using var figures = new ContentCopy();
+        figures.Write("parts/industrial.json", figures.Read("parts/industrial.json").Replace("\"cutRate\": 0.25", "\"cutRate\": 0.3"));
+        Assert.NotEqual(Content.Identity, figures.Load().Identity);
     }
 
     [Fact]
@@ -153,7 +149,7 @@ public sealed class ContentIdentityTests
     public void GeometryAndAggregateAdmissionBudgetsAreShared()
     {
         using var geometry = new ContentCopy();
-        geometry.Replace("blocks/blocks.json", "6000000", "5999999");
+        geometry.Replace("rules/ships.json", "6000000", "5999999");
         Assert.NotEqual(Content.Identity, geometry.Load().Identity);
         using var catalogue = new ContentCopy();
         catalogue.Replace("net/blocks.json", "196608", "196607");
@@ -190,7 +186,7 @@ public sealed class ContentIdentityTests
             return;
 
         using var copy = new ContentCopy();
-        string[] shared = ["blocks/cargo.json", "blocks/blocks.json", "rules/settings.json", "rules/exploration.json", "ships/fleet.json", "ships/prospector.json", "blocks/drones.json", "galaxy/galaxy.json", "galaxy/interiors.json", "net/blocks.json", "rules/rock_edits.json", "parts/industrial.json"];
+        string[] shared = ["rules/cargo.json", "rules/ships.json", "rules/settings.json", "rules/exploration.json", "ships/fleet.json", "rules/drones.json", "galaxy/galaxy.json", "galaxy/interiors.json", "net/blocks.json", "rules/rock_edits.json", "parts/industrial.json"];
         var writers = new List<Task>();
         foreach (var file in shared)
         {
@@ -241,23 +237,18 @@ public sealed class ContentIdentityTests
     }
 
     [Theory]
-    // The block catalogue: a block's figure, a flight rule, a size rule, a design limit, a block's name.
-    [InlineData("blocks/blocks.json", "\"Hull plating\", \"mass\": 2.0, \"hull\": 400", "\"Hull plating\", \"mass\": 2.0, \"hull\": 401")]
-    [InlineData("blocks/blocks.json", "\"collisionBounce\": 0.3", "\"collisionBounce\": 0.31")]
-    // What an ore bin holds and whether a block is a hopper: both sides weigh the ore and lead chunks by them.
-    [InlineData("blocks/blocks.json", "\"oreKgPerCubicMetre\": 2400", "\"oreKgPerCubicMetre\": 2500")]
-    [InlineData("blocks/blocks.json", "\"maxBins\": 64", "\"maxBins\": 32")]
-    [InlineData("blocks/blocks.json", "\"volumeExponent\": 1.25", "\"volumeExponent\": 1.5")]
-    [InlineData("blocks/blocks.json", "\"maxBoxSide\": 64", "\"maxBoxSide\": 63")]
-    [InlineData("blocks/cargo.json", "\"hull\": 50", "\"hull\": 51")]
-    [InlineData("blocks/blocks.json", "\"Hull plating\"", "\"Hull plate\"")]
+    // The ship rules: a flight rule, and a limit on what a design may cost.
+    [InlineData("rules/ships.json", "\"collisionBounce\": 0.3", "\"collisionBounce\": 0.31")]
+    [InlineData("rules/ships.json", "\"maxRackSide\": 64", "\"maxRackSide\": 63")]
+    [InlineData("rules/ships.json", "\"maxMounts\": 1024", "\"maxMounts\": 1023")]
+    [InlineData("rules/cargo.json", "\"hull\": 50", "\"hull\": 51")]
     // The part catalogue: what a ship built of parts weighs, pushes and takes, on the server and in prediction.
     [InlineData("parts/industrial.json", "\"hullPerTonne\": 100", "\"hullPerTonne\": 101")]
     // The drone figures: how many a player may have out, and how they come home.
-    [InlineData("blocks/drones.json", "\"maxPerPlayer\": 12", "\"maxPerPlayer\": 13")]
-    [InlineData("blocks/drones.json", "\"dockRadiusMetres\": 0.6", "\"dockRadiusMetres\": 0.7")]
+    [InlineData("rules/drones.json", "\"maxPerPlayer\": 12", "\"maxPerPlayer\": 13")]
+    [InlineData("rules/drones.json", "\"dockRadiusMetres\": 0.6", "\"dockRadiusMetres\": 0.7")]
     // How many fetches auto pickup runs at once, which the client shows as drones fetching.
-    [InlineData("blocks/drones.json", "\"autoPickupMaxFetches\": 4", "\"autoPickupMaxFetches\": 3")]
+    [InlineData("rules/drones.json", "\"autoPickupMaxFetches\": 4", "\"autoPickupMaxFetches\": 3")]
     // The world setting catalogue: what a setting may be set to.
     [InlineData("rules/settings.json", "\"name\": \"Weak\",\n          \"value\": 4", "\"name\": \"Weak\",\n          \"value\": 5")]
     // The galaxy rules.
@@ -283,16 +274,12 @@ public sealed class ContentIdentityTests
     [InlineData("net/listing.json", "\"refreshSeconds\": 30", "\"refreshSeconds\": 31")]
     // Limits the server enforces by its own files, whatever a client's say.
     [InlineData("net/social.json", "\"partySize\": 8", "\"partySize\": 6")]
-    // A shipped design: one block of another type, and one block elsewhere.
-    [InlineData("ships/prospector.json", "{\"at\": [0, -1, 2], \"type\": \"hull\"", "{\"at\": [0, -1, 2], \"type\": \"battery\"")]
-    [InlineData("ships/prospector.json", "{\"at\": [-1, 0, 3], \"type\": \"hull\"}", "{\"at\": [-1, 1, 3], \"type\": \"hull\"}")]
     // The example part ship: a server sends its design, as it does every design.
     [InlineData("parts/skiff.json", "{ \"type\": \"tank\", \"size\": \"M\", \"steps\": 2,", "{ \"type\": \"tank\", \"size\": \"M\", \"steps\": 3,")]
     [InlineData("ships/fleet.json", "\"name\": \"Skiff\"", "\"name\": \"Sloop\"")]
     // The fleet list: what a role's design is called (a ship of parts travels in the catalogue, as the example's
     // does), and what a player starts with.
     [InlineData("ships/fleet.json", "\"name\": \"Work Drone\"", "\"name\": \"Tender\"")]
-    [InlineData("ships/fleet.json", "\"startingFleet\": []", "\"startingFleet\": [\"prospector\"]")]
     public void WhatCannotPutTheSimulationOutOfStepIsLeftOut(string file, string old, string replacement)
     {
         using var copy = new ContentCopy();
@@ -313,10 +300,9 @@ public sealed class ContentIdentityTests
         Assert.NotEqual(SaveCompatibility.Of(Content), SaveCompatibility.Of(changed));
         Assert.Equal(250, changed.Parts.HullPerTonne);
         Assert.NotNull(Content.PartShip);
-        // The two drones are ships of parts the content appends as a server would; every design the list names is of blocks.
-        for (var i = 0; i < Content.Designs.Length; i++)
-            if (i == Content.DroneDesign || i == Content.WorkDroneDesign) Assert.NotNull(Content.Designs[i].Parts);
-            else Assert.Null(Content.Designs[i].Parts);
+        // Every design is a ship of parts.
+        foreach (var design in Content.Designs)
+            Assert.NotNull(design.Parts);
 
         // The example ship is a ship file like any other: not in either identity. A world keeps the design it was given.
         using var other = new ContentCopy();
@@ -336,7 +322,7 @@ public sealed class ContentIdentityTests
     {
         // Until designs travel by hash, the designs that matter are the ones a design number can mean.
         using var copy = new ContentCopy();
-        copy.Write("ships/unlisted.json", copy.Read("ships/prospector.json"));
+        copy.Write("parts/unlisted.json", copy.Read("parts/skiff.json"));
         Assert.Equal(Content.Identity, copy.Load().Identity);
     }
 
@@ -398,11 +384,11 @@ public sealed class ContentIdentityTests
     {
         var json = "{\"mass\":2}"u8.ToArray();
         var current = new ContentIdentityBuilder();
-        current.Add("blocks/blocks.json", json);
+        current.Add("rules/ships.json", json);
         var named = new ContentIdentityBuilder(ContentIdentity.EvaluatorVersion);
-        named.Add("blocks/blocks.json", json);
+        named.Add("rules/ships.json", json);
         var next = new ContentIdentityBuilder(ContentIdentity.EvaluatorVersion + 1);
-        next.Add("blocks/blocks.json", json);
+        next.Add("rules/ships.json", json);
 
         Assert.Equal(current.Build(), named.Build());
         Assert.NotEqual(current.Build(), next.Build());

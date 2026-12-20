@@ -55,20 +55,24 @@ public sealed class ModuleScanTests
             using var copy = new ContentCopy(fleet: true);
             if (equipped)
             {
-                var pod = JsonNode.Parse(copy.Read("ships/command_pod.json"))!;
-                var blocks = pod["blocks"]!.AsArray();
-                var mounts = pod["mounts"]!.AsArray();
-                for (var i = 0; i < 3; i++)
-                {
-                    // A scanner is a face mount: plating to carry it, and the scanner on that block's top face.
-                    blocks.Add(new JsonObject { ["at"] = new JsonArray(-3 - i, 0, 0), ["type"] = "hull" });
-                    mounts.Add(new JsonObject { ["on"] = blocks.Count - 1, ["face"] = "up", ["at"] = new JsonArray(2, 2), ["type"] = i == 2 ? locator : new[] { "gasScanner", "asteroidScanner" }[i] });
-                }
-                copy.Write("ships/command_pod.json", pod.ToJsonString());
-                var catalogue = JsonNode.Parse(copy.Read("blocks/blocks.json"))!;
-                foreach (var id in new[] { "gasScanner", "asteroidScanner", "asteroidLocator" }) catalogue["blocks"]![id]!["module"]!["quality"] = quality;
-                copy.Write("blocks/blocks.json", catalogue.ToJsonString());
+                // The Surveyor carries one scanner of each family; its locator is the kind asked for.
+                copy.Write("parts/module_starter.json", copy.Read("parts/surveyor.json").Replace("\"type\": \"advancedLocator\"", $"\"type\": \"{locator}\""));
+                var fleet = JsonNode.Parse(copy.Read("ships/fleet.json"))!;
+                fleet["starter"] = JsonNode.Parse("""{ "file": "module_starter", "name": "Surveyor", "class": "ship", "color": [0.46, 0.48, 0.52] }"""u8);
+                copy.Write("ships/fleet.json", fleet.ToJsonString());
+                var catalogue = JsonNode.Parse(copy.Read("parts/industrial.json"))!;
+                // No tier scales a part's figures: a scanner of another quality is written out with its own. Rare
+                // scans in 0.7 of the time, Alien Tech resolves to a hundredth.
+                foreach (var part in catalogue["parts"]!.AsArray())
+                    if (part!["scanner"] is { } scanner)
+                    {
+                        scanner["quality"] = quality.Replace(" ", "");
+                        if (quality == "Rare") scanner["scanSeconds"] = (double)scanner["scanSeconds"]! * 0.7;
+                        if (quality == "Alien Tech") scanner["accuracy"] = 1.0;
+                    }
+                copy.Write("parts/industrial.json", catalogue.ToJsonString());
             }
+
             Content = copy.Load();
             var links = new[] { new LoopbackLink(), new LoopbackLink() };
             Wires = links.Select(l => new Wire(l.Server)).ToArray();
@@ -147,7 +151,7 @@ public sealed class ModuleScanTests
     {
         using var rig = new Rig(quality: quality);
         var galaxy = rig.Server.Galaxy;
-        var accuracy = rig.Content.Pod.Stats.AsteroidScanner.Accuracy;
+        var accuracy = rig.Content.Starter.Stats.AsteroidScanner.Accuracy;
 
         // An asteroid with two mix-ins, the second of them under five points: a trace for a Common scanner.
         var sector = new SectorContent();
@@ -222,7 +226,7 @@ public sealed class ModuleScanTests
         {
             Assert.Equal(0, record.Grade); Assert.Equal(0, record.Mass); Assert.Equal(0, record.Radius);
             Assert.Equal(ModuleQuality.Rare, record.Quality);
-            Assert.True(ModuleScanRules.InRange(rig.Scan().Origin, record.Position, 0, rig.Content.Pod.Stats.AsteroidLocator.Range));
+            Assert.True(ModuleScanRules.InRange(rig.Scan().Origin, record.Position, 0, rig.Content.Starter.Stats.AsteroidLocator.Range));
         }
         rig.Server.RequestModuleScan(rig.Owner(), new(ModuleFamily.AsteroidLocator, default));
         Assert.Equal(ModuleScanState.Cooldown, rig.Scan().State);
@@ -369,7 +373,7 @@ public sealed class ModuleScanTests
         var hull = rig.Hull();
         ref var info = ref rig.Hulls.Info(hull);
         var design = rig.Content.Designs[info.Design];
-        var block = design.Mounts[design.Stats.AsteroidScanner.Mount - 1].Parent;
+        var block = design.Stats.AsteroidScanner.Mount - 1;
         Assert.True(rig.Hulls.BlockStates.Hit(info.BlockState, block, 1e9f));
         rig.Until(() => rig.Scan().State == ModuleScanState.Cancelled);
         Assert.True(rig.Scan().CooldownUntil(ModuleFamily.AsteroidScanner) > rig.Tick);
@@ -383,7 +387,7 @@ public sealed class ModuleScanTests
     public void AllFamiliesRequirePowerAndHonorQualityFigures(ModuleFamily family)
     {
         using var rig = new Rig(quality: "Alien Tech");
-        var equipment = rig.Content.Pod.Stats.Module(family);
+        var equipment = rig.Content.Starter.Stats.Module(family);
         Assert.Equal(ModuleQuality.AlienTech, equipment.Quality);
         Assert.Equal(1, equipment.Accuracy);
         rig.Hulls.State(rig.Hull()).Energy = 0;
@@ -397,8 +401,9 @@ public sealed class ModuleScanTests
     [Fact]
     public void SharedPowerAndDisclosureRulesAllocateNothing()
     {
-        var equipment = FleetContent.Value.Blocks.Get("gasScanner").Module;
-        var selected = ModuleEquipment.Of(1, equipment);
+        var surveyor = TestShips.Example(FleetContent.Value, "surveyor");
+        PartHull.Figures(surveyor, FleetContent.Value.Rules, surveyor.FullSet, default, out _, out var stats);
+        var selected = stats.GasScanner;
         var record = new ModuleObservation { Mix1 = -1, Mix2 = -1, Family = ModuleFamily.GasScanner };
         record.Gas.Shares[0] = .92f; record.Gas.Shares[1] = .08f;
         var probe = new AllocationProbe();

@@ -1,4 +1,5 @@
 using System.Numerics;
+using Prospect.Engine.IO;
 using Prospect.Client.Render;
 using Prospect.Client.World;
 using Prospect.Game.World;
@@ -9,9 +10,10 @@ namespace Prospect.Tests;
 /// <summary>How containers are seen going into, moving in and leaving the own racks (<see cref="CargoMotion"/>).</summary>
 public sealed class CargoMotionTests
 {
-    private static readonly GameContent Content = GameContent.Load();
+    private static readonly GameContent Content = GameContent.Load(AppPaths.Content(), GameContent.CargoShipKey).WithPartShip();
     private static readonly CargoMotionLook Look = PropulsionLook.Load().Rack!.Motion!;
-    private static readonly HullDesign Design = Content.Pod;
+    // The Freighter: the shipped ship with a rack.
+    private static readonly HullDesign Design = Content.Designs[^1];
     private static readonly int Rack = Array.FindIndex(Design.Types, t => t.Cargo > 0);
     private const uint Own = 7;
 

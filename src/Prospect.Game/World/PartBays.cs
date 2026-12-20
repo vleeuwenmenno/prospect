@@ -3,8 +3,7 @@ using System.Numerics;
 namespace Prospect.Game.World;
 
 /// <summary>
-/// A drone bay part's figures, named as a block's <c>"bay"</c> entry names them and held to the same bounds
-/// (<see cref="BaySpec.Read"/>), with the one face of its box drones leave and dock through, in the part's own
+/// A drone bay part's figures, its <c>"bay"</c> entry in the part catalogue, with the one face of its box drones leave and dock through, in the part's own
 /// frame. No tier scales a part's: each size is written out in the catalogue.
 /// </summary>
 public sealed record PartBay(int Capacity, int LaunchRate, float RebuildSeconds, float CarryKg, BlockFacing Face,
@@ -20,8 +19,7 @@ public sealed record PartBay(int Capacity, int LaunchRate, float RebuildSeconds,
 }
 
 /// <summary>
-/// A module scanner part's figures, named as a block's <c>"module"</c> entry names them and held to the same bounds
-/// (<see cref="ModuleSpec.Read"/>). The part's role says which family it is; <paramref name="Filter"/> marks the
+/// A module scanner part's figures, its <c>"scanner"</c> entry in the part catalogue. The part's role says which family it is; <paramref name="Filter"/> marks the
 /// advanced locator, whose pulse carries a <see cref="LocatorFilter"/>. No tier scales a part's.
 /// </summary>
 public sealed record PartScanner(int Mark, double Range, double Accuracy, double ScanSeconds, double PowerDraw,

@@ -1,5 +1,6 @@
 using System.Numerics;
 using System.Reflection;
+using System.Text.Json.Nodes;
 using Prospect.Engine.Net;
 using Prospect.Game.Persistence;
 using Prospect.Game.Protocol;
@@ -12,31 +13,24 @@ namespace Prospect.Tests;
 /// <summary>Drones fetching free containers and handing them to the hull's tractor beam.</summary>
 public sealed class DroneFetchTests
 {
-    private static readonly GameContent Shipped = FleetContent.Value;
 
     /// <summary>
-    /// The shipped content with a pod that has a tractor beam on its core's top face, a one-cell rack in its view (it
-    /// takes one M container), a drone bay whose hatch faces left, and with <paramref name="secondBay"/> a second one
-    /// facing down.
+    /// The test fleet's content with the Surveyor as the starting ship: one drone bay of four drones behind its
+    /// scanners, a tractor beam on the fuselage behind that and a rack under the beam. With <paramref name="secondBay"/>
+    /// a second bay stands behind the rack; without <paramref name="tractor"/> the beam is gone.
     /// </summary>
-    internal static GameContent Content(bool secondBay = false, bool tractor = true)
-    {
-        DesignBox Box(string type, int x, int y, int z, BlockFacing facing = BlockFacing.Front) =>
-            new(new GridSize(x, y, z), new GridSize(1, 1, 1), Shipped.Blocks.Get(type), BlockShape.Box, facing);
-        var boxes = new List<DesignBox>
+    internal static GameContent Content(bool secondBay = false, bool tractor = true) =>
+        TestShips.Starting("surveyor", "Surveyor", tree =>
         {
-            Box("core", 0, 0, 0), Box("cargo", 2, 1, 0, BlockFacing.Left), Box("generator", 0, -1, 0), Box("battery", 0, -2, 0),
-            Box("gyro", -1, 0, 0), Box("ionDrive", 0, 0, 1), Box("sensor", 0, 0, -1), Box("hull", 1, 0, 0),
-            Box("hull", 2, 0, 0), Box("hull", 3, 1, 0), Box("droneBay", -1, 0, -1, BlockFacing.Left),
-        };
-        if (secondBay) boxes.Add(Box("droneBay", 0, -3, 0, BlockFacing.Down));
-        DesignMount[] mounts = tractor ? [new DesignMount(0, BlockFacing.Up, 2, 2, Shipped.Blocks.Get("tractorBeam"))] : [];
-        var pod = Shipped.Pod;
-        var design = HullDesign.Of(new BoxDesign(pod.Name, 1, [.. boxes], Shipped.Blocks.Limits, "test", pod.Class, pod.Color, mounts), Shipped.Rules);
-        var designs = Shipped.Designs.ToArray();
-        designs[Shipped.PodDesign] = design;
-        return Shipped.WithCatalogue(designs, Shipped.PodDesign, Shipped.DroneDesign, Shipped.StartingFleet, Shipped.WorkDroneDesign);
-    }
+            if (secondBay)
+                TestShips.Insert(tree, 12, JsonNode.Parse("""{ "type": "droneBay", "size": "S", "parent": 11, "join": { "on": "tail", "using": "nose" } }"""u8)!);
+            if (secondBay) tree[13]!["parent"] = 12;
+            if (!tractor)
+            {
+                Assert.Equal("tractorBeam", (string?)tree[10]!["type"]);
+                TestShips.Remove(tree, 10);
+            }
+        });
 
     private static HullHandle Pod(SaveRig rig) { var own = rig.Link.LastSnapshot.OwnHull; return new((int)(own & 0xFFFF), (int)(own >> 16)); }
 
@@ -169,7 +163,7 @@ public sealed class DroneFetchTests
         // A full M container of iron weighs about 7.9 t; a Common bay's drone carries 5 t.
         var id = Place(rig, content, new Vector3(-80, 10, 0), size: 3);
         var mass = TractorSimulation.Mass(content.Cargo, Containers(rig).Items[0]);
-        Assert.Equal(2, DroneFetch.Needed(mass, content.Blocks.Get("droneBay").Bay!.CarryKg));
+        Assert.Equal(2, DroneFetch.Needed(mass, content.Starter.Types.First(t => t.Bay is not null).Bay!.CarryKg));
         Fetch(rig, id);
         Reply(rig, DroneReply.Fetching);
         Assert.Equal(2, rig.Link.Bays.ReplyCount);
@@ -600,7 +594,7 @@ public sealed class DroneFetchTests
         broken[1 + 4 + 8 + 4 + 3] = 2;
         reader = new NetReader(broken.AsSpan(1));
         Assert.False(BayMessage.TryRead(ref reader, out _));
-        Assert.Equal(86u, ProtocolInfo.Version);
+        Assert.Equal(87u, ProtocolInfo.Version);
         Assert.Equal(43, (int)MessageId.DroneSettings);
     }
 
@@ -620,7 +614,7 @@ public sealed class DroneFetchTests
         }
 
         var saved = folder.Decode();
-        Assert.Equal(24, WorldSnapshotCodec.Version);
+        Assert.Equal(25, WorldSnapshotCodec.Version);
         var flagged = 0;
         for (var i = 0; i < saved.HullCount; i++)
             if (saved.Hulls[i].AutoPickup) { flagged++; Assert.True(saved.Hulls[i].Bays > 0); }

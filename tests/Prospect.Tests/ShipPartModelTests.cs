@@ -145,13 +145,10 @@ public sealed class ShipPartModelTests
         var h = Half(bay.Part);
         var throat = content.Mining.ChunkIntakeMetres * h / 2;
         Clear(hopper, new(-throat, -throat, h - throat), new(throat, float.PositiveInfinity, h + throat));
-        var drone = MeshBuilder.WorkDrone(content.Designs[content.WorkDroneDesign], Look.Instruments);
+        var drone = content.Designs[content.WorkDroneDesign];
         var half = .55f * h;
-        foreach (var v in drone.Vertices)
-        {
-            var p = Vector3.Abs(P(v));
-            Assert.True(p.X < half && p.Y < half && p.Z < half);
-        }
+        var p = drone.BlockHalfExtents[0];
+        Assert.True(p.X < half && p.Y < half && p.Z < half);
         Clear(bay, new(-half, -.48f * h, h - half), new(half, float.PositiveInfinity, h + half));
     }
 

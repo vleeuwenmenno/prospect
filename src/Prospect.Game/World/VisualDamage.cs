@@ -18,7 +18,7 @@ public struct DentProfile
     public readonly Vector3 Point(HullDesign design)
     {
         Span<int> corners = stackalloc int[4];
-        var n = BlockShapes.Face(design.Boxes[Block].Shape, Face, corners);
+        var n = BlockShapes.Face(BlockShape.Box, Face, corners);
         var half = design.BlockHalfExtents[Block];
         var a = BlockShapes.Corner(corners[0], half);
         return design.BlockOffsets[Block] + a + (BlockShapes.Corner(corners[1], half) - a) * (U / 65535f)
@@ -29,13 +29,13 @@ public struct DentProfile
     {
         if ((uint)Block >= design.BlockCount || Face > 5 || Depth == 0) return false;
         Span<int> corners = stackalloc int[4];
-        var n = BlockShapes.Face(design.Boxes[Block].Shape, Face, corners);
+        var n = BlockShapes.Face(BlockShape.Box, Face, corners);
         return n >= 3 && (n != 3 || (uint)U + V <= 65535);
     }
 
     internal static DentProfile At(HullDesign design, int block, Vector3 point, Vector3 normal, byte depth)
     {
-        var shape = design.Boxes[block].Shape;
+        var shape = BlockShape.Box;
         var half = design.BlockHalfExtents[block];
         Span<int> corners = stackalloc int[4];
         var face = 0; var best = float.NegativeInfinity;

@@ -8,7 +8,7 @@ namespace Prospect.Tests;
 
 /// <summary>
 /// The shipped drones as ships of one craft part (docs/roadmap/ships-rework.md, "P11 as built"): the escape drone
-/// keeps the figures of the drone of blocks it replaced where the parts carry them over, flies on power alone through
+/// has the figures of the drone it replaced, flies on power alone through
 /// the part step, and is saved and loaded to the bit; the work drone pushes the same every way and turns nowhere while
 /// it does.
 /// </summary>
@@ -17,10 +17,6 @@ public sealed class EscapeDroneTests(ITestOutputHelper output)
     private static readonly GameContent Shipped = GameContent.Load();
     private static HullDesign Escape => Shipped.Designs[Shipped.DroneDesign];
     private static HullDesign Work => Shipped.Designs[Shipped.WorkDroneDesign];
-
-    // The drones of blocks they replaced, as the test fleet keeps them.
-    private static HullDesign BlockEscape => FleetContent.Value.Designs[FleetContent.Value.DroneDesign];
-    private static HullDesign BlockWork => FleetContent.Value.Designs[FleetContent.Value.WorkDroneDesign];
 
     private static readonly BlockFacing[] Directions = [BlockFacing.Front, BlockFacing.Back, BlockFacing.Left, BlockFacing.Right, BlockFacing.Up, BlockFacing.Down];
 
@@ -53,43 +49,32 @@ public sealed class EscapeDroneTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public void TheEscapeDroneKeepsTheFiguresOfTheDroneOfBlocks()
+    public void TheEscapeDroneHasTheFiguresOfTheDroneItReplaced()
     {
         var parts = Escape;
-        var blocks = BlockEscape;
         using var alone = new Alone(parts);
         var flight = alone.Flight;
-        var old = blocks.Flight;
-        output.WriteLine($"ESCAPE parts: {flight.Mass:0.000} t, push {flight.Acceleration} m/s2, reverse {flight.ReverseAcceleration:0.00}, turn {flight.TurnRate * 180 / MathF.PI} deg/s, hull {flight.HullPoints:0}; blocks: turn {old.TurnRate * 180 / MathF.PI} deg/s, hull {old.HullPoints:0}");
+        output.WriteLine($"ESCAPE: {flight.Mass:0.000} t, push {flight.Acceleration} m/s2, reverse {flight.ReverseAcceleration:0.00}, turn {flight.TurnRate * 180 / MathF.PI} deg/s, hull {flight.HullPoints:0}");
 
-        // One part, no tank, small craft, and the same drive.
+        // One part, no tank, small craft, electric: what the drone of blocks it replaced weighed, pushed and carried.
         Assert.Equal(HullClass.Fighter, parts.Class);
-        Assert.Single(parts.Parts!.Parts.ToArray());
+        Assert.Single(parts.Parts.Parts.ToArray());
         Assert.True(parts.Tanks.IsEmpty);
         Assert.Equal(default, flight.FuelCapacity);
-        Assert.Equal(old.Mass, flight.Mass, 0.001f);
-        Assert.Equal(old.Acceleration.Z, flight.Acceleration.Z, 0.01f);
-        Assert.Equal(old.Acceleration.X, flight.Acceleration.X, 0.01f);
-        Assert.Equal(old.Acceleration.Y, flight.Acceleration.Y, 0.01f);
-        Assert.Equal(old.ReverseAcceleration, flight.ReverseAcceleration, 0.01f);
-        Assert.Equal(old.MaxSpeed, flight.MaxSpeed, 0.5f);
-        Assert.Equal(old.ShieldCapacity, flight.ShieldCapacity);
-        Assert.Equal(old.ShieldRecharge, flight.ShieldRecharge);
-        Assert.Equal(old.PowerGenerated, flight.PowerGenerated, 0.001f);
-        Assert.Equal(old.EnergyStorage, flight.EnergyStorage, 0.001f);
-        Assert.Equal(old.Ftl, flight.Ftl);
-        Assert.Equal(old.FtlMaxDistance, flight.FtlMaxDistance, 1f);
-        Assert.Equal(old.FtlPower, flight.FtlPower, 0.001f);
-        Assert.Equal(old.FtlEnergy, flight.FtlEnergy, 0.01f);
+        Assert.Equal(5.17f, flight.Mass, 0.001f);
+        Assert.Equal(60f / 5.17f, flight.Acceleration.Z, 0.01f);
+        Assert.Equal(15f / 5.17f, flight.Acceleration.X, 0.01f);
+        Assert.Equal(15f / 5.17f, flight.Acceleration.Y, 0.01f);
+        Assert.Equal(30f / 5.17f, flight.ReverseAcceleration, 0.01f);
+        Assert.Equal(120f, flight.ShieldCapacity, 0.001f);
+        Assert.Equal(2.4f, flight.PowerGenerated, 0.001f);
         Assert.True(parts.ShieldAdmitted);
 
-        // Hull points are the catalogue's per tonne, as for every part (517 against the blocks' 500). It turns faster
-        // than the drone of blocks: its jets add their torque to its gyros, and nothing in it is spread out.
+        // Hull points are the catalogue's per tonne, as for every part.
         Assert.Equal(5.17f * Shipped.Parts.HullPerTonne, flight.HullPoints, 0.5f);
-        Assert.True(flight.TurnRate.X >= old.TurnRate.X && flight.TurnRate.Y >= old.TurnRate.Y && flight.TurnRate.Z >= old.TurnRate.Z);
 
-        // It senses what any hull with no sensor does, as the drone of blocks did, and charts nothing.
-        Assert.Equal(blocks.SensorRadius(blocks.FullSet, false, Shipped.Exploration), parts.SensorRadius(parts.FullSet, false, Shipped.Exploration));
+        // It senses what any hull with no sensor does, and charts nothing.
+        Assert.Equal(Shipped.Exploration.ProximityRadius, parts.SensorRadius(parts.FullSet, Shipped.Exploration));
         Assert.False(parts.ComputerSwitch);
     }
 
@@ -131,7 +116,7 @@ public sealed class EscapeDroneTests(ITestOutputHelper output)
         // Its jets lie about its mass centre (the work drone's pods are aft of its body, and an aft box of its mass
         // puts the centre among them), so the part allocator need not cut a push to hold its attitude.
         var design = work ? Work : Escape;
-        var old = (work ? BlockWork : BlockEscape).Flight;
+        var old = design.Flight;
         foreach (var push in Directions)
         {
             using var drone = new Alone(design);
@@ -147,7 +132,7 @@ public sealed class EscapeDroneTests(ITestOutputHelper output)
             var velocity = Vector3.Transform(drone.State.Velocity, Quaternion.Conjugate(drone.State.Orientation));
             var along = Vector3.Dot(velocity, vector);
             var expected = push == BlockFacing.Back ? old.ReverseAcceleration : Math.Abs(Vector3.Dot(old.Acceleration, vector));
-            output.WriteLine($"{(work ? "WORK" : "ESCAPE")} {push}: {along:0.000} m/s after 1 s (blocks {expected:0.000}), across {(velocity - along * vector).Length():0.0000}, turned {Quaternion.Dot(start, drone.State.Orientation):0.000000}");
+            output.WriteLine($"{(work ? "WORK" : "ESCAPE")} {push}: {along:0.000} m/s after 1 s (design {expected:0.000}), across {(velocity - along * vector).Length():0.0000}, turned {Quaternion.Dot(start, drone.State.Orientation):0.000000}");
             Assert.InRange(along, 0.9f * expected, 1.02f * expected);
             Assert.True((velocity - along * vector).Length() < 0.02f * along, $"{push}: pushed across");
             Assert.True(MathF.Abs(Quaternion.Dot(start, drone.State.Orientation)) > 0.99999f, $"{push}: turned");
@@ -155,21 +140,17 @@ public sealed class EscapeDroneTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public void TheWorkDroneKeepsTheFiguresOfTheWorkDroneOfBlocks()
+    public void TheWorkDroneIsAnUnshieldedElectricSmallCraftWithNoDrive()
     {
         using var alone = new Alone(Work);
         var flight = alone.Flight;
-        var old = BlockWork.Flight;
         Assert.Equal(HullClass.Fighter, Work.Class);
         Assert.True(Work.Tanks.IsEmpty);
         Assert.Equal(FtlKind.None, flight.Ftl);
         Assert.Equal(0f, flight.ShieldCapacity);
-        Assert.Equal(old.Mass, flight.Mass, 0.001f);
         foreach (var push in Directions)
-            Assert.Equal(old.Push(push), flight.Push(push), 0.01f);
-        Assert.Equal(old.MaxSpeed, flight.MaxSpeed, 0.5f);
-        Assert.Equal(old.PowerGenerated, flight.PowerGenerated, 0.001f);
-        Assert.Equal(old.EnergyStorage, flight.EnergyStorage, 0.001f);
+            Assert.True(flight.Push(push) > 0, push.ToString());
+        Assert.True(flight.PowerGenerated > 0);
         Assert.False(Work.ComputerSwitch);
     }
 

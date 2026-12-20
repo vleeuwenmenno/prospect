@@ -32,6 +32,12 @@ internal enum ViewMode
 internal sealed partial class WorldView
 {
     public const int MaxSelection = 64;
+    /// <summary>
+    /// The material of a model that is only light: <c>mesh.frag</c> writes the instance's colour as it is, unlit, for a
+    /// material below zero (as it does for sparks), so the colour's size is the brightness.
+    /// </summary>
+    private const float MaterialLight = -1f;
+
     private const float FormationSpacing = 45f;
     private PickHull[] _pickHulls = [];
     private readonly PickSector[] _pickSectors = new PickSector[SlotCount];
@@ -117,7 +123,6 @@ internal sealed partial class WorldView
     private readonly JobSystem _jobs;
     private readonly SkyLook _skyLook = SkyLook.Current;
     private readonly SkyDome? _sky;
-    private readonly DamageMeshes _damage;
 
     // Scraped rocks: their patches, and those drawn this frame with the instance each is drawn by.
     private readonly RockPatches _rockPatches;
@@ -138,26 +143,20 @@ internal sealed partial class WorldView
 
     /// <summary>How many patches the worker has built, the time of the last in milliseconds and its vertices.</summary>
     public (int Built, double Milliseconds, int Vertices) RockPatchWork => (_rockPatches.Built, _rockPatches.LastBuildMs, _rockPatches.LastVertices);
-    // Models of single thrust parts, for the editor's draft and ghost and for far hulls drawn block by block.
+    // Models drawn one at a time: containers, clamps, ore chunks and a work drone's lights.
     private readonly PartModels _partModels;
 
-    /// <summary>Enables sample cargo solely for a scripted editor capture.</summary>
-    public void PreviewCargo() => _partModels.PreviewCargo();
     public int VisibleHulls { get; private set; }
-    public int DrawnDents { get; private set; }
-    public int DamageFallbacks { get; private set; }
     public int GeneratedRocks { get; private set; }
     public int EligibleRocks { get; private set; }
     public int VisibleRocks { get; private set; }
-    public double DamageWorkerMs => _damage.LastBuildMs;
     private readonly CollisionSparks _sparks = new();
-    public ExhaustRockCapture? ExhaustRock { get; set; }
 
     /// <summary>The rock-interior capture fixture, or null: a rock cut open, drawn instead of hulls and rocks.</summary>
     public RockInteriorCapture? RockInterior { get; set; }
 
     /// <summary>Whether a render-only capture fixture replaces the world's hulls, rocks and interface.</summary>
-    public bool CaptureFixture => ExhaustRock is not null || RockInterior is not null || Parts is not null;
+    public bool CaptureFixture => RockInterior is not null || Parts is not null;
     private readonly RockExhaust _rockExhaust = new();
     private readonly ThrustEffects _thrust = new(PropulsionLook.Shared);
 
@@ -198,7 +197,6 @@ internal sealed partial class WorldView
     private HullDesign[] _designs;
     private readonly int _asteroidMeshBase;
     private readonly int _meshCount;
-    private readonly int _cubeMesh;
     private readonly SectorSlot[] _slots = new SectorSlot[SlotCount];
     private readonly record struct RockFrame(Double3 Camera, Vector3 Right, Vector3 Up, Vector3 Forward, float Tan, float2 Viewport, float2 Screen);
     private RockFrame _rockFrame;
@@ -328,7 +326,6 @@ internal sealed partial class WorldView
         _actions = actions;
         _settings = settings;
         _jobs = jobs;
-        _damage = new DamageMeshes(jobs, _collision.MeshVertices);
         _rockPatches = new RockPatches(jobs, RockPatchLook.Load());
         // Read the ore marks' figures now: the first chunk would otherwise read the file inside a frame.
         _ = OreChunkLook.Current;
@@ -349,7 +346,6 @@ internal sealed partial class WorldView
         _scanWaves = new ScanWaves(_pulseLook);
         _asteroidMeshBase = AsteroidMesh(0, 0);
         _meshCount = MeshCount();
-        _cubeMesh = CubeMesh();
         _meshCounts = new int[_meshCount];
         _meshOffsets = new int[_meshCount];
         _batches = new DrawBatch[_meshCount];
@@ -379,19 +375,7 @@ internal sealed partial class WorldView
     public int InstalledDesigns { get; set; } = int.MaxValue;
 
     /// <summary>Total reserved mesh slots.</summary>
-    public static int MeshCount() => ShipMeshSlots + Galaxy.AsteroidShapes * AsteroidDetail.Length + BlockShapeCount;
-
-    /// <summary>One single-block mesh for each <see cref="BlockShape"/>: the cube and the twelve wedges.</summary>
-    private const int BlockShapeCount = 13;
-
-    /// <summary>The single-block mesh, used to draw hulls that have lost blocks.</summary>
-    public static int CubeMesh() => ShipMeshSlots + Galaxy.AsteroidShapes * AsteroidDetail.Length;
-
-    /// <summary>
-    /// The single-block mesh of a shape, a unit bounding box scaled per axis to the block: the cube for a box, the
-    /// prism after it for each wedge. Every block mesh comes after the rocks, so none is drawn as one.
-    /// </summary>
-    public static int BlockMesh(BlockShape shape) => CubeMesh() + (int)shape;
+    public static int MeshCount() => ShipMeshSlots + Galaxy.AsteroidShapes * AsteroidDetail.Length;
 
     public static int AsteroidMesh(int shape, int detail) => ShipMeshSlots + detail * Galaxy.AsteroidShapes + shape;
 
@@ -846,7 +830,6 @@ internal sealed partial class WorldView
             // Each admitted session creates its own galaxy, even when its seed and hull IDs match the last one.
             _visuals.Clear();
             _shields.Clear();
-            _damage.Clear();
             _sparks.Clear();
             _freeVisuals.Clear();
             _cargoMotion.Clear();
@@ -1178,10 +1161,10 @@ internal sealed partial class WorldView
             controls.Align = scriptedForward != 0f && !snapshot.ComputerOff;
         }
 
-        // Capture only (--computer-off <seconds>): the switch is thrown once, as the key would throw it. The world
-        // ignores it in a hull that has no flight computer, so the request waits until the ship of parts is flown.
+        // Capture only (--computer-off <seconds>): the switch is thrown once, as the key would throw it, once the ship
+        // is flown.
         if (ScriptedComputerOff && !_captureComputerToggled && !editing && Mode == ViewMode.Pilot && snapshot.OwnHull >= 0
-            && Own.Design < snapshot.Content.Designs.Length && snapshot.Content.Designs[Own.Design].Parts is not null)
+            && Own.Design < snapshot.Content.Designs.Length)
         {
             controls.ToggleComputer = true;
             _captureComputerToggled = true;
@@ -1310,13 +1293,11 @@ internal sealed partial class WorldView
         var aspect = _viewport.X / _viewport.Y;
         var candidateCount = 0;
         Array.Clear(_meshCounts);
-        _damage.Begin(snapshot.Hulls.AsSpan(0, snapshot.HullCount));
         _partModels.Begin();
-        BeginTurrets(time);
-        _scene.BeginDamage();
+        _scene.BeginModels();
         _scene.ShipParts?.Begin(frameIndex);
         _cargoHoldDrawn = false;
-        VisibleHulls = DrawnDents = DamageFallbacks = GeneratedRocks = VisibleRocks = 0;
+        VisibleHulls = GeneratedRocks = VisibleRocks = 0;
         DrawnPartHulls = DrawnParts = 0;
         PartHullsBuilt = true;
         foreach (var slot in _slots)
@@ -1351,8 +1332,6 @@ internal sealed partial class WorldView
                 continue;
             var design = _designs[hull.Design];
             var thrustSlot = _thrust.Observe(hull);
-            // Lights that brighten with thrust (a cold gas array's bands) are told what the hull fires with its instance.
-            var thrustGlow = _thrust.Glow(snapshot.Content, hull.Thrust);
             var position = DrawnPosition(visual).RelativeTo(camera);
             var orientation = visual.Orientation;
 
@@ -1377,76 +1356,14 @@ internal sealed partial class WorldView
             VisibleHulls++;
             var material = Material(visual.Inside, visual.Inside ? -1 : visual.Clip);
             DrawCargo(frameIndex, hull, design, camera, position, orientation, material, stretch);
-            DrawTractorTurrets(frameIndex, snapshot, hull, design, camera, position, orientation, material, stretch);
-            DrawLaserTurrets(frameIndex, snapshot, hull, design, position, orientation, material, stretch);
             // The shield goes where the hull goes, drawn out and cut with it by the same material.
             _shields.Add(hull.Id, position, orientation, stretch, material, shieldInstances, shieldVertices, shieldIndices);
             var pixels = design.Flight.Radius * _viewport.Y / (Math.Max(position.Length(), 1f) * _tanHalfFov);
             _scanWaves.Offer(position, design.Flight.Radius * stretch, pixels);
-            // A part ship is drawn from the parts it still has, each as its own model.
-            if (design.Parts is not null)
-            {
-                DrawPartHull(hull, DrawnPosition(visual), orientation, camera, material, stretch);
-                // A work drone of parts is lit as one of blocks is: its model is the same, built about its one part.
-                if (IsModelledDrone(snapshot, hull, design))
-                    DrawWorkDroneGlow(frameIndex, snapshot, hull, design, position, orientation, pixels, time);
-                continue;
-            }
-
-            // A work drone is its own model, whatever its blocks have been through, with its lights over it.
+            // A ship is drawn from the parts it still has, each as its own model.
+            DrawPartHull(hull, DrawnPosition(visual), orientation, camera, material, stretch);
             if (IsModelledDrone(snapshot, hull, design))
-            {
-                Add(ref candidateCount, hull.Design, position, orientation, 1f, PropulsionLook.Shared.WorkDrone!.Tint, material, stretch);
                 DrawWorkDroneGlow(frameIndex, snapshot, hull, design, position, orientation, pixels, time);
-                continue;
-            }
-            var detail = _collision.Fade(position, design.Flight.Radius * stretch, pixels);
-            if (detail > 0 && hull.Visual.Count > 0)
-            {
-                var mesh = _damage.Get(hull.Id, hull.Revision, design, hull.Blocks.Span, hull.Visual, snapshot.Content.Rules.DentMaxDepth);
-                var instance = MeshTransform(position, orientation, Vector3.One, design.Color, material, stretch);
-                instance.RockMarks = thrustGlow;
-                if (mesh is not null && _scene.AddDamage(frameIndex, mesh, instance, detail)) { DrawnDents += hull.Visual.Count; continue; }
-                DamageFallbacks++;
-            }
-            if (visual.Intact)
-            {
-                var before = candidateCount;
-                Add(ref candidateCount, hull.Design, position, orientation, 1f, design.Color, material, stretch);
-                if (candidateCount > before)
-                    _candidates[before].Instance.RockMarks = thrustGlow;
-                continue;
-            }
-
-            // A hull that has lost blocks is drawn from the ones it still has, each as its own cube or prism, a thrust
-            // part as its model once that is built.
-            var alive = hull.Blocks.Span;
-            for (var b = 0; b < design.BlockOffsets.Length && candidateCount < _candidates.Length; b++)
-            {
-                if (!BlockSet.Has(alive, b))
-                    continue;
-                var block = design.BlockOffsets[b];
-                block.Z *= stretch;
-                if (_partModels.TryGet(design.Types[b], design.Shapes[b], design.BlockHalfExtents[b], design.Boxes[b].Facing, design.BlockSize, out var model)
-                    && _scene.AddTriangles(frameIndex, model, MeshTransform(position + Vector3.Transform(block, orientation), orientation, Vector3.One, design.Color, material, stretch)))
-                    continue;
-                Add(ref candidateCount, _cubeMesh + (int)design.Shapes[b], position + Vector3.Transform(block, orientation), orientation, design.BlockHalfExtents[b] * 2f, design.Color, material, stretch);
-
-                // What is mounted on a block it still has, each as its model, or the small box it fills until that is built.
-                design.MountsOf(b, out var firstMount, out var endMount);
-                for (var m = firstMount; m < endMount && candidateCount < _candidates.Length; m++)
-                {
-                    var mount = design.MountOffsets[m];
-                    mount.Z *= stretch;
-                    var mountAt = position + Vector3.Transform(mount, orientation);
-                    var mountInstance = MeshTransform(mountAt, orientation, Vector3.One, design.Color, material, stretch);
-                    mountInstance.RockMarks = thrustGlow;
-                    if (_partModels.TryGet(design.Mounts[m].Type, BlockShape.Box, design.MountHalfExtents[m], design.Mounts[m].Face, design.BlockSize, out var mountModel)
-                        && _scene.AddTriangles(frameIndex, mountModel, mountInstance))
-                        continue;
-                    Add(ref candidateCount, _cubeMesh, mountAt, orientation, design.MountHalfExtents[m] * 2f, design.Color, material, stretch);
-                }
-            }
         }
 
         if (RockInterior is { } cut)
@@ -1460,19 +1377,8 @@ internal sealed partial class WorldView
         DrawPartShowcase(camera);
         if (BuildingParts) Workshop!.Draw(_scene.ShipParts!, WorkshopAnchor, WorkshopTurn, camera);
 
-        if (ExhaustRock is { } capture)
-        {
-            capture.Advance(time);
-            var position = capture.Anchor.RelativeTo(camera);
-            var slot = _thrust.Observe(capture.Hull);
-            _thrust.Add(slot, capture.Hull, capture.Nozzles, position, Quaternion.Identity, 1, plumes);
-            Add(ref candidateCount, _cubeMesh, position - Vector3.UnitZ, Quaternion.Identity, 1f, new Vector3(0.5f), 1);
-            _scene.AddTriangles(frameIndex, capture.Triangles, MeshTransform(position, Quaternion.Identity, Vector3.One, new Vector3(0.5f), 1, 1));
-        }
-        _partModels.Flush();
         DrawnPlumes = _thrust.End();
         _scene.QueuePlumes(DrawnPlumes);
-        DrawNozzleGlow(frameIndex);
         // GPU upload memory is write-combined: geometry queries and sorting must read the CPU caches, never it.
         ShieldExhaust.Apply(_thrust.Capsules.AsSpan(0, DrawnPlumes), _thrust.Instances, _shields.Draws, _shields.ExhaustInstances,
             _shields.ExhaustVertices, _shields.ExhaustIndices, _exhaustData, time, _shields.Bounds);
@@ -1500,13 +1406,7 @@ internal sealed partial class WorldView
         _rockPatches.Begin(snapshot.RockEdits, _scene);
         _scene.BeginRockPatches();
         _patchDrawCount = 0;
-        if (ExhaustRock is { } fixture)
-        {
-            var center = fixture.Anchor.RelativeTo(camera) + fixture.RockCenter;
-            Add(ref candidateCount, _asteroidMeshBase + DetailFine * Galaxy.AsteroidShapes, center, Quaternion.Identity, ExhaustRockCapture.Radius, new Vector3(0.3f), 0);
-            _rockExhaust.Offer(default, 0, 0, center, Quaternion.Identity, ExhaustRockCapture.Radius, new Vector3(0.3f), _thrust, candidateCount - 1);
-        }
-        else if (RockInterior is null && Parts is null) PrepareRockInstances(camera, aspect, ref candidateCount);
+        if (RockInterior is null && Parts is null) PrepareRockInstances(camera, aspect, ref candidateCount);
         _rockPatches.End();
         var rockEffects = _rockExhaust.End(_thrust, _right, _up);
         _rockExhaust.Instances.AsSpan(0, rockEffects).CopyTo(_scene.RockEffects(frameIndex));
@@ -1530,7 +1430,7 @@ internal sealed partial class WorldView
         {
             for (var mesh = 0; mesh < _meshCount; mesh++)
             {
-                var rock = mesh >= _asteroidMeshBase && mesh < _cubeMesh;
+                var rock = mesh >= _asteroidMeshBase;
                 if (rock != (pass == 0))
                     continue;
                 _meshOffsets[mesh] = offset;
@@ -1563,7 +1463,7 @@ internal sealed partial class WorldView
         _scene.AddSparks(frameIndex, _sparks.Expand(camera, _right, _up, _forward, aspect, _tanHalfFov, _viewport.Y, snapshot.ServerTickPrecise + alpha, _collision));
         var f = 1f / _tanHalfFov;
         var sunColor = galaxy.StarClasses[Sector.StarClass].Color * 1.7f;
-        var sunDirection = RockInterior is not null || Parts is not null ? Vector3.Normalize(-_forward + _up * 0.7f - _right * 0.5f) : ExhaustRock is null ? Sector.SunDirection : -Vector3.UnitZ;
+        var sunDirection = RockInterior is not null || Parts is not null ? Vector3.Normalize(-_forward + _up * 0.7f - _right * 0.5f) : Sector.SunDirection;
         if (_jumpSunBlend < 1f)
         {
             sunColor = Vector3.Lerp(_jumpFromSunColor * 1.7f, sunColor, _jumpSunBlend);

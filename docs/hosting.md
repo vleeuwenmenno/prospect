@@ -117,9 +117,9 @@ Both sides simulate from their own `content/`: with other block figures the same
 
 The identity covers:
 
-- `content/blocks/cargo.json`: container unit edge, sizes, shapes and hull points.
-- `content/blocks/blocks.json`: block types, flight rules, size rules, design limits and fixed collision budgets.
-- `content/blocks/drones.json`: how drones leave a bay, hold, come home, fetch containers, and how many a player may have out.
+- `content/rules/cargo.json`: container unit edge, sizes, shapes and hull points.
+- `content/rules/ships.json`: block types, flight rules, size rules, design limits and fixed collision budgets.
+- `content/rules/drones.json`: how drones leave a bay, hold, come home, fetch containers, and how many a player may have out.
 - `content/rules/settings.json`: which world settings exist, their ranges and defaults.
 - `content/rules/exploration.json`: jump, sensor and scan rules.
 - `content/rules/rock_edits.json`: what a scrape of a rock may be, the cell size of its bricks, and how many edits
@@ -366,7 +366,7 @@ At most 255 designs and 255 starting-fleet entries are admitted. Conflicting has
 The loader and canonical decoder both enforce the same shield admission before publication: the intact hull's
 smooth shield shell must fit `surfaceVertices` and `surfaceIndices` within the builder's work limits, and is kept
 with the design.
-`blocks/blocks.json` includes surfaceVertices, surfaceIndices, geometryPairTests, shieldRoundness and shieldBlend; `net/blocks.json` includes catalogueBytes
+`rules/ships.json` includes surfaceVertices, surfaceIndices, geometryPairTests, shieldRoundness and shieldBlend; `net/blocks.json` includes catalogueBytes
 and catalogueBoxes. Both files are hashed as shared content. Manifest totals include cache hits and duplicates.
 Defaults: 196,608 encoded catalogue bytes, conservatively at most 8,192 decoded boxes (26 minimum bytes/box).
 Admission deadline: timeoutTicks + 256 * (requestTicks + 1) + 4 * (catalogueBytes + 9500) / min(bytesPerTick - 24, 1000).
@@ -405,7 +405,7 @@ What a design need not have:
 - **A shield with nothing to feed it** has a capacity and no charge. Nothing makes energy or shield from no power.
 - **An FTL drive.** Without one the hull does not jump. Any number of drives of one kind (hyperspace, wormhole,
   rift) is fine, normal and compact alike; drives of two kinds are refused, in design files and the editor too.
-- **A size the part's type allows** is required: `maxSide` in `content/blocks/blocks.json`, where a type has one.
+- **A size the part's type allows** is required: `maxSide` in `content/rules/ships.json`, where a type has one.
   A larger block is refused like any size over the limits.
 - **Room for every mounted thruster** is required: each on a whole face of a block that is there, clear of every
   block and every other mount, at most `maxMounts` (1,024) a design. A thruster sent as a block, or a block sent
@@ -551,7 +551,7 @@ No rock is moved after acceptance. The frozen generation hash and live retuning 
 
 - The server retains at most 16 dents per hull, one strongest quantized profile per blueprint block.
   New blocks are dropped at capacity; existing profiles remain, and destruction frees slots. Physical damage is unchanged.
-- Threshold, full-depth damage fraction and maximum inward fraction are shared content in `blocks/blocks.json`.
+- Threshold, full-depth damage fraction and maximum inward fraction are shared content in `rules/ships.json`.
   Dents require post-shield collision damage. Asteroids and collision shapes never deform. Repair replaces the hull and clears dents and spark ownership.
 - Cosmetic revisions are independent of loss revisions and input sequences. Each pose adds 26 bytes: visual version (4), spark sequence (4), authoritative tick (8), contact profile (10).
   A full dent payload is 161 bytes maximum, zero-padded to 168 bytes for the existing word transfer envelope (20 bytes); one chunk costs 188 bytes.
@@ -852,7 +852,7 @@ Neither schema changes saved state. Existing WorldView NAV consumption and UI fe
 - Shared `HullSim.Step` spends remaining energy on shield points after FTL and propulsion; see
   [provisional recharge rules](direction.md#decided-provisional-tunable-shield-recharge-energy).
 - Evaluator 6 scales shield power with the world recharge multiplier, preserving MJ/point.
-- Existing `blocks/blocks.json` identity covers emitter draw, recharge and restart multiplier (now 4).
+- Existing `rules/ships.json` identity covers emitter draw, recharge and restart multiplier (now 4).
 - No message or saved-state layout changed. Offline state, shield charge and battery already carry recovery progress.
 
 ## Commented default settings
@@ -993,7 +993,7 @@ An advanced pulse's observations carry the rock's radius for its marks; a basic 
 Each publication is filtered by owner on the server; clients also reject any foreign-owner record.
 No party sharing, live tracking or additional generated-data disclosure is implied by retained knowledge.
 
-Shared `blocks/blocks.json` contains all six tier multipliers and the three Common Mk I blocks.
+Shared `rules/ships.json` contains all six tier multipliers and the three Common Mk I blocks.
 `BoxHullSums` selects surviving equipment by quality, mark and block index; evaluator version is 10.
 Each block draws 0.1 MW standby. Active scan power (6, 9 and 12 MW for Common Mk I) consumes stored energy after ordinary flight and shield spending.
 Preparation/generation runs on a worker; active ticks, publication and capture allocate no managed memory.
@@ -1026,7 +1026,7 @@ Active module spending is shared with client prediction through `ModuleScanRules
   - 255 records without health and the largest header are 65,306 bytes, under the 65,536 of a snapshot.
 - A figure that is no number or below nothing refuses the snapshot. The client brings the rest into each tank's
   capacity, and ignores a count that is not its design's.
-- A design has at most 255 tanks: `limits.maxTanks` in `blocks/blocks.json`, which is hashed already.
+- A design has at most 255 tanks: `limits.maxTanks` in `rules/ships.json`, which is hashed already.
   `DesignBytes.Decode` refuses one more.
 - **What is disclosed:** nothing new. Nobody is sent another hull's tanks, not even the owner's other hulls.
 - The client predicts its own hull with the server's flight code on these tanks. The server keeps kilograms in
@@ -1044,7 +1044,7 @@ Active module spending is shared with client prediction through `ModuleScanRules
   face and two positions on the face. Nothing else on the wire changed.
 - A hull has a mount exactly while it has the mount's block: no message, snapshot field or loss record names one.
 - `DesignBytes.Decode` refuses a mount that has no room, mounts out of order, and more than `maxMounts`.
-- Content identity: evaluator 12. `blocks/blocks.json`, which has the mount figures, is hashed already.
+- Content identity: evaluator 12. `rules/ships.json`, which has the mount figures, is hashed already.
 - Rules and figures: [propulsion](roadmap/propulsion.md).
 
 ## Propulsion and fuel (protocol 50)
@@ -1060,7 +1060,7 @@ Active module spending is shared with client prediction through `ModuleScanRules
   forward as if their tanks were full.
 - Canonical design bytes version 3 added a facing byte per block. `DesignBytes.Decode` refuses a facing above 5 and
   a block larger than its type's `maxSide`.
-- Content identity: evaluator 11. The figures are in `blocks/blocks.json`, which is hashed already.
+- Content identity: evaluator 11. The figures are in `rules/ships.json`, which is hashed already.
 - Nothing refuels. What a new or rebuilt hull's tanks hold is under "Fuel per tank" above. `Repair` on a whole
   hull answers `NoChange` whatever the tanks hold. Tanks never hold back a commit.
 - Rules and figures: [propulsion](roadmap/propulsion.md).
@@ -1089,7 +1089,7 @@ Active module spending is shared with client prediction through `ModuleScanRules
 
 ### Cargo holds (protocol 58, save codec 12)
 
-- `blocks/cargo.json` (geometry, shell health and resource density) participates in the shared handshake identity.
+- `rules/cargo.json` (geometry, shell health and resource density) participates in the shared handshake identity.
 - Reliable message 36 carries the controlled hull's hold on change: 15-byte header, up to 255 24-byte records (6,135 bytes).
   Other hulls' holds are not sent; the existing 255-hull snapshot maximum is unchanged.
 - Editor request kind 6 adds one debug container (12 bytes). It requires an in-process local connection and
@@ -1107,7 +1107,7 @@ Active module spending is shared with client prediction through `ModuleScanRules
 - Editor request kind 7 jettisons one container (24 bytes). Remote clients may use it after admission.
   An open edit token, owned controlled hull, matching live rack, selected slot and current hold tick/revision are
   required. It shares the quarter-second fill rate limit. It does not require the local debug-loading flag.
-- `blocks/cargo.json` also owns contact budget, sector cap, shell collision mass, restitution and release speed.
+- `rules/cargo.json` also owns contact budget, sector cap, shell collision mass, restitution and release speed.
   It also holds the `tractor` guidance figures (staging margin, tolerances, speeds, time-outs); they are server physics only.
   `containerLifetimeMinutes` is a creation setting, 0–1440, default 60; zero never expires. No live edit message.
 - Codec 15 retains the pool, pickup-ready tick and durable claim owner separately from hulls. Older layouts are refused untouched; no migration.
@@ -1167,7 +1167,7 @@ Active module spending is shared with client prediction through `ModuleScanRules
 - The drone settings message (43) carries two flags, "Pick up cargo" and "Pick up ores"; the bay view (40) answers
   with both. Seven bytes; a flag past one, truncation and trailing bytes are refused.
 - Disclosure: a chunk in a beam tells who is pulling it, within sensor range only. Another player's bins are never sent.
-- Figures both sides simulate from are in `blocks/blocks.json` (`oreKgPerCubicMetre`, `hopper`, `maxBins`,
+- Figures both sides simulate from are in `rules/ships.json` (`oreKgPerCubicMetre`, `hopper`, `maxBins`,
   `maxHoppers`), which is hashed already.
 
 ### Laser heat and cold clouds (protocol 72)
@@ -1179,7 +1179,7 @@ Active module spending is shared with client prediction through `ModuleScanRules
 - The client steps that heat on with the server's rule (`LaserHeat.Step`); the next header replaces it.
 - No message tells of a cold cloud: a client goes by the environment flag each hull record already carries.
 - Disclosure: only the flown hull's laser heat is sent. Another hull's is known by its beam stopping, nothing more.
-- Content identity: evaluator 21. The figures are in `blocks/blocks.json`, which is hashed already: a laser's
+- Content identity: evaluator 21. The figures are in `rules/ships.json`, which is hashed already: a laser's
   `heatSeconds`, `coolSeconds` and `unlockHeat`, and the rules' `coldCloudHeating`, `coldCloudCooling` and
   `coldCloudCheckSeconds`.
 - Not saved: no saved-state layout changed. A loaded world's lasers are cool.
@@ -1190,7 +1190,7 @@ Active module spending is shared with client prediction through `ModuleScanRules
 - A header that sets it for a hull with no laser, or sets a bit above it, is refused.
 - The client steps the wait on with the server's rule (`LaserHeat.Step`); the next header replaces it.
 - Disclosure: only the flown hull's wait is sent. Another hull's is known by its beams stopping, nothing more.
-- Content identity: evaluator 23. The figure is `laserResumeBattery` in the rules of `blocks/blocks.json`, which
+- Content identity: evaluator 23. The figure is `laserResumeBattery` in the rules of `rules/ships.json`, which
   is hashed already.
 - Not saved: no saved-state layout changed. A loaded world's lasers wait for nothing.
 

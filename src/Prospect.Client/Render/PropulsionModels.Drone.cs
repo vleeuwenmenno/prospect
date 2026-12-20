@@ -9,23 +9,10 @@ internal static partial class PropulsionModels
     private const float DroneGlowLift = 0.02f;
 
     /// <summary>
-    /// The box a drone's model is built about, in the hull's frame. For a drone built of parts it is the first hidden
-    /// box of its one part (<see cref="DroneBounds(in ResolvedPart)"/>): the root's frame is the hull's. For a drone of
-    /// blocks it is the box round its blocks.
+    /// The box a drone's model is built about, in the hull's frame: the first hidden box of its one part
+    /// (<see cref="DroneBounds(in ResolvedPart)"/>), since the root's frame is the hull's.
     /// </summary>
-    public static (Vector3 Low, Vector3 High) DroneBounds(HullDesign design)
-    {
-        if (design.Parts is { } tree)
-            return DroneBounds(tree.Resolved[0]);
-        var low = new Vector3(float.MaxValue);
-        var high = new Vector3(float.MinValue);
-        for (var b = 0; b < design.BlockOffsets.Length; b++)
-        {
-            low = Vector3.Min(low, design.BlockOffsets[b] - design.BlockHalfExtents[b]);
-            high = Vector3.Max(high, design.BlockOffsets[b] + design.BlockHalfExtents[b]);
-        }
-        return (low, high);
-    }
+    public static (Vector3 Low, Vector3 High) DroneBounds(HullDesign design) => DroneBounds(design.Parts.Resolved[0]);
 
     /// <summary>The box a craft part's model is built about, in the part's own frame: its first hidden box.</summary>
     public static (Vector3 Low, Vector3 High) DroneBounds(in ResolvedPart part)
@@ -69,24 +56,8 @@ internal static partial class PropulsionModels
     }
 
     /// <summary>
-    /// Builds a work drone as one model about the design's block bounds, in the hull's frame: a chamfered body with dark
-    /// end caps and accent panels, a sensor eye with a light either side on the nose, an antenna with a tip light and a
-    /// round utility mount on top, a thruster pod on each side and the tractor array's tray under the nose. The array's
-    /// segments and the pods' strips are dark glass here; their light is <see cref="BuildWorkDroneGlow"/>. The nozzles
-    /// of the design's thrusters are listed on the pods, each firing the way its mount faces, so plumes leave the model
-    /// and not the blocks it replaces. Collision, picking and the server know the blocks only. Built on a worker.
-    /// </summary>
-    public static void BuildWorkDrone(HullDesign design, PropulsionLook propulsion, WorkDroneLook look, List<MeshVertex> vertices, List<uint> indices, List<ThrustNozzle>? nozzles)
-    {
-        var f = new DroneFrame(design, look);
-        BuildDrone(f, look, vertices, indices);
-        if (nozzles is not null && design.Parts is null)
-            AddDroneNozzles(f, design, propulsion, nozzles);
-    }
-
-    /// <summary>
     /// The model of a craft part (<see cref="PartDefinition.Craft"/>), in the part's own frame: the escape drone or a
-    /// work drone, the same model a drone of blocks is drawn as, built about the part's first hidden box. Its jets
+    /// work drone, built about the part's first hidden box. Its jets
     /// are the part's own nozzles (<see cref="MeshBuilder.PartHull"/>), which the content puts on this model's pods.
     /// False, adding nothing, when the look has no such drone.
     /// </summary>
@@ -107,8 +78,7 @@ internal static partial class PropulsionModels
     };
 
     /// <summary>
-    /// The radius of a plume leaving a craft part's jet: the bore a nozzle of a drone of blocks was given on its pod,
-    /// from the same frame as the model.
+    /// The radius of a plume leaving a craft part's jet: a fifth of the pod's height, from the same frame as the model.
     /// </summary>
     public static float CraftNozzle(in ResolvedPart part, WorkDroneLook look) => 0.2f * new DroneFrame(DroneBounds(part), look).PodHeight;
 
@@ -257,38 +227,6 @@ internal static partial class PropulsionModels
 
     }
 
-    // The nozzles of a drone of blocks' thruster mounts, on the model's pods. A drone built of parts has its own.
-    private static void AddDroneNozzles(in DroneFrame f, HullDesign design, PropulsionLook propulsion, List<ThrustNozzle> nozzles)
-    {
-        // Thrusters that push one way share it out between the two pods (alternating), and a pod with more than one
-        // of them spreads them evenly across its face, so no two nozzles sit in one place.
-        Span<int> count = stackalloc int[Facings.Count];
-        for (var m = 0; m < design.Mounts.Length; m++)
-            if (design.Mounts[m].Type.Thrust > 0 && propulsion.Models.ContainsKey(design.Mounts[m].Type.Id))
-                count[(int)design.Mounts[m].Face]++;
-        Span<int> seen = stackalloc int[Facings.Count];
-        for (var m = 0; m < design.Mounts.Length; m++)
-        {
-            var part = design.Mounts[m];
-            if (part.Type.Thrust <= 0 || !propulsion.Models.TryGetValue(part.Type.Id, out var model))
-                continue;
-            var k = seen[(int)part.Face]++;
-            var axis = Facings.Axis(part.Face);
-            var sign = Facings.Sign(part.Face);
-            var alternate = (k & 1) == 0 ? 1 : -1;
-            var pairs = (count[(int)part.Face] + 1) / 2;
-            var spread = pairs > 1 ? (float)(k >> 1) / (pairs - 1) - 0.5f : 0f;
-            var exit = axis switch
-            {
-                0 => f.Pod(sign).At(alternate * 0.78f * f.PodLength, spread * 0.9f * f.PodHeight, f.PodOut),
-                1 => f.Pod(alternate).At(spread * 1.2f * f.PodLength, sign * f.PodHeight, 0.5f * f.PodOut),
-                _ => f.Pod(alternate).At(Vector3.Dot(Facings.Vector(part.Face), f.Front) * f.PodLength, spread * 0.9f * f.PodHeight, 0.5f * f.PodOut),
-            };
-            var bore = 0.2f * f.PodHeight;
-            nozzles.Add(new ThrustNozzle(part.Parent, part.Type.Fuel, part.Face, exit, bore, 0.5f * bore, model.PlumeSlot, nozzles.Count));
-        }
-    }
-
     /// <summary>
     /// The middle of a work drone's tractor array, in the hull's frame: the tray hangs under the body and its glowing
     /// segments lie on it, so a beam from the array starts where that light is. A pure function of the design and the
@@ -303,7 +241,7 @@ internal static partial class PropulsionModels
     /// <summary>
     /// Builds the two lit parts of a work drone, in the hull's frame: the segments of the tractor array under the nose
     /// and the strip on each pod. Each is drawn as light of its own brightness, a little off the dark glass
-    /// <see cref="BuildWorkDrone"/> leaves under it. Built on a worker.
+    /// <see cref="BuildCraft"/> leaves under it. Built on a worker.
     /// </summary>
     public static void BuildWorkDroneGlow(HullDesign design, WorkDroneLook look, List<MeshVertex> array, List<uint> arrayIndices, List<MeshVertex> strips, List<uint> stripIndices)
     {

@@ -458,7 +458,7 @@ public sealed class PlayerInputBridge
 
     /// <summary>
     /// Commits a design for the open edit <paramref name="token"/> names: the canonical bytes
-    /// <see cref="BuildDraft.Export"/> gives. They are copied here, so the caller may do with its own what it
+    /// <see cref="PartDesigns.Encode"/> gives. They are copied here, so the caller may do with its own what it
     /// likes; the copy is never written to again. False when they are empty or more than a design may be. The
     /// server checks the design itself and answers in <see cref="SessionSnapshot.Editor"/>; a newer commit
     /// replaces one the session has not taken yet. Allocates: call it when the player applies, not every frame.

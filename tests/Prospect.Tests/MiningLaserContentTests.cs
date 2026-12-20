@@ -21,50 +21,31 @@ public sealed class MiningLaserContentTests
         return e.Message;
     }
 
-    private static void LaserEntry(JsonNode root, Action<JsonObject> change) => change(root["blocks"]!["miningLaser"]!["laser"]!.AsObject());
+    /// <summary>The shipped mining laser part's figures, as every laser rule reads them.</summary>
+    private static LaserSpec Laser
+    {
+        get
+        {
+            var miner = TestShips.Example(Shipped, "miner");
+            return miner.Mounts[miner.Lasers[0]].Type.Laser!;
+        }
+    }
 
     [Fact]
-    public void TheMiningLaserIsACommonFaceMountWithItsFiguresAndGroupable()
+    public void TheMiningLaserIsCommonWithItsFigures()
     {
-        var type = Shipped.Blocks.Get("miningLaser");
-        var laser = type.Laser!;
-        Assert.NotNull(type.Mount);
-        Assert.Equal(0f, type.Thrust);
-        Assert.Equal(0f, type.PowerDraw);
-        Assert.Null(type.Tractor);
+        var laser = Laser;
         Assert.Equal((60f, 1.0f, 0.25f, 6f, 40f, ModuleQuality.Common), (laser.Range, laser.CutRadius, laser.CutRate, laser.Power, laser.GimbalDegrees, laser.Quality));
 
         // Its heat: twenty seconds of firing to overheat, fifteen to cool from full, and shut down until 30 %.
         Assert.Equal((1f / 20f, 1f / 15f, 0.3f), (laser.HeatRate, laser.CoolRate, laser.UnlockHeat));
         Assert.Equal(MathF.Cos(40f * MathF.PI / 180f), laser.GimbalCosine);
-        Assert.True(ActionGroups.Groupable(type));
-        Assert.False(ActionGroups.Groupable(Shipped.Blocks.Get("coldGasThruster")));
-        Assert.False(ActionGroups.Groupable(Shipped.Blocks.Get("tractorBeam")));
-        Assert.False(ActionGroups.Groupable(null));
-    }
-
-    [Fact]
-    public void ATierScalesEveryFigureOfTheLaser()
-    {
-        var content = MiningFixtures.Make(blocks: root => LaserEntry(root, laser => laser["quality"] = "Rare"));
-        var rare = content.Blocks.Get("miningLaser").Laser!;
-        Assert.Equal(ModuleQuality.Rare, rare.Quality);
-        Assert.Equal(60f * 1.3f, rare.Range, 3);
-        Assert.Equal(1.0f * 1.2f, rare.CutRadius, 4);
-        Assert.Equal(0.25f * 1.7f, rare.CutRate, 4);
-        Assert.Equal(MiningFixtures.LaserPower * 1.2f, rare.Power, 4);
-        Assert.Equal(40f, rare.GimbalDegrees);
-
-        // No tier scales a laser's heat: it is the laser's own.
-        var common = Shipped.Blocks.Get("miningLaser").Laser!;
-        Assert.Equal((common.HeatRate, common.CoolRate, common.UnlockHeat), (rare.HeatRate, rare.CoolRate, rare.UnlockHeat));
-        Assert.NotEqual(Shipped.Identity, content.Identity);
     }
 
     [Fact]
     public void TheGimbalLimitIsTheOneRuleForWhetherABeamMayLeaveTheFace()
     {
-        var laser = Shipped.Blocks.Get("miningLaser").Laser!;
+        var laser = Laser;
         var outward = System.Numerics.Vector3.UnitY;
         Assert.True(laser.WithinGimbal(outward, outward));
         Assert.True(laser.WithinGimbal(outward, System.Numerics.Vector3.Normalize(new(MathF.Sin(39f * MathF.PI / 180f), MathF.Cos(39f * MathF.PI / 180f), 0))));
@@ -86,22 +67,10 @@ public sealed class MiningLaserContentTests
     [InlineData("gimbalDegrees", 90.0)]
     [InlineData("gimbalDegrees", 120.0)]
     public void ALaserFigureOutsideItsBoundsIsRefused(string key, double value) =>
-        Refused(() => MiningFixtures.Make(blocks: root => LaserEntry(root, laser => laser[key] = value)));
+        Refused(() => MiningFixtures.Make(laser: laser => laser[key] = value));
 
     [Fact]
-    public void ATierMultiplierThatIsZeroOrPushesAFigureOverItsBoundIsRefused()
-    {
-        Refused(() => MiningFixtures.Make(blocks: root => root["laserTiers"]!["Common"]!["range"] = 0));
-        Refused(() => MiningFixtures.Make(blocks: root => root["laserTiers"]!["Common"]!["cutRadius"] = 5));
-    }
-
-    [Fact]
-    public void ALaserIsAMountWithNoThrustTractorModuleOrStandingDraw()
-    {
-        Refused(() => MiningFixtures.Make(blocks: root => root["blocks"]!["miningLaser"]!["powerDraw"] = 1));
-        Refused(() => MiningFixtures.Make(blocks: root => root["blocks"]!["miningLaser"]!.AsObject().Remove("mount")));
-        Refused(() => MiningFixtures.Make(blocks: root => LaserEntry(root, laser => laser["quality"] = "Mythic")));
-    }
+    public void ALaserOfNoKnownQualityIsRefused() => Refused(() => MiningFixtures.Make(laser: laser => laser["quality"] = "Mythic"));
 
     [Fact]
     public void ACutRadiusThatNoScrapeMayHaveOrABiteWiderThanTheBeamIsRefusedWhenTheContentLoads()
@@ -245,69 +214,6 @@ public sealed class MiningLaserContentTests
         }
     }
 
-    // ---------------------------------------------------------------- design files and bytes
-
-    private static BoxDesign Read(string text) => BoxDesign.Read(Encoding.UTF8.GetBytes(text), MiningFixtures.Content.Blocks, "test.json");
-
-    [Fact]
-    public void AVersionSevenFileRoundTripsItsGroupsAndWritesOnlyTheOnesThatAreSet()
-    {
-        var design = Read(MiningFixtures.PodJson());
-        var groups = design.Mounts.ToArray().Where(m => m.Type.Laser is not null).Select(m => (int)m.Group).OrderBy(g => g).ToArray();
-        Assert.Equal([0, 1, 2], groups);
-
-        using var stream = new MemoryStream();
-        design.Write(stream);
-        var text = Encoding.UTF8.GetString(stream.ToArray());
-        Assert.Contains($"\"version\":{BoxDesign.FormatVersion}", text);
-        Assert.Equal(2, text.Split("\"group\":").Length - 1);
-        Assert.DoesNotContain("\"group\":0", text);
-
-        var again = Read(text);
-        Assert.Equal(design.Mounts.ToArray(), again.Mounts.ToArray());
-        Assert.Equal(1, again.Mounts.ToArray().Count(m => m.Group == 1));
-        Assert.Equal(1, again.Mounts.ToArray().Count(m => m.Group == 2));
-    }
-
-    [Fact]
-    public void AVersionSixFileWithAGroupIsRefusedAndWithoutOneStillLoads()
-    {
-        var text = MiningFixtures.PodJson();
-        var message = Refused(() => Read(text.Replace("\"version\":7", "\"version\":6")));
-        Assert.Contains("version 7", message);
-
-        var without = JsonNode.Parse(text)!;
-        foreach (var mount in without["mounts"]!.AsArray()) mount!.AsObject().Remove("group");
-        without["version"] = 6;
-        Assert.All(Read(without.ToJsonString()).Mounts.ToArray(), mount => Assert.Equal(0, mount.Group));
-    }
-
-    [Theory]
-    [InlineData(11)]
-    [InlineData(-1)]
-    [InlineData(255)]
-    public void AGroupThatIsNotOneToTenOrNoneIsRefused(int group)
-    {
-        var pod = JsonNode.Parse(MiningFixtures.PodJson())!;
-        var laser = pod["mounts"]!.AsArray().Last()!.AsObject();
-        laser["group"] = group;
-        Refused(() => Read(pod.ToJsonString()));
-    }
-
-    [Fact]
-    public void AGroupOnAPartThatIsNoLaserIsRefusedWhateverTheFileSays()
-    {
-        var pod = JsonNode.Parse(MiningFixtures.PodJson())!;
-        var thruster = pod["mounts"]!.AsArray().First(m => m!["type"]!.GetValue<string>() == "coldGasThruster")!.AsObject();
-        thruster["group"] = 3;
-        Assert.Contains("action group", Refused(() => Read(pod.ToJsonString())));
-        Assert.False(ActionGroups.Allowed(Shipped.Blocks.Get("coldGasThruster"), 3));
-        Assert.True(ActionGroups.Allowed(Shipped.Blocks.Get("coldGasThruster"), 0));
-        Assert.True(ActionGroups.Allowed(Shipped.Blocks.Get("miningLaser"), 10));
-        Assert.False(ActionGroups.Allowed(Shipped.Blocks.Get("miningLaser"), 11));
-        Assert.False(ActionGroups.Allowed(Shipped.Blocks.Get("miningLaser"), -1));
-    }
-
     [Fact]
     public void TheGroupHelpersMapGroupsToBitsAndDigits()
     {
@@ -319,58 +225,19 @@ public sealed class MiningLaserContentTests
         Assert.Equal(0, ActionGroups.Digit(10));
         Assert.Equal(7, ActionGroups.Digit(7));
 
-        var mount = new DesignMount(0, BlockFacing.Up, 2, 2, Shipped.Blocks.Get("miningLaser"), 4);
+        var mount = new DesignMount(0, new BlockType { Id = "laser", Name = "Laser", Mass = 1, Hull = 1, Laser = Laser }, 4);
         Assert.Equal(4, ActionGroups.Effective(mount, ActionGroups.NotOverridden));
         Assert.Equal(7, ActionGroups.Effective(mount, 7));
         Assert.Equal(0, ActionGroups.Effective(mount, 0));
     }
 
     [Fact]
-    public void DesignBytesKeepEachMountsGroupAndRefuseAGroupItsPartMayNotHave()
-    {
-        var content = MiningFixtures.Content;
-        var design = content.Pod;
-        Assert.Equal(3, design.Lasers.Length);
-        Assert.Equal(7, DesignBytes.Version);
-        var bytes = DesignBytes.Encode(design);
-        var decoded = DesignBytes.Decode(bytes, SHA256.HashData(bytes), content);
-        Assert.Equal(design.Mounts.ToArray(), decoded.Mounts.ToArray());
-        Assert.Equal(design.Lasers, decoded.Lasers);
-        var mounts = design.Mounts.ToArray();
-        Assert.Equal(new[] { 0, 1, 2 }, design.Lasers.Select(i => (int)mounts[i].Group).OrderBy(g => g));
-        Assert.Equal(bytes, DesignBytes.Encode(decoded));
-
-        // The group is the byte before the last of the last mount's record (its size is the last). Eleven and 255 are no groups.
-        foreach (var bad in new byte[] { 11, 255 })
-        {
-            var changed = (byte[])bytes.Clone();
-            changed[^2] = bad;
-            Assert.Throws<InvalidDataException>(() => DesignBytes.Decode(changed, SHA256.HashData(changed), content));
-        }
-
-        // A group on a thruster, which only a laser may have.
-        var plain = DesignBytes.Encode(Shipped.Pod);
-        Assert.Equal(0, plain[^2]);
-        var onThruster = (byte[])plain.Clone();
-        onThruster[^2] = 3;
-        Assert.Contains("action group", Assert.Throws<InvalidDataException>(() => DesignBytes.Decode(onThruster, SHA256.HashData(onThruster), Shipped)).Message);
-
-        // A change of a laser's group changes the bytes of the design and so its hash: two groupings are two designs.
-        var other = (byte[])bytes.Clone();
-        var last = mounts[^1];
-        other[^2] = (byte)(last.Group == 4 ? 5 : 4);
-        Assert.NotEqual(SHA256.HashData(bytes), SHA256.HashData(other));
-        if (last.Type.Laser is not null)
-            Assert.Equal(other[^2], DesignBytes.Decode(other, SHA256.HashData(other), content).Mounts.ToArray()[^1].Group);
-    }
-
-    [Fact]
     public void ADesignListsItsLasersInMountOrderAndAPodWithoutOnesHasNone()
     {
-        var design = MiningFixtures.Content.Pod;
+        var design = MiningFixtures.Content.Starter;
         var mounts = design.Mounts.ToArray();
         Assert.Equal(Enumerable.Range(0, mounts.Length).Where(i => mounts[i].Type.Laser is not null), design.Lasers);
-        Assert.Empty(FleetContent.Value.Pod.Lasers);
+        Assert.Empty(Shipped.Starter.Lasers);
         Assert.Equal(3, new[] { MiningFixtures.PartA(design), MiningFixtures.PartB(design), MiningFixtures.PartC(design) }.Distinct().Count());
         Assert.Equal(1, mounts[design.Lasers[MiningFixtures.PartA(design)]].Group);
         Assert.Equal(2, mounts[design.Lasers[MiningFixtures.PartB(design)]].Group);

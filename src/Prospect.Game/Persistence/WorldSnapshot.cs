@@ -16,7 +16,7 @@ namespace Prospect.Game.Persistence;
 /// its sector's generated list, which means nothing against another list.
 /// </param>
 /// <param name="DesignEncoding">
-/// The layout of a design's canonical bytes, a block design's and a part design's together
+/// The layout of a design's canonical bytes and of the part tree they carry
 /// (<see cref="DesignBytes.SaveEncoding"/>).
 /// </param>
 /// <param name="Content">
@@ -304,12 +304,14 @@ public sealed class WorldSnapshot
     public byte[][] DesignHashes = [];
     public int DesignCount;
 
-    /// <summary>The catalogue's roles: the pod and the drone, and the hulls a new owner is given besides the pod. Never written to.</summary>
-    public int PodDesign;
+    /// <summary>The catalogue's roles: the drone, and the hulls a new owner is given besides the first ship. Never written to.</summary>
     public int DroneDesign;
 
     /// <summary>The design of the drones a drone bay launches.</summary>
     public int WorkDroneDesign;
+
+    /// <summary>The design of the ship a new owner starts in.</summary>
+    public int StarterDesign;
     public int[] StartingFleet = [];
 
     /// <summary>The owners, in the order they were created. The first <see cref="OwnerCount"/> are meaningful.</summary>
@@ -458,9 +460,9 @@ public sealed class WorldSnapshot
             Designs = designs,
             DesignHashes = hashes,
             DesignCount = designs.Length,
-            PodDesign = content.PodDesign,
             DroneDesign = content.DroneDesign,
             WorkDroneDesign = content.WorkDroneDesign,
+            StarterDesign = content.StarterDesign,
             StartingFleet = (int[])content.StartingFleet.Clone(),
         };
         for (var i = 0; i < ids.Length; i++)

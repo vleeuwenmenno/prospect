@@ -8,7 +8,7 @@ namespace Prospect.Tests;
 
 /// <summary>
 /// How far a hyperspace arrival's pulse reaches, from the hull's derived mass and radius and the tuning in
-/// <c>content/blocks/blocks.json</c>. Only the rule is checked here; how the pulse looks needs a person at the screen.
+/// <c>content/rules/ships.json</c>. Only the rule is checked here; how the pulse looks needs a person at the screen.
 /// </summary>
 public sealed class ArrivalPulseTests
 {
@@ -22,7 +22,7 @@ public sealed class ArrivalPulseTests
     [InlineData(1099511627776f)]
     public void ArrivalLightWaitsForTheLastBaseTransitWindow(float duration)
     {
-        var flight = Content.Pod.Flight;
+        var flight = Content.Starter.Flight;
         var hull = new HullView { Jump = JumpPhase.Tunnel, JumpTunnelSeconds = duration, JumpTunnelElapsed = (double)duration - 120, JumpTimer = duration - 120 };
         Assert.Equal(0f, WorldView.HyperspaceMarkProgress(hull, flight));
         hull.JumpTunnelElapsed = (double)duration - 1;
@@ -105,13 +105,13 @@ public sealed class ArrivalPulseTests
     [InlineData("\"ftlArrivalPulseMass\": 100.0", "\"ftlArrivalPulseMass\": -3")]
     public void TuningOutsideItsBoundsIsRefused(string authored, string broken)
     {
-        var text = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "content", "blocks", "blocks.json"));
+        var text = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "content", "rules", "ships.json"));
         Assert.Contains(authored, text);
         var path = Path.Combine(Path.GetTempPath(), $"prospect-blocks-{Guid.NewGuid():N}.json");
         File.WriteAllText(path, text.Replace(authored, broken));
         try
         {
-            Assert.Throws<InvalidDataException>(() => BlockCatalog.Load(path));
+            Assert.Throws<InvalidDataException>(() => ShipRules.Load(path));
         }
         finally
         {

@@ -9,8 +9,7 @@ namespace Prospect.Game.World;
 /// <para>
 /// Whole numbers in the tree's own order, so the server, a predicting client and a loaded world label the same
 /// alive bits the same way: pieces are numbered by their lowest part, which is their root, as a tree lists a
-/// parent before its children. Working memory is reserved once and reused across hulls, as
-/// <see cref="HullConnectivity"/> reserves a block ship's.
+/// parent before its children. Working memory is reserved once and reused across hulls.
 /// </para>
 /// </summary>
 public sealed class PartBranches

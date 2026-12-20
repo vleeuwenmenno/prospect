@@ -26,7 +26,7 @@ Temporary local debug loading is available. Mining output is not built.
 ### Hold state decisions
 
 - Amounts are kilograms; resource ids are galaxy indices. Resource -1 means an empty shell and requires zero kilograms.
-- Maximum payload is unit volume times resource density from `blocks/cargo.json` (`densityKgPerCubicMetre`).
+- Maximum payload is unit volume times resource density from `rules/cargo.json` (`densityKgPerCubicMetre`).
 - The initial visibility scope is the own hull only; reliable updates must leave the snapshot record budget unchanged.
 - Apply refuses an edit whose remaining racks cannot retain the cargo; repair preserves it.
   A retained rack has the same type and grid anchor; resizing repacks through the shared rule.
@@ -97,7 +97,7 @@ Temporary local debug loading is available. Mining output is not built.
 ### Jettison and claims (step 3b)
 
 - A container leaving a hull (jettison or a destroyed rack) ignores every tractor for a short delay
-  (`pickupDelaySeconds` in `blocks/cargo.json`, default 10 s). The ship that dropped it does not pull it straight back.
+  (`pickupDelaySeconds` in `rules/cargo.json`, default 10 s). The ship that dropped it does not pull it straight back.
 - Jettison has two choices:
   1. Abandon: anyone may pull it, as today.
   2. Keep claim: only the owner's own hulls' tractors may pull it.
@@ -207,7 +207,7 @@ Deferred: drone launcher, tractor filter.
 
 ## Built: step 1
 
-- `blocks/cargo.json` owns the unit edge, eight named shapes and hull points; shared content identity includes it.
+- `rules/cargo.json` owns the unit edge, eight named shapes and hull points; shared content identity includes it.
 - `CargoPacking` uses fixed orientation, largest first, X then Z then Y first fit. No rotations or backtracking.
   Caller supplies occupancy and placement buffers; output is canonical size order, independent of input order.
 - The existing `cargo` id is a box-only ship rack in Hull. Capacity is u, linearly scaled (8 u per cell).
@@ -270,7 +270,7 @@ Deferred: drone launcher, tractor filter.
 
 ### Bounds, visibility and lifetime
 
-- `blocks/cargo.json` owns free-body tuning: 64 per sector, 64 contact-tree/rock checks per tick, restitution,
+- `rules/cargo.json` owns free-body tuning: 64 per sector, 64 contact-tree/rock checks per tick, restitution,
   shell collision mass, and release speeds. The global fixed pool holds 256. Caps evict the oldest by birth/id.
 - Collision work rotates through the pool and generates at most one sector per tick. Dense scenes defer contacts;
   fast bodies use discrete contacts. Containers do not collide with one another. Rendering shares the bounded
@@ -364,5 +364,5 @@ Deferred: drone launcher, tractor filter.
   itself only works on the way in. Details in `docs/roadmap/drones-mining.md`, "A held body while the ship moves".
 - No progress for `stallSeconds`: the claim is released and the container waits `retrySeconds`.
 - Where a rack's open face lies against another block it is closed there, never an entrance.
-- Figures: `tractor` in `content/blocks/cargo.json` (staging margin, tolerance, final speed, settle speed, align rate, progress, stall, retry, approach brake share, carry).
+- Figures: `tractor` in `content/rules/cargo.json` (staging margin, tolerance, final speed, settle speed, align rate, progress, stall, retry, approach brake share, carry).
 - Server only: no wire or save change. Tests: `TractorGuideTests`.

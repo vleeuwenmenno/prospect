@@ -83,7 +83,7 @@ public sealed class PartCargoReviewTests(ITestOutputHelper output)
         HullDesign Build(params PartInstance[] parts)
         {
             Assert.True(PartRules.TryCreate(Content.Parts, parts, preorder: false, out var tree, out _, out var error), error);
-            return HullDesign.OfParts("Hauler", HullClass.Ship, Vector3.One, tree!, Content.Rules, Content.Blocks.Limits);
+            return HullDesign.OfParts("Hauler", HullClass.Ship, Vector3.One, tree!, Content.Rules, Content.ShipRules.Limits);
         }
 
         // A truss carries two small stacks side by side. The port one comes first in the tree, so with a part there
@@ -348,8 +348,8 @@ public sealed class PartCargoReviewTests(ITestOutputHelper output)
         Assert.Equal(54, rig.View().Stats.CargoHold);
 
         // One beam fits a limit of one; none fits a limit of none.
-        Assert.Equal(PartRefusal.None, PartAdmission.Check(Content.PartShip!.Tree, out _, Content.Blocks.Limits with { MaxMounts = 1 }));
-        Assert.Equal(PartRefusal.TooManyTractors, PartAdmission.Check(Content.PartShip!.Tree, out _, Content.Blocks.Limits with { MaxMounts = 0 }));
+        Assert.Equal(PartRefusal.None, PartAdmission.Check(Content.PartShip!.Tree, out _, Content.ShipRules.Limits with { MaxMounts = 1 }));
+        Assert.Equal(PartRefusal.TooManyTractors, PartAdmission.Check(Content.PartShip!.Tree, out _, Content.ShipRules.Limits with { MaxMounts = 0 }));
 
         // Without its rack a ship has no hold. The rack is the root's only way aft here, so the ship keeps its bow.
         var figures = default(FlightParams);
@@ -736,7 +736,7 @@ public sealed class PartCargoReviewTests(ITestOutputHelper output)
         }
 
         Assert.True(PartRules.TryCreate(Content.Parts, parts.ToArray(), preorder: false, out var tree, out _, out var error), error);
-        var design = HullDesign.OfParts("Comb", HullClass.Ship, Vector3.One, tree!, Content.Rules, Content.Blocks.Limits);
+        var design = HullDesign.OfParts("Comb", HullClass.Ship, Vector3.One, tree!, Content.Rules, Content.ShipRules.Limits);
         Assert.Equal(3 * Segments, design.Mounts.Length);
         using var hulls = new HullStore();
         var hull = hulls.Create(1, 0, design, Double3.Zero);

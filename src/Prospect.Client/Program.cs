@@ -63,7 +63,6 @@ internal static class Program
           --size <W>x<H>          Start windowed at this size
           --validation            Enable Vulkan validation layers (default in debug builds)
           --no-validation         Disable Vulkan validation layers
-          --visual-scene <spec>  With --bench/--capture: 30|50,clean|dents|impacts|repair|jump,near|far|behind[,large]
           --bench <seconds>       Start a local game, measure frame pacing and allocation, print a report and exit
           --bench-resize <n>      With --bench: resize the window n times while measuring, and rebuild the swapchain
                                   and the render targets at the same size after each, so rebuilding them is
@@ -125,9 +124,6 @@ internal static class Program
           --fly-parts             With --capture or --bench, private local game: the example ship of parts for
                                   whatever view --open names (the Skiff, or the Freighter, Miner or Surveyor where
                                   the view needs their role) in place of the starting ship; escorts are copies of it
-          --fly-blocks            With --capture or --bench, private local game: the Prospector, the ship of blocks,
-                                  for captures of what only ships of blocks have (--cut-hull, --fuel-callout); the
-                                  block editor's views fly it unasked. No benchmark uses it
           --fire-group <0..9>     With --capture or --bench: turn this action group on (its key's digit) and hold the
                                   fire button from --fire-at <sec> after the splash (default 3); --open laser puts the
                                   hull 25 m over a rock nose first and fires group 1, laser-command watches from the
@@ -150,7 +146,6 @@ internal static class Program
                                   its cell does
           --heat-tip <what>       With --capture or --bench, pilot view: show the boost heat row's details (boost)
                                   or the tooltip of an action group's cell (its digit), as the pointer on it does
-          --cut-hull <sec>        Scripted unsaved private local game: cut the flown hull across its middle.
           --cut-part <part>,<sec> Scripted unsaved private local game, with --open part-fly: the flown ship of parts
                                   loses that part of its tree (0 is the command part) that many seconds in; with
                                   --open part-build-edit the workshop then opens on the damaged ship, Repair lit
@@ -276,16 +271,13 @@ internal static class Program
                 case "--set" when hasValue:
                     options.WorldSettingArgs.Add(args[++i]);
                     break;
-                case "--exhaust-kind" when hasValue && args[i + 1] is "engine" or "hot" or "cold" or "ion":
-                    options.ExhaustKind = args[++i];
-                    break;
                 case "--rock-interior-size" when hasValue && args[i + 1] is "small" or "medium" or "giant":
                     options.RockInteriorSize = args[++i];
                     break;
                 case "--rock-interior-resource" when hasValue:
                     options.RockInteriorResource = args[++i];
                     break;
-                case "--open" when hasValue && args[i + 1] is "part-fly" or "part-fly-info" or "part-fly-command" or "part-edit" or "part-edit-face" or "part-edit-pad" or "part-edit-tank" or "part-build-face" or "part-edit-fit" or "part-edit-refused" or "part-edit-mirror" or "part-edit-radial" or "part-edit-loose" or "part-edit-slide" or "part-edit-rotate" or "part-edit-length" or "part-edit-bay" or "part-edit-cargo" or "part-edit-laser" or "part-edit-hopper" or "part-edit-bin" or "part-edit-drone-bay" or "part-edit-scanner" or "part-edit-locator" or "part-edit-mast" or "part-edit-search" or "part-edit-load" or "part-edit-full" or "part-edit-hover" or "part-edit-options" or "part-edit-skin" or "part-edit-groups" or "rock-interior" or "exhaust-rock" or "rock-scrape" or "laser" or "laser-command" or "ore" or "action-groups" or "action-groups-popup" or "locator-popup" or "exhaust-shield" or "exhaust-shield-cold" or "command" or "drone" or "map" or "map-ftl" or "map-menu" or "map-hover" or "map-card" or "map-card-near" or "map-card-far" or "map-tilt" or "map-reach" or "map-reach-tilt" or "scan" or "command-fog" or "command-fog-one" or "command-fog-pair" or "command-fog-far" or "command-menu" or "command-menu-fleet" or "command-menu-close" or "command-menu-far" or "info" or "galaxy" or "jump" or "jump-wormhole" or "jump-rift" or "jump-fleet" or "jump-fleet-ahead" or "world-settings" or "menu" or "controls" or "players" or "social" or "friends" or "chat" or "hud" or "edit" or "cargo" or "drones" or "drone-scan" or "new-ship" or "new-ship-refused" or "new-ship-editor" or "new-ship-closed" or "new-part-ship" or "part-build" or "part-build-edit" or "part-build-fly" or "scan-pilot" or "scan-command" or "interface" or "charts" or "pinned-charts" or "cargo-window" or "modules" or "module-command" or "gas" or "pinned-gas" or "leave" or "delete-world" or "delete-incompatible" or "deleted-incompatible":
+                case "--open" when hasValue && args[i + 1] is "part-fly" or "part-fly-info" or "part-fly-command" or "part-edit" or "part-edit-face" or "part-edit-pad" or "part-edit-tank" or "part-build-face" or "part-edit-fit" or "part-edit-refused" or "part-edit-mirror" or "part-edit-radial" or "part-edit-loose" or "part-edit-slide" or "part-edit-rotate" or "part-edit-length" or "part-edit-bay" or "part-edit-cargo" or "part-edit-laser" or "part-edit-hopper" or "part-edit-bin" or "part-edit-drone-bay" or "part-edit-scanner" or "part-edit-locator" or "part-edit-mast" or "part-edit-search" or "part-edit-load" or "part-edit-full" or "part-edit-hover" or "part-edit-options" or "part-edit-skin" or "part-edit-groups" or "rock-interior" or "rock-scrape" or "laser" or "laser-command" or "ore" or "action-groups" or "action-groups-popup" or "locator-popup" or "exhaust-shield" or "exhaust-shield-cold" or "command" or "drone" or "map" or "map-ftl" or "map-menu" or "map-hover" or "map-card" or "map-card-near" or "map-card-far" or "map-tilt" or "map-reach" or "map-reach-tilt" or "scan" or "command-fog" or "command-fog-one" or "command-fog-pair" or "command-fog-far" or "command-menu" or "command-menu-fleet" or "command-menu-close" or "command-menu-far" or "info" or "galaxy" or "jump" or "jump-wormhole" or "jump-rift" or "jump-fleet" or "jump-fleet-ahead" or "world-settings" or "menu" or "controls" or "players" or "social" or "friends" or "chat" or "hud" or "edit" or "cargo" or "drones" or "drone-scan" or "new-ship" or "new-ship-refused" or "new-ship-editor" or "new-ship-closed" or "new-part-ship" or "part-build" or "part-build-edit" or "part-build-fly" or "scan-pilot" or "scan-command" or "interface" or "charts" or "pinned-charts" or "cargo-window" or "modules" or "module-command" or "gas" or "pinned-gas" or "leave" or "delete-world" or "delete-incompatible" or "deleted-incompatible":
                     options.OpenView = args[++i];
                     break;
                 case "--browser-sample" when hasValue:
@@ -393,13 +385,6 @@ internal static class Program
                     break;
                 case "--no-validation":
                     options.Validation = false;
-                    break;
-                case "--visual-scene" when hasValue:
-                    var scene = args[++i].Split(',');
-                    if (scene.Length is not (3 or 4) || scene.Length == 4 && scene[3] != "large" || !int.TryParse(scene[0], out var hulls)) return Fail("Expected hulls,activity,view");
-                    options.VisualBenchmark = new Prospect.Game.Server.VisualBenchmarkScene(hulls, scene[1], scene[2], scene.Length == 4 && scene[3] == "large");
-                    try { options.VisualBenchmark.Validate(); } catch (InvalidDataException e) { return Fail(e.Message); }
-                    options.StartLocalGame = true;
                     break;
                 case "--bench" when hasValue && float.TryParse(args[i + 1], out var seconds) && seconds is > 0 and <= 600:
                     options.BenchSeconds = seconds;
@@ -512,9 +497,6 @@ internal static class Program
                     break;
                 case "--fly-parts":
                     options.FlyParts = true;
-                    break;
-                case "--fly-blocks":
-                    options.FlyBlocks = true;
                     break;
                 case "--part-covers":
                     options.PartCovers = true;
@@ -639,11 +621,6 @@ internal static class Program
                     options.CargoTab = args[i + 1];
                     i++;
                     break;
-                case "--cut-hull" when hasValue && float.TryParse(args[i + 1], out var cutAt) && cutAt is >= 0f and <= 600f:
-                    options.HurtFleetSeconds = cutAt;
-                    options.CutHull = true;
-                    i++;
-                    break;
                 case "--cut-part" when hasValue && args[i + 1].Split(',') is { Length: 2 } cut
                     && int.TryParse(cut[0], out var cutPart) && cutPart is >= 0 and < 1024
                     && float.TryParse(cut[1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var cutPartAt) && cutPartAt is >= 0f and <= 600f:
@@ -761,9 +738,6 @@ internal static class Program
         if (options.OpenView == "rock-interior" && options.CapturePath is null)
             return Fail("--open rock-interior works only with --capture.");
 
-        if (options.OpenView == "exhaust-rock" && options.CapturePath is null && options.BenchSeconds <= 0)
-            return Fail("--open exhaust-rock works only with --capture or --bench.");
-
         if ((options.JumpTo is not null || options.OpenView == "jump-fleet-ahead") && options.CapturePath is null && options.BenchSeconds <= 0)
             return Fail("--jump-to and --open jump-fleet-ahead work only with --capture or --bench.");
 
@@ -806,8 +780,8 @@ internal static class Program
         if (options.GasView is not null && (options.CapturePath is null && options.BenchSeconds <= 0))
             return Fail("--gas-view works only with --capture or --bench.");
 
-        if (options.BenchResizes > 0 && (options.BenchSeconds <= 0 || options.VisualBenchmark is not null))
-            return Fail("--bench-resize works only with --bench, without --visual-scene.");
+        if (options.BenchResizes > 0 && options.BenchSeconds <= 0)
+            return Fail("--bench-resize works only with --bench.");
 
         if (options.FireGroup is not null && options.CapturePath is null && options.BenchSeconds <= 0)
             return Fail("--fire-group works only with --capture or --bench: it holds the fire button.");
@@ -824,11 +798,8 @@ internal static class Program
         if (options.PartBuild && (options.CapturePath is null && options.BenchSeconds <= 0 || options.JoinHost is not null || options.Hosting.Visibility != ServerVisibility.Private || options.WorldsRoot is not null))
             return Fail("--open new-part-ship and --open part-build work only with --capture or --bench, in an unsaved private local game.");
 
-        if (options.FlyParts && options.FlyBlocks)
-            return Fail("--fly-parts and --fly-blocks ask for two ships: give one.");
-
         if (options.ShipAsked && (options.CapturePath is null && options.BenchSeconds <= 0 || options.JoinHost is not null || options.Hosting.Visibility != ServerVisibility.Private))
-            return Fail("--open part-fly, --fly-parts and --fly-blocks work only with --capture or --bench, in a private local game.");
+            return Fail("--open part-fly and --fly-parts work only with --capture or --bench, in a private local game.");
 
         if (options.OpenView is "rock-scrape" or "drone-scan" && (options.CapturePath is null && options.BenchSeconds <= 0 || options.JoinHost is not null || options.Hosting.Visibility != ServerVisibility.Private || options.WorldsRoot is not null))
             return Fail("--open rock-scrape and --open drone-scan work only with --capture or --bench, in an unsaved private local game.");
@@ -924,9 +895,6 @@ internal static class Program
         if (options.RtsScript is not null && (options.CapturePath is null || options.BenchSeconds > 0 || options.JoinHost is not null || options.Hosting.Visibility != ServerVisibility.Private))
             return Fail("--rts-script requires --capture and private local play, without --bench.");
 
-        if (options.VisualBenchmark is not null && (options.BenchSeconds <= 0 && options.CapturePath is null || options.JoinHost is not null || options.Hosting.Visibility != ServerVisibility.Private))
-            return Fail("--visual-scene requires --bench or --capture and private local play.");
-
         // A sample stands in for the account service only where nobody can act on it.
         if (options.AccountSample is not null && options.CapturePath is null && options.BenchSeconds <= 0)
             return Fail("--account-sample works only with --capture or --bench.");
@@ -963,10 +931,10 @@ internal static class Program
 
         // A diagnostic run is an unsaved private local game started at launch: it never lists, opens, creates or
         // saves a world, and never leaves to the menu, so its measurement ends with its own world.
-        var diagnostic = options.RtsScript is not null || options.VisualBenchmark is not null;
+        var diagnostic = options.RtsScript is not null;
         if (diagnostic && (options.WorldsRoot is not null || options.ContinueWorld || options.SaveFault != StoreFault.None || options.OpenView == "leave"
             || options.StartScreen != Screen.MainMenu || (!options.StartLocalGame && options.BenchSeconds <= 0)))
-            return Fail("--rts-script and --visual-scene need a new private local game (--start local or --bench), without --worlds, --save-fault, --start continue, load or newgame, or --open leave.");
+            return Fail("--rts-script needs a new private local game (--start local or --bench), without --worlds, --save-fault, --start continue, load or newgame, or --open leave.");
 
         if (options.ChartedRadius > 0 && ((options.CapturePath is null && options.BenchSeconds <= 0) || options.WorldsRoot is not null))
             return Fail("--charted works only with --capture or --bench, without --worlds.");

@@ -7,7 +7,6 @@ public sealed partial class ServerHost
 {
     private int _scriptedExhaustShield;
     private int _scriptedEscorts;
-    private bool _escortsAsFirstShip;
 
     // Hold two real hulls beside one another for repeatable exhaust captures. Thrust and fuel still use normal flight.
     private void TickScriptedExhaustShield()

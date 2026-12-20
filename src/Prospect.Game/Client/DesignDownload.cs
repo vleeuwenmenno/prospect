@@ -15,7 +15,7 @@ internal sealed class DesignDownload : IDisposable
     private HullDesign[]? _designs;
     private byte[][]? _hashes;
     private int[]? _sizes, _fleet;
-    private int _pod, _drone, _workDrone, _index, _offset, _total;
+    private int _drone, _starter, _workDrone, _index, _offset, _total;
     private long _nextRequest;
     internal bool Failed { get; private set; }
     internal GameContent? Result { get; private set; }
@@ -48,7 +48,7 @@ internal sealed class DesignDownload : IDisposable
         _worker = Task.Run(() =>
         {
             if (token.IsCancellationRequested) return null;
-            try { return DesignBytes.Decode(_buffer.AsSpan(0, length), hash, _content, parts: true); }
+            try { return DesignBytes.Decode(_buffer.AsSpan(0, length), hash, _content); }
             catch (Exception error) when (error is InvalidDataException or ArgumentException or KeyNotFoundException or OverflowException)
             { return null; }
         });
@@ -57,9 +57,9 @@ internal sealed class DesignDownload : IDisposable
     private void ReadManifest(ReadOnlySpan<byte> bytes)
     {
         var reader = new NetReader(bytes);
-        var count = reader.ReadByte(); _pod = reader.ReadByte(); _drone = reader.ReadByte(); _workDrone = reader.ReadByte();
+        var count = reader.ReadByte(); _drone = reader.ReadByte(); _workDrone = reader.ReadByte(); _starter = reader.ReadByte();
         var fleetCount = reader.ReadByte();
-        if (count == 0 || _pod >= count || _drone >= count || _workDrone >= count || reader.Remaining != fleetCount + count * 36)
+        if (count == 0 || _drone >= count || _workDrone >= count || _starter >= count || reader.Remaining != fleetCount + count * 36)
         { Failed = true; return; }
         // Scan totals before allocating decoded catalogue arrays, including entries already cached.
         var scan = reader;
@@ -109,8 +109,8 @@ internal sealed class DesignDownload : IDisposable
         if (_index == _designs.Length)
         {
             // A server that gives a role a design of another kind than this content's is refused, as a saved world is.
-            if (GameContent.RoleKinds(_designs, _pod, _drone, _workDrone, _fleet, _content) is not null) { Failed = true; return; }
-            Result = _content.WithCatalogue(_designs, _pod, _drone, _fleet!, _workDrone);
+            if (GameContent.RoleKinds(_designs, _drone, _workDrone, _starter) is not null) { Failed = true; return; }
+            Result = _content.WithCatalogue(_designs, _drone, _fleet!, _workDrone, _starter);
             return;
         }
         Request((byte)_index, transport, buffer, tick);

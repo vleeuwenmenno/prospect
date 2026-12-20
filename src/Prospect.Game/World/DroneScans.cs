@@ -24,7 +24,7 @@ public enum DroneScanPhase : byte
 }
 
 /// <summary>
-/// How drones scan a rock, from the <c>scans</c> entry of <c>content/blocks/drones.json</c> (shared content: the
+/// How drones scan a rock, from the <c>scans</c> entry of <c>content/rules/drones.json</c> (shared content: the
 /// server decides with these figures; a client reads them only to say the same).
 /// </summary>
 public sealed record DroneScanRules

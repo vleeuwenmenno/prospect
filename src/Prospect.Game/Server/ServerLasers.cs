@@ -174,7 +174,6 @@ public sealed partial class ServerHost
                 : origin + connection.AimDirection * length;
 
             var blocks = _hulls.Blocks(handle.Index);
-            var pivot = LaserAim.Pivot(design);
             var inverse = Quaternion.Conjugate(state.Orientation);
             for (var k = 0; k < lasers && _beamCount < MaxBeams; k++)
             {
@@ -188,13 +187,13 @@ public sealed partial class ServerHost
                 if (info.Lasers.IsLocked(k)) continue;
                 var spec = mount.Type.Laser!;
                 LaserAim.Local(design, m, out var grid, out var outward);
-                var local = HullRotation.Rotate(target.RelativeTo(state.Position), inverse) + pivot - grid;
+                var local = HullRotation.Rotate(target.RelativeTo(state.Position), inverse) - grid;
                 var span = local.Length();
                 if (!(span > 1e-3f)) continue;
                 var direction = local / span;
                 if (!spec.WithinGimbal(outward, direction)) continue;
                 // Only the hull's own blocks are asked here; a rock in the way is what the beam cuts.
-                var clear = Math.Min(span, LaserAim.OwnSpan(design, _hulls.Flight(handle.Index).Radius));
+                var clear = Math.Min(span, LaserAim.OwnSpan(_hulls.Flight(handle.Index).Radius));
                 if (!LaserAim.Clear(design, blocks, m, grid, direction, clear)) continue;
 
                 ref var beam = ref _beams[_beamCount++];

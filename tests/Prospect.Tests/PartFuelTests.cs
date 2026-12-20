@@ -19,7 +19,7 @@ public sealed class PartFuelTests
     private static HullDesign Ship(GameContent content, params PartInstance[] parts)
     {
         Assert.True(PartRules.TryCreate(content.Parts, parts, preorder: false, out var tree, out _, out var error), error);
-        return HullDesign.OfParts("Tanker", HullClass.Ship, new Vector3(0.3f, 0.4f, 0.5f), tree!, content.Rules, content.Blocks.Limits);
+        return HullDesign.OfParts("Tanker", HullClass.Ship, new Vector3(0.3f, 0.4f, 0.5f), tree!, content.Rules, content.ShipRules.Limits);
     }
 
     /// <summary>Cockpit, a body, then tanks in a row behind it, each of the steps given, and an engine.</summary>

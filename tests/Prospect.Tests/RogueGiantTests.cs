@@ -161,6 +161,6 @@ public sealed class RogueGiantTests
         rig.Until(() => rig.Clients[0].AcquireSnapshot().Modules.Count == 1);
         var record = rig.Server.ModuleKnowledge(rig.Owner())[0];
         Assert.Equal((Example, 0, rock.Radius, rock.Resource), (record.Sector, record.Index, record.Radius, record.Resource));
-        Assert.Equal(ModuleScanRules.Resolved(rock.Grade, rig.Content.Pod.Stats.AsteroidScanner.Accuracy), record.Grade);
+        Assert.Equal(ModuleScanRules.Resolved(rock.Grade, rig.Content.Starter.Stats.AsteroidScanner.Accuracy), record.Grade);
     }
 }

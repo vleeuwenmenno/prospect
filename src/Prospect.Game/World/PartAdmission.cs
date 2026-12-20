@@ -66,9 +66,9 @@ public static class PartAdmission
 
     /// <summary>
     /// The most tanks: the own hull's kilograms go out as doubles in the snapshot header, which has room for this
-    /// many (<see cref="TankFuel.MaxPartTanks"/>).
+    /// many (<see cref="TankFuel.MaxTanks"/>).
     /// </summary>
-    public const int MaxTanks = TankFuel.MaxPartTanks;
+    public const int MaxTanks = TankFuel.MaxTanks;
 
     /// <summary>The most nozzles: part flight's allocator and the plume table are laid out for this many.</summary>
     public const int MaxNozzles = 128;
@@ -85,7 +85,7 @@ public static class PartAdmission
     /// As the other form, handing back the tree of boxes the overlap test built when it got that far, so the design
     /// made of an admitted tree takes it as its collision tree instead of building a second.
     /// </summary>
-    internal static PartRefusal Check(PartTree tree, out string problem, out BoxCollision? solids, DesignLimits? blockLimits = null)
+    internal static PartRefusal Check(PartTree tree, out string problem, out BoxCollision? solids, DesignLimits? designLimits = null)
     {
         solids = null;
         var limits = tree.Catalog.Limits;
@@ -141,30 +141,30 @@ public static class PartAdmission
         }
 
         // A rack is named by the part index, already bounded by MaxParts. A beam is a mount on the wire.
-        if (blockLimits != null && tractors > blockLimits.MaxMounts)
+        if (designLimits != null && tractors > designLimits.MaxMounts)
         {
-            problem = $"a part ship has at most {blockLimits.MaxMounts} tractor beams";
+            problem = $"a part ship has at most {designLimits.MaxMounts} tractor beams";
             return PartRefusal.TooManyTractors;
         }
 
         // A laser is a mount beside the beams, and a mount is what the wire names a beam by: together they stay
         // within the design's mounts. How many lasers fire and keep heat is the mining rules' own limit, as for blocks.
-        if (blockLimits != null && tractors + lasers > blockLimits.MaxMounts)
+        if (designLimits != null && tractors + lasers > designLimits.MaxMounts)
         {
-            problem = $"a part ship has at most {blockLimits.MaxMounts} tractor beams and mining lasers";
+            problem = $"a part ship has at most {designLimits.MaxMounts} tractor beams and mining lasers";
             return PartRefusal.TooManyLasers;
         }
 
         // The pilot is told of every bin in one message and scratch for them lives on the stack; the hoppers are
-        // searched for every held chunk. The block limits may be tighter, and the stand-in design is held to them.
-        var mostBins = Math.Min(OreBins.MaxBins, blockLimits?.MaxBins ?? OreBins.MaxBins);
+        // searched for every held chunk.
+        const int mostBins = OreBins.MaxBins;
         if (bins > mostBins)
         {
             problem = $"a part ship has at most {mostBins} ore bins";
             return PartRefusal.TooManyBins;
         }
 
-        var mostHoppers = Math.Min(OreBins.MaxHoppers, blockLimits?.MaxHoppers ?? OreBins.MaxHoppers);
+        const int mostHoppers = OreBins.MaxHoppers;
         if (hoppers > mostHoppers)
         {
             problem = $"a part ship has at most {mostHoppers} ore hoppers";
@@ -177,9 +177,8 @@ public static class PartAdmission
             return PartRefusal.MixedDrives;
         }
 
-        // The pilot is told of every bay in one message, and the server keeps a fixed page of records a hull. The
-        // block limits may be tighter, and the stand-in design is held to them.
-        var mostBays = Math.Min(DroneBayRules.MaxBays, blockLimits?.MaxBays ?? DroneBayRules.MaxBays);
+        // The pilot is told of every bay in one message, and the server keeps a fixed page of records a hull.
+        const int mostBays = DroneBayRules.MaxBays;
         if (bays > mostBays)
         {
             problem = $"a part ship has at most {mostBays} drone bays";
@@ -194,7 +193,7 @@ public static class PartAdmission
             return PartRefusal.MixedLocators;
         }
 
-        solids = new BoxCollision(HullCollider.Expand(tree), true);
+        solids = new BoxCollision(HullCollider.Expand(tree));
         if (PartOverlap.First(tree, solids, out var self, out var other))
         {
             problem = $"part {self} ({tree.Parts[self].Type}) lies inside part {other} ({tree.Parts[other].Type})";
@@ -275,7 +274,7 @@ public static class PartOverlap
     /// a caller that has one asks <see cref="Clash"/>.
     /// </summary>
     public static bool First(PartTree tree, out int self, out int other) =>
-        First(tree, new BoxCollision(HullCollider.Expand(tree), true), out self, out other);
+        First(tree, new BoxCollision(HullCollider.Expand(tree)), out self, out other);
 
     /// <summary>As the other form, with the tree of boxes the caller built of the tree's solids.</summary>
     internal static bool First(PartTree tree, BoxCollision solids, out int self, out int other)

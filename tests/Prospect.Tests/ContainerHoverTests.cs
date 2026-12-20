@@ -61,7 +61,7 @@ public sealed class ContainerHoverTests
     [Fact]
     public void ARayThroughAStowedSlotHitsItAndOneBesideItMisses()
     {
-        var design = Content.Pod;
+        var design = Content.Starter;
         var rack = Array.FindIndex(design.Types, type => type.Cargo > 0);
         Assert.True(rack >= 0);
         var held = new HoldContainer(rack, 1, 0, 100, 100, default);

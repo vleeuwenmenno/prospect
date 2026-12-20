@@ -1,13 +1,15 @@
+using System.Text.Json.Nodes;
+using Xunit;
 using Prospect.Game.World;
 
 namespace Prospect.Tests;
 
 /// <summary>
-/// The content most session tests were written against: a small command pod and two vessels, a mining vessel with a
-/// wormhole generator and a survey vessel with a rift cutter, which every new player is given beside the pod. The
-/// game ships one ship and no fleet; these designs live in <c>fixtures/ships</c> and exist only for tests that need a
-/// player with several hulls, every drive kind, or the small pod's layout. The catalogue keeps the order those tests
-/// name designs by: pod 0, mining vessel 1, survey vessel 2, drone 3, work drone 4.
+/// The content most session tests were written against: a player starts in the Skiff and is given two vessels
+/// beside it, a mining vessel with a wormhole drive and a survey vessel with a rift drive. The game ships one ship and
+/// no fleet; this fleet exists only for tests that need a player with several hulls or every drive kind. The two drive
+/// modules are the S jump drive with another drive, put into the copy's part catalogue here. The catalogue keeps the
+/// order the content gives it: drone 0, work drone 1, the Skiff as the starting ship 2, mining vessel 3, survey vessel 4.
 /// </summary>
 internal static class FleetContent
 {
@@ -20,7 +22,7 @@ internal static class FleetContent
 
     private static readonly Lazy<GameContent> OreLoaded = new(() =>
     {
-        var copy = new ContentCopy(fleet: true).Replace("blocks/drones.json", "\"oreFetch\": false", "\"oreFetch\": true");
+        var copy = new ContentCopy(fleet: true).Replace("rules/drones.json", "\"oreFetch\": false", "\"oreFetch\": true");
         AppDomain.CurrentDomain.ProcessExit += (_, _) => copy.Dispose();
         return copy.Load();
     });
@@ -34,22 +36,45 @@ internal static class FleetContent
     /// <summary>The shipped content with the test fleet in place of the shipped ship, loaded once.</summary>
     public static GameContent Value => Loaded.Value;
 
-    /// <summary>The fixture designs' folder beside the test binary.</summary>
-    public static string Ships => Path.Combine(AppContext.BaseDirectory, "fixtures", "ships");
+    /// <summary>The design number of the mining vessel, which jumps by wormhole.</summary>
+    public const int Mining = 3;
+
+    /// <summary>The design number of the survey vessel, which jumps by rift.</summary>
+    public const int Survey = 4;
 
     /// <summary>Puts the test fleet into a copy of the content laid out as <c>content/</c> is.</summary>
     public static void Fit(string root)
     {
-        foreach (var file in Directory.EnumerateFiles(Ships, "*.json"))
-            File.Copy(file, Path.Combine(root, "ships", Path.GetFileName(file)), overwrite: true);
-        File.WriteAllText(Path.Combine(root, "ships", "fleet.json"), """
-            {
-              "designs": ["command_pod", "mining_vessel", "survey_vessel", "drone", "work_drone"],
-              "pod": "command_pod",
-              "drone": "drone",
-              "workDrone": "work_drone",
-              "startingFleet": ["mining_vessel", "survey_vessel"]
-            }
-            """);
+        // Two more S drive modules, the jump drive's twins with another drive each.
+        var catalogPath = Path.Combine(root, "parts", "industrial.json");
+        var catalog = JsonNode.Parse(File.ReadAllText(catalogPath))!;
+        var parts = catalog["parts"]!.AsArray();
+        var jump = parts.First(part => (string?)part!["id"] == "ftl" && (string?)part["size"] == "S")!;
+        foreach (var (id, drive) in new[] { ("ftlWormhole", "wormhole"), ("ftlRift", "rift") })
+        {
+            var twin = jump.DeepClone();
+            twin["id"] = id;
+            twin["drive"] = drive;
+            parts.Add(twin);
+        }
+        File.WriteAllText(catalogPath, catalog.ToJsonString());
+
+        foreach (var (file, from, module) in new[] { ("mining_vessel", "miner", "ftlWormhole"), ("survey_vessel", "surveyor", "ftlRift") })
+        {
+            var text = File.ReadAllText(Path.Combine(root, "parts", from + ".json"));
+            const string drive = "{ \"type\": \"ftl\", \"size\": \"S\"";
+            Assert.Equal(1, text.Split(drive).Length - 1);
+            File.WriteAllText(Path.Combine(root, "parts", file + ".json"), text.Replace(drive, $"{{ \"type\": \"{module}\", \"size\": \"S\""));
+        }
+
+        var fleet = JsonNode.Parse(File.ReadAllText(Path.Combine(root, "ships", "fleet.json")))!;
+        fleet["starter"] = JsonNode.Parse("""{ "file": "skiff", "name": "Skiff", "class": "ship", "color": [0.46, 0.48, 0.52] }"""u8);
+        fleet["startingFleet"] = JsonNode.Parse("""
+            [
+              { "file": "mining_vessel", "name": "Mining Vessel", "class": "ship", "color": [0.5, 0.42, 0.3] },
+              { "file": "survey_vessel", "name": "Survey Vessel", "class": "ship", "color": [0.3, 0.42, 0.5] }
+            ]
+            """u8);
+        File.WriteAllText(Path.Combine(root, "ships", "fleet.json"), fleet.ToJsonString());
     }
 }

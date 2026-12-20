@@ -63,21 +63,11 @@ public sealed class PredictionTimelineTests
     }
 
     [Theory]
-    [InlineData(false, false)]
-    [InlineData(true, false)]
-    [InlineData(false, true)]
-    [InlineData(true, true)]
-    public void Replay(bool batch, bool oldBalance)
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Replay(bool batch)
     {
         using var files = new ContentCopy(fleet: true);
-        if (oldBalance)
-        {
-            files.Write("blocks/blocks.json", File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "fixtures", "prediction-old-blocks.json")));
-            files.Replace("ships/command_pod.json", "\"sensor\"", "\"hull\"");
-            files.Replace("ships/command_pod.json", "\"charting\"", "\"hull\"");
-            files.Replace("ships/mining_vessel.json", "\"sensor\"", "\"hull\"");
-            files.Replace("ships/survey_vessel.json", "\"sensor\"", "\"hull\"");
-        }
         var content = files.Load();
         var settings = content.SettingCatalog.Build(null, ["collisionDamage=2", "collisionShields=Weak", "shieldRecharge=0.25", "hullStrength=2"]);
         using var link = new LoopbackLink();
@@ -106,8 +96,6 @@ public sealed class PredictionTimelineTests
         client.Input.Submit(new PlayerControls { Strafe = direction.X, Forward = -direction.Z });
         var before = default(HullState);
         float worst = 0;
-        var predictedLoss = false;
-        var confirmedLoss = false;
         var firstFailure = -1L;
         wire.Before = () =>
         {
@@ -126,7 +114,6 @@ public sealed class PredictionTimelineTests
         };
         for (var n = 0; n < 480; n++)
         {
-            confirmedLoss |= hulls.Revision(0) > 0;
             var ack = Field<uint>(connection, "LastSimulatedSequence");
             trace.WriteLine($"SERVER tick={serverTick} before ack={ack} {State(hulls, 0)} {State(hulls, 1)}");
             clock.Advance(ManualTime.Tick); ((ITickHandler)server).Tick(serverTick++);
@@ -137,7 +124,6 @@ public sealed class PredictionTimelineTests
                 var near = Field<HullStore>(world, "_near");
                 trace.WriteLine($"CLIENT tick={clientTick} before next={Field<uint>(world, "_nextSequence")} {State(near, 0)} {(near.Slots > 1 ? State(near, 1) : "no near hull")}");
                 ((ITickHandler)client).Tick(clientTick++);
-                predictedLoss |= near.Revision(0) > hulls.Revision(0);
                 var authoritativeBlocks = Field<BlockStateHandle>(world, "_ownBlocks");
                 // Speculative damage must never mutate the authoritative publication state.
                 Assert.True(world.BlockStates.Revision(authoritativeBlocks) <= hulls.Revision(0));
@@ -146,7 +132,6 @@ public sealed class PredictionTimelineTests
         }
         trace.WriteLine($"RESULT worst={worst:R} firstFailure={firstFailure} serverTicks={serverTick} clientTicks={clientTick}");
         Assert.True(hulls.State(1).Shield < server.Content.Designs[parked.Design].Flight.ShieldCapacity);
-        if (oldBalance) { Assert.True(predictedLoss); Assert.True(confirmedLoss); }
         Assert.True(worst < .15f, $"batch={batch} worst={worst:R} firstFailure={firstFailure}\n{trace}");
     }
 }

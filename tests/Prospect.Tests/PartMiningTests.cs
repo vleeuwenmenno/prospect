@@ -22,7 +22,7 @@ public sealed class PartMiningTests(ITestOutputHelper output)
     internal static HullDesign Miner(GameContent? content = null) => Build(content ?? Content, (content ?? Content).PartShip!.Tree);
 
     internal static HullDesign Build(GameContent content, PartTree tree) =>
-        HullDesign.OfParts("Miner", HullClass.Ship, Vector3.One, tree, content.Rules, content.Blocks.Limits);
+        HullDesign.OfParts("Miner", HullClass.Ship, Vector3.One, tree, content.Rules, content.ShipRules.Limits);
 
     internal static HullDesign Build(GameContent content, params PartInstance[] parts)
     {
@@ -111,7 +111,6 @@ public sealed class PartMiningTests(ITestOutputHelper output)
             LaserAim.Local(design, mount, out var grid, out var normal);
             Assert.Equal(solid.Center + outward * solid.Half.Z, grid);
             Assert.Equal(outward, normal);
-            Assert.Equal(Vector3.Zero, LaserAim.Pivot(design));
 
             // Tilted 70 degrees on its side pad: 20 degrees off the nose, so straight ahead is inside its gimbal.
             Assert.Equal(20f, MathF.Acos(Vector3.Dot(normal, -Vector3.UnitZ)) * 180f / MathF.PI, 2);
@@ -145,7 +144,7 @@ public sealed class PartMiningTests(ITestOutputHelper output)
         {
             var spec = design.Mounts[mount].Type.Laser!;
             LaserAim.Local(design, mount, out var grid, out var outward);
-            var span = LaserAim.OwnSpan(design, 40);
+            var span = LaserAim.OwnSpan(40);
             Assert.Equal(81f, span);
             foreach (var metres in new[] { 60f, 25f, 10f })
             {
@@ -738,21 +737,17 @@ public sealed class PartMiningTests(ITestOutputHelper output)
     // ---------------------------------------------------------------- limits and refusals
 
     [Fact]
-    public void AShipMayCarryOnlyAsManyLasersBinsAndHoppersAsTheWireAndTheFieldHold()
+    public void AShipMayCarryOnlyAsManyLasersAndBeamsAsTheWireHolds()
     {
         var tree = Content.PartShip!.Tree;
-        var limits = Content.Blocks.Limits;
+        var limits = Content.ShipRules.Limits;
         Assert.Equal(PartRefusal.None, PartAdmission.Check(tree, out _, limits));
 
         // A beam and two lasers are three mounts.
         Assert.Equal(PartRefusal.None, PartAdmission.Check(tree, out _, limits with { MaxMounts = 3 }));
         Assert.Equal(PartRefusal.TooManyLasers, PartAdmission.Check(tree, out _, limits with { MaxMounts = 2 }));
         Assert.Equal(PartRefusal.TooManyTractors, PartAdmission.Check(tree, out _, limits with { MaxMounts = 0 }));
-        Assert.Equal(PartRefusal.None, PartAdmission.Check(tree, out _, limits with { MaxBins = 3 }));
-        Assert.Equal(PartRefusal.TooManyBins, PartAdmission.Check(tree, out _, limits with { MaxBins = 2 }));
-        Assert.Equal(PartRefusal.None, PartAdmission.Check(tree, out _, limits with { MaxHoppers = 1 }));
-        Assert.Equal(PartRefusal.TooManyHoppers, PartAdmission.Check(tree, out _, limits with { MaxHoppers = 0 }));
-        Assert.Throws<InvalidDataException>(() => HullDesign.OfParts("Miner", HullClass.Ship, Vector3.One, tree, Content.Rules, limits with { MaxBins = 2 }));
+        Assert.Throws<InvalidDataException>(() => HullDesign.OfParts("Miner", HullClass.Ship, Vector3.One, tree, Content.Rules, limits with { MaxMounts = 2 }));
     }
 
     public static TheoryData<string, string, string> BadCatalogues => new()

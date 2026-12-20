@@ -22,7 +22,7 @@ public class PartShipSaveTests(ITestOutputHelper output)
 
     /// <summary>Opens a world on a server that hands out part ships, or one that does not.</summary>
     internal static SaveRig Open(MemoryWorld folder, bool partShips = true, Func<WorldSnapshot, WorldSnapshot>? edit = null) =>
-        new(folder, Shipped, edit, config: new ServerConfig { FirstShip = partShips ? FirstShipChoice.Example : FirstShipChoice.Pod });
+        new(folder, Shipped, edit, config: new ServerConfig { FirstShip = partShips ? FirstShipChoice.Example : FirstShipChoice.Starter });
 
     /// <summary>The slot of the hull the host's client was let in to.</summary>
     internal static int Flown(SaveRig rig) => (int)(rig.Link.Welcome.HullId & 0xFFFF);
@@ -336,7 +336,7 @@ public class PartShipSaveTests(ITestOutputHelper output)
 
         var kept = folder.Decode();
         Assert.Equal(stock + 1, kept.DesignCount);
-        Assert.Equal(DesignBytes.PartsVersion, BitConverter.ToInt32(kept.Designs[number]));
+        Assert.Equal(DesignBytes.Version, BitConverter.ToInt32(kept.Designs[number]));
         Assert.Equal(SHA256.HashData(kept.Designs[number]), kept.DesignHashes[number]);
 
         using (var rig = Open(folder))
@@ -466,10 +466,10 @@ public class PartShipSaveTests(ITestOutputHelper output)
                     break;
                 case "design is blocks":
                     // The hull's design number names the pod: its parts, hit points and tanks are of another ship.
-                    hull.Design = (byte)world.PodDesign;
+                    hull.Design = (byte)world.StarterDesign;
                     break;
                 case "pod is parts":
-                    world.PodDesign = number;
+                    world.StarterDesign = number;
                     break;
                 case "fleet is parts":
                     world.StartingFleet = [number];
@@ -535,10 +535,10 @@ public class PartShipSaveTests(ITestOutputHelper output)
                     break;
                 case "drone is blocks":
                     // The shipped drones are ships of parts; their code reads no blocks for them.
-                    world.DroneDesign = world.PodDesign;
+                    world.DroneDesign = world.StarterDesign;
                     break;
                 case "work drone is blocks":
-                    world.WorkDroneDesign = world.PodDesign;
+                    world.WorkDroneDesign = world.StarterDesign;
                     break;
                 case "an escape drone":
                     // Only the drone design is ever an escape drone. As one, the part ship would be spared the room
@@ -754,54 +754,6 @@ public class PartShipSaveTests(ITestOutputHelper output)
             Assert.False(WorldSnapshotCodec.TryDecode(spoiled, SaveLimits.Default, out _, out error), $"bit {bit}");
             Assert.Equal("a hull's record is malformed", error);
         }
-    }
-
-    [Fact]
-    public void AShipOfBlocksSavedInTransitWithoutAJumpDriveIsRefused()
-    {
-        // The same rule as a part ship's (the case "in transit with no drive" above), for the ship of blocks a
-        // server without part ships gives: its drive block lost while it is in the tunnel, which nothing can do.
-        var folder = SaveRig.NewWorld(Shipped);
-        int number;
-        using (var rig = Open(folder, partShips: false))
-        {
-            rig.Join();
-            number = rig.Hulls.Info(Flown(rig)).Design;
-            Assert.Null(rig.Field.Designs[number].Parts);
-            rig.Tick(20);
-            Assert.True(rig.Close().Clean);
-        }
-
-        WorldSnapshot Spoil(WorldSnapshot world, bool loseDrive)
-        {
-            ref var hull = ref world.Hulls[0];
-            Assert.Equal(number, hull.Design);
-            hull.State.Jump = JumpPhase.Tunnel;
-            hull.State.JumpTunnelSeconds = 10f;
-            hull.State.JumpTunnelElapsed = 1.0;
-            hull.Order = new HullOrder { Kind = OrderKind.Jump, Target = hull.State.Position + new Vector3(0, 0, -300_000) };
-            if (!loseDrive) return world;
-
-            var boxes = Shipped.Designs[number].Boxes;
-            var drive = -1;
-            for (var i = 0; i < boxes.Length && drive < 0; i++)
-                if (boxes[i].Type.Ftl != FtlKind.None) drive = i;
-            Assert.True(drive >= 0, "the ship has a jump drive");
-            Array.Copy(world.Losses, hull.LossStart + hull.LossCount, world.Losses, hull.LossStart + hull.LossCount + 1, world.LossCount - hull.LossStart - hull.LossCount);
-            world.Losses[hull.LossStart + hull.LossCount++] = drive;
-            world.LossCount++;
-            for (var i = 1; i < world.HullCount; i++) world.Hulls[i].LossStart++;
-            hull.HitTotal -= world.HitPoints[hull.BlockStart + drive];
-            world.HitPoints[hull.BlockStart + drive] = 0;
-            return world;
-        }
-
-        // In transit with its drive the ship loads, so the refusal is of the drive that is gone.
-        using (Open(folder, partShips: false, edit: world => Spoil(world, loseDrive: false))) { }
-        var refusal = Assert.Throws<InvalidDataException>(() => Open(folder, partShips: false, edit: world => Spoil(world, loseDrive: true)));
-        output.WriteLine(refusal.Message);
-        Assert.Contains("without a jump drive", refusal.Message);
-        Assert.False(folder.Leased);
     }
 
     [Fact]

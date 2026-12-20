@@ -12,11 +12,12 @@ public sealed partial class ServerHost
 
     internal ReadOnlySpan<SectorChart> Charts => _charts.AsSpan(0, _chartCount);
 
-    private bool Equipped(int slot, bool charting)
+    /// <summary>Whether the hull in a slot still has a part that charts its sector.</summary>
+    private bool CanChart(int slot)
     {
         var design = _content.Designs[_hulls.Info(slot).Design];
         var alive = _hulls.Blocks(slot);
-        foreach (var b in charting ? design.ChartingBlocks : design.SensorBlocks)
+        foreach (var b in design.ChartingBlocks)
             if (BlockSet.Has(alive, b)) return true;
         return false;
     }
@@ -35,7 +36,7 @@ public sealed partial class ServerHost
             CooldownUntilTick = connection.Scan.CooldownUntilTick,
         };
         connection.Scan = scan;
-        if (!_hulls.IsAlive(connection.Hull) || !Equipped(connection.Hull.Index, true)) return;
+        if (!_hulls.IsAlive(connection.Hull) || !CanChart(connection.Hull.Index)) return;
         var sector = Galaxy.SectorOf(_hulls.State(connection.Hull.Index).Position);
         if (scan.CoolingDown(sector, _tick))
         {
@@ -88,7 +89,7 @@ public sealed partial class ServerHost
                 continue;
             }
             if (Galaxy.SectorOf(_hulls.State(connection.Hull.Index).Position) != scan.Sector
-                || !Equipped(connection.Hull.Index, true))
+                || !CanChart(connection.Hull.Index))
             {
                 EndScan(connection, ScanState.Cancelled, tick);
                 continue;

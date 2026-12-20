@@ -2,6 +2,26 @@ using System.Numerics;
 
 namespace Prospect.Game.World;
 
+/// <summary>The planes the workshop mirrors a part across; any mix may be on. Each plane is square to its axis.</summary>
+[Flags]
+public enum MirrorAxes : byte
+{
+    /// <summary>No mirroring.</summary>
+    None = 0,
+
+    /// <summary>The plane square to X: left and right swap.</summary>
+    X = 1,
+
+    /// <summary>The plane square to Y: up and down swap.</summary>
+    Y = 2,
+
+    /// <summary>The plane square to Z: front and back swap.</summary>
+    Z = 4,
+
+    /// <summary>All three planes.</summary>
+    All = 7,
+}
+
 /// <summary>One root plane or a number of copies about the parent's local +Z axis. Default is single placement.</summary>
 public readonly record struct PartSymmetry(MirrorAxes Plane = MirrorAxes.None, int Radial = 0)
 {

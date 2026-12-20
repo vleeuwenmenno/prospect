@@ -9,7 +9,7 @@ namespace Prospect.Client.World;
 internal sealed partial class WorldView
 {
     // What each part design draws, by design number: every part of its tree where the tree has it, in the tree's
-    // order, which is the order of the hull's alive bits. Null for a block ship.
+    // order, which is the order of the hull's alive bits.
     private ShipPartDraw[]?[] _partHulls = [];
 
     // The tree of each part design, by design number: which bay stands over a part under a closed cover.

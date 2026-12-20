@@ -3,8 +3,7 @@ using System.Numerics;
 namespace Prospect.Game.World;
 
 /// <summary>
-/// A mining laser part's figures, named as a block's <c>"laser"</c> entry names them and held to the same bounds
-/// (<see cref="LaserSpec.Read"/>). No tier scales a part's: each size is written out in the catalogue. The beam
+/// A mining laser part's figures, its <c>"laser"</c> entry in the part catalogue. No tier scales a part's: each size is written out in the catalogue. The beam
 /// leaves the middle of the part's outer face, local +Z, which is also the axis its gimbal is measured from.
 /// </summary>
 public sealed record PartLaser(float Range, float CutRadius, float CutRate, float Power, float GimbalDegrees,

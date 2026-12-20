@@ -31,21 +31,44 @@ public sealed class JumpInputTests
         _ => new FlightInput { Yaw = 127, Pitch = -127, Boost = true },
     };
 
-    /// <summary>A hull partway through the given jump stage, with its order. Align takes a target behind the nose.</summary>
-    private static (HullState State, HullOrder Order, FlightParams Flight) InStage(JumpPhase stage)
+    /// <summary>The starter in a field of its own, as the server steps it, with its order.</summary>
+    private sealed class Jumper : IDisposable
     {
-        var flight = Content.Pod.Flight;
-        var state = HullState.Spawn(Origin, flight);
-        var order = new HullOrder { Kind = OrderKind.Jump, Target = Origin + new Double3(0, 0, stage == JumpPhase.Align ? 100000 : -100000) };
+        private readonly HullStore _hulls = new(1);
+        private readonly HullField _field;
+
+        internal Jumper()
+        {
+            _field = new HullField(_hulls, [Content.Starter]);
+            _hulls.Create(1, 0, Content.Starter, Origin);
+        }
+
+        internal ref HullState State => ref _hulls.State(0);
+        internal ref HullOrder Order => ref _hulls.Info(0).Order;
+
+        internal void Step(in FlightInput input)
+        {
+            _field.BeginRound();
+            _field.Step(0, input);
+        }
+
+        public void Dispose() => _hulls.Dispose();
+    }
+
+    /// <summary>A hull partway through the given jump stage, with its order. Align takes a target behind the nose.</summary>
+    private static Jumper InStage(JumpPhase stage)
+    {
+        var hull = new Jumper();
+        hull.Order = new HullOrder { Kind = OrderKind.Jump, Target = Origin + new Double3(0, 0, stage == JumpPhase.Align ? 100000 : -100000) };
         var guard = 0;
-        while (state.Jump != stage && guard++ < 20000)
-            HullSim.Step(ref state, ref order, default, flight);
-        Assert.Equal(stage, state.Jump);
+        while (hull.State.Jump != stage && guard++ < 20000)
+            hull.Step(default);
+        Assert.Equal(stage, hull.State.Jump);
         // A few ticks into it, so there is progress to lose.
-        for (var i = 0; i < 5 && state.Jump == stage; i++)
-            HullSim.Step(ref state, ref order, default, flight);
-        Assert.Equal(stage, state.Jump);
-        return (state, order, flight);
+        for (var i = 0; i < 5 && hull.State.Jump == stage; i++)
+            hull.Step(default);
+        Assert.Equal(stage, hull.State.Jump);
+        return hull;
     }
 
     [Theory]
@@ -55,50 +78,48 @@ public sealed class JumpInputTests
     [InlineData(JumpPhase.Arrive)]
     public void BoostAndThrustPressedHeldTappedAndLetGoChangeNothingOfAJumpInAnyStage(JumpPhase stage)
     {
-        var (state, order, flight) = InStage(stage);
-        var (quiet, quietOrder) = (state, order);
-        var input = (State: state, Order: order);
+        using var quiet = InStage(stage);
+        using var input = InStage(stage);
         var ticks = 0;
-        while (quiet.Jump == stage && ticks < 4000)
+        while (quiet.State.Jump == stage && ticks < 4000)
         {
             var pilot = Pattern(ticks);
             Assert.False(HullSim.InputEndsOrder(input.Order, pilot));
-            HullSim.Step(ref input.State, ref input.Order, pilot, flight);
-            HullSim.Step(ref quiet, ref quietOrder, default, flight);
-            Assert.Equal(quiet.Jump, input.State.Jump);
-            Assert.Equal(quiet.JumpTimer, input.State.JumpTimer);
-            Assert.Equal(quiet.JumpCalculation, input.State.JumpCalculation);
-            Assert.Equal(quiet.JumpTunnelElapsed, input.State.JumpTunnelElapsed);
-            Assert.Equal(quietOrder.Kind, input.Order.Kind);
-            Assert.Equal(quietOrder.Target, input.Order.Target);
+            input.Step(pilot);
+            quiet.Step(default);
+            Assert.Equal(quiet.State.Jump, input.State.Jump);
+            Assert.Equal(quiet.State.JumpTimer, input.State.JumpTimer);
+            Assert.Equal(quiet.State.JumpCalculation, input.State.JumpCalculation);
+            Assert.Equal(quiet.State.JumpTunnelElapsed, input.State.JumpTunnelElapsed);
+            Assert.Equal(quiet.Order.Kind, input.Order.Kind);
+            Assert.Equal(quiet.Order.Target, input.Order.Target);
             // Once the hull is out of the drive's hands (arrival) the pilot flies it again; before that nothing moves it.
             if (stage != JumpPhase.Arrive)
-                Assert.Equal(quiet.Position, input.State.Position);
+                Assert.Equal(quiet.State.Position, input.State.Position);
             ticks++;
         }
 
         Assert.True(ticks > 0);
-        Assert.NotEqual(stage, quiet.Jump);
+        Assert.NotEqual(stage, quiet.State.Jump);
     }
 
     [Fact]
     public void ThePatternFromTheOrderOnMovesThroughTransitToTheTarget()
     {
-        var flight = Content.Pod.Flight;
-        var state = HullState.Spawn(Origin, flight);
+        using var hull = new Jumper();
         var target = Origin + new Double3(0, 0, -100000);
-        var order = new HullOrder { Kind = OrderKind.Jump, Target = target };
+        hull.Order = new HullOrder { Kind = OrderKind.Jump, Target = target };
         var entered = false;
         for (var i = 0; i < 20000 && !entered; i++)
         {
-            HullSim.Step(ref state, ref order, Pattern(i), flight);
-            entered = state.Jump == JumpPhase.Tunnel;
+            hull.Step(Pattern(i));
+            entered = hull.State.Jump == JumpPhase.Tunnel;
         }
 
         Assert.True(entered);
-        Assert.NotEqual(target, state.Position);
-        while (state.Jump == JumpPhase.Tunnel) HullSim.Step(ref state, ref order, default, flight);
-        Assert.Equal(target, state.Position);
+        Assert.NotEqual(target, hull.State.Position);
+        while (hull.State.Jump == JumpPhase.Tunnel) hull.Step(default);
+        Assert.Equal(target, hull.State.Position);
     }
 
     [Theory]
@@ -106,26 +127,26 @@ public sealed class JumpInputTests
     [InlineData(JumpPhase.Charge)]
     public void AnExplicitCancelEndsAJumpBeforeTheDriveFiresAndLosesTheCharge(JumpPhase stage)
     {
-        var (state, order, flight) = InStage(stage);
-        HullSim.SetOrder(ref state, ref order, default);
-        HullSim.Step(ref state, ref order, default, flight);
-        Assert.Equal(JumpPhase.None, state.Jump);
-        Assert.Equal(OrderKind.None, order.Kind);
-        Assert.Equal(0f, state.JumpCalculation);
-        Assert.Equal(0f, state.JumpTimer);
+        using var hull = InStage(stage);
+        HullSim.SetOrder(ref hull.State, ref hull.Order, default);
+        hull.Step(default);
+        Assert.Equal(JumpPhase.None, hull.State.Jump);
+        Assert.Equal(OrderKind.None, hull.Order.Kind);
+        Assert.Equal(0f, hull.State.JumpCalculation);
+        Assert.Equal(0f, hull.State.JumpTimer);
     }
 
     [Fact]
     public void ACancelOnceTheHullIsInTheTunnelCannotBringItBack()
     {
-        var (state, order, flight) = InStage(JumpPhase.Tunnel);
-        var target = order.Target;
-        HullSim.SetOrder(ref state, ref order, default);
+        using var hull = InStage(JumpPhase.Tunnel);
+        var target = hull.Order.Target;
+        HullSim.SetOrder(ref hull.State, ref hull.Order, default);
         var ticks = 0;
-        while (state.Jump == JumpPhase.Tunnel && ticks++ < 4000)
-            HullSim.Step(ref state, ref order, default, flight);
-        Assert.Equal(JumpPhase.Arrive, state.Jump);
-        Assert.Equal(target, state.Position);
+        while (hull.State.Jump == JumpPhase.Tunnel && ticks++ < 4000)
+            hull.Step(default);
+        Assert.Equal(JumpPhase.Arrive, hull.State.Jump);
+        Assert.Equal(target, hull.State.Position);
     }
 
     [Theory]
@@ -154,7 +175,7 @@ public sealed class JumpInputTests
     public void ControlsThroughoutAJumpNeverCancelItOnTheServerOrInPredictionAndHaltDoes()
     {
         using var link = new LoopbackLink();
-        using var server = new ServerHost(new ServerConfig { MaxPlayers = 1, FirstShip = FirstShipChoice.Pod }, Content, link.Server);
+        using var server = new ServerHost(new ServerConfig { MaxPlayers = 1, FirstShip = FirstShipChoice.Starter }, Content, link.Server);
         using var client = new ClientSession(link.Client, Content, "Pilot");
         long tick = 0;
         void Step(int i)

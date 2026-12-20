@@ -20,12 +20,9 @@ public sealed class SnapshotFairnessTests
         using var files = new ContentCopy();
         files.Replace("rules/exploration.json", "5000", "20000");
         var content = files.Load();
-        var boxes = new DesignBox[HullRecord.MaxHealth];
-        for (var i = 0; i < boxes.Length; i++)
-            boxes[i] = new DesignBox(new GridSize(i % 35 * 2, i / 35 * 2, 0), new GridSize(2, 2, 2), content.Blocks.Get(i == 0 ? "core" : i == 1 ? "sensor" : "hull"));
-        var design = HullDesign.Of(new BoxDesign("Health snapshot fixture", 1, boxes, content.Blocks.Limits, "snapshot"), content.Rules);
-        content.Designs[content.PodDesign] = design;
-        using var rig = new ScriptedServer(content, maxPlayers: 1, firstShip: FirstShipChoice.Pod);
+        var design = TestDesigns.Carrier(HullRecord.MaxHealth, hull: 100);
+        content.Designs[content.StarterDesign] = design;
+        using var rig = new ScriptedServer(content, maxPlayers: 1, firstShip: FirstShipChoice.Starter);
         var peer = rig.Join(1);
         var hulls = (HullStore)typeof(ServerHost).GetField("_hulls", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(rig.Server)!;
         for (var i = 1; i < hulls.Slots; i++) if (hulls.IsAliveAt(i)) hulls.Destroy(hulls.HandleAt(i));
@@ -36,7 +33,7 @@ public sealed class SnapshotFairnessTests
         for (var i = 1; i < ids.Length; i++)
         {
             var position = i == 49 ? origin + new Vector3(0, 100, 0) : origin + new Vector3(i * 250, 0, 0);
-            ids[i] = hulls.Create((uint)(100 + i), (byte)content.PodDesign, design, position).Packed;
+            ids[i] = hulls.Create((uint)(100 + i), (byte)content.StarterDesign, design, position).Packed;
         }
         foreach (var id in ids)
         {

@@ -34,7 +34,7 @@ public sealed class SocialTests
                 Links[i] = new LoopbackLink(); transports[i] = Links[i].Server;
                 Clients[i] = new ClientSession(Links[i].Client, Content, $"Player{i}");
             }
-            Server = new ServerHost(new ServerConfig { MaxPlayers = count, FirstShip = FirstShipChoice.Pod }, Content, transports);
+            Server = new ServerHost(new ServerConfig { MaxPlayers = count, FirstShip = FirstShipChoice.Starter }, Content, transports);
             Step(4); // CatalogueReady reaches the server before the initial roster is published.
             foreach (var c in Clients) Assert.Equal(SessionState.Active, c.AcquireSnapshot().State);
         }
@@ -181,7 +181,7 @@ public sealed class SocialTests
         var own = r.View(0);
         r.Clients[0].Input.RequestControl(originalShip); r.Step();
         member = r.View(1).Social.Party.Take(2).Single(m => m.Player == r.Id(0));
-        Assert.Equal(r.Content.PodDesign, member.Value);
+        Assert.Equal(r.Content.StarterDesign, member.Value);
         var connections = (Array)typeof(ServerHost).GetField("_connections", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(r.Server)!;
         foreach (var connection in connections)
         {
@@ -198,7 +198,7 @@ public sealed class SocialTests
     {
         var content = GameContent.Load();
         using var a = new LoopbackLink(); using var b = new LoopbackLink();
-        using var server = new ServerHost(new ServerConfig { FirstShip = FirstShipChoice.Pod }, content, a.Server, b.Server);
+        using var server = new ServerHost(new ServerConfig { FirstShip = FirstShipChoice.Starter }, content, a.Server, b.Server);
         using var first = new ClientSession(a.Client, content, "First");
         for (var tick = 0; tick < 5; tick++)
         { ((ITickHandler)server).Tick(tick); ((ITickHandler)first).Tick(tick); }
@@ -228,7 +228,7 @@ public sealed class SocialTests
         foreach (var kind in Enum.GetValues<SocialKind>())
         {
             using var link = new LoopbackLink();
-            using var server = new ServerHost(new ServerConfig { FirstShip = FirstShipChoice.Pod }, content, link.Server);
+            using var server = new ServerHost(new ServerConfig { FirstShip = FirstShipChoice.Starter }, content, link.Server);
             var writer = new NetWriter(bytes);
             new SocialMessage { Kind = kind }.Write(ref writer);
             link.Server.Poll(server);
@@ -286,7 +286,7 @@ public sealed class SocialTests
     public void UdpSessionsDeliverRosterChatAndPartyStatus()
     {
         var content = GameContent.Load();
-        using var server = new ServerHost(new ServerConfig { FirstShip = FirstShipChoice.Pod, Visibility = ServerVisibility.Unlisted, Port = TestNet.Port(31) }, content);
+        using var server = new ServerHost(new ServerConfig { FirstShip = FirstShipChoice.Starter, Visibility = ServerVisibility.Unlisted, Port = TestNet.Port(31) }, content);
         server.Start();
         using var first = GameSession.Join("127.0.0.1", TestNet.Port(31), content, "First");
         var firstId = TestNet.WaitFor(first, s => s.State == SessionState.Active).PlayerId;

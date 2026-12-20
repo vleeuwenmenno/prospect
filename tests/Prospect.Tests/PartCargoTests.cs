@@ -127,7 +127,7 @@ public sealed class PartCargoTests(ITestOutputHelper output)
         var parts = rig.Design.Parts!.Parts.ToArray();
         parts[rack] = parts[rack] with { Join = parts[rack].Join with { Angles = new PartAngles(0, 0, 180) } };
         Assert.True(PartRules.TryCreate(Content.Parts, parts, preorder: false, out var tree, out _, out var error), error);
-        var turned = HullDesign.OfParts("Turned", HullClass.Ship, Vector3.One, tree!, Content.Rules, Content.Blocks.Limits);
+        var turned = HullDesign.OfParts("Turned", HullClass.Ship, Vector3.One, tree!, Content.Rules, Content.ShipRules.Limits);
         Assert.False(TractorReach.PartOpening(turned, default, 0, rack));
         var free = CargoEjection.Make(Content.Cargo, turned, shell, rig.State, default, 1, 0, false);
         Assert.True(free.Velocity.Y < 0);
@@ -136,14 +136,14 @@ public sealed class PartCargoTests(ITestOutputHelper output)
     [Fact]
     public void LimitsApplyToMountsAndToContainersAcrossTheShip()
     {
-        Assert.Equal(PartRefusal.TooManyTractors, PartAdmission.Check(Content.PartShip!.Tree, out _, Content.Blocks.Limits with { MaxMounts = 0 }));
+        Assert.Equal(PartRefusal.TooManyTractors, PartAdmission.Check(Content.PartShip!.Tree, out _, Content.ShipRules.Limits with { MaxMounts = 0 }));
         PartInstance[] parts = [
             new("cockpit", "S"),
             new("adapter", "S", 0, 0, new("tail", "nose")),
             new("cargoRack", "M", 6, 1, new("tail", "nose"))
         ];
         Assert.True(PartRules.TryCreate(Content.Parts, parts, preorder: false, out var tree, out _, out var error), error);
-        var design = HullDesign.OfParts("Large", HullClass.Ship, Vector3.One, tree!, Content.Rules, Content.Blocks.Limits);
+        var design = HullDesign.OfParts("Large", HullClass.Ship, Vector3.One, tree!, Content.Rules, Content.ShipRules.Limits);
         using var store = new BlockStateStore();
         var handle = store.Create(design, true);
         var shell = new HoldContainer(2, 0, -1, 0, 1, default);

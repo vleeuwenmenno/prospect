@@ -58,7 +58,7 @@ public sealed class ShieldSessionTests
             var ahead = (int)Math.Round(own.ShownTick - (tick - 1));
             Assert.InRange(ahead, 0, 16);
             for (var j = 0; j < ahead; j++)
-                HullSim.Step(ref expected, ref order, default, store.Flight(slot));
+                TestFlight.Step(content.Designs[store.Info(slot).Design], ref expected, ref order, default, store.Flight(slot));
             Assert.Equal(expected.Energy, own.Energy, 4);
             Assert.Equal(expected.Shield, own.Shield, 4);
             Assert.Equal(expected.ShieldOffline, own.ShieldOffline);
@@ -91,7 +91,7 @@ public sealed class ShieldSessionTests
         for (var i = 0; i < 20; i++) Step();
 
         // Settled with the shield full: only the base draw, and the surplus is turned away by the full battery.
-        var pod = content.Pod.Flight;
+        var pod = content.Starter.Flight;
         for (var i = 0; i < 60; i++) Step();
         var settled = Own();
         Assert.Equal(pod.IdlePower, settled.Power.Idle, 2);
@@ -128,7 +128,7 @@ public sealed class ShieldSessionTests
         // Weak shields break in one pass; stronger blocks keep the emitter alive so it can recharge.
         var content = FleetContent.Value;
         content = content.WithSettings(content.SettingCatalog.Build(null, ["collisionShields=Weak", "hullStrength=4"]));
-        var pod = content.Pod.Flight;
+        var pod = content.Starter.Flight;
         using var link = new LoopbackLink();
         using var observerLink = new LoopbackLink();
         using var lateLink = new LoopbackLink();

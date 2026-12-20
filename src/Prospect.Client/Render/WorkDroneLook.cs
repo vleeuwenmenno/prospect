@@ -4,13 +4,13 @@ namespace Prospect.Client.Render;
 
 /// <summary>
 /// How a work drone is drawn, from the <c>workDrone</c> entry of <c>content/visuals/propulsion.json</c>
-/// (<see cref="PropulsionModels.BuildWorkDrone"/>): one model of its own in place of the design's blocks. Lengths
-/// across, up and along the drone are shares of half the design's block bounds on that axis, so the model stays
-/// about the box that collision and picking know; the smaller details are shares of the body's half height.
+/// (<see cref="PropulsionModels.BuildCraft"/>), built about its one part's first hidden box. Lengths across, up and
+/// along the drone are shares of half that box on that axis, so the model stays about the box that collision and
+/// picking know; the smaller details are shares of the body's half height.
 /// </summary>
 internal sealed class WorkDroneLook
 {
-    /// <summary>The body's half length, half width and half height, as shares of the design's bounds.</summary>
+    /// <summary>The body's half length, half width and half height, as shares of the part's box.</summary>
     public float Length { get; init; }
     public float Width { get; init; }
     public float Height { get; init; }

@@ -12,83 +12,110 @@ using Xunit;
 namespace Prospect.Tests;
 
 /// <summary>
-/// What the mining laser tests share: the shipped content with a command pod that carries three mining lasers
-/// (<see cref="Pod"/>), a rock to aim at, and a real server with real clients ticked by hand.
+/// What the mining laser tests share: the shipped content with the Miner as the starting ship and a third mining laser
+/// under its fuselage (<see cref="Make"/>), a rock to aim at, and a real server with real clients ticked by hand.
 /// </summary>
 internal static class MiningFixtures
 {
     private static readonly Lazy<GameContent> Standard = new(() => Make());
 
-    /// <summary>The content of <see cref="Make"/> with no change: a pod with a generator and lasers in groups 1 and 2.</summary>
+    /// <summary>The content of <see cref="Make"/> with no change: the Miner with lasers in groups 1 and 2 and one in none.</summary>
     public static GameContent Content => Standard.Value;
 
+    /// <summary>Where each laser sits along the fuselage's top face, in thousandths of a metre from its middle.</summary>
+    private static readonly int[] Along = [-1000, 0, 1000];
+
     /// <summary>
-    /// The shipped content with three mining lasers on the command pod's top faces: laser A in group 1 on plating at
-    /// x = 2, laser B in group 2 on plating at x = -2, laser C in no group on plating at x = 1, and a wall of plating at x = 3
-    /// that stands in the way of a beam leaning from A toward +X. A laser here draws <see cref="LaserPower"/>, less
-    /// than the shipped one, so the old pod's 6 MW generator carries one of them and its battery two for a while;
-    /// <paramref name="blocks"/> may change that like any other figure.
+    /// The shipped content whose starting ship is the Miner with its starboard laser in group 2 and a third laser under
+    /// its fuselage in no group. A laser here draws <see cref="LaserPower"/> megawatts, less than the shipped one;
+    /// <paramref name="parts"/> may change that like any other figure of the catalogue, <paramref name="laser"/> each
+    /// mining laser part's <c>laser</c> figures, and <paramref name="rules"/> the shared flight rules' file.
     /// </summary>
-    public static GameContent Make(Action<JsonNode>? blocks = null, Action<ContentCopy>? other = null)
+    public static GameContent Make(Action<JsonArray>? parts = null, Action<ContentCopy>? other = null, Action<JsonNode>? laser = null,
+        Action<JsonNode>? rules = null)
     {
-        using var copy = new ContentCopy(fleet: true);
-        copy.Write("ships/command_pod.json", PodJson());
-        var node = JsonNode.Parse(copy.Read("blocks/blocks.json"))!;
-        node["blocks"]!["miningLaser"]!["laser"]!["power"] = LaserPower;
-        blocks?.Invoke(node);
-        copy.Write("blocks/blocks.json", node.ToJsonString());
+        using var copy = new ContentCopy();
+        copy.Write("parts/laser_miner.json", MinerJson(copy));
+        var fleet = JsonNode.Parse(copy.Read("ships/fleet.json"))!;
+        fleet["starter"] = JsonNode.Parse("""{ "file": "laser_miner", "name": "Miner", "class": "ship", "color": [0.46, 0.48, 0.52] }"""u8);
+        // A second hull for each player, with no laser: one the player owns and does not fly.
+        fleet["startingFleet"] = JsonNode.Parse("""[{ "file": "skiff", "name": "Skiff", "class": "ship", "color": [0.5, 0.42, 0.3] }]"""u8);
+        copy.Write("ships/fleet.json", fleet.ToJsonString());
+        var node = JsonNode.Parse(copy.Read("parts/industrial.json"))!;
+        var catalog = node["parts"]!.AsArray();
+        foreach (var part in catalog)
+            if ((string?)part!["id"] == "miningLaser")
+            {
+                part["laser"]!["power"] = LaserPower;
+                laser?.Invoke(part["laser"]!);
+            }
+        parts?.Invoke(catalog);
+        copy.Write("parts/industrial.json", node.ToJsonString());
+
+        if (rules is not null)
+        {
+            var file = JsonNode.Parse(copy.Read("rules/ships.json"))!;
+            rules(file);
+            copy.Write("rules/ships.json", file.ToJsonString());
+        }
 
         other?.Invoke(copy);
         return copy.Load();
     }
 
+    /// <summary>The figures of the starting ship's first laser, as every laser rule reads them.</summary>
+    public static LaserSpec Laser(GameContent content) => content.Starter.Mounts[content.Starter.Lasers[0]].Type.Laser!;
+
     /// <summary>Megawatts a laser of these fixtures draws while it fires.</summary>
     public const float LaserPower = 3f;
 
-    /// <summary>The pod's design file with the lasers, as <see cref="Make"/> describes it.</summary>
-    public static string PodJson()
+    /// <summary>
+    /// The Miner's design file with its two lasers moved onto the top face of its fuselage and a third put beside them,
+    /// all three pointing straight up out of the hull (+Y), as the tests aim: A in group 1, B in group 2, C in none.
+    /// </summary>
+    private static string MinerJson(ContentCopy copy)
     {
-        using var copy = new ContentCopy(fleet: true);
-        var pod = JsonNode.Parse(copy.Read("ships/command_pod.json"))!;
-        pod["version"] = 7;
-        var blocks = pod["blocks"]!.AsArray();
-        var mounts = pod["mounts"]!.AsArray();
-        int Plate(int x, int y, int z)
+        var miner = JsonNode.Parse(copy.Read("parts/miner.json"))!;
+        miner["version"] = 3;
+        var tree = miner["parts"]!.AsArray();
+        Assert.Equal("fuselage", (string?)tree[1]!["type"]);
+        Assert.Equal("miningLaser", (string?)tree[2]!["type"]);
+        Assert.Equal("miningLaser", (string?)tree[3]!["type"]);
+        JsonNode Laser(int at, string group) => new JsonObject
         {
-            blocks.Add(new JsonObject { ["at"] = new JsonArray(x, y, z), ["type"] = "hull" });
-            return blocks.Count - 1;
-        }
-
-        void Laser(int on, int group)
-        {
-            var mount = new JsonObject { ["on"] = on, ["face"] = "up", ["at"] = new JsonArray(2, 2), ["type"] = "miningLaser" };
-            if (group != 0) mount["group"] = group;
-            mounts.Add(mount);
-        }
-
-        Laser(Plate(2, 0, 0), 1);
-        Laser(Plate(-2, 0, 0), 2);
-        Laser(Plate(1, 0, 0), 0);
-        for (var y = 0; y <= 3; y++) Plate(3, y, 0);
-        return pod.ToJsonString();
+            ["type"] = "miningLaser", ["size"] = "S", ["parent"] = 1,
+            ["join"] = new JsonObject { ["on"] = "face:0:2", ["using"] = "base", ["v"] = Along[at] },
+            ["options"] = new JsonObject { ["group"] = group },
+        };
+        tree[2] = Laser(0, "1");
+        tree[3] = Laser(1, "2");
+        TestShips.Insert(tree, 4, Laser(2, "none"));
+        return miner.ToJsonString();
     }
 
-    /// <summary>The place of the laser on the plating at grid <paramref name="x"/> in <see cref="HullDesign.Lasers"/>.</summary>
-    public static int Part(HullDesign design, int x)
+    /// <summary>
+    /// The place in <see cref="HullDesign.Lasers"/> of the laser the design puts in <paramref name="group"/>. The
+    /// fixture's three lasers are in three groups, so the group names one; the tree's canonical order moves parts
+    /// from where the design file has them.
+    /// </summary>
+    private static int OfGroup(HullDesign design, int group)
     {
         for (var k = 0; k < design.Lasers.Length; k++)
-            if (design.Boxes[design.Mounts[design.Lasers[k]].Parent].At.X == x) return k;
-        throw new InvalidOperationException($"No laser on the plating at x = {x}.");
+            if (design.Mounts[design.Lasers[k]].Group == group) return k;
+        throw new InvalidOperationException($"No laser is in group {group}.");
     }
 
     /// <summary>Laser A, in group 1.</summary>
-    public static int PartA(HullDesign design) => Part(design, 2);
+    public static int PartA(HullDesign design) => OfGroup(design, 1);
 
     /// <summary>Laser B, in group 2.</summary>
-    public static int PartB(HullDesign design) => Part(design, -2);
+    public static int PartB(HullDesign design) => OfGroup(design, 2);
 
     /// <summary>Laser C, in no group.</summary>
-    public static int PartC(HullDesign design) => Part(design, 1);
+    public static int PartC(HullDesign design) => OfGroup(design, ActionGroups.None);
+
+    /// <summary>The part of the tree laser C is, under the fuselage with nothing hanging on it.</summary>
+    public static int PartOfC(HullDesign design) => design.Mounts[design.Lasers[PartC(design)]].Parent;
 
     /// <summary>The mask with these groups set.</summary>
     public static ushort Mask(params int[] groups)

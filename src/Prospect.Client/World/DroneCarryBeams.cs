@@ -17,7 +17,7 @@ internal static class DroneCarryBeams
 {
     /// <summary>
     /// Writes one beam a carry into <paramref name="output"/> for every carry whose drone and body are both drawn, and
-    /// answers how many it wrote. A drone of another design, one drawn block by block as debris, and a body outside the
+    /// answers how many it wrote. A drone of another design and a body outside the
     /// client's set make no beam. The body is taken at the instant its set is drawn at: a carried body has no tractor
     /// hull, so that is the own hull's instant, as the containers and chunks themselves are drawn.
     /// </summary>

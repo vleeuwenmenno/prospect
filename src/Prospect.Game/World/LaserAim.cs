@@ -4,59 +4,41 @@ namespace Prospect.Game.World;
 
 /// <summary>
 /// Where a mining laser sits on its hull and which way it may fire. Shared by the server, which fires, and the client,
-/// which draws the beam from the same point: the emitter is the outer face of the mount's box, the outward direction
-/// the normal of the face it sits on.
+/// which draws the beam from the same point: the emitter is the middle of the laser part's outer face, the outward
+/// direction that face's normal.
 /// </summary>
 public static class LaserAim
 {
     /// <summary>
-    /// The design's pivot in grid metres: a hull's position is this point of its grid. A ship of parts has no grid;
-    /// its points are in the hull's frame about the command pivot already, so its pivot is nothing.
-    /// </summary>
-    public static Vector3 Pivot(HullDesign design) =>
-        design.Parts is null ? (design.CenterOfMass + new Vector3(.5f)) * design.BlockSize : Vector3.Zero;
-
-    /// <summary>
-    /// The emitting point of mount <paramref name="mount"/> in grid metres (as <see cref="TractorReach"/> works), and
-    /// its outward normal in the hull's frame.
+    /// The emitting point of mount <paramref name="mount"/> in the hull's frame about the command pivot, and its
+    /// outward normal: a laser part fires from the middle of its outer face, along its own outward axis.
     /// </summary>
     public static void Local(HullDesign design, int mount, out Vector3 grid, out Vector3 outward)
     {
-        ref readonly var part = ref design.Mounts[mount];
-        if (design.Parts is not null)
-        {
-            // A laser part fires from the middle of its outer face, along its own outward axis: the stand-in block's
-            // place on its grid says nothing of where the part is.
-            grid = design.MountOffsets[mount];
-            outward = PartMining.Outward(design, mount);
-            return;
-        }
-
-        grid = TractorReach.Emitter(design.Boxes, part, design.BlockSize);
-        outward = Facings.Vector(part.Face);
+        grid = design.MountOffsets[mount];
+        outward = PartMining.Outward(design, mount);
     }
 
     /// <summary>
-    /// Whether the hull's own live blocks or parts leave the beam's first <paramref name="clear"/> metres along
+    /// Whether the hull's own live parts leave the beam's first <paramref name="clear"/> metres along
     /// <paramref name="direction"/> free, from the emitting point <paramref name="grid"/> of mount
-    /// <paramref name="mount"/>. On a ship of parts the laser itself is left out, since the beam starts on its face,
-    /// and every other part is asked as the turned solid it is. One rule for the server's plan and for the tests of
+    /// <paramref name="mount"/>. The laser itself is left out, since the beam starts on its face, and every other part
+    /// is asked as the turned solid it is. One rule for the server's plan and for the tests of
     /// a ship's lasers.
     /// </summary>
     public static bool Clear(HullDesign design, ReadOnlySpan<ulong> alive, int mount, Vector3 grid, Vector3 direction, float clear) =>
-        TractorReach.Clear(design, alive, grid, grid + direction * clear, emitter: design.Parts is null ? -1 : design.Mounts[mount].Parent);
+        TractorReach.Clear(design, alive, grid, grid + direction * clear, emitter: design.Mounts[mount].Parent);
 
     /// <summary>
-    /// How far along its beam a laser is asked about its own hull: the hull across, and a little over. A ship of
-    /// blocks adds a cell; a ship of parts, having no cell, a metre.
+    /// How far along its beam a laser is asked about its own hull: the hull across, and a metre over.
     /// </summary>
-    public static float OwnSpan(HullDesign design, float radius) => radius * 2 + (design.Parts is null ? design.BlockSize : 1f);
+    public static float OwnSpan(float radius) => radius * 2 + 1f;
 
     /// <summary>The emitting point and outward normal in the world, for a hull at <paramref name="position"/> turned by <paramref name="orientation"/>.</summary>
     public static void World(HullDesign design, int mount, Double3 position, Quaternion orientation, out Double3 point, out Vector3 outward)
     {
         Local(design, mount, out var grid, out var normal);
-        point = position + HullRotation.Rotate(grid - Pivot(design), orientation);
+        point = position + HullRotation.Rotate(grid, orientation);
         outward = HullRotation.Rotate(normal, orientation);
     }
 }

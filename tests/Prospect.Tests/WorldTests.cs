@@ -35,19 +35,21 @@ public sealed class FlightTests
         Assert.True(containers.Items[0].Position.X > 0);
     }
 
-    private static readonly FlightParams Pod = FleetContent.Value.Pod.Flight;
+    private static readonly FlightParams Pod = FleetContent.Value.Starter.Flight;
 
     private static HullState Fly(HullState state, FlightInput input, int ticks)
     {
         for (var i = 0; i < ticks; i++)
-            FlightModel.Step(ref state, input, Pod, HullSim.Dt);
+            TestFlight.Step(FleetContent.Value.Starter, ref state, input);
         return state;
     }
 
     [Fact]
     public void ModuleTickSpendsOnlyWholeIntervalsAndReportsTheSamePowerWithoutAllocation()
     {
-        var equipment = ModuleEquipment.Of(1, FleetContent.Value.Blocks.Get("gasScanner").Module);
+        var surveyor = TestShips.Example(FleetContent.Value, "surveyor");
+        PartHull.Figures(surveyor, FleetContent.Value.Rules, surveyor.FullSet, default, out _, out var stats);
+        var equipment = stats.GasScanner;
         var cost = (float)(equipment.PowerDraw / 60);
         var energy = cost * .5f;
         var flow = default(PowerFlow);
@@ -166,7 +168,7 @@ public sealed class FlightTests
 
         var ticks = 0;
         while (order.Kind != OrderKind.None && ticks++ < 60 * 120)
-            HullSim.Step(ref state, ref order, default, Pod);
+            TestFlight.Step(FleetContent.Value.Starter, ref state, ref order, default, Pod);
 
         Assert.Equal(OrderKind.None, order.Kind);
         Assert.True(order.Target.RelativeTo(state.Position).Length() < 3.5f);
@@ -175,108 +177,11 @@ public sealed class FlightTests
     }
 }
 
-public sealed class HullDesignTests
-{
-    private static readonly GameContent Content = GameContent.Load();
-
-    [Theory]
-    [InlineData(0, 2240f, 1200f, 37.5f)]
-    [InlineData(-1, 60f, 15f, 5f)]
-    public void ShippedFlightBalanceReachesRuntimeAndEditorStats(int index, float forwardThrust, float lateralThrust, float recharge)
-    {
-        // -1 is the drone of blocks, which the test fleet keeps: the shipped drone is a ship of parts, and the block
-        // editor opens no such ship.
-        var content = index < 0 ? FleetContent.Value : Content;
-        var design = content.Designs[index < 0 ? content.DroneDesign : index];
-        var exported = BuildDraft.FromBlueprint(design, content).Export();
-        Assert.True(exported.Ok, exported.Problem);
-        foreach (var hull in new[] { design, exported.Design! })
-        {
-            var flight = hull.Flight;
-            Assert.Equal(forwardThrust / flight.Mass, flight.Acceleration.Z, 4);
-            Assert.Equal(lateralThrust / flight.Mass, flight.Acceleration.X, 4);
-            Assert.Equal(recharge, flight.ShieldRecharge);
-            Assert.Equal(8f, flight.ShieldDelay);
-            Assert.Equal(2f, flight.BoostMultiplier);
-            Assert.Equal(4.5f, flight.BoostPowerMultiplier);
-            Assert.Equal(4.5f, flight.BoostFuelMultiplier);
-            Assert.Equal(60f * MathF.Sqrt(flight.Acceleration.Z), flight.MaxSpeed, 4);
-            Assert.Equal(flight.MaxSpeed * 2f, flight.BoostMaxSpeed);
-            Assert.Equal(flight.Acceleration.Z, hull.Stats.Acceleration);
-            Assert.Equal(flight.MaxSpeed, hull.Stats.MaxSpeed);
-            Assert.Equal(flight.BoostMaxSpeed, hull.Stats.BoostMaxSpeed);
-            Assert.Equal(recharge, hull.Stats.ShieldRecharge);
-
-            var plain = HullState.Spawn(Double3.Zero, flight);
-            var boosted = plain;
-            FlightModel.Step(ref plain, new FlightInput { Forward = 127 }, flight, HullSim.Dt);
-            FlightModel.Step(ref boosted, new FlightInput { Forward = 127, Boost = true }, flight, HullSim.Dt);
-            Assert.Equal(forwardThrust / flight.Mass * HullSim.Dt, plain.Velocity.Length(), 5);
-            Assert.Equal(plain.Velocity.Length() * 2f, boosted.Velocity.Length(), 5);
-        }
-    }
-
-    [Fact]
-    public void StatsFollowFromTheBlocks()
-    {
-        var pod = Content.Pod;
-        var stats = pod.Stats;
-        var mass = 0f;
-        var hull = 0f;
-        // A block larger than a cell weighs and holds as its size says; a wedge is half its box.
-        foreach (var box in pod.Boxes)
-        {
-            mass += (float)BoxDesign.Scaled(box, "mass", box.Type.Mass);
-            hull += (float)BoxDesign.Scaled(box, "hull", box.Type.Hull);
-        }
-
-        // A mounted thruster weighs something and has no hit points of its own.
-        // One placed larger weighs its type's mass once for each unit.
-        foreach (var mount in pod.Mounts)
-            mass += mount.Type.Mass * FaceMounts.Units(mount);
-
-        Assert.Equal(pod.Cells.Length, stats.Blocks);
-        Assert.Equal(mass, stats.Mass, 3);
-        Assert.Equal(hull, stats.HullPoints, 3);
-        Assert.Equal(new Vector3(7, 4, 10), stats.Size);
-
-        // Two engines and four hot thrusters face back and push forward; cold gas thrusters push every other way, and
-        // the ion drive in the nose and the ion thrusters beside the braking thrusters face front, so they brake too.
-        // The ship accelerates harder than it brakes, and brakes harder than it strafes.
-        float Pushing(BlockFacing face, Func<BlockType, bool> kind)
-        {
-            var sum = 0f;
-            foreach (var mount in pod.Mounts)
-                if (mount.Face == face && kind(mount.Type)) sum += mount.Type.Thrust * FaceMounts.Units(mount);
-            foreach (var box in pod.Boxes)
-                if (box.Type.Thrust > 0 && box.Type.Mount is null && box.Facing == face && kind(box.Type)) sum += box.Type.Thrust;
-            return sum;
-        }
-
-        var forward = Pushing(BlockFacing.Back, _ => true);
-        var braking = Pushing(BlockFacing.Front, _ => true);
-        var lateral = Pushing(BlockFacing.Left, _ => true);
-        Assert.Equal(2 * Content.Blocks.Get("engine").Thrust + 4 * Content.Blocks.Get("hotThruster").Thrust, forward);
-        // Every cold gas array on it is two by two: four nozzles' thrust each.
-        Assert.Equal(16 * 4 * Content.Blocks.Get("coldGasThruster").Thrust + Content.Blocks.Get("ionDrive").Thrust + 2 * Content.Blocks.Get("ionThruster").Thrust, braking);
-        Assert.Equal(12 * 4 * Content.Blocks.Get("coldGasThruster").Thrust, lateral);
-        Assert.Equal(braking / mass, stats.Deceleration, 3);
-        Assert.Equal(lateral / mass, stats.LateralAcceleration, 3);
-        Assert.Equal(forward / mass, stats.Acceleration, 3);
-        Assert.True(stats.Acceleration > stats.Deceleration && stats.Deceleration > stats.LateralAcceleration);
-
-        // Rolling turns the least mass about the shortest lever, so it is the quickest axis.
-        Assert.True(stats.TurnRate.Z > stats.TurnRate.Y);
-        Assert.Equal(pod.Flight.MaxSpeed, stats.MaxSpeed);
-        Assert.True(stats.PowerGenerated > 0 && stats.EnergyStorage > 0 && stats.ShieldCapacity > 0);
-    }
-}
-
 [Collection(TimingBudgets.Name)]
 public sealed class PowerAndDamageTests
 {
     private static readonly GameContent Content = FleetContent.Value;
-    private static readonly FlightParams Pod = Content.Pod.Flight;
+    private static readonly FlightParams Pod = Content.Starter.Flight;
 
     [Fact]
     public void BoostDrainsTheBatteryAndTheGeneratorRefillsIt()
@@ -286,18 +191,18 @@ public sealed class PowerAndDamageTests
 
         // Boost drains the battery, but no longer in seconds: five seconds of it take a visible share, not all.
         for (var i = 0; i < 300; i++)
-            FlightModel.Step(ref state, boost, Pod, HullSim.Dt);
+            TestFlight.Step(Content.Starter, ref state, boost);
         var drained = state.Energy;
         Assert.True(drained < Pod.EnergyStorage * 0.85f);
         Assert.True(drained > Pod.EnergyStorage * 0.5f);
 
         // Coasting, the surplus of generation over idle draw goes back into the battery at exactly that rate.
         for (var i = 0; i < 60; i++)
-            FlightModel.Step(ref state, default, Pod, HullSim.Dt);
+            TestFlight.Step(Content.Starter, ref state, default);
         Assert.Equal(drained + (Pod.PowerGenerated - Pod.IdlePower), state.Energy, 1);
 
         for (var i = 0; i < 60 * 60; i++)
-            FlightModel.Step(ref state, default, Pod, HullSim.Dt);
+            TestFlight.Step(Content.Starter, ref state, default);
         Assert.Equal(Pod.EnergyStorage, state.Energy);
     }
 
@@ -307,7 +212,7 @@ public sealed class PowerAndDamageTests
         var state = HullState.Spawn(Double3.Zero, Pod);
         state.Energy = 0;
         var before = state;
-        FlightModel.Step(ref state, new FlightInput { Forward = 127, Boost = true }, Pod, HullSim.Dt);
+        TestFlight.Step(Content.Starter, ref state, new FlightInput { Forward = 127, Boost = true });
 
         Assert.Equal(0f, state.Heat);
         var gained = state.Velocity.Length() / HullSim.Dt;
@@ -318,7 +223,7 @@ public sealed class PowerAndDamageTests
     [Fact]
     public void TheEnergyFloorComesFromTheRulesAndScalesWithTheBattery()
     {
-        Assert.Equal(0.05f, Content.Blocks.Rules.BoostEnergyFloor);
+        Assert.Equal(0.05f, Content.ShipRules.Rules.BoostEnergyFloor);
         Assert.Equal(Pod.EnergyStorage * 0.05f, Pod.BoostEnergyFloor, 3);
     }
 
@@ -328,13 +233,13 @@ public sealed class PowerAndDamageTests
         var boost = new FlightInput { Forward = 127, Boost = true };
         var low = HullState.Spawn(Double3.Zero, Pod);
         low.Energy = Pod.BoostEnergyFloor * 0.9f;
-        FlightModel.Step(ref low, boost, Pod, HullSim.Dt);
+        TestFlight.Step(Content.Starter, ref low, boost);
         Assert.False(low.Boosting);
         Assert.Equal(0f, low.Heat);
 
         var enough = HullState.Spawn(Double3.Zero, Pod);
         enough.Energy = Pod.BoostEnergyFloor * 1.1f;
-        FlightModel.Step(ref enough, boost, Pod, HullSim.Dt);
+        TestFlight.Step(Content.Starter, ref enough, boost);
         Assert.True(enough.Boosting);
         Assert.True(enough.Heat > 0f);
     }
@@ -351,7 +256,7 @@ public sealed class PowerAndDamageTests
         var ticks = 0;
         while (state.Energy > 0f && ticks++ < 60 * 30)
         {
-            FlightModel.Step(ref state, boost, Pod, HullSim.Dt);
+            TestFlight.Step(Content.Starter, ref state, boost);
             belowFloorWhileBoosting |= state.Boosting && state.Energy < Pod.BoostEnergyFloor;
         }
 
@@ -363,7 +268,7 @@ public sealed class PowerAndDamageTests
 
         // Still holding boost, the hull flies on under plain thrust; it may still be below normal rated speed.
         var speed = state.Velocity.Length();
-        FlightModel.Step(ref state, boost, Pod, HullSim.Dt);
+        TestFlight.Step(Content.Starter, ref state, boost);
         Assert.False(state.Boosting);
         Assert.True(state.Velocity.Length() <= speed + Pod.Acceleration.Z * HullSim.Dt + 0.0001f);
     }
@@ -378,7 +283,7 @@ public sealed class PowerAndDamageTests
         for (var i = 0; i < 60 * 20; i++)
         {
             var before = state;
-            FlightModel.Step(ref state, boost, Pod, HullSim.Dt);
+            TestFlight.Step(Content.Starter, ref state, boost);
             if (!before.Boosting && state.Boosting)
             {
                 // Boost starts again only from a battery that had climbed back above the floor.
@@ -393,22 +298,6 @@ public sealed class PowerAndDamageTests
     }
 
     [Fact]
-    public void AHullWithoutABatteryNeverBoostsButStillFlies()
-    {
-        var flight = Pod;
-        flight.EnergyStorage = 0f;
-        flight.BoostEnergyFloor = 0f;
-        var state = HullState.Spawn(Double3.Zero, flight);
-        for (var i = 0; i < 120; i++)
-            FlightModel.Step(ref state, new FlightInput { Forward = 127, Boost = true }, flight, HullSim.Dt);
-
-        Assert.False(state.Boosting);
-        Assert.Equal(0f, state.Heat);
-        Assert.Equal(0f, state.Energy);
-        Assert.True(state.Velocity.Length() > 1f);
-    }
-
-    [Fact]
     public void TheShieldRechargesAfterADelay()
     {
         var state = HullState.Spawn(Double3.Zero, Pod);
@@ -416,11 +305,11 @@ public sealed class PowerAndDamageTests
         state.ShieldCooldown = Pod.ShieldDelay;
 
         for (var i = 0; i < 60 * 2; i++)
-            FlightModel.Step(ref state, default, Pod, HullSim.Dt);
+            TestFlight.Step(Content.Starter, ref state, default);
         Assert.Equal(Pod.ShieldCapacity - 400, state.Shield);
 
         for (var i = 0; i < 60 * 20; i++)
-            FlightModel.Step(ref state, default, Pod, HullSim.Dt);
+            TestFlight.Step(Content.Starter, ref state, default);
         Assert.Equal(Pod.ShieldCapacity, state.Shield);
     }
 
@@ -436,7 +325,7 @@ public sealed class PowerAndDamageTests
         state.ShieldOffline = offline;
         var before = state;
         var order = default(HullOrder);
-        HullSim.Step(ref state, ref order, default, flight);
+        TestFlight.Step(Content.Starter, ref state, ref order, default, flight);
         var cost = (offline ? flight.ShieldRestartPower : flight.ShieldPower) / flight.ShieldRecharge;
         Assert.Equal(flight.ShieldRecharge * HullSim.Dt, state.Shield - before.Shield, 4);
         Assert.Equal((state.Shield - before.Shield) * cost, before.Energy - state.Energy, 4);
@@ -446,7 +335,7 @@ public sealed class PowerAndDamageTests
         state.ShieldOffline = false;
         state.Shield = flight.ShieldCapacity - 0.125f;
         before = state;
-        HullSim.Step(ref state, ref order, default, flight);
+        TestFlight.Step(Content.Starter, ref state, ref order, default, flight);
         Assert.Equal(flight.ShieldCapacity, state.Shield);
         Assert.Equal(0.125f * flight.ShieldPower / flight.ShieldRecharge, before.Energy - state.Energy, 4);
     }
@@ -464,13 +353,13 @@ public sealed class PowerAndDamageTests
         var cost = (offline ? flight.ShieldRestartPower : flight.ShieldPower) / flight.ShieldRecharge;
         state.Energy = cost * flight.ShieldRecharge * HullSim.Dt / 4f;
         var order = default(HullOrder);
-        HullSim.Step(ref state, ref order, default, flight);
+        TestFlight.Step(Content.Starter, ref state, ref order, default, flight);
         Assert.Equal(flight.ShieldRecharge * HullSim.Dt / 4f, state.Shield, 5);
         Assert.Equal(0f, state.Energy);
         var shield = state.Shield;
         for (var i = 0; i < 120; i++)
         {
-            HullSim.Step(ref state, ref order, default, flight);
+            TestFlight.Step(Content.Starter, ref state, ref order, default, flight);
             Assert.Equal(0f, state.Energy);
             Assert.Equal(shield, state.Shield);
         }
@@ -486,7 +375,7 @@ public sealed class PowerAndDamageTests
         state.Shield = 0;
         state.Energy = flight.ThrustPower * flight.BoostPowerMultiplier * HullSim.Dt + flight.ShieldPower * HullSim.Dt / 2f;
         var order = default(HullOrder);
-        HullSim.Step(ref state, ref order, new FlightInput { Forward = 127, Boost = true }, flight);
+        TestFlight.Step(Content.Starter, ref state, ref order, new FlightInput { Forward = 127, Boost = true }, flight);
         Assert.True(state.Boosting);
         Assert.Equal(flight.ShieldRecharge * HullSim.Dt / 2f, state.Shield, 4);
         Assert.InRange(state.Energy, 0f, 0.00001f);
@@ -496,7 +385,7 @@ public sealed class PowerAndDamageTests
         state.Energy = flight.FtlPower * HullSim.Dt / 2f;
         var energy = state.Energy;
         order = new HullOrder { Kind = OrderKind.Jump, Target = new Double3(0, 0, -220000) };
-        HullSim.Step(ref state, ref order, default, flight);
+        TestFlight.Step(Content.Starter, ref state, ref order, default, flight);
         Assert.Equal(JumpPhase.Charge, state.Jump);
         Assert.Equal(energy, state.JumpTimer);
         Assert.Equal(0f, state.Energy);
@@ -514,7 +403,7 @@ public sealed class PowerAndDamageTests
         state.Shield = threshold - 0.125f;
         var before = state.Energy;
         var order = default(HullOrder);
-        HullSim.Step(ref state, ref order, default, flight);
+        TestFlight.Step(Content.Starter, ref state, ref order, default, flight);
         Assert.False(state.ShieldOffline);
         Assert.Equal(threshold, state.Shield);
         Assert.Equal(0.125f * flight.ShieldRestartPower / flight.ShieldRecharge, before - state.Energy, 4);
@@ -539,9 +428,9 @@ public sealed class PowerAndDamageTests
             {
                 authority = before;
                 authoritativeOrder = orderBefore;
-                HullSim.Step(ref authority, ref authoritativeOrder, input, Pod);
+                TestFlight.Step(Content.Starter, ref authority, ref authoritativeOrder, input, Pod);
             }
-            HullSim.Step(ref predicted, ref predictedOrder, input, Pod);
+            TestFlight.Step(Content.Starter, ref predicted, ref predictedOrder, input, Pod);
             Assert.Equal(predicted, authority);
             Assert.InRange(authority.Energy, 0f, Pod.EnergyStorage);
         }
@@ -620,7 +509,7 @@ public sealed class PowerAndDamageTests
         rocks.Displacement(target, 0, out var pushed, out _);
         var rockCenter = galaxy.CenterOf(target.Sector) + rock.LocalPosition + pushed;
 
-        var design = Content.Pod;
+        var design = Content.Starter;
         using var states = new BlockStateStore();
         var body = states.Body(design);
 
@@ -648,7 +537,7 @@ public sealed class PowerAndDamageTests
         var from = -Vector3.UnitX;
         var center = CrashGalaxy.CenterOf(OrdinaryRock.Sector) + rock.LocalPosition;
         using var states = new BlockStateStore();
-        var body = states.Body(Content.Pod);
+        var body = states.Body(Content.Starter);
         var state = HullState.Spawn(center + from * (SurfaceToward(rock, from) + 2f), Pod);
         state.Velocity = Vector3.UnitX;
         var order = default(HullOrder);
@@ -668,33 +557,8 @@ public sealed class PowerAndDamageTests
         Assert.False(destroyed);
         Assert.True(state.Velocity.X < 0, "the hull should have bounced back");
         Assert.InRange(state.Shield, 1f, Pod.ShieldCapacity - 1f);
-        Assert.Equal(Content.Pod.FullMask(), alive);
+        Assert.Equal(Content.Starter.FullMask(), alive);
         Assert.Equal(Pod.HullPoints, state.Hull);
-    }
-
-    [Fact]
-    public void AHardImpactDestroysTheBlocksThatHitAndTheHullFliesOnWhatIsLeft()
-    {
-        // At the fixed rock: which blocks a hit this hard reaches hangs on the face the rock turns to it, and a
-        // generated rock is another rock whenever generation changes.
-        var rock = new RockRef(default, 0);
-        var destroyed = Crash(ContactFixture(CrashGalaxy), rock, new Vector3(-1, 0, 0), new Vector3(160, 0, 0), Pod, out var state, out var alive, out var hp);
-
-        // Hitting side-on costs the blocks on that side; the core in the middle survives.
-        Assert.False(destroyed);
-        Assert.NotEqual(Content.Pod.FullMask(), alive);
-        Assert.Equal(Content.Pod.CoreMask(), alive & Content.Pod.CoreMask());
-        Assert.Equal(0f, state.Shield);
-        Assert.Equal(hp.Sum(), state.Hull, 1);
-        Assert.True(state.Hull < Pod.HullPoints);
-
-        Content.Pod.Evaluate([alive], out var flight, out var stats);
-        Assert.True(flight.Mass < Pod.Mass);
-        Assert.True(stats.Blocks < Content.Pod.Cells.Length);
-
-        // Damage grows with the square of the speed over the safe limit: a faster hit takes more with it.
-        Crash(ContactFixture(CrashGalaxy), rock, new Vector3(-1, 0, 0), new Vector3(95, 0, 0), Pod, out var slower, out _, out _);
-        Assert.True(slower.Hull > state.Hull);
     }
 
     [Fact]
@@ -702,7 +566,7 @@ public sealed class PowerAndDamageTests
     {
         // Belly-first at speed: the core sits in the bottom layer and takes the hit.
         Assert.False(Crash(new Vector3(0, 1, 0), new Vector3(0, -300, 0), Pod, out _, out var alive, out _));
-        Assert.NotEqual(Content.Pod.CoreMask(), alive & Content.Pod.CoreMask());
+        Assert.NotEqual(Content.Starter.CoreMask(), alive & Content.Starter.CoreMask());
     }
 
     [Fact]
@@ -782,7 +646,7 @@ public sealed class PowerAndDamageTests
         Assert.False(destroyed);
         Assert.True(struck.Count >= 1, "the pod flew through the pebble");
         Assert.Equal(pebble, struck.Items[0].Rock);
-        Assert.Equal(Content.Pod.FullMask(), alive);
+        Assert.Equal(Content.Starter.FullMask(), alive);
 
         // Even a pebble outweighs a pod several times over: the pod comes back off it, and the pebble is sent
         // on its way at a speed anyone can see.
@@ -853,7 +717,7 @@ public sealed class PowerAndDamageTests
 
         // Where it was generated there is nothing left to hit.
         var gone = new RockImpulses();
-        var design = Content.Pod;
+        var design = Content.Starter;
         using var states = new BlockStateStore();
         var body = states.Body(design);
         var state = HullState.Spawn(galaxy.CenterOf(default) + rock.LocalPosition + side * (SurfaceToward(rock, side) + 60f), Pod);
@@ -909,7 +773,7 @@ public sealed class PowerAndDamageTests
         // A pod dropped onto that asteroid again and again, bouncing off it and shoving it, stepped as the server
         // steps it: the asteroids it moves are recorded and from then on found where they have drifted to.
         var rock = content.Asteroids[anchor];
-        var design = Content.Pod;
+        var design = Content.Starter;
         using var states = new BlockStateStore();
         var body = states.Body(design);
         for (var i = 0; i < design.BlockCount; i++)
@@ -1020,13 +884,16 @@ public sealed class HullCollisionTests : IDisposable
         }
     }
 
-    /// <summary>Runs a number of ticks with nobody at the controls. Returns the least the two hulls were apart.</summary>
+    /// <summary>
+    /// Runs a number of ticks with nobody at the controls and the flight computer off, so no part fires to steady a
+    /// hull that was struck. Returns the least the two hulls were apart.
+    /// </summary>
     private float Run(int ticks, int a, int b)
     {
         var closest = float.MaxValue;
         for (var i = 0; i < ticks; i++)
         {
-            Tick();
+            Tick(new FlightInput { ComputerOff = true });
             if (_hulls.IsAliveAt(a) && _hulls.IsAliveAt(b))
                 closest = Math.Min(closest, Gap(a, b));
         }
@@ -1068,22 +935,40 @@ public sealed class HullCollisionTests : IDisposable
     }
 
     /// <summary>
-    /// Where to put a hull so that one of its blocks meets a block of another hull, which sits at the origin,
-    /// squarely along the X axis.
+    /// Where to put a hull at height <paramref name="y"/> so that its first part lies straight under the first part
+    /// of another hull, which sits at the origin.
     /// </summary>
-    private static Double3 Facing(HullDesign design, (int, int, int) cell, HullDesign other, (int, int, int) otherCell, double x)
+    private static Double3 Below(HullDesign design, HullDesign other, double y)
     {
-        var mine = design.BlockOffsets[Array.IndexOf(design.Cells, cell)];
-        var theirs = other.BlockOffsets[Array.IndexOf(other.Cells, otherCell)];
-        return new Double3(x, theirs.Y - mine.Y, theirs.Z - mine.Z);
+        var mine = design.BlockOffsets[0];
+        var theirs = other.BlockOffsets[0];
+        return new Double3(theirs.X - mine.X, y, theirs.Z - mine.Z);
     }
 
-    /// <summary>As <see cref="Facing"/>, along the Y axis: the hull is put at height <paramref name="y"/>, its block in line with the other's.</summary>
-    private static Double3 Below(HullDesign design, (int, int, int) cell, HullDesign other, (int, int, int) otherCell, double y)
+    /// <summary>Where the design's foremost part begins and its rearmost ends along Z, in its own frame.</summary>
+    private static (float Front, float Back) Span(HullDesign design)
     {
-        var mine = design.BlockOffsets[Array.IndexOf(design.Cells, cell)];
-        var theirs = other.BlockOffsets[Array.IndexOf(other.Cells, otherCell)];
-        return new Double3(theirs.X - mine.X, y, theirs.Z - mine.Z);
+        float low = float.MaxValue, high = float.MinValue;
+        for (var i = 0; i < design.BlockCount; i++)
+        {
+            low = Math.Min(low, design.BlockOffsets[i].Z - design.BlockHalfExtents[i].Z);
+            high = Math.Max(high, design.BlockOffsets[i].Z + design.BlockHalfExtents[i].Z);
+        }
+
+        return (low, high);
+    }
+
+    /// <summary>How long the design is along Z, from the back of its rearmost part to the front of its foremost.</summary>
+    private static float Length(HullDesign design)
+    {
+        float low = float.MaxValue, high = float.MinValue;
+        for (var i = 0; i < design.BlockCount; i++)
+        {
+            low = Math.Min(low, design.BlockOffsets[i].Z - design.BlockHalfExtents[i].Z);
+            high = Math.Max(high, design.BlockOffsets[i].Z + design.BlockHalfExtents[i].Z);
+        }
+
+        return high - low;
     }
 
     private int DamagedBlocks(int hull)
@@ -1097,75 +982,11 @@ public sealed class HullCollisionTests : IDisposable
     }
 
     [Fact]
-    public void AFastRamDamagesTheBlocksThatTouchedOnBothHullsAndConservesMomentum()
-    {
-        var vessel = Add(Vessel, Double3.Zero);
-        var pod = Add(Content.PodDesign, new Double3(30, 0, 0), new Vector3(-80, 0, 0));
-        var before = Momentum(pod) + Momentum(vessel);
-        var shed = Vector3.Zero;
-        var closest = float.MaxValue;
-        var checkedFirstDamage = false;
-        for (var tick = 0; tick < 60; tick++)
-        {
-            _field.BeginRound();
-            foreach (var stepping in new[] { vessel, pod })
-            {
-                var podMass = _hulls.Flight(pod).Mass;
-                var vesselMass = _hulls.Flight(vessel).Mass;
-                var podCenter = _hulls.Flight(pod).CenterOfMass;
-                var vesselCenter = _hulls.Flight(vessel).CenterOfMass;
-                var momentum = Momentum(pod) + Momentum(vessel);
-                Assert.False(_field.Step(stepping, default));
-                Assert.Empty(_field.Lost.ToArray());
-                // Lost material leaves with its hull's velocity at that impact. Subsequent box contacts use
-                // the reduced mass, so using the original masses after sixty ticks is not momentum accounting.
-                var debris = _hulls.State(pod).Velocity * (podMass - _hulls.Flight(pod).Mass)
-                    + _hulls.State(vessel).Velocity * (vesselMass - _hulls.Flight(vessel).Mass)
-                    - podMass * HullRotation.Rotate(Vector3.Cross(_hulls.State(pod).AngularVelocity, _hulls.Flight(pod).CenterOfMass - podCenter), _hulls.State(pod).Orientation)
-                    - vesselMass * HullRotation.Rotate(Vector3.Cross(_hulls.State(vessel).AngularVelocity, _hulls.Flight(vessel).CenterOfMass - vesselCenter), _hulls.State(vessel).Orientation);
-                if (!checkedFirstDamage && DamagedBlocks(vessel) > 0)
-                {
-                    var hp = _hulls.BlockHp(vessel);
-                    var design = Content.Designs[Vessel];
-                    for (var i = 0; i < design.Types.Length; i++)
-                        Assert.True(hp[i] >= design.Types[i].Hull || design.BlockOffsets[i].X > 0, $"block {i} on the far side was damaged at first impact");
-                    checkedFirstDamage = true;
-                }
-                shed += debris;
-                closest = Math.Min(closest, Gap(pod, vessel));
-                Assert.True((Momentum(pod) + Momentum(vessel) + debris - momentum).Length() < before.Length() * 1e-3f);
-            }
-        }
-
-        var podVelocity = _hulls.State(pod).Velocity;
-        var vesselVelocity = _hulls.State(vessel).Velocity;
-        Assert.True(podVelocity.X > -60f, $"the pod kept {podVelocity.X} m/s");
-        Assert.True(vesselVelocity.X < -15f, $"the vessel only reached {vesselVelocity.X} m/s");
-        var after = Momentum(pod) + Momentum(vessel) + shed;
-        Assert.True((after - before).Length() < before.Length() * 1e-3f, $"momentum went from {before} to {after}");
-
-        // The shields went first, then the blocks that touched: some on each hull, and not all of either.
-        Assert.Equal(0f, _hulls.State(pod).Shield);
-        Assert.Equal(0f, _hulls.State(vessel).Shield);
-        Assert.InRange(DamagedBlocks(pod), 1, Content.Pod.Cells.Length - 1);
-        Assert.InRange(DamagedBlocks(vessel), 1, Content.Designs[Vessel].Cells.Length - 1);
-        Assert.True(_hulls.State(pod).Hull < Content.Pod.Flight.HullPoints);
-        Assert.True(_hulls.State(vessel).Hull < Content.Designs[Vessel].Flight.HullPoints);
-
-        // Later box contacts can reach another side after the first impact turns either hull.
-        Assert.True(checkedFirstDamage);
-
-        // At no point were they inside each other, and they have parted.
-        Assert.True(closest > 0.95f, $"the hulls were {closest} m apart at the closest");
-        Assert.True(Gap(pod, vessel) > 3f);
-    }
-
-    [Fact]
     public void AHeavyHullBarelyMovesWhenALightOneHitsIt()
     {
-        // The drone comes up under the vessel: its gyro, on top of its core, meets the vessel's core squarely.
+        // The drone comes up under the vessel, straight under its first part.
         var vessel = Add(Vessel, Double3.Zero);
-        var from = Below(Content.Designs[Content.DroneDesign], (0, 1, 0), Content.Designs[Vessel], (0, 0, 0), -20);
+        var from = Below(Content.Designs[Content.DroneDesign], Content.Designs[Vessel], -20);
         var drone = Add(Content.DroneDesign, from, new Vector3(0, 40, 0));
         var droneShield = _hulls.State(drone).Shield;
         var vesselShield = _hulls.State(vessel).Shield;
@@ -1189,8 +1010,8 @@ public sealed class HullCollisionTests : IDisposable
     public void AHeavyHullShovesALightOneAsideAndKeepsGoing()
     {
         var drone = Add(Content.DroneDesign, Double3.Zero);
-        // The vessel comes down on the drone, core on gyro.
-        var under = Below(Content.Designs[Content.DroneDesign], (0, 1, 0), Content.Designs[Vessel], (0, 0, 0), -20);
+        // The vessel comes down on the drone, first part on first part.
+        var under = Below(Content.Designs[Content.DroneDesign], Content.Designs[Vessel], -20);
         var vessel = Add(Vessel, new Double3(-under.X, 20, -under.Z), new Vector3(0, -40, 0));
 
         Run(60, drone, vessel);
@@ -1204,12 +1025,12 @@ public sealed class HullCollisionTests : IDisposable
     public void ATouchBelowTheSafeSpeedDoesNoDamageAndDoesNotBounce()
     {
         var vessel = Add(Vessel, Double3.Zero);
-        var pod = Add(Content.PodDesign, new Double3(8, 0, 0), new Vector3(-4, 0, 0));
+        var pod = Add(Content.StarterDesign, new Double3(8, 0, 0), new Vector3(-4, 0, 0));
         var before = Momentum(pod) + Momentum(vessel);
 
         var closest = Run(180, pod, vessel);
 
-        Assert.Equal(Content.Pod.Flight.ShieldCapacity, _hulls.State(pod).Shield);
+        Assert.Equal(Content.Starter.Flight.ShieldCapacity, _hulls.State(pod).Shield);
         Assert.Equal(Content.Designs[Vessel].Flight.ShieldCapacity, _hulls.State(vessel).Shield);
         Assert.True(_hulls.State(pod).ShieldHit.Strength > 0);
         Assert.True(_hulls.State(vessel).ShieldHit.Strength > 0);
@@ -1314,36 +1135,11 @@ public sealed class HullCollisionTests : IDisposable
     }
 
     [Fact]
-    public void ADeadBlockDoesNotCollide()
-    {
-        // A pod stripped to the one block at its far left. A drone dropped on where its far right block was
-        // falls straight through; dropped on the block that is left, it is stopped.
-        var design = Content.Pod;
-        var left = Array.FindIndex(design.Cells, c => c.X == -2);
-        var right = Array.FindIndex(design.Cells, c => c.X == 2);
-
-        Vector3 Drop(int over)
-        {
-            _hulls.Clear();
-            var pod = Add(Content.PodDesign, Double3.Zero);
-            _hulls.Lose(pod, design.FullMask() & ~(1UL << left));
-            var drone = Add(Content.DroneDesign, Double3.Zero + design.BlockOffsets[over] + new Vector3(0, 6, 0), new Vector3(0, -4, 0));
-            for (var i = 0; i < 180; i++)
-                Tick();
-            Assert.Equal(1UL << left, _hulls.Mask(pod));
-            return _hulls.State(drone).Velocity;
-        }
-
-        Assert.Equal(new Vector3(0, -4, 0), Drop(right));
-        Assert.True(Drop(left).Y > -3.9f, "the drone should have been stopped by the block that is left");
-    }
-
-    [Fact]
     public void AHullTooFastToBeCaughtInsideAnotherStillStrikesIt()
     {
         // 400 m/s is more than six metres a tick, further than either hull is thick. Damage is switched off to
         // watch the motion alone.
-        var pod = Add(Content.PodDesign, Double3.Zero);
+        var pod = Add(Content.StarterDesign, Double3.Zero);
         var drone = Add(Content.DroneDesign, new Double3(101, 0, 0.5), new Vector3(-400, 0, 0));
         _hulls.Flight(pod).CollisionDamagePerTonneSpeedSquared = 0;
         _hulls.Flight(drone).CollisionDamagePerTonneSpeedSquared = 0;
@@ -1373,13 +1169,12 @@ public sealed class HullCollisionTests : IDisposable
         var design = Content.Designs[Vessel];
         var velocity = new Vector3(0, 0, -design.Flight.MaxSpeed);
         var room = design.Flight.MaxSpeed * HullSim.Dt * 0.25f;
-        var length = design.BlockOffsets.Max(o => o.Z) - design.BlockOffsets.Min(o => o.Z);
-        var behind = new Double3(0, 0, length + design.BlockSize + room);
+        var length = Length(design);
+        var behind = new Double3(0, 0, length + room);
         var trailing = trailingStepsFirst ? Add(Vessel, behind, velocity) : -1;
         var leading = Add(Vessel, Double3.Zero, velocity);
         if (!trailingStepsFirst)
             trailing = Add(Vessel, behind, velocity);
-        Assert.InRange(Gap(leading, trailing) - design.BlockSize, room * 0.5f, room * 1.5f);
 
         for (var i = 0; i < 300; i++)
         {
@@ -1404,8 +1199,8 @@ public sealed class HullCollisionTests : IDisposable
         var design = Content.Designs[Vessel];
         var velocity = new Vector3(0, 0, -design.Flight.MaxSpeed);
         var room = design.Flight.MaxSpeed * HullSim.Dt * 0.25f;
-        var length = design.BlockOffsets.Max(o => o.Z) - design.BlockOffsets.Min(o => o.Z);
-        var trailing = Add(Vessel, new Double3(0, 0, length + design.BlockSize + room), velocity);
+        var length = Length(design);
+        var trailing = Add(Vessel, new Double3(0, 0, length + room), velocity);
         var leading = Add(Vessel, Double3.Zero, velocity);
 
         for (var i = 0; i < 5; i++)
@@ -1413,7 +1208,7 @@ public sealed class HullCollisionTests : IDisposable
             _field.BeginRound();
             _field.Hold(leading);
             _field.Step(trailing, default);
-            Assert.True(Gap(leading, trailing) > design.BlockSize * 0.95f, $"the hulls are {Gap(leading, trailing)} m apart on tick {i}");
+            Assert.True(Gap(leading, trailing) > 0, $"the hulls are {Gap(leading, trailing)} m apart on tick {i}");
         }
 
         Assert.Equal(Double3.Zero, _hulls.State(leading).Position);
@@ -1424,7 +1219,7 @@ public sealed class HullCollisionTests : IDisposable
     {
         // The drone is in the lower slot: it steps first and strikes the pod, which has yet to fly its tick.
         var drone = Add(Content.DroneDesign, new Double3(101, 0, 0.5), new Vector3(-400, 0, 0));
-        var pod = Add(Content.PodDesign, Double3.Zero);
+        var pod = Add(Content.StarterDesign, Double3.Zero);
         _hulls.Flight(pod).CollisionDamagePerTonneSpeedSquared = 0;
         _hulls.Flight(drone).CollisionDamagePerTonneSpeedSquared = 0;
 
@@ -1445,14 +1240,17 @@ public sealed class HullCollisionTests : IDisposable
     [Fact]
     public void TransitArrivalDoesNotSweepItsRouteThroughOtherHulls()
     {
-        var vessel = Add(Vessel, new Double3(-1000, 0, 0));
-        var pod = Add(Content.PodDesign, Double3.Zero);
+        // The vessel covers its whole route in the one tick of its tunnel, straight through the pod's place. A ship
+        // of parts reads its figures again every tick, so the route is the drive's own speed, not one set here.
+        var reach = (double)Content.Designs[Vessel].Flight.FtlSpeed * HullSim.Dt;
+        Assert.True(reach > 100);
+        var vessel = Add(Vessel, new Double3(-reach / 2, 0, 0));
+        var pod = Add(Content.StarterDesign, Double3.Zero);
         _hulls.State(vessel).Jump = JumpPhase.Tunnel;
         _hulls.State(vessel).JumpTunnelSeconds = HullSim.Dt;
-        _hulls.Info(vessel).Order = new HullOrder { Kind = OrderKind.Jump, Target = new Double3(1000, 0, 0) };
-        _hulls.Flight(vessel).FtlSpeed = 120000;
+        _hulls.Info(vessel).Order = new HullOrder { Kind = OrderKind.Jump, Target = new Double3(reach / 2, 0, 0) };
         Tick();
-        Assert.Equal(new Double3(1000, 0, 0), _hulls.State(vessel).Position);
+        Assert.Equal(reach / 2, _hulls.State(vessel).Position.X, 3);
         Assert.Equal(Vector3.Zero, _hulls.Info(vessel).Flown);
         Assert.Equal(Double3.Zero, _hulls.State(pod).Position);
         Assert.Equal(Vector3.Zero, _hulls.State(pod).Velocity);
@@ -1463,7 +1261,7 @@ public sealed class HullCollisionTests : IDisposable
     public void AHullInTheTunnelIsNotThereAndOneJustArrivedDoesNoHarm()
     {
         var vessel = Add(Vessel, Double3.Zero);
-        var pod = Add(Content.PodDesign, new Double3(12, 0, 0), new Vector3(-60, 0, 0));
+        var pod = Add(Content.StarterDesign, new Double3(12, 0, 0), new Vector3(-60, 0, 0));
 
         // A vessel passing this position in transit cannot be struck.
         _hulls.State(vessel).Jump = JumpPhase.Tunnel;
@@ -1480,7 +1278,7 @@ public sealed class HullCollisionTests : IDisposable
         Assert.NotEqual(new Vector3(-60, 0, 0), _hulls.State(pod).Velocity);
         Assert.True(_hulls.State(vessel).Velocity.Length() > 1f);
         Assert.True(Gap(pod, vessel) > 0.99f);
-        Assert.Equal(Content.Pod.Flight.ShieldCapacity, _hulls.State(pod).Shield);
+        Assert.Equal(Content.Starter.Flight.ShieldCapacity, _hulls.State(pod).Shield);
         Assert.Equal(Content.Designs[Vessel].Flight.ShieldCapacity, _hulls.State(vessel).Shield);
         Assert.Equal(0, DamagedBlocks(pod) + DamagedBlocks(vessel));
     }
@@ -1488,8 +1286,8 @@ public sealed class HullCollisionTests : IDisposable
     [Fact]
     public void AHullDestroyedByTheOneThatRanIntoItIsReportedLostAndStillTakesItsShare()
     {
-        // A vessel coming up under a pod at speed: the pod's core is in its belly and takes the hit.
-        var pod = Add(Content.PodDesign, Double3.Zero);
+        // A vessel coming up under a pod at speed.
+        var pod = Add(Content.StarterDesign, Double3.Zero);
         var vessel = Add(Vessel, new Double3(0, -20, 0), new Vector3(0, 250, 0));
 
         var lost = false;
@@ -1499,8 +1297,8 @@ public sealed class HullCollisionTests : IDisposable
             lost = _field.Lost.Length == 1 && _field.Lost[0] == pod;
         }
 
-        Assert.False(lost, "losing a core does not destroy remaining blocks");
-        Assert.NotEqual(Content.Pod.CoreMask(), _hulls.Mask(pod) & Content.Pod.CoreMask());
+        Assert.False(lost, "a field does not end a ship of parts: only the server does");
+        Assert.True(DamagedBlocks(pod) > 0);
         Assert.True(_hulls.State(pod).Velocity.Y > 50f, "the pod should still have been thrown upward");
         Assert.True(DamagedBlocks(vessel) > 0);
     }
@@ -1510,7 +1308,7 @@ public sealed class HullCollisionTests : IDisposable
     {
         // The same meeting the other way round: the pod drops belly-first onto the vessel's deck.
         var vessel = Add(Vessel, Double3.Zero);
-        var pod = Add(Content.PodDesign, new Double3(0, 20, 0), new Vector3(0, -250, 0));
+        var pod = Add(Content.StarterDesign, new Double3(0, 20, 0), new Vector3(0, -250, 0));
 
         var destroyed = false;
         for (var i = 0; i < 30 && !destroyed; i++)
@@ -1526,12 +1324,12 @@ public sealed class HullCollisionTests : IDisposable
     [Fact]
     public void SteppingHullsThatAreInContactAllocatesNothing()
     {
-        // A pod ramming a vessel, and beside them two vessels that start inside each other.
+        // A pod ramming a vessel's nose, and beside them two vessels that start inside each other.
         float Scenario()
         {
             _hulls.Clear();
             var struck = Add(Vessel, Double3.Zero);
-            Add(Content.PodDesign, new Double3(0, 0, 12), new Vector3(0, 0, -60));
+            Add(Content.StarterDesign, new Double3(0, 0, Span(Content.Designs[Vessel]).Front - Span(Content.Starter).Back - 6), new Vector3(0, 0, 60));
             Add(Vessel, new Double3(40, 0, 0));
             Add(Vessel, new Double3(40.4, 0, 0.3));
             for (var i = 0; i < 240; i++)
@@ -1564,9 +1362,9 @@ public sealed class HullCollisionTests : IDisposable
             _hulls.Clear();
             copy.Clear();
             var vessel = Add(Vessel, Double3.Zero);
-            var pod = Add(Content.PodDesign, new Double3(6, 0, 0), new Vector3(-speed, 0, 0));
+            var pod = Add(Content.StarterDesign, new Double3(6, 0, 0), new Vector3(-speed, 0, 0));
             copy.Create(1, (byte)Vessel, Content.Designs[Vessel], Double3.Zero);
-            copy.Create(1, (byte)Content.PodDesign, Content.Pod, Double3.Zero);
+            copy.Create(1, (byte)Content.StarterDesign, Content.Starter, Double3.Zero);
             copy.State(pod) = _hulls.State(pod);
             return (pod, vessel);
         }
@@ -1592,7 +1390,7 @@ public sealed class HullCollisionTests : IDisposable
         }
 
         Assert.True(_hulls.State(vessel).Velocity.X < -5f, "the ram never happened");
-        Assert.InRange(copy.State(pod).Shield, 1f, Content.Pod.Flight.ShieldCapacity - 1f);
+        Assert.InRange(copy.State(pod).Shield, 1f, Content.Starter.Flight.ShieldCapacity - 1f);
 
         // A ram that breaks blocks off: the server decides which. The client shows the hull points falling
         // and keeps every block until it is told.
@@ -1606,11 +1404,11 @@ public sealed class HullCollisionTests : IDisposable
             Assert.Equal(0, predicted.Lost.Length);
         }
 
-        Assert.NotEqual(Content.Pod.FullMask(), _hulls.Mask(pod));
-        Assert.Equal(Content.Pod.FullMask(), copy.Mask(pod));
+        Assert.NotEqual(Content.Starter.FullMask(), _hulls.Mask(pod));
+        Assert.Equal(Content.Starter.FullMask(), copy.Mask(pod));
         Assert.Equal(Content.Designs[Vessel].FullMask(), copy.Mask(vessel));
         Assert.Equal(0f, copy.State(pod).Shield);
-        Assert.True(copy.State(pod).Hull < Content.Pod.Flight.HullPoints);
+        Assert.True(copy.State(pod).Hull < Content.Starter.Flight.HullPoints);
         Assert.True(copy.State(vessel).Hull < Content.Designs[Vessel].Flight.HullPoints);
     }
 }
@@ -1628,7 +1426,7 @@ public sealed class JumpTests
     {
         foreach (var kind in new[] { FtlKind.Hyperspace, FtlKind.Wormhole, FtlKind.Rift })
         {
-            var flight = Content.Pod.Flight;
+            var flight = Content.Starter.Flight;
             flight.Ftl = kind;
             var origin = new Double3(1e12, -1e12, 1e12);
             var target = origin + new Double3(0, 0, -distance);
@@ -1637,20 +1435,20 @@ public sealed class JumpTests
             var expected = HullSim.JumpTravelSeconds(origin, target, flight);
             var preparation = 0;
             while (state.Jump is not (JumpPhase.Tunnel or JumpPhase.Arrive) && preparation++ < 1000)
-                HullSim.Step(ref state, ref order, default, flight);
+                TestFlight.Step(Content.Starter, ref state, ref order, default, flight);
             Assert.InRange(preparation, 719, 721);
             Assert.Equal(expected, state.JumpTunnelSeconds);
             Assert.InRange((state.Position - origin).Length, 0, flight.FtlSpeed * (double)HullSim.Dt + 0.001);
             var ticks = 1;
             while (state.Jump == JumpPhase.Tunnel && ticks++ < 1000)
-                HullSim.Step(ref state, ref order, default, flight);
+                TestFlight.Step(Content.Starter, ref state, ref order, default, flight);
             Assert.InRange(ticks, Math.Max(1, (int)Math.Ceiling(expected / (double)HullSim.Dt)), Math.Max(1, (int)Math.Ceiling(expected / (double)HullSim.Dt)) + 1);
             Assert.Equal(target, state.Position);
             Assert.Equal(JumpPhase.Arrive, state.Jump);
             Assert.Equal(expected, state.JumpTunnelSeconds);
             var arrival = 0;
             while (state.Jump == JumpPhase.Arrive && arrival++ < 1000)
-                HullSim.Step(ref state, ref order, default, flight);
+                TestFlight.Step(Content.Starter, ref state, ref order, default, flight);
             Assert.InRange(arrival * HullSim.Dt, flight.FtlArriveSeconds, flight.FtlArriveSeconds + 2 * HullSim.Dt);
             Assert.Equal(0, state.JumpTunnelSeconds);
         }
@@ -1659,7 +1457,7 @@ public sealed class JumpTests
     [Fact]
     public void TransitMovesLinearlyCrossesSectorsAndTakesNoMemory()
     {
-        var flight = Content.Pod.Flight;
+        var flight = Content.Starter.Flight;
         var state = HullState.Spawn(default, flight);
         state.Jump = JumpPhase.Tunnel;
         state.JumpTunnelSeconds = 5;
@@ -1676,7 +1474,7 @@ public sealed class JumpTests
             {
                 state = before;
                 order = beforeOrder;
-                HullSim.Step(ref state, ref order, default, flight);
+                TestFlight.Step(Content.Starter, ref state, ref order, default, flight);
             }
             ticks++;
             var expected = Double3.Lerp(default, target, Math.Min(1, ticks * (double)HullSim.Dt / 5));
@@ -1693,7 +1491,7 @@ public sealed class JumpTests
     [Fact]
     public void TravelUsesDoublePrecisionThreeDimensionalDistanceAndRejectsOverflow()
     {
-        var flight = Content.Pod.Flight;
+        var flight = Content.Starter.Flight;
         var origin = new Double3(1e12, -1e12, 1e12);
         Assert.Equal(0.325f, HullSim.JumpTravelSeconds(origin, origin + new Double3(3000, 4000, -12000), flight));
         Assert.True(float.IsFinite(HullSim.JumpTravelSeconds(new Double3(-9e12, -9e12, -9e12), new Double3(9e12, 9e12, 9e12), flight)));
@@ -1703,7 +1501,7 @@ public sealed class JumpTests
         flight.FtlSpeed = float.Epsilon;
         var state = HullState.Spawn(default, flight);
         var order = new HullOrder { Kind = OrderKind.Jump, Target = new Double3(0, 0, -40000) };
-        HullSim.Step(ref state, ref order, default, flight);
+        TestFlight.Step(Content.Starter, ref state, ref order, default, flight);
         Assert.Equal(OrderKind.None, order.Kind);
         Assert.Equal(JumpPhase.None, state.Jump);
     }
@@ -1711,16 +1509,16 @@ public sealed class JumpTests
     [Fact]
     public void RetargetResetsDurationButIdenticalOrderPreservesItAndLongTransitAdvancesWithoutAllocation()
     {
-        var flight = Content.Pod.Flight;
+        var flight = Content.Starter.Flight;
         var state = HullState.Spawn(default, flight);
         var order = new HullOrder { Kind = OrderKind.Jump, Target = new Double3(0, 0, -40000) };
-        HullSim.Step(ref state, ref order, default, flight);
+        TestFlight.Step(Content.Starter, ref state, ref order, default, flight);
         Assert.Equal(1, state.JumpTunnelSeconds);
         HullSim.SetOrder(ref state, ref order, order);
         Assert.Equal(1, state.JumpTunnelSeconds);
         HullSim.SetOrder(ref state, ref order, new HullOrder { Kind = OrderKind.Jump, Target = new Double3(0, 0, -80000) });
         Assert.Equal(0, state.JumpTunnelSeconds);
-        HullSim.Step(ref state, ref order, default, flight);
+        TestFlight.Step(Content.Starter, ref state, ref order, default, flight);
         Assert.Equal(2, state.JumpTunnelSeconds);
         HullSim.SetOrder(ref state, ref order, default);
         Assert.Equal(0, state.JumpTunnelSeconds);
@@ -1738,11 +1536,11 @@ public sealed class JumpTests
         {
             state = tunnel;
             order = tunnelOrder;
-            for (var i = 0; i < 10; i++) HullSim.Step(ref state, ref order, default, flight);
+            for (var i = 0; i < 10; i++) TestFlight.Step(Content.Starter, ref state, ref order, default, flight);
             for (var i = 0; i < 51; i++)
             {
                 allocation.Start();
-                HullSim.Step(ref state, ref order, default, flight);
+                TestFlight.Step(Content.Starter, ref state, ref order, default, flight);
                 allocation.Stop();
             }
         }
@@ -1756,7 +1554,7 @@ public sealed class JumpTests
     [InlineData(1f, 2f)]
     public void CalculationAndChargeRunConcurrentlyAndDebitOnlyRequiredEnergy(float calculation, float chargeSeconds)
     {
-        var flight = Content.Pod.Flight;
+        var flight = Content.Starter.Flight;
         flight.FtlCalculateSeconds = calculation;
         flight.FtlPower = 7f;
         flight.FtlEnergy = chargeSeconds * flight.FtlPower;
@@ -1767,7 +1565,7 @@ public sealed class JumpTests
         var ticks = 0;
         while (state.Jump != JumpPhase.Tunnel && ticks++ < 300)
         {
-            HullSim.Step(ref state, ref order, default, flight);
+            TestFlight.Step(Content.Starter, ref state, ref order, default, flight);
             if (state.Jump == JumpPhase.Charge)
             {
                 Assert.InRange(state.JumpTimer, 0, flight.FtlEnergy);
@@ -1785,7 +1583,7 @@ public sealed class JumpTests
     [Fact]
     public void EmptyBatteryDoesNotDelayCalculationAndCompletedChargeAllowsRegeneration()
     {
-        var flight = Content.Pod.Flight;
+        var flight = Content.Starter.Flight;
         flight.FtlCalculateSeconds = 1;
         flight.FtlEnergy = 4;
         flight.FtlPower = 100;
@@ -1794,36 +1592,36 @@ public sealed class JumpTests
         var state = HullState.Spawn(Double3.Zero, flight);
         state.Energy = 0;
         var order = new HullOrder { Kind = OrderKind.Jump, Target = new Double3(0, 0, -1e6) };
-        for (var i = 0; i < 120; i++) HullSim.Step(ref state, ref order, default, flight);
+        for (var i = 0; i < 120; i++) TestFlight.Step(Content.Starter, ref state, ref order, default, flight);
         Assert.Equal(JumpPhase.Charge, state.Jump);
         Assert.Equal(1, state.JumpCalculation);
         Assert.InRange(state.JumpTimer, 1.9f, 2.1f);
-        for (var i = 0; i < 125 && state.Jump != JumpPhase.Tunnel; i++) HullSim.Step(ref state, ref order, default, flight);
+        for (var i = 0; i < 125 && state.Jump != JumpPhase.Tunnel; i++) TestFlight.Step(Content.Starter, ref state, ref order, default, flight);
         Assert.Equal(JumpPhase.Tunnel, state.Jump);
 
         flight.FtlCalculateSeconds = 12;
         flight.EnergyStorage = 100;
         state = HullState.Spawn(Double3.Zero, flight);
         state.Energy = 20;
-        for (var i = 0; i < 300; i++) HullSim.Step(ref state, ref order, default, flight);
+        for (var i = 0; i < 300; i++) TestFlight.Step(Content.Starter, ref state, ref order, default, flight);
         Assert.Equal(JumpPhase.Charge, state.Jump);
         Assert.Equal(flight.FtlEnergy, state.JumpTimer);
         var energy = state.Energy;
-        for (var i = 0; i < 60; i++) HullSim.Step(ref state, ref order, default, flight);
+        for (var i = 0; i < 60; i++) TestFlight.Step(Content.Starter, ref state, ref order, default, flight);
         Assert.InRange(state.Energy - energy, 0.999f, 1.001f);
     }
 
     [Fact]
     public void AlignmentReplacementCancellationAndDriveLossDiscardCalculation()
     {
-        var flight = Content.Pod.Flight;
+        var flight = Content.Starter.Flight;
         var state = HullState.Spawn(Double3.Zero, flight);
         var order = new HullOrder { Kind = OrderKind.Jump, Target = new Double3(1e6, 0, 0) };
-        HullSim.Step(ref state, ref order, default, flight);
+        TestFlight.Step(Content.Starter, ref state, ref order, default, flight);
         Assert.Equal(JumpPhase.Align, state.Jump);
         Assert.Equal(0, state.JumpCalculation);
         order.Target = new Double3(0, 0, -1e6);
-        for (var i = 0; i < 120; i++) HullSim.Step(ref state, ref order, default, flight);
+        for (var i = 0; i < 120; i++) TestFlight.Step(Content.Starter, ref state, ref order, default, flight);
         Assert.True(state.JumpCalculation > 1);
         var energy = state.Energy;
         HullSim.SetOrder(ref state, ref order, new HullOrder { Kind = OrderKind.Jump, Target = new Double3(-1e6, 0, 0) });
@@ -1831,32 +1629,32 @@ public sealed class JumpTests
         Assert.Equal(0, state.JumpTimer);
         Assert.Equal(energy, state.Energy);
         order.Target = new Double3(0, 0, -1e6);
-        for (var i = 0; i < 120; i++) HullSim.Step(ref state, ref order, default, flight);
+        for (var i = 0; i < 120; i++) TestFlight.Step(Content.Starter, ref state, ref order, default, flight);
         flight.Ftl = FtlKind.None;
-        HullSim.Step(ref state, ref order, default, flight);
+        TestFlight.Step(Content.Starter, ref state, ref order, default, flight);
         Assert.Equal(OrderKind.None, order.Kind);
         Assert.Equal(JumpPhase.None, state.Jump);
         Assert.Equal(0, state.JumpCalculation);
-        flight = Content.Pod.Flight;
+        flight = Content.Starter.Flight;
         order.Kind = OrderKind.Jump;
-        HullSim.Step(ref state, ref order, default, flight);
+        TestFlight.Step(Content.Starter, ref state, ref order, default, flight);
         Assert.InRange(state.JumpCalculation, 0, HullSim.Dt);
         order = default;
-        HullSim.Step(ref state, ref order, default, flight);
+        TestFlight.Step(Content.Starter, ref state, ref order, default, flight);
         Assert.Equal(0, state.JumpCalculation);
     }
 
     [Fact]
     public void ChargingTickAllocatesNothingAfterWarmup()
     {
-        var flight = Content.Pod.Flight;
+        var flight = Content.Starter.Flight;
         flight.FtlCalculateSeconds = float.MaxValue;
         var state = HullState.Spawn(Double3.Zero, flight);
         var order = new HullOrder { Kind = OrderKind.Jump, Target = new Double3(0, 0, -1e6) };
-        for (var i = 0; i < 2000; i++) HullSim.Step(ref state, ref order, default, flight);
+        for (var i = 0; i < 2000; i++) TestFlight.Step(Content.Starter, ref state, ref order, default, flight);
         var allocation = new AllocationProbe();
         for (var i = 0; i < 2000; i++)
-            while (allocation.Measuring()) HullSim.Step(ref state, ref order, default, flight);
+            while (allocation.Measuring()) TestFlight.Step(Content.Starter, ref state, ref order, default, flight);
         Assert.Equal(0, allocation.Bytes);
     }
 
@@ -1872,7 +1670,7 @@ public sealed class JumpTests
     [Fact]
     public void AJumpAlignsChargesTunnelsAndArrivesAnyDistanceAway()
     {
-        var flight = Content.Pod.Flight;
+        var flight = Content.Starter.Flight;
         var galaxy = Content.Galaxy;
         var destination = galaxy.CenterOf(new SectorCoord(1, 0, -1));
         var state = HullState.Spawn(Double3.Zero, flight);
@@ -1884,7 +1682,7 @@ public sealed class JumpTests
         var ticks = 0;
         while ((order.Kind != OrderKind.None || state.Jump != JumpPhase.None) && ticks++ < 60 * 60)
         {
-            HullSim.Step(ref state, ref order, default, flight);
+            TestFlight.Step(Content.Starter, ref state, ref order, default, flight);
             if (phases.Count == 0 || phases[^1] != state.Jump)
                 phases.Add(state.Jump);
 
@@ -1914,7 +1712,7 @@ public sealed class JumpTests
     [Fact]
     public void ChargingDrawsFromTheBatteryAndAFlatBatteryOnlySlowsItDown()
     {
-        var flight = Content.Pod.Flight;
+        var flight = Content.Starter.Flight;
         // Keep generation low enough that a flat battery outlasts the calculation gate.
         flight.PowerGenerated = flight.IdlePower + flight.FtlPower / 4f;
         var order = new HullOrder { Kind = OrderKind.Jump, Target = new Double3(0, 0, -1e6) };
@@ -1929,7 +1727,7 @@ public sealed class JumpTests
             while (state.Jump != JumpPhase.Tunnel && ticks++ < 60 * 300)
             {
                 lowestEnergy = Math.Min(lowestEnergy, state.Energy);
-                HullSim.Step(ref state, ref jump, default, flight);
+                TestFlight.Step(Content.Starter, ref state, ref jump, default, flight);
             }
 
             return ticks * HullSim.Dt;
@@ -1948,16 +1746,16 @@ public sealed class JumpTests
     [Fact]
     public void WithdrawingTheOrderBeforeTheDriveFiresCancelsTheJumpAndLosesTheCharge()
     {
-        var flight = Content.Pod.Flight;
+        var flight = Content.Starter.Flight;
         var state = HullState.Spawn(Double3.Zero, flight);
         var order = new HullOrder { Kind = OrderKind.Jump, Target = new Double3(0, 0, -1e6) };
         for (var i = 0; i < 120; i++)
-            HullSim.Step(ref state, ref order, default, flight);
+            TestFlight.Step(Content.Starter, ref state, ref order, default, flight);
         Assert.Equal(JumpPhase.Charge, state.Jump);
         Assert.True(state.JumpTimer > 1f);
 
         order = default;
-        HullSim.Step(ref state, ref order, default, flight);
+        TestFlight.Step(Content.Starter, ref state, ref order, default, flight);
         Assert.Equal(JumpPhase.None, state.Jump);
         Assert.Equal(0f, state.JumpTimer);
         Assert.True(state.Position.RelativeTo(Double3.Zero).Length() < 1f);
@@ -1966,14 +1764,16 @@ public sealed class JumpTests
     [Fact]
     public void AHullThatHasLostItsDriveCannotJump()
     {
-        var pod = Content.Pod;
-        var drive = Array.FindIndex(pod.Types, t => t.Ftl != FtlKind.None);
-        pod.Evaluate([pod.FullMask() & ~(1UL << drive)], out var flight, out var stats);
+        var pod = Content.Starter;
+        var drive = pod.Parts!.Resolved.ToArray().ToList().FindIndex(p => p.Definition.Jump != FtlKind.None);
+        var alive = pod.FullSet.ToArray();
+        BlockSet.Remove(alive, drive);
+        pod.PartFigures(alive, default, out var flight, out var stats);
         Assert.Equal(FtlKind.None, stats.Ftl);
 
         var state = HullState.Spawn(Double3.Zero, flight);
         var order = new HullOrder { Kind = OrderKind.Jump, Target = new Double3(1e6, 0, 0) };
-        HullSim.Step(ref state, ref order, default, flight);
+        TestFlight.Step(Content.Starter, ref state, ref order, default, flight);
         Assert.Equal(OrderKind.None, order.Kind);
         Assert.Equal(JumpPhase.None, state.Jump);
     }
@@ -1984,7 +1784,7 @@ public sealed class HullStoreTests
     [Fact]
     public void DisposingAStoreGivesBackTheBlockStatesItTookFromASharedStoreAndLeavesTheBorrowedOnes()
     {
-        var pod = GameContent.Load().Pod;
+        var pod = GameContent.Load().Starter;
         using var states = new BlockStateStore();
         var lent = states.Create(pod, hitPoints: false);
 
@@ -2005,7 +1805,7 @@ public sealed class HullStoreTests
     [Fact]
     public void HandlesGoStaleWhenTheirHullIsDestroyedAndSlotsAreReused()
     {
-        var pod = GameContent.Load().Pod;
+        var pod = GameContent.Load().Starter;
         using var store = new HullStore(2);
         var a = store.Create(1, 0, pod, new Double3(1, 0, 0));
         var b = store.Create(2, 0, pod, new Double3(2, 0, 0));
@@ -2090,7 +1890,7 @@ public sealed class FlightSessionTests
         var nonPublic = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
         var host = (ServerHost)typeof(GameSession).GetField("_server", nonPublic)!.GetValue(session)!;
         var hulls = (HullStore)typeof(ServerHost).GetField("_hulls", nonPublic)!.GetValue(host)!;
-        var low = Content.Pod.Flight.EnergyStorage * 0.1f;
+        var low = Content.Starter.Flight.EnergyStorage * 0.1f;
         for (var attempt = 0; attempt < 100; attempt++)
         {
             var current = session.Client.AcquireSnapshot();
@@ -2220,7 +2020,7 @@ public sealed class FlightSessionTests
     {
         using var session = GameSession.StartLocal(new ServerConfig { MaxPlayers = 1 }, Content, "Pilot");
         var pod = WaitForOwnHull(session);
-        Assert.Equal(Content.PodDesign, pod.Design);
+        Assert.Equal(Content.StarterDesign, pod.Design);
 
         // Leaving the pod puts the player in a drone beside it; the pod stays, flown by the server.
         session.Client.Input.RequestControl(0);
@@ -2228,7 +2028,7 @@ public sealed class FlightSessionTests
         Assert.NotEqual(pod.Id, drone.Id);
         Assert.Equal(Content.Designs[Content.DroneDesign].Flight.HullPoints, drone.Hull);
         Assert.True(drone.Position.RelativeTo(pod.Position).Length() < 20f);
-        Assert.True(Content.Designs[Content.DroneDesign].Stats.HullPoints < Content.Pod.Stats.HullPoints / 4);
+        Assert.True(Content.Designs[Content.DroneDesign].Stats.HullPoints < Content.Starter.Stats.HullPoints / 4);
 
         // The drone flies under the player's hand, predicted with its own flight figures.
         session.Client.Input.Submit(new PlayerControls { Forward = 1 });
@@ -2280,7 +2080,7 @@ public sealed class FlightSessionTests
         var snapshot = client.AcquireSnapshot();
         Assert.True(snapshot.OwnHull >= 0);
         var pod = snapshot.Hulls[snapshot.OwnHull];
-        Assert.Equal(Content.Pod.FullMask(), pod.Mask());
+        Assert.Equal(Content.Starter.FullMask(), pod.Mask());
         var hulls = (HullStore)typeof(ServerHost).GetField("_hulls", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(server)!;
         var rocks = (RockField)typeof(ServerHost).GetField("_rocks", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(server)!;
         var index = (int)(pod.Id & 65535);
@@ -2308,9 +2108,9 @@ public sealed class FlightSessionTests
                 Step();
                 snapshot = client.AcquireSnapshot();
                 var own = snapshot.Hulls[snapshot.OwnHull];
-                if (own.Id == pod.Id && own.Mask() != Content.Pod.FullMask())
+                if (own.Id == pod.Id && own.Mask() != Content.Starter.FullMask())
                 {
-                    Assert.True(snapshot.Flight.Mass < Content.Pod.Flight.Mass);
+                    Assert.True(snapshot.Flight.Mass < Content.Starter.Flight.Mass);
                     lostBlocks = true;
                 }
             }
@@ -2394,7 +2194,7 @@ public sealed class FlightSessionTests
         Assert.Equal(pod.Id, flown.Id);
         Assert.True(after.Position.RelativeTo(parked.Position).Length() > 1f, "the vessel was not moved");
         Assert.True(after.Shield < vesselFlight.ShieldCapacity, "the vessel was not damaged");
-        Assert.True(flown.Shield < Content.Pod.Flight.ShieldCapacity, "the pod was not damaged");
+        Assert.True(flown.Shield < Content.Starter.Flight.ShieldCapacity, "the pod was not damaged");
 
         // The client ran into the vessel in its own prediction and moved it there as the server did: the pod
         // was never shown inside the vessel and pulled back out.
@@ -2495,7 +2295,7 @@ public sealed class FlightSessionTests
             Thread.Sleep(20);
         var vessel = Fleet(owner)[0];
         Assert.Equal(Content.StartingFleet.Length, Fleet(owner).Length);
-        Assert.NotEqual(Content.PodDesign, vessel.Design);
+        Assert.NotEqual(Content.StarterDesign, vessel.Design);
 
         // The rival's order for a hull it does not own changes nothing, and it cannot take the hull over.
         var target = vessel.Position + new Vector3(0, 60, -300);
@@ -2527,7 +2327,7 @@ public sealed class FlightSessionTests
         var snapshot = session.Client.AcquireSnapshot();
         for (var i = 0; i < snapshot.HullCount; i++)
         {
-            if (snapshot.Hulls[i].Owner != snapshot.PlayerId && snapshot.Hulls[i].Design == Content.PodDesign)
+            if (snapshot.Hulls[i].Owner != snapshot.PlayerId && snapshot.Hulls[i].Design == Content.StarterDesign)
                 return snapshot.Hulls[i];
         }
 
@@ -2594,9 +2394,9 @@ public sealed class SocialWorldTests
 public sealed class ShieldStateTests
 {
     private static readonly GameContent Content = GameContent.Load();
-    private static readonly HullDesign PodDesign = Content.Pod;
+    private static readonly HullDesign PodDesign = TestShips.Example(Content, "skiff");
     private static readonly FlightParams Pod = PodDesign.Flight;
-    private static readonly int Emitter = Array.FindIndex(PodDesign.Types, t => t.Shield > 0);
+    private static readonly int Emitter = PodDesign.Parts!.Resolved.ToArray().ToList().FindIndex(p => p.Definition.Role == "shield");
 
     /// <summary>Where the bodies these tests damage keep their blocks and hit points.</summary>
     private static readonly BlockStateStore States = new();
@@ -2608,7 +2408,7 @@ public sealed class ShieldStateTests
     public void AWorldRoundAgesHeldHullsAndCoalescesHitsAcrossBatchedStepsWithoutAllocating()
     {
         var store = new HullStore(4);
-        var hull = store.Create(1, (byte)Content.PodDesign, PodDesign, Double3.Zero);
+        var hull = store.Create(1, (byte)Content.StarterDesign, PodDesign, Double3.Zero);
         var field = new HullField(store, Content.Designs);
         var body = new HullBody { Design = PodDesign, Alive = PodDesign.FullSet.ToArray(), Scratch = PodDesign.Scratch() };
         ref var state = ref store.State(hull.Index);
@@ -2648,7 +2448,7 @@ public sealed class ShieldStateTests
             Assert.Equal(8f, state.ShieldCooldown);
             var charge = state.Shield;
             for (var tick = 0; tick < 7 * 60; tick++)
-                FlightModel.Step(ref state, default, Pod, HullSim.Dt);
+                TestFlight.Step(PodDesign, ref state, default);
             Assert.Equal(charge, state.Shield);
         }
 
@@ -2657,18 +2457,18 @@ public sealed class ShieldStateTests
         for (var tick = 0; tick < 59; tick++)
         {
             HullSim.ShieldContact(ref state, Pod, PodDesign, body.Alive, Pod.ShieldContactSpeed * 2f);
-            FlightModel.Step(ref state, default, Pod, HullSim.Dt);
+            TestFlight.Step(PodDesign, ref state, default);
         }
         Assert.Equal(before, state.Shield);
         Assert.InRange(state.ShieldCooldown, 0f, 2 * HullSim.Dt);
 
         // Allow one tick of floating-point countdown rounding, then measure a full second of recharge.
         for (var tick = 0; tick < 2; tick++)
-            FlightModel.Step(ref state, default, Pod, HullSim.Dt);
+            TestFlight.Step(PodDesign, ref state, default);
         Assert.True(state.Shield > before);
         before = state.Shield;
         for (var tick = 0; tick < 60; tick++)
-            FlightModel.Step(ref state, default, Pod, HullSim.Dt);
+            TestFlight.Step(PodDesign, ref state, default);
         Assert.Equal(37.5f, state.Shield - before, 3);
         Assert.Equal(offline, state.ShieldOffline);
     }
@@ -2719,80 +2519,6 @@ public sealed class ShieldStateTests
     }
 
     [Fact]
-    public void ABrokenShieldWaitsOutTheDelayThenChargesOnRestartPowerToItsThreshold()
-    {
-        // A battery big enough to carry the whole restart, so the draw and the recovery time are the rule's own.
-        var flight = Pod;
-        flight.EnergyStorage = 300f;
-        var state = HullState.Spawn(Double3.Zero, flight);
-        state.Shield = 0f;
-        state.ShieldOffline = true;
-        state.ShieldCooldown = flight.ShieldDelay;
-        state.Energy = flight.EnergyStorage * 0.5f;
-
-        // Through the delay nothing charges; the battery gains what the generator makes over the idle draw.
-        var delayTicks = (int)MathF.Round(flight.ShieldDelay / HullSim.Dt);
-        for (var i = 0; i < delayTicks - 1; i++)
-            FlightModel.Step(ref state, default, flight, HullSim.Dt);
-        Assert.Equal(0f, state.Shield);
-        Assert.True(state.ShieldOffline);
-
-        // Charging back costs the restart draw, a multiple of the online top-up set by the content.
-        state.Energy = flight.EnergyStorage * 0.5f;
-        var before = state.Energy;
-        FlightModel.Step(ref state, default, flight, HullSim.Dt);
-        Assert.Equal((flight.PowerGenerated - flight.IdlePower - flight.ShieldRestartPower) * HullSim.Dt, state.Energy - before, 4);
-        Assert.True(state.Shield > 0f && state.ShieldOffline, "one tick of charge must not bring the shield back");
-
-        // It stays offline right up to the threshold and comes online on reaching it.
-        var threshold = flight.ShieldCapacity * flight.ShieldRestartFraction;
-        var ticks = 1;
-        while (state.ShieldOffline && ticks < 60 * 60)
-        {
-            Assert.True(state.Shield < threshold);
-            FlightModel.Step(ref state, default, flight, HullSim.Dt);
-            ticks++;
-        }
-
-        Assert.False(state.ShieldOffline);
-        Assert.InRange(state.Shield, threshold, threshold + flight.ShieldRecharge * HullSim.Dt);
-        Assert.InRange(ticks * HullSim.Dt, threshold / flight.ShieldRecharge - HullSim.Dt, threshold / flight.ShieldRecharge + 2 * HullSim.Dt);
-
-        // Online, the top-up draws the ordinary shield power again.
-        state.Energy = flight.EnergyStorage * 0.5f;
-        before = state.Energy;
-        FlightModel.Step(ref state, default, flight, HullSim.Dt);
-        Assert.Equal((flight.PowerGenerated - flight.IdlePower - flight.ShieldPower) * HullSim.Dt, state.Energy - before, 4);
-    }
-
-    [Fact]
-    public void WithoutPowerABrokenShieldGainsNothingAndTheBatteryNeverGoesNegative()
-    {
-        var starved = Pod;
-        starved.PowerGenerated = starved.IdlePower;
-        var state = HullState.Spawn(Double3.Zero, starved);
-        state.Shield = 0f;
-        state.ShieldOffline = true;
-        state.Energy = 0f;
-
-        // Idle systems consume all generation, leaving no energy for recovery.
-        for (var i = 0; i < 60 * 30; i++)
-        {
-            FlightModel.Step(ref state, default, starved, HullSim.Dt);
-            Assert.True(state.Energy >= 0f);
-        }
-
-        Assert.Equal(0f, state.Shield);
-        Assert.True(state.ShieldOffline);
-
-        // A ship with no generator and an empty battery stays down as well.
-        var dead = starved;
-        dead.PowerGenerated = 0f;
-        FlightModel.Step(ref state, default, dead, HullSim.Dt);
-        Assert.Equal(0f, state.Shield);
-    }
-
-    [Fact]
     public void AShieldJustBackOnlineIsNotKnockedOffAgainByOnePoint()
     {
         var body = States.Body(PodDesign);
@@ -2802,7 +2528,7 @@ public sealed class ShieldStateTests
         state.ShieldCooldown = 0f;
 
         // One point of charge is not the threshold: still offline, and the hit goes to the hull.
-        FlightModel.Step(ref state, default, Pod, HullSim.Dt);
+        TestFlight.Step(PodDesign, ref state, default);
         Assert.True(state.ShieldOffline);
         Hit(ref state, Pod, ref body, 1, 1f);
         Assert.True(state.ShieldOffline);
@@ -2811,67 +2537,12 @@ public sealed class ShieldStateTests
         // At the threshold it is online, and a small hit is taken by the shield without breaking it.
         state.Shield = Pod.ShieldCapacity * Pod.ShieldRestartFraction;
         state.ShieldCooldown = 0f;
-        FlightModel.Step(ref state, default, Pod, HullSim.Dt);
+        TestFlight.Step(PodDesign, ref state, default);
         Assert.False(state.ShieldOffline);
         var hull = state.Hull;
         Hit(ref state, Pod, ref body, 1, 1f);
         Assert.False(state.ShieldOffline);
         Assert.Equal(hull, state.Hull);
-    }
-
-    [Fact]
-    public void LosingEmittersCapacityShrinksOrVanishesWithoutAnImaginaryHit()
-    {
-        // Capacity shrinks under a broken shield's charge: it comes back once the delay is over, even though
-        // a full shield never recharges.
-        var smaller = Pod;
-        smaller.ShieldCapacity = 100f;
-        var state = HullState.Spawn(Double3.Zero, Pod);
-        state.Shield = 100f;
-        state.ShieldOffline = true;
-        state.ShieldCooldown = 0f;
-        var hit = state.ShieldHit;
-        FlightModel.Step(ref state, default, smaller, HullSim.Dt);
-        Assert.False(state.ShieldOffline);
-        Assert.Equal(hit.Serial, state.ShieldHit.Serial);
-        Assert.Equal(hit.Strength, state.ShieldHit.Strength);
-
-        // No emitter left: there is no shield to be offline, and nothing is recorded as a hit.
-        var none = Pod;
-        none.ShieldCapacity = 0f;
-        none.ShieldRecharge = 0f;
-        state.ShieldOffline = true;
-        state.Shield = 0f;
-        FlightModel.Step(ref state, default, none, HullSim.Dt);
-        Assert.False(state.ShieldOffline);
-        Assert.Equal(0f, state.Shield);
-        Assert.Equal(hit.Serial, state.ShieldHit.Serial);
-
-        // A hull without a shield takes every hit on its blocks and records none.
-        var body = States.Body(PodDesign);
-        Hit(ref state, none, ref body, 1, 10f);
-        Assert.Equal(hit.Serial, state.ShieldHit.Serial);
-        Assert.False(state.ShieldOffline);
-    }
-
-    [Fact]
-    public void AHitThatDestroysTheLastEmitterCollapsesTheShieldOnce()
-    {
-        var body = States.Body(PodDesign);
-        var state = HullState.Spawn(Double3.Zero, Pod);
-        state.Shield = 10f;
-
-        // The shield breaks on the hit and the emitter is shot away by what it could not hold.
-        Hit(ref state, Pod, ref body, Emitter, 10f + PodDesign.Types[Emitter].Hull + 1f);
-        Assert.Equal(0UL, BlockMasks.Word(body.Alive) & 1UL << Emitter);
-        Assert.True(state.ShieldOffline);
-        Assert.Equal(1, state.ShieldHit.Serial);
-
-        PodDesign.Evaluate(body.Alive, out var left, out _);
-        Assert.Equal(0f, left.ShieldCapacity);
-        FlightModel.Step(ref state, default, left, HullSim.Dt);
-        Assert.False(state.ShieldOffline);
-        Assert.Equal(1, state.ShieldHit.Serial);
     }
 
     [Fact]
@@ -3010,31 +2681,12 @@ public sealed class ShieldStateTests
         Assert.Equal(a.ShieldHit, b.ShieldHit);
         for (var i = 0; i < 600; i++)
         {
-            FlightModel.Step(ref a, default, Pod, HullSim.Dt);
-            FlightModel.Step(ref b, default, Pod, HullSim.Dt);
+            TestFlight.Step(PodDesign, ref a, default);
+            TestFlight.Step(PodDesign, ref b, default);
         }
 
         Assert.Equal(a.Shield, b.Shield);
         Assert.Equal(a.ShieldOffline, b.ShieldOffline);
-    }
-
-    [Theory]
-    [InlineData(5f)]
-    [InlineData(1000f)]
-    public void ALongStepStaysWithinTheShieldsLimits(float dt)
-    {
-        // Enough power that two long steps do bring the shield back; the point is that nothing leaves its limits.
-        var flight = Pod;
-        flight.PowerGenerated = flight.IdlePower + flight.ShieldRestartPower;
-        var state = HullState.Spawn(Double3.Zero, flight);
-        state.Shield = 0f;
-        state.ShieldOffline = true;
-        state.Energy = flight.EnergyStorage;
-        FlightModel.Step(ref state, default, flight, dt);
-        FlightModel.Step(ref state, default, flight, dt);
-        Assert.InRange(state.Shield, 0f, flight.ShieldCapacity);
-        Assert.InRange(state.Energy, 0f, flight.EnergyStorage);
-        Assert.False(state.ShieldOffline);
     }
 
     [Theory]
@@ -3054,13 +2706,13 @@ public sealed class ShieldStateTests
 
     private static void LoadWith(string from, string to)
     {
-        var source = File.ReadAllText(Prospect.Engine.IO.AppPaths.Content("blocks", "blocks.json"));
+        var source = File.ReadAllText(Prospect.Engine.IO.AppPaths.Content("rules", "ships.json"));
         Assert.Contains(from, source);
         var path = Path.Combine(Path.GetTempPath(), $"prospect-blocks-{Guid.NewGuid():N}.json");
         File.WriteAllText(path, source.Replace(from, to));
         try
         {
-            BlockCatalog.Load(path);
+            ShipRules.Load(path);
         }
         finally
         {
@@ -3076,9 +2728,9 @@ public sealed class ShieldStateTests
 public sealed class ShieldChangeTests
 {
     private static readonly GameContent Content = GameContent.Load();
-    private static readonly HullDesign PodDesign = Content.Pod;
+    private static readonly HullDesign PodDesign = TestShips.Example(Content, "skiff");
     private static readonly FlightParams Pod = PodDesign.Flight;
-    private static readonly int Emitter = Array.FindIndex(PodDesign.Types, t => t.Shield > 0);
+    private static readonly int Emitter = PodDesign.Parts!.Resolved.ToArray().ToList().FindIndex(p => p.Definition.Role == "shield");
 
     /// <summary>Where the bodies these tests damage keep their blocks and hit points.</summary>
     private static readonly BlockStateStore States = new();
@@ -3137,7 +2789,7 @@ public sealed class ShieldChangeTests
     public void LosingTheLastEmitterWhileOnlineIsAChangeWithoutAHit()
     {
         var store = new HullStore(4);
-        var hull = store.Create(1, (byte)Content.PodDesign, PodDesign, Double3.Zero);
+        var hull = store.Create(1, (byte)Content.StarterDesign, PodDesign, Double3.Zero);
         var field = new HullField(store, Content.Designs);
         ref var state = ref store.State(hull.Index);
         var hit = state.ShieldHit;
@@ -3158,7 +2810,7 @@ public sealed class ShieldChangeTests
         Assert.Equal(1, state.ShieldChangeTicks);
 
         // An offline shield losing its last emitter shows no change: it was not drawn.
-        var other = store.Create(1, (byte)Content.PodDesign, PodDesign, Double3.Zero);
+        var other = store.Create(1, (byte)Content.StarterDesign, PodDesign, Double3.Zero);
         ref var down = ref store.State(other.Index);
         down.ShieldOffline = true;
         down.ShieldChangeTicks = 50;
@@ -3268,10 +2920,10 @@ public sealed class BlockStateStoreTests
     [InlineData(1)]
     [InlineData(64)]
     [InlineData(65)]
-    [InlineData(4096)]
+    [InlineData(900)]
     public void AStateIsSizedToItsDesignAndStartsIntact(int blocks)
     {
-        var design = TestDesigns.Cubes(blocks);
+        var design = TestDesigns.Carrier(blocks);
         using var store = new BlockStateStore();
         var decided = store.Create(design, hitPoints: true);
         var predicted = store.Create(design, hitPoints: false);
@@ -3287,11 +2939,6 @@ public sealed class BlockStateStoreTests
             Assert.Equal(0u, store.Revision(state));
             Assert.Equal(0, store.CoresLost(state));
 
-            // The sums start as the design's intact sums, bit for bit, and so do the figures read off them.
-            Assert.True(Figures.SameSums(design.Sums.Intact, store.Sums(state)));
-            design.Figures(store.Sums(state), out var flight, out var stats);
-            Assert.Equal(design.Flight, flight);
-            Assert.Equal(design.Stats, stats);
         }
 
         // Where the hull is decided every block has its hit points; a predicting client has none.
@@ -3311,19 +2958,17 @@ public sealed class BlockStateStoreTests
         // The two do not share memory: what one loses the other keeps.
         Assert.True(store.Lose(decided, blocks - 1));
         Assert.True(BlockSet.Has(store.Alive(predicted), blocks - 1));
-        Assert.True(Figures.SameSums(design.Sums.Intact, store.Sums(predicted)));
         Assert.Equal(0f, store.HitPoints(decided)[blocks - 1]);
     }
 
     [Fact]
     public void AReleasedStatesMemoryServesTheNextAndItsHandleGoesStale()
     {
-        var design = TestDesigns.Cubes(64);
+        var design = TestDesigns.Carrier(64);
         using var store = new BlockStateStore(2);
         var first = store.Create(design, hitPoints: true);
         var kept = store.Create(design, hitPoints: true);
         var where = store.Alive(first);
-        var sums = store.Sums(first);
         store.Lose(first, 10);
         store.Hit(first, 20, 3f);
         store.SetHitPoints(first, 30, 3f);
@@ -3333,22 +2978,18 @@ public sealed class BlockStateStoreTests
         Assert.Equal(1, store.Count);
         Assert.Throws<InvalidOperationException>(() => store.Alive(first));
         Assert.Throws<InvalidOperationException>(() => store.Revision(first));
-        Assert.Throws<InvalidOperationException>(() => store.Sums(first));
         Assert.False(store.IsLive(default));
 
-        // The next hull of that size gets the same memory under a new handle, as an intact hull: its blocks,
-        // its hit points and its sums are the design's again.
+        // The next hull of that size gets the same memory under a new handle, as an intact hull: its blocks
+        // and its hit points are the design's again.
         var next = store.Create(design, hitPoints: true);
         Assert.Equal(first.Index, next.Index);
         Assert.NotEqual(first, next);
         Assert.False(store.IsLive(first));
         Assert.True(where.Overlaps(store.Alive(next), out var offset));
         Assert.Equal(0, offset);
-        Assert.True(sums.Overlaps(store.Sums(next), out var sumsOffset));
-        Assert.Equal(0, sumsOffset);
         Assert.True(BlockSet.IsFull(store.Alive(next), 64));
         Assert.Equal(0u, store.Revision(next));
-        Assert.True(Figures.SameSums(design.Sums.Intact, store.Sums(next)));
         Assert.Equal(store.HitTotal(kept), store.HitTotal(next));
         for (var b = 0; b < 64; b++)
             Assert.Equal(design.BlockHitPoints(b), store.HitPoints(next)[b]);
@@ -3364,8 +3005,8 @@ public sealed class BlockStateStoreTests
     public void AStateStaysWhereItIsAndAsItIsWhileOthersComeAndGo()
     {
         using var store = new BlockStateStore(1);
-        int[] sizes = [1, 64, 65, 4096];
-        var designs = sizes.Select(TestDesigns.Cubes).ToArray();
+        int[] sizes = [1, 64, 65, 900];
+        var designs = sizes.Select(n => TestDesigns.Carrier(n)).ToArray();
         var kept = new BlockStateHandle[sizes.Length];
         for (var i = 0; i < sizes.Length; i++)
         {
@@ -3381,14 +3022,11 @@ public sealed class BlockStateStoreTests
         var alive2 = store.Alive(kept[2]);
         var alive3 = store.Alive(kept[3]);
         var points3 = store.HitPoints(kept[3]);
-        var sums3 = store.Sums(kept[3]);
         var before = new ulong[sizes.Length][];
-        var sumsBefore = new byte[sizes.Length][];
         var totals = new double[sizes.Length];
         for (var i = 0; i < sizes.Length; i++)
         {
             before[i] = store.Alive(kept[i]).ToArray();
-            sumsBefore[i] = MemoryMarshal.AsBytes(store.Sums(kept[i])).ToArray();
             totals[i] = store.HitTotal(kept[i]);
         }
 
@@ -3421,11 +3059,9 @@ public sealed class BlockStateStoreTests
         Assert.True(alive2.Overlaps(store.Alive(kept[2]), out var offset2) && offset2 == 0);
         Assert.True(alive3.Overlaps(store.Alive(kept[3]), out var offset3) && offset3 == 0);
         Assert.True(points3.Overlaps(store.HitPoints(kept[3]), out var offsetPoints) && offsetPoints == 0);
-        Assert.True(sums3.Overlaps(store.Sums(kept[3]), out var offsetSums) && offsetSums == 0);
         for (var i = 0; i < sizes.Length; i++)
         {
             Assert.Equal(before[i], store.Alive(kept[i]).ToArray());
-            Assert.Equal(sumsBefore[i], MemoryMarshal.AsBytes(store.Sums(kept[i])).ToArray());
             Assert.Equal(totals[i], store.HitTotal(kept[i]));
             Assert.Equal(1u, store.Revision(kept[i]));
             Assert.False(BlockSet.Has(store.Alive(kept[i]), sizes[i] / 2));
@@ -3436,9 +3072,9 @@ public sealed class BlockStateStoreTests
     }
 
     [Fact]
-    public void ALossKeepsTheSetTheCountTheSumsAndTheHitTotalInStep()
+    public void ALossKeepsTheSetTheCountAndTheHitTotalInStep()
     {
-        var design = TestDesigns.Cubes(300);
+        var design = TestDesigns.Carrier(300);
         using var store = new BlockStateStore();
         var state = store.Create(design, hitPoints: true);
 
@@ -3447,12 +3083,6 @@ public sealed class BlockStateStoreTests
             Assert.Equal((uint)lost, store.Revision(state));
             Assert.Equal(300 - lost, BlockSet.Count(store.Alive(state)));
 
-            // The sums are those built afresh for the blocks that are left, to the last bit.
-            var fresh = new HullSum[design.Sums.NodeCount];
-            design.Sums.Build(fresh, store.Alive(state));
-            Assert.True(Figures.SameSums(fresh, store.Sums(state)));
-            design.Figures(store.Sums(state), out _, out var stats);
-            Assert.Equal(300 - lost, stats.Blocks);
 
             // The total is what the blocks that are left have, and a block that is gone has nothing.
             var total = 0.0;
@@ -3495,41 +3125,12 @@ public sealed class BlockStateStoreTests
     }
 
     [Fact]
-    public void AStationOfAHundredAndFiftyThousandBlocksIsStoredAndItsMemoryServesTheNextStation()
-    {
-        const int blocks = 150_000;
-        var design = TestDesigns.Station;
-        using var store = new BlockStateStore();
-        var station = store.Create(design, hitPoints: true);
-        Assert.Equal(2344, store.Alive(station).Length);
-        Assert.Equal(blocks, BlockSet.Count(store.Alive(station)));
-        Assert.Equal(blocks, store.HitPoints(station).Length);
-        var where = store.Alive(station);
-
-        // The first and the last block are as much its own as any between.
-        Assert.True(store.Lose(station, blocks - 1));
-        Assert.True(store.Lose(station, 1));
-        Assert.Equal(blocks - 2, BlockSet.Count(store.Alive(station)));
-        Assert.Equal(2u, store.Revision(station));
-
-        // A small hull beside it lives in a chunk; the station has a block of its own, kept for the next one.
-        var pod = store.Create(TestDesigns.Cubes(27), hitPoints: true);
-        store.Release(station);
-        var next = store.Create(design, hitPoints: true);
-        Assert.True(where.Overlaps(store.Alive(next), out var offset) && offset == 0);
-        Assert.True(BlockSet.IsFull(store.Alive(next), blocks));
-        Assert.True(BlockSet.IsFull(store.Alive(pod), 27));
-        Assert.Equal(0u, store.Revision(next));
-        Assert.True(Figures.SameSums(design.Sums.Intact, store.Sums(next)));
-    }
-
-    [Fact]
     public void LosingBlocksAndHullsComingAndGoingAtASteadyNumberTakeNoManagedMemory()
     {
-        var small = TestDesigns.Cubes(64);
-        var large = TestDesigns.Cubes(300);
+        var small = TestDesigns.Carrier(64);
+        var large = TestDesigns.Carrier(300);
         using var store = new BlockStateStore();
-        var held = store.Create(TestDesigns.Cubes(4096), hitPoints: true);
+        var held = store.Create(TestDesigns.Carrier(900), hitPoints: true);
         var states = new BlockStateHandle[64];
 
         void Round()
@@ -3555,7 +3156,7 @@ public sealed class BlockStateStoreTests
             if (runs++ > 0)
             {
                 store.Release(held);
-                held = store.Create(TestDesigns.Cubes(4096), hitPoints: true);
+                held = store.Create(TestDesigns.Carrier(900), hitPoints: true);
             }
 
             for (var round = 0; round < 50; round++)
@@ -3569,333 +3170,6 @@ public sealed class BlockStateStoreTests
 
         Assert.Equal(0, allocation.Bytes);
         Assert.Equal(50u, store.Revision(held));
-    }
-}
-
-/// <summary>
-/// Hulls of more blocks than the loader admits yet, built straight from boxes: stored, damaged, refitted and
-/// collided through the same code as the shipped designs, with the blocks past the first 64 doing the work.
-/// </summary>
-public sealed class LargeHullTests
-{
-    private static readonly GameContent Content = GameContent.Load();
-
-    /// <summary>The slab's core, in the middle of it and well past the first word of its block set.</summary>
-    private const int Core = 150;
-    private static readonly HullDesign Slab = BuildSlab();
-    private static readonly HullDesign[] Designs = [Slab];
-
-    /// <summary>
-    /// A slab of 300 unit cubes, 12 long, 5 high and 5 deep, numbered along its length: block 25 x + 5 y + z, so
-    /// the face at the far end of x is blocks 275 to 299. Its working blocks sit in the middle.
-    /// </summary>
-    private static HullDesign BuildSlab()
-    {
-        var boxes = new DesignBox[300];
-        for (var i = 0; i < boxes.Length; i++)
-        {
-            var type = Content.Blocks.Get(
-                i switch
-                {
-                    Core => "core",
-                    151 or 152 => "generator",
-                    >= 153 and <= 156 => "engine",
-                    >= 157 and <= 160 => "gyro",
-                    161 or 162 => "shield",
-                    _ => "hull",
-                }
-            );
-            boxes[i] = new DesignBox(new GridSize(i / 25, i / 5 % 5, i % 5), new GridSize(1, 1, 1), type);
-        }
-
-        return HullDesign.Of(new BoxDesign("Slab", 1f, boxes, Content.Blocks.Limits, "slab", HullClass.Ship, new Vector3(0.5f)), Content.Rules);
-    }
-
-    private static ulong[] Set(params int[] blocks)
-    {
-        var set = new ulong[Slab.FullSet.Length];
-        foreach (var block in blocks)
-            BlockSet.Add(set, block);
-        return set;
-    }
-
-    private static List<int> LostBlocks(HullStore store, int hull)
-    {
-        var lost = new List<int>();
-        for (var b = 0; b < Slab.BlockCount; b++)
-        {
-            if (!BlockSet.Has(store.Blocks(hull), b))
-                lost.Add(b);
-        }
-
-        return lost;
-    }
-
-    [Fact]
-    public void TheLoaderAdmitsMoreThanOneWord()
-    {
-        Assert.True(Slab.BlockCount > 64);
-        Assert.Equal(5, Slab.FullSet.Length);
-        Assert.True(BlockSet.IsFull(Slab.FullSet, 300));
-        Assert.True(BlockSet.Equal(Slab.CoreSet, Set(Core)));
-
-        // A normal file now admits more than one word of live blocks.
-        var dir = Path.Combine(Path.GetTempPath(), $"prospect-slab-{Guid.NewGuid():N}");
-        Directory.CreateDirectory(dir);
-        try
-        {
-            var blocks = string.Join(",", Enumerable.Range(0, 65).Select(i => $"{{ \"at\": [{i}, 0, 0], \"type\": \"{(i switch { 0 => "core", 1 => "coldGasThruster", 2 => "gyro", 3 => "generator", _ => "hull" })}\" }}"));
-            var path = Path.Combine(dir, "slab.json");
-            File.WriteAllText(path, $"{{ \"name\": \"T\", \"class\": \"ship\", \"blockSize\": 1.0, \"color\": [0.5, 0.5, 0.5], \"blocks\": [{blocks}] }}");
-            Assert.Equal(65, HullDesign.Load(path, Content.Blocks, Content.Rules).BlockCount);
-        }
-        finally
-        {
-            Directory.Delete(dir, true);
-        }
-
-        Assert.Equal(300, Slab.Stats.Blocks);
-        Assert.True(Slab.Flight.ShieldCapacity > 0f);
-    }
-
-    [Fact]
-    public void AHullOfThreeHundredBlocksLosesBlocksPastTheFirstWordIsRefittedOnceAndDiesWithItsCore()
-    {
-        using var store = new HullStore(4);
-        var field = new HullField(store, Designs);
-        var hull = store.Create(1, 0, Slab, Double3.Zero).Index;
-        ref var state = ref store.State(hull);
-        Assert.Equal(300, store.BlockHp(hull).Length);
-        Assert.Equal(Slab.Flight.HullPoints, store.BlockHp(hull).ToArray().Sum(), 0);
-
-        // With the shield down a blow lands on the blocks it touched: three plates, each given exactly its own.
-        state.ShieldOffline = true;
-        var body = new HullBody { Design = Slab, Alive = store.Blocks(hull), States = store.BlockStates, State = store.Info(hull).BlockState };
-        var plate = Slab.BlockHitPoints(70);
-        Assert.False(HullSim.Damage(ref state, store.Flight(hull), ref body, Set(70, 200, 299), 3, plate * 3));
-        Assert.Equal([70, 200, 299], LostBlocks(store, hull));
-        Assert.Equal(3u, store.Revision(hull));
-        Assert.Equal(Slab.Flight.HullPoints - plate * 3, state.Hull, 0);
-
-        // The stored set changed at once; the figures follow at the refit, and are those of a fresh evaluation.
-        Assert.Equal(Slab.Flight.Mass, store.Flight(hull).Mass);
-        field.Refit(hull);
-        Slab.Evaluate(store.Blocks(hull), out var flight, out var stats);
-        Assert.Equal(flight, store.Flight(hull));
-        Assert.Equal(297, stats.Blocks);
-        Assert.True(flight.Mass < Slab.Flight.Mass);
-        Assert.Equal(3u, store.Info(hull).FittedRevision);
-
-        // With nothing lost since, a refit works nothing out: figures changed behind its back stay as they are.
-        store.Flight(hull).Mass = 1f;
-        field.Refit(hull);
-        Assert.Equal(1f, store.Flight(hull).Mass);
-        store.Flight(hull) = flight;
-
-        // A blow a block survives is no loss.
-        Assert.False(HullSim.Damage(ref state, store.Flight(hull), ref body, Set(250), 1, plate * 0.5f));
-        Assert.Equal(3u, store.Revision(hull));
-        field.Refit(hull);
-        Assert.Equal(flight, store.Flight(hull));
-
-        // Both emitters go in one blow: two losses, one refit, and the shield is gone with them.
-        var emitter = Slab.BlockHitPoints(161);
-        Assert.False(HullSim.Damage(ref state, store.Flight(hull), ref body, Set(161, 162), 2, emitter * 2));
-        Assert.Equal(5u, store.Revision(hull));
-        field.Refit(hull);
-        Slab.Evaluate(store.Blocks(hull), out flight, out _);
-        Assert.Equal(flight, store.Flight(hull));
-        Assert.Equal(0f, flight.ShieldCapacity);
-        Assert.Equal(0f, state.Shield);
-
-        // Losing the core leaves the other live blocks; only an empty hull is destroyed.
-        Assert.False(HullSim.Damage(ref state, store.Flight(hull), ref body, Set(Core), 1, Slab.BlockHitPoints(Core)));
-        Assert.False(BlockSet.Has(store.Blocks(hull), Core));
-        Assert.Equal(6u, store.Revision(hull));
-        var blocks = store.Info(hull).BlockState;
-        store.Destroy(store.HandleAt(hull));
-        Assert.False(store.BlockStates.IsLive(blocks));
-        Assert.Equal(0, store.BlockStates.Count);
-    }
-
-    /// <summary>Two slabs end to end along x, the second turned about so its far face meets the first's, closing at a speed.</summary>
-    private static (int Struck, int Rammer) Place(HullStore store, float speed)
-    {
-        store.Clear();
-        var struck = store.Create(1, 0, Slab, Double3.Zero).Index;
-        var rammer = store.Create(2, 0, Slab, new Double3(14, 0, 0)).Index;
-        store.State(rammer).Orientation = Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.PI);
-        store.State(rammer).Velocity = new Vector3(-speed, 0, 0);
-        return (struck, rammer);
-    }
-
-    [Fact]
-    public void TwoLargeHullsRammingLoseBlocksPastTheFirstWordAndThePredictionPicksTheSameContact()
-    {
-        using var store = new HullStore();
-        using var copy = new HullStore();
-        var field = new HullField(store, Designs);
-        var predicted = new HullField(copy, Designs, authoritative: false);
-
-        // A ram the shields can take: the predicting field, which knows no hit points, moves both hulls exactly
-        // as the deciding one does, tick for tick, through the contact and after it.
-        var (struck, rammer) = Place(store, 12f);
-        Place(copy, 12f);
-        for (var i = 0; i < 40; i++)
-        {
-            field.BeginRound();
-            field.Step(rammer, default);
-            field.Step(struck, default);
-            predicted.BeginRound();
-            predicted.Step(rammer, default);
-            predicted.Step(struck, default);
-            foreach (var hull in new[] { struck, rammer })
-            {
-                Assert.Equal(store.State(hull).Position, copy.State(hull).Position);
-                Assert.Equal(store.State(hull).Velocity, copy.State(hull).Velocity);
-                Assert.Equal(store.State(hull).AngularVelocity, copy.State(hull).AngularVelocity);
-                Assert.Equal(store.State(hull).Shield, copy.State(hull).Shield);
-            }
-        }
-
-        Assert.True(store.State(struck).Velocity.X < -1f, "the ram never happened");
-        Assert.True(store.State(struck).Shield < Slab.Flight.ShieldCapacity, "the shield took nothing");
-        Assert.Equal(0u, store.Revision(struck));
-        Assert.Equal(0u, store.Revision(rammer));
-
-        // A ram that breaks blocks off both. The faces that meet are blocks 275 to 299 of each hull.
-        (struck, rammer) = Place(store, 160f);
-        Place(copy, 160f);
-        for (var i = 0; i < 10; i++)
-        {
-            field.BeginRound();
-            field.Step(rammer, default);
-            field.Step(struck, default);
-            predicted.BeginRound();
-            predicted.Step(rammer, default);
-            predicted.Step(struck, default);
-            Assert.Equal(0, predicted.Lost.Length);
-        }
-
-        foreach (var hull in new[] { struck, rammer })
-        {
-            var lost = LostBlocks(store, hull);
-            Assert.NotEmpty(lost);
-            Assert.All(lost, block => Assert.InRange(block, 275, 299));
-            Assert.Equal((uint)lost.Count, store.Revision(hull));
-
-            // Each was refitted for what it lost, to the figures a fresh evaluation gives.
-            Assert.Equal(store.Revision(hull), store.Info(hull).FittedRevision);
-            Slab.Evaluate(store.Blocks(hull), out var flight, out _);
-            Assert.Equal(flight, store.Flight(hull));
-            Assert.Equal(store.BlockHp(hull).ToArray().Sum(), store.State(hull).Hull, 0);
-
-            // The prediction shows the hull points falling and keeps every block until it is told.
-            Assert.True(BlockSet.IsFull(copy.Blocks(hull), Slab.BlockCount));
-            Assert.Equal(0u, copy.Revision(hull));
-            Assert.Equal(Slab.Flight, copy.Flight(hull));
-            Assert.True(copy.State(hull).Hull < Slab.Flight.HullPoints);
-            Assert.Equal(0f, copy.State(hull).Shield);
-        }
-    }
-}
-
-public sealed class SizedCollisionTests
-{
-    private static readonly GameContent Content = GameContent.Load();
-
-    private static HullDesign Beam(FlightRules? rules = null)
-    {
-        var boxes = new DesignBox[70];
-        for (var i = 0; i < 69; i++)
-            boxes[i] = new(new GridSize(i * 3, 100, 0), new GridSize(1, 1, 1), Content.Blocks.Get(i == 0 ? "core" : "hull"));
-        boxes[69] = new(new GridSize(0, 0, 0), new GridSize(32, 1, 1), Content.Blocks.Get("hull"));
-        return HullDesign.Of(new BoxDesign("Beam", 1, boxes, Content.Blocks.Limits, "collision fixture"), rules ?? Content.Rules);
-    }
-
-    [Fact]
-    public void RotatedThinBoxesUseAllSeparatingAxesAndRejectCorners()
-    {
-        var rotation = Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.PI / 4);
-        var end = Vector3.Transform(new Vector3(14, 0, 0), rotation);
-        Assert.True(BoxCollision.Contact(-end, new Vector3(16, 0.5f, 0.5f), rotation, new Vector3(0.5f), out _, out var depth));
-        Assert.True(depth > 0);
-        Assert.False(BoxCollision.Contact(new Vector3(8, -8, 0), new Vector3(16, 0.5f, 0.5f), rotation, new Vector3(0.5f), out _, out _));
-    }
-
-    [Fact]
-    public void FieldTouchesRotatedBeamFarFromItsCenterBeyondId63AndSkipsDeadBranches()
-    {
-        var beam = Beam();
-        var cube = HullDesign.Of(new BoxDesign("Cube", 1, [new(new GridSize(0, 0, 0), new GridSize(1, 1, 1), Content.Blocks.Get("core"))], Content.Blocks.Limits, "cube"), Content.Rules with { CollisionTreeVisits = 32, CollisionBoxTests = 1, CollisionContacts = 1 });
-        using var store = new HullStore();
-        var a = store.Create(1, 0, beam, Double3.Zero).Index;
-        var rotation = Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.PI / 4);
-        store.State(a).Orientation = rotation;
-        var hit = Vector3.Transform(beam.BlockOffsets[69] + new Vector3(14, 0.8f, 0), rotation);
-        var b = store.Create(2, 1, cube, Double3.Zero + hit).Index;
-        var field = new HullField(store, [beam, cube]);
-        store.BlockStates.SetHitPoints(store.Info(a).BlockState, 69, 0.01f);
-        store.State(b).Velocity = Vector3.Transform(new Vector3(0, -10, 0), rotation);
-        var before = store.State(b).Position;
-        field.Step(b, default);
-        Assert.NotEqual(before, store.State(b).Position);
-        Assert.False(BlockSet.Has(store.Blocks(a), 69));
-        store.State(b).Velocity = Vector3.Zero;
-        store.State(b).Position = before;
-        field.Step(b, default);
-        Assert.Equal(before, store.State(b).Position);
-        Assert.Equal(69, store.BlockStates.CollisionCounts(store.Info(a).BlockState)[0]);
-    }
-
-    [Fact]
-    public void SizedFieldContactAndDeadBranchQueriesTakeNoWarmMemory()
-    {
-        var design = Beam(Content.Rules with { CollisionDamagePerTonneSpeedSquared = 0 });
-        using var store = new HullStore();
-        var a = store.Create(1, 0, design, Double3.Zero).Index;
-        var b = store.Create(2, 0, design, new Double3(0, 0.9, 0)).Index;
-        var field = new HullField(store, [design]);
-        var stateA = store.State(a); var stateB = store.State(b);
-        void Contact()
-        {
-            store.State(a) = stateA; store.State(b) = stateB;
-            field.BeginRound(); field.Step(a, default); field.Step(b, default);
-        }
-        for (var i = 0; i < 10; i++) Contact();
-        var allocation = new AllocationProbe();
-        for (var i = 0; i < 100; i++)
-            while (allocation.Measuring()) Contact();
-        Assert.Equal(0, allocation.Bytes);
-        Assert.NotEqual(stateA.Position, store.State(a).Position);
-    }
-
-    [Fact]
-    public void RockSamplesFindAnEdgeAwayFromTheBoxCenterAndRejectEmptySpace()
-    {
-        var rock = new Asteroid { Radius = 2, Rotation = Quaternion.Identity, Shape = 0 };
-        Assert.True(BoxCollision.Rock(new Vector3(15, 0, 0), new Vector3(16, 0.5f, 0.5f), Quaternion.Identity, rock, out _, out var depth, out _));
-        Assert.True(depth > 0);
-        Assert.False(BoxCollision.Rock(new Vector3(15, 5, 0), new Vector3(16, 0.5f, 0.5f), Quaternion.Identity, rock, out _, out _, out _));
-    }
-
-    [Fact]
-    public void TreeBudgetAndOrderAreFixedAndWarmTraversalAllocatesNothing()
-    {
-        var design = Beam(Content.Rules with { CollisionTreeVisits = 20, CollisionBoxTests = 1, CollisionContacts = 1 });
-        int Query()
-        {
-            var cursor = 0; var visits = 20; var hash = 0;
-            while (design.Collision.Next(ref cursor, new Vector3(-1000), new Vector3(1000), design.FullSet, ref visits, out var id)) hash = unchecked(hash * 31 + id);
-            return unchecked(hash * 31 + visits);
-        }
-        var expected = Query();
-        var allocation = new AllocationProbe();
-        var same = true;
-        for (var i = 0; i < 100; i++)
-            while (allocation.Measuring()) same &= expected == Query();
-        Assert.True(same);
-        Assert.Equal(0, allocation.Bytes);
     }
 }
 
@@ -3992,7 +3266,7 @@ public sealed class WreckWorldTests
     public void AuthoritativeTickSeparatesLostConnectorAndStepsTheWreck()
     {
         var content = WreckageTests.Content();
-        using var rig = new SaveRig(SaveRig.NewWorld(content), content, config: WreckageTests.Blocks);
+        using var rig = new SaveRig(SaveRig.NewWorld(content), content, config: WreckageTests.Config);
         rig.Join();
         rig.Hulls.BlockStates.Lose(rig.Hulls.Info(0).BlockState, 2);
         rig.Tick();

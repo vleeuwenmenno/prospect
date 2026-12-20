@@ -36,7 +36,7 @@ public sealed partial class PartDraft
         internal Site(PartTree tree)
         {
             Tree = tree;
-            Collision = new(HullCollider.Expand(tree), true);
+            Collision = new(HullCollider.Expand(tree));
             Exact = PartSolid.Expand(tree);
             Alive = new ulong[BlockSet.WordCount(tree.Parts.Length)];
             BlockSet.Fill(Alive, tree.Parts.Length);

@@ -133,7 +133,7 @@ public sealed class PartAdmissionTests(ITestOutputHelper output)
             output.WriteLine($"{name}: {Refused(bytes)}");
 
         // The hash is the announcement's: bytes that are a design but not the one announced are refused too.
-        Assert.Throws<InvalidDataException>(() => DesignBytes.Decode(good, new byte[32], Content, parts: true));
+        Assert.Throws<InvalidDataException>(() => DesignBytes.Decode(good, new byte[32], Content));
 
         // And none of it is read as a ship of parts unless the caller says the bytes may be one.
         Assert.Throws<InvalidDataException>(() => DesignBytes.Decode(good, SHA256.HashData(good), Content));
@@ -258,13 +258,13 @@ public sealed class PartAdmissionTests(ITestOutputHelper output)
         string Says(PartInstance[] parts)
         {
             var bytes = HostileParts.Design(large.Parts, parts);
-            return Assert.Throws<InvalidDataException>(() => DesignBytes.Decode(bytes, SHA256.HashData(bytes), large, parts: true)).Message;
+            return Assert.Throws<InvalidDataException>(() => DesignBytes.Decode(bytes, SHA256.HashData(bytes), large)).Message;
         }
 
         HullDesign Admitted(PartInstance[] parts)
         {
             var bytes = HostileParts.Design(large.Parts, parts);
-            return DesignBytes.Decode(bytes, SHA256.HashData(bytes), large, parts: true);
+            return DesignBytes.Decode(bytes, SHA256.HashData(bytes), large);
         }
 
         // The rule itself answers each limit by name: what the decoder says after it may come from a later check.
@@ -281,7 +281,7 @@ public sealed class PartAdmissionTests(ITestOutputHelper output)
         Assert.Equal(PartRefusal.TooManyParts, Refusal(Chain("truss", 910, 1), out problem));
         Assert.Contains("910 parts", problem);
 
-        Assert.Equal(TankFuel.MaxPartTanks, PartAdmission.MaxTanks);
+        Assert.Equal(TankFuel.MaxTanks, PartAdmission.MaxTanks);
         Assert.Equal(127, Admitted(Chain("tank", 127, 2)).Tanks.Length);
         Assert.Contains("tanks", Says(Chain("tank", 128, 2)));
 
@@ -300,7 +300,7 @@ public sealed class PartAdmissionTests(ITestOutputHelper output)
         foreach (var (count, says) in new[] { ((int?)null, "header"), (30, "boxes") })
         {
             var boxes = HostileParts.Wrap("Boxes", HostileParts.Records(tight.Parts, chain, count));
-            Assert.Contains(says, Assert.Throws<InvalidDataException>(() => DesignBytes.Decode(boxes, SHA256.HashData(boxes), tight, parts: true)).Message);
+            Assert.Contains(says, Assert.Throws<InvalidDataException>(() => DesignBytes.Decode(boxes, SHA256.HashData(boxes), tight)).Message);
         }
     }
 
@@ -456,7 +456,7 @@ public sealed class PartAdmissionTests(ITestOutputHelper output)
     {
         var bytes = HostileParts.Design(content.Parts, parts);
         var hash = SHA256.HashData(bytes);
-        var design = DesignBytes.Decode(bytes, hash, content, parts: true);
+        var design = DesignBytes.Decode(bytes, hash, content);
 
         // Warm, then the best and the worst of twenty.
         var watch = new Stopwatch();
@@ -464,7 +464,7 @@ public sealed class PartAdmissionTests(ITestOutputHelper output)
         for (var n = 0; n < 24; n++)
         {
             watch.Restart();
-            DesignBytes.Decode(bytes, hash, content, parts: true);
+            DesignBytes.Decode(bytes, hash, content);
             var took = watch.Elapsed.TotalMilliseconds;
             if (n < 4) continue;
             best = Math.Min(best, took);
@@ -474,7 +474,7 @@ public sealed class PartAdmissionTests(ITestOutputHelper output)
         return (best, worst, design);
     }
 
-    private static HullDesign Decode(byte[] bytes) => DesignBytes.Decode(bytes, SHA256.HashData(bytes), Content, parts: true);
+    private static HullDesign Decode(byte[] bytes) => DesignBytes.Decode(bytes, SHA256.HashData(bytes), Content);
 
     private static string Refused(byte[] bytes) => Assert.Throws<InvalidDataException>(() => Decode(bytes)).Message;
 }
@@ -532,7 +532,7 @@ internal static class HostileParts
     {
         var text = Encoding.UTF8.GetBytes(name);
         var bytes = new byte[4 + 1 + text.Length + 1 + 12 + 4 + records.Length];
-        BinaryPrimitives.WriteInt32LittleEndian(bytes, -1);
+        BinaryPrimitives.WriteInt32LittleEndian(bytes, DesignBytes.Version);
         bytes[4] = (byte)text.Length;
         text.CopyTo(bytes, 5);
         var at = 5 + text.Length;

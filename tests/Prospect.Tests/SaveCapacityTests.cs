@@ -299,7 +299,7 @@ public sealed class SaveCapacityTests
             // Back into the pod: the drone goes, and stepping out again is a drone again, never a fifth hull.
             var pod = -1;
             for (var i = 0; i < rig.Hulls.Slots; i++)
-                if (rig.Hulls.IsAliveAt(i) && rig.Hulls.Info(i).Design == Shipped.PodDesign) pod = i;
+                if (rig.Hulls.IsAliveAt(i) && rig.Hulls.Info(i).Design == Shipped.StarterDesign) pod = i;
             rig.Link.Control(rig.Hulls.HandleAt(pod).Packed);
             rig.Tick();
             Assert.Equal(3, rig.Hulls.Count);
@@ -312,7 +312,7 @@ public sealed class SaveCapacityTests
     [Fact]
     public void AWorldFullOfBlocksLoadsOnlyWithRoomForTheBlocksOfThatDrone()
     {
-        long fleet = Shipped.Pod.BlockCount;
+        long fleet = Shipped.Starter.BlockCount;
         foreach (var design in Shipped.StartingFleet)
             fleet += Shipped.Designs[design].BlockCount;
         var drone = Shipped.Designs[Shipped.DroneDesign].BlockCount;
@@ -337,7 +337,7 @@ public sealed class SaveCapacityTests
             Assert.False(world.Leased);
 
             rig.WithConnection("LoseHull");
-            Assert.Equal(fleet - Shipped.Pod.BlockCount + drone, rig.Hulls.BlockTotal);
+            Assert.Equal(fleet - Shipped.Starter.BlockCount + drone, rig.Hulls.BlockTotal);
             rig.Tick(2);
             Assert.True(rig.Close().Clean);
         }

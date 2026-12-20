@@ -75,14 +75,14 @@ public sealed partial class ServerHost
             if (cancel.IsCancellationRequested) return null;
             try
             {
-                var template = content.Pod;
-                // The command part the rules name, alone, in the pod's class and colour. It goes through the decoder a
-                // player's own tree goes through, so the catalogue holds nothing that did not.
+                var template = content.Starter;
+                // The command part the rules name, alone, in the starting ship's class and colour. It goes through the
+                // decoder a player's own tree goes through, so the catalogue holds nothing that did not.
                 if (!PartDesigns.TryLone(content.Parts, content.Editor.NewPartShipRoot, content.Editor.NewPartShipSize, out var tree, out _))
                     return null;
                 var built = PartDesigns.Encode(new string(name.Text[..name.Length]), template.Class, template.Color, tree!);
                 var digest = SHA256.HashData(built);
-                return new EditChecked(DesignBytes.Decode(built, digest, content, parts: true), built, digest);
+                return new EditChecked(DesignBytes.Decode(built, digest, content), built, digest);
             }
             catch (Exception) { return null; }
         });

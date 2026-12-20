@@ -466,7 +466,7 @@ public sealed class PartShipBuildTests(ITestOutputHelper output)
         var asks = new (Action Ask, EditorReason Answer)[]
         {
             (() => rig.Clients[0].Input.RepairEdit(view.Token), EditorReason.NoChange),
-            (() => rig.Clients[0].Input.AddContainer(view.Token, 0, 1, -1), EditorReason.PartShip),
+            (() => rig.Clients[0].Input.AddContainer(view.Token, 0, 1, -1), EditorReason.NoRack),
         };
         foreach (var (ask, answer) in asks)
         {
@@ -556,7 +556,7 @@ public sealed class PartShipBuildTests(ITestOutputHelper output)
     {
         // -0 and +0 compare equal as floats, but they are other bytes, another hash and another design: the kind an
         // edit keeps is the very colour, bit for bit.
-        using var yard = new PartYard(edit: files => files.Replace("ships/prospector.json", "[0.42, 0.38, 0.30]", "[0.42, 0.38, 0]"));
+        using var yard = new PartYard(edit: files => files.Replace("ships/fleet.json", "\"name\": \"Starter\", \"class\": \"ship\", \"color\": [0.46, 0.48, 0.52]", "\"name\": \"Starter\", \"class\": \"ship\", \"color\": [0.46, 0.48, 0]"));
         yard.ToDrone(0);
         var created = yard.NewShip(0, "Kestrel");
         var lone = yard.DesignOf(created);

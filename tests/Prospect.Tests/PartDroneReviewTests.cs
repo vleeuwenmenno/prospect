@@ -427,7 +427,7 @@ public sealed class PartDroneReviewTests(ITestOutputHelper output)
     // ---------------------------------------------------------------- saved worlds
 
     private static SaveRig Open(MemoryWorld folder, GameContent? content = null, Func<WorldSnapshot, WorldSnapshot>? edit = null, bool parts = true) =>
-        new(folder, content ?? Content, edit, config: new ServerConfig { FirstShip = parts ? FirstShipChoice.Example : FirstShipChoice.Pod });
+        new(folder, content ?? Content, edit, config: new ServerConfig { FirstShip = parts ? FirstShipChoice.Example : FirstShipChoice.Starter });
 
     private static uint Own(SaveRig rig) => rig.Link.LastSnapshot.OwnHull;
 
@@ -1057,16 +1057,11 @@ public sealed class PartDroneReviewTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public void AShipMayCarryOnlyAsManyBaysAsItsPilotIsToldOfAndLocatorsOfOneKind()
+    public void AShipMayCarryTwoBaysAndLocatorsOfOneKind()
     {
         var content = PartDroneTests.Variant(other: SecondBay);
         var tree = content.PartShip!.Tree;
-        var limits = content.Blocks.Limits;
-        Assert.Equal(DroneBayRules.MaxBays, limits.MaxBays);
-        Assert.Equal(PartRefusal.None, PartAdmission.Check(tree, out _, limits));
-        Assert.Equal(PartRefusal.None, PartAdmission.Check(tree, out _, limits with { MaxBays = 2 }));
-        Assert.Equal(PartRefusal.TooManyBays, PartAdmission.Check(tree, out _, limits with { MaxBays = 1 }));
-        Assert.Throws<InvalidDataException>(() => HullDesign.OfParts("Surveyor", HullClass.Ship, Vector3.One, tree, content.Rules, limits with { MaxBays = 1 }));
+        Assert.Equal(PartRefusal.None, PartAdmission.Check(tree, out _, content.ShipRules.Limits));
 
         // The asteroid scanner swapped for a basic locator beside the advanced one: a tree, but not a ship.
         var parts = Content.PartShip!.Tree.Parts.ToArray();
@@ -1074,7 +1069,7 @@ public sealed class PartDroneReviewTests(ITestOutputHelper output)
         var scanner = PartDroneTests.Part(design, "asteroidScanner");
         parts[scanner] = parts[scanner] with { Type = "asteroidLocator" };
         Assert.True(PartRules.TryCreate(Content.Parts, parts, preorder: false, out var mixed, out _, out var error), error);
-        Assert.Equal(PartRefusal.MixedLocators, PartAdmission.Check(mixed!, out _, Content.Blocks.Limits));
+        Assert.Equal(PartRefusal.MixedLocators, PartAdmission.Check(mixed!, out _, Content.ShipRules.Limits));
         Assert.Throws<InvalidDataException>(() => PartDroneTests.Build(Content, mixed!));
         Assert.Contains("locator", ShipEditor.RefusalText(PartRefusal.MixedLocators));
         Assert.Contains("drone bays", ShipEditor.RefusalText(PartRefusal.TooManyBays));
@@ -1082,11 +1077,11 @@ public sealed class PartDroneReviewTests(ITestOutputHelper output)
         // Two of one kind are a ship: the second is a spare.
         parts[scanner] = parts[scanner] with { Type = "advancedLocator" };
         Assert.True(PartRules.TryCreate(Content.Parts, parts, preorder: false, out var spare, out _, out error), error);
-        Assert.Equal(PartRefusal.None, PartAdmission.Check(spare!, out _, Content.Blocks.Limits));
+        Assert.Equal(PartRefusal.None, PartAdmission.Check(spare!, out _, Content.ShipRules.Limits));
         parts[scanner] = parts[scanner] with { Type = "asteroidLocator" };
         parts[PartDroneTests.Part(design, "advancedLocator")] = parts[PartDroneTests.Part(design, "advancedLocator")] with { Type = "asteroidLocator" };
         Assert.True(PartRules.TryCreate(Content.Parts, parts, preorder: false, out var basic, out _, out error), error);
-        Assert.Equal(PartRefusal.None, PartAdmission.Check(basic!, out _, Content.Blocks.Limits));
+        Assert.Equal(PartRefusal.None, PartAdmission.Check(basic!, out _, Content.ShipRules.Limits));
 
         // The server refuses the upload of the mixed tree and the ship stays as it was.
         using var yard = Yard();
@@ -1103,7 +1098,7 @@ public sealed class PartDroneReviewTests(ITestOutputHelper output)
     [Fact]
     public void APlayerHasOnlyAsManyDronesOutAsTheContentAllowsFromAPartShipToo()
     {
-        var content = PartDroneTests.Variant(other: copy => copy.Replace("blocks/drones.json", "\"maxPerPlayer\": 12", "\"maxPerPlayer\": 3").Replace("blocks/drones.json", "\"maxDrones\": 12", "\"maxDrones\": 3"));
+        var content = PartDroneTests.Variant(other: copy => copy.Replace("rules/drones.json", "\"maxPerPlayer\": 12", "\"maxPerPlayer\": 3").Replace("rules/drones.json", "\"maxDrones\": 12", "\"maxDrones\": 3"));
         using var rig = PartDroneTests.Rig(content: content);
         rig.Clients[0].Input.LaunchDrones(rig.Own, 4);
         Until(rig, () => Drones(rig).Count == 3, 10, "three drones came out");

@@ -1,5 +1,8 @@
 namespace Prospect.Game.World;
 
+/// <summary>Per-fuel quantities before and after an edit, including pumping and loss.</summary>
+public readonly record struct PartFuelPlan(FuelTanks Before, FuelTanks After, FuelTanks Moved, FuelTanks Dumped);
+
 /// <summary>
 /// Fuel kept through an edit of a ship of parts, tank to tank. A tank of the new tree keeps what the same part of
 /// the old tree held; what does not fit, and what tanks that are gone held, is pumped into the room the new tree's
@@ -91,7 +94,7 @@ public static class PartFuel
         => Plan(from, held, to, levels).Dumped;
 
     /// <summary>The same transfer with what each fuel came to: before, after, pumped between tanks and dumped.</summary>
-    public static EditFuelPlan Plan(HullDesign from, ReadOnlySpan<double> held, HullDesign to, Span<double> levels)
+    public static PartFuelPlan Plan(HullDesign from, ReadOnlySpan<double> held, HullDesign to, Span<double> levels)
     {
         var before = from.Tanks;
         var after = to.Tanks;
@@ -144,7 +147,7 @@ public static class PartFuel
 
         for (var j = 0; j < after.Length; j++)
             has[(int)after[j].Kind] += levels[j];
-        return new EditFuelPlan(TankFuel.Fuel(had), TankFuel.Fuel(has), TankFuel.Fuel(moved), TankFuel.Fuel(dumped));
+        return new PartFuelPlan(TankFuel.Fuel(had), TankFuel.Fuel(has), TankFuel.Fuel(moved), TankFuel.Fuel(dumped));
     }
 
     // Takes up to an amount out of what a tank has to give and returns what really left it. The difference of the

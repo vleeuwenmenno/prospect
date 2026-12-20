@@ -5,10 +5,9 @@ namespace Prospect.Game.World;
 /// <summary>
 /// A part ship as a hull in play. Its design is a <see cref="HullDesign"/> with one stand-in block a part, so
 /// everything that names a block (the alive bits, hit points, losses, the wire's block ids, a tank's index) names
-/// the part with that index, and the tree's hidden boxes are its solids. What a block ship reads off its blocks, a
-/// part ship reads here: its figures (<see cref="Figures"/>) and its step (<see cref="Step"/>), both from the parts.
+/// the part with that index, and the tree's hidden boxes are its solids. A part ship's figures (<see cref="Figures"/>) and its step (<see cref="Step"/>), both from the parts.
 /// <para>
-/// A tick of a part hull starts from what a block hull's does: its <see cref="HullState"/>, its alive bits and the
+/// A tick of a part hull starts from its <see cref="HullState"/>, its alive bits and the
 /// kilograms in its tanks and racks. The owner takes its cargo from reliable hold updates and its beam demand
 /// from the loose bodies, as for blocks.
 /// </para>
@@ -24,24 +23,20 @@ internal static class PartHull
     /// <summary>The most tanks a part design may have: what a snapshot's header has room for in double precision.</summary>
     internal const int MaxTanks = PartAdmission.MaxTanks;
 
-    /// <summary>The side, in stand-in blocks, of the grid the stand-ins are laid out in.</summary>
-    private const int Row = 8;
-
     /// <summary>
-    /// The stand-in blocks of a tree: one a part, in the tree's order, each a unit cell in a grid that means nothing.
-    /// A stand-in carries what the block state is laid out by: the part's dry mass, its hit points (the dry mass
-    /// times the catalogue's <see cref="PartCatalog.HullPerTonne"/>), and for a tank its fuel and capacity. The
-    /// command part is the core.
+    /// What each part of a tree is to the block state and the rules that ask of one, in the tree's order: the part's
+    /// dry mass, its hit points (the dry mass times the catalogue's <see cref="PartCatalog.HullPerTonne"/>), for a
+    /// tank its fuel and capacity, and what it carries, holds or senses. The command part is the core.
     /// </summary>
-    internal static BoxDesign Carrier(string name, HullClass kind, Vector3 color, PartTree tree, PartDrives drives, DesignLimits limits, string source)
+    internal static BlockType[] Types(PartTree tree, PartDrives drives, string source)
     {
         var catalog = tree.Catalog;
         if (tree.Parts.Length > MaxParts) throw new InvalidDataException($"{source}: a part ship in play has at most {MaxParts} parts");
         if (drives.Tanks.Length > MaxTanks) throw new InvalidDataException($"{source}: a part ship in play has at most {MaxTanks} tanks");
         if (!(catalog.HullPerTonne > 0)) throw new InvalidDataException($"{source}: the part catalogue names no hit points (hullPerTonne)");
-        var blocks = new DesignBox[tree.Parts.Length];
+        var types = new BlockType[tree.Parts.Length];
         var tank = 0;
-        for (var i = 0; i < blocks.Length; i++)
+        for (var i = 0; i < types.Length; i++)
         {
             ref readonly var part = ref tree.Resolved[i];
             var mass = part.Figure("mass");
@@ -54,34 +49,32 @@ internal static class PartHull
                 tank++;
             }
 
-            var type = new BlockType
+            types[i] = new BlockType
             {
                 Id = part.Definition.Id,
                 Name = part.Definition.Role,
                 Core = i == 0,
                 Cargo = part.Definition.Rack?.Capacity(part, catalog.Cargo) ?? 0,
                 Tractor = part.Definition.Tractor,
-                // A laser, a hopper and a bin answer as a block ship's do: its lasers are listed from these, a tractor
+                // A laser, a hopper and a bin answer here: the design's lasers are listed from these, a tractor
                 // beam asks for a hopper and a bin before it looks at a chunk, and a lost bin is found by its capacity.
                 Laser = part.Definition.Laser?.Spec(),
                 Hopper = part.Definition.Hopper is not null,
                 OreCapacity = (float)(1000 * part.Figure(PartMining.OreFigure)),
-                // A bay answers as a block ship's does: the design lists its bays from these, and every bay rule
+                // A bay answers here: the design lists its bays from these, and every bay rule
                 // reads its figures here.
                 Bay = part.Definition.Bay?.Spec(),
                 Mass = (float)mass,
                 Hull = (float)(mass * catalog.HullPerTonne),
                 Tank = fuel,
                 FuelCapacity = capacity,
-                // What a block ship's sensor and charting blocks say of it, a part ship's sensing parts say: whoever
-                // asks whether a hull has a live sensor or can chart asks its blocks, and so these.
+                // Whoever asks whether a hull has a live sensor or can chart asks its stand-in blocks, and so these.
                 Sensor = part.Figure(PartDefinition.SensorFigure) > 0,
                 Charting = part.Definition.Charts,
             };
-            blocks[i] = new DesignBox(new GridPoint(i % Row, i / Row % Row, i / (Row * Row)), new GridSize(1, 1, 1), type);
         }
 
-        return new BoxDesign(name, 1f, blocks, limits, source, kind, color);
+        return types;
     }
 
     /// <summary>
@@ -156,7 +149,7 @@ internal static class PartHull
             draw += module.ShieldPower;
         }
 
-        // The drive, by the rule a ship of blocks has: the first drive the hull still has says the kind and the
+        // The drive: the first drive the hull still has says the kind and the
         // reach, and every live drive adds to how fast the charge is taken in. Admission holds a tree to one kind.
         var jump = FtlKind.None;
         double jumpPower = 0, jumpSectors = 0;
@@ -168,7 +161,7 @@ internal static class PartHull
         }
 
         // The same sums the allocator starts a tick from, with every fuel counted as held: a rating does not fall
-        // with an empty tank, as a block ship's does not.
+        // with an empty tank.
         Span<double> push = stackalloc double[Facings.Count * ThrustTable.Kinds];
         Span<double> burnt = stackalloc double[Facings.Count * ThrustTable.Kinds];
         Span<double> power = stackalloc double[Fuels.Count + 1];
@@ -226,9 +219,9 @@ internal static class PartHull
             parts++;
         }
 
-        // The scanner of each family, by the rule a ship of blocks has: the best quality, then the highest mark, then
+        // The scanner of each family: the best quality, then the highest mark, then
         // the first in the tree's order. It is equipment exactly while its part is; it is named by its part, one more
-        // than the part's index, as a block ship's is by its mount.
+        // than the part's index.
         ModuleEquipment gasScanner = default, asteroidScanner = default, asteroidLocator = default;
         foreach (ref readonly var scanner in drives.Scanners.AsSpan())
         {
@@ -249,7 +242,7 @@ internal static class PartHull
             Burn = burn,
             FuelCapacity = capacity,
             BoostFuelMultiplier = rules.BoostFuelMultiplier,
-            ShedAcceleration = strongest * BoxHullSums.ShedShare,
+            ShedAcceleration = strongest * PartFlight.ShedShare,
             BoostMultiplier = rules.BoostThrustMultiplier,
             MaxSpeed = maxSpeed,
             BoostMaxSpeed = maxSpeed * rules.BoostSpeedMultiplier,
@@ -328,7 +321,7 @@ internal static class PartHull
     /// <summary>
     /// How far a part hull senses, in metres: the longest reach among the sensing parts it still has, and nothing
     /// when it has none. The figure is the catalogue's (<see cref="PartDefinition.SensorFigure"/>). Whoever asks
-    /// gives a hull without one the content's proximity radius, as a ship of blocks with no sensor block has.
+    /// gives a hull without one the content's proximity radius.
     /// Takes no memory.
     /// </summary>
     internal static double SensorReach(HullDesign design, ReadOnlySpan<ulong> alive)

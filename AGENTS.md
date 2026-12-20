@@ -99,7 +99,7 @@ scenario run with `Run`, `Start` and `Stop`. `TEST_ENV` in the Makefile keeps co
   A ship of parts comes apart by its tree instead (`SplitPartWreckage`; "Loss follows the tree (P4)"); both kinds
   make a wreck through `ServerHost.MakeWreck`.
 
-- **Cargo holds:** `content/blocks/cargo.json` is shared through `GameContent.Cargo`. `CargoPacking` owns
+- **Cargo holds:** `content/rules/cargo.json` is shared through `GameContent.Cargo`. `CargoPacking` owns
   capacity and largest-first X/Z/Y fixed-orientation packing with caller buffers. The `cargo` block is box-only,
   in Hull; its linear capacity stat is u and must match the grid. `PropulsionModels.Cargo.cs` builds racks and
   reusable containers on workers, with the `rack` look in `visuals/propulsion.json`.
@@ -296,7 +296,7 @@ scenario run with `Run`, `Start` and `Stop`. `TEST_ENV` in the Makefile keeps co
   `ServerHost.ScriptedFillBins.cs`: unsaved private local game only, bins only, `other` gives each bin an ore of its own
   half full). Tests: `OreChunkMarkTests`, `OreIntakeTests`, `NoticeTests`.
 - **Ore collection (R4):** chunks go into ore bins through an ore hopper, led there by a tractor beam.
-  - **Drone ore hauling is switched off** (`oreFetch: false` in `content/blocks/drones.json`, `DroneRules.OreFetch`, shared
+  - **Drone ore hauling is switched off** (`oreFetch: false` in `content/rules/drones.json`, `DroneRules.OreFetch`, shared
     content, so in the identity; docs/roadmap/mining-rework.md). `TickAutoOre` returns and `StartOreFetch` answers
     `DroneReply.NotFound`; the popup draws no "Pick up ores" checkbox (its height shrinks by that row) and the DRONES chip
     never says "N CHUNKS NEAR". A saved or sent `PickUpOres` flag stays valid and is ignored: no wire, save or protocol change.
@@ -343,7 +343,7 @@ scenario run with `Run`, `Start` and `Stop`. `TEST_ENV` in the Makefile keeps co
   - Edit or repair: `ServerHost.CarryOre` before `RestoreFigures` (`OreBins.Transfer`: overlap first, then `Add`);
     what finds no room is dumped and logged. The editor does not preview it.
   - A beam takes a body only if it can still stop it. `Approach` (shared) is the one approach rule: `Speed` closes at
-    `approachBrakeShare` of the speed that stops on the goal (`blocks/cargo.json`, `tractor.approachBrakeShare` 0.7),
+    `approachBrakeShare` of the speed that stops on the goal (`rules/cargo.json`, `tractor.approachBrakeShare` 0.7),
     `StopsIn` is whether the room left is enough, and `NeededProgress` is the least a path may shrink in a tick to count
     as progress (never more than `Speed` closes in one), so a slow glide is never a stall. `Carry` and `Left` are the
     held body's rules while its ship moves ("Tractor beams: cargo step 3"). `TractorSimulation.Steer` and `DroneFetch.Pull` both brake by
@@ -588,7 +588,7 @@ scenario run with `Run`, `Start` and `Stop`. `TEST_ENV` in the Makefile keeps co
   out, pending, rebuild tick. `CreateHull` attaches it (full), `ReplaceHull` calls `CarryBays` before destroying the
   old hull; lost bay blocks empty their bay. Drones are hulls of the `workDrone` design (`HullInfo.WorkDrone`):
   never piloted, refused by `TakeControl` and fleet orders, left out of the fleet list, replicated as ordinary hulls
-  and seen through `MaySeeHull`. Caps are `blocks/drones.json` (shared): per player, and `HullReserve` below the
+  and seen through `MaySeeHull`. Caps are `rules/drones.json` (shared): per player, and `HullReserve` below the
   255-hull ceiling. Wire: protocol 64, `DroneCommandMessage` (39, reliable, after admission, one command per
   `commandSeconds`) and `BayMessage` (40, the flown hull's bays and the newest `DroneReply`, reliable on change).
   Save: codec 17 keeps each bay's drones and rebuild; drones out are docked by the capture and never saved. A lost
@@ -664,7 +664,7 @@ scenario run with `Run`, `Start` and `Stop`. `TEST_ENV` in the Makefile keeps co
   each drone covers the smaller of the cap it sees from the standoff and its sensors' `coverageSquareMetres`; together
   `cover` times; at least `minDrones`, more than `maxDrones` refuses TooLarge), `Place` (golden-spiral directions, the
   standoff off the surface `RockInteriorSurface` gives that way), `Travel` (around the bounding shell, at most
-  `travelStepDegrees` a leg, so no leg cuts the rock). Figures are the `scans` entry of `blocks/drones.json` (shared;
+  `travelStepDegrees` a leg, so no leg cuts the rock). Figures are the `scans` entry of `rules/drones.json` (shared;
   `DroneScanRules` holds coverage, cover, drone limits and scan time directly).
   The server is `ServerDroneScans.cs`: one `ScanGroup` per bay page (one scan per hull), `StartDroneScan` (the one way
   in: sight through `Covered`, range, count, holders first then launches, else TooFew with the count), orders
@@ -2326,7 +2326,7 @@ Whole ship button is `PartWorkshop.ChooseEverywhere`, one `PartDraft.SetOptionEv
 ## Free containers: cargo step 2
 
 - `FreeContainers` is a fixed 256-body pool, separate from hull records. `ContainerSimulation` drifts and uses
-  shared rock/box contacts with rotating bounded work. `blocks/cargo.json` owns cap, contact and release tuning.
+  shared rock/box contacts with rotating bounded work. `rules/cargo.json` owns cap, contact and release tuning.
 - `BlockStateStore.Hit` invokes `CargoEjection` only on positive-to-zero rack HP, before generic `Lose`.
   Never eject inside `Lose`: wreck splitting copies racks with cargo and removes generic source blocks.
 - `ServerCargoEjection` validates jettison token, owner, controlled hull, rack, slot and the hold tick/revision.
@@ -2435,7 +2435,7 @@ Whole ship button is `PartWorkshop.ChooseEverywhere`, one `PartDraft.SetOptionEv
   back and pulled in on one leg (pressed against a rock) still reaches the stall and never holds a beam for ever. The
   least shrink that counts is `Approach.NeededProgress`, capped by `tractor.progressMetres` but never more than the
   approach rule closes in a tick, so the final glide's creep is progress too. `TractorBest`, `TractorIdle` and
-  `TractorRoute` (on containers and chunks) are server-only (not on the wire, not saved). Figures are the `tractor` entry of `blocks/cargo.json`
+  `TractorRoute` (on containers and chunks) are server-only (not on the wire, not saved). Figures are the `tractor` entry of `rules/cargo.json`
   (`TractorGuidance`, validated). `TractorReach.Rack` skips an aim point lying against another live box (a face
   against a neighbour is a deck, not an entrance). The pull runs after the hulls step and before the bodies drift, so it
   measures a body where it will be at the end of the tick (`Position + Velocity * Dt`) against the hull's new pose;
@@ -2451,7 +2451,7 @@ Whole ship button is `PartWorkshop.ChooseEverywhere`, one `PartDraft.SetOptionEv
   - The carry: `TractorSimulation.Plan` keeps each hull's motion before the round (`HullInfo.Before`, `HullMotion`;
     never sent or saved; call `Plan` before the hulls step, every tick). `Pull` adds to the body the change the step
     made to the velocity of the point the body is steered against (`Approach.Carry`), at most
-    `tractor.carryAcceleration` (25 m/s², `blocks/cargo.json`: the shipped ship's boost is 23) and none on a tick
+    `tractor.carryAcceleration` (25 m/s², `rules/cargo.json`: the shipped ship's boost is 23) and none on a tick
     without power. Only then is the body steered, by the beam's own acceleration. Never steer a held body without it.
   - That point is the leg's target on the way to the staging point (so a load far out is not swung round with the
     ship) and the body's own place on the final glide (so it goes straight into the opening however the ship turns).

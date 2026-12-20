@@ -16,17 +16,9 @@ public sealed class ColliderScaleTests(ITestOutputHelper output)
 {
     private static readonly GameContent Content = GameContent.Load();
 
-    /// <summary>A sheet of blocks to carry a part ship's mass and hit points: one block a solid.</summary>
-    private static HullDesign Carrier(int owners)
-    {
-        var boxes = Enumerable.Range(0, owners).Select(i => new DesignBox(new(0, i % 16 * 2, i / 16 * 2),
-            new(2, 2, 2), new BlockType { Id = "test", Name = "Hull", Core = i == 0, Mass = 10, Hull = 1e6f })).ToArray();
-        return HullDesign.Of(new BoxDesign("Carrier", 1, boxes, Content.Blocks.Limits, "test"), Content.Rules);
-    }
-
     /// <summary>
     /// A hull 500 m long and two metres across: 250 rings of four solids along z, each ring twisted seven degrees on
-    /// the one before, so every solid is turned. With <paramref name="aerial"/> the first solid, at the far end from
+    /// the one before, so every solid is turned. A ring is one part. With <paramref name="aerial"/> the first solid, at the far end from
     /// where these tests touch, is a rod a tenth of a metre thick.
     /// </summary>
     private static HullDesign Long(bool aerial)
@@ -40,10 +32,10 @@ public sealed class ColliderScaleTests(ITestOutputHelper output)
             twist = Quaternion.Normalize(twist);
             var corner = new Vector3((i & 1) - 0.5f, (i >> 1 & 1) - 0.5f, 0);
             var centre = Vector3.Transform(corner, twist) + new Vector3(0, 0, (ring - 124.5f) * 2);
-            solids[i] = new HullCollider(i, 0, centre, aerial && i == 0 ? new(0.05f, 0.05f, 1) : new(0.5f, 0.5f, 1), twist, BlockShape.Box);
+            solids[i] = new HullCollider(ring, i & 3, centre, aerial && i == 0 ? new(0.05f, 0.05f, 1) : new(0.5f, 0.5f, 1), twist, BlockShape.Box);
         }
 
-        return Carrier(count).WithColliders(solids);
+        return TestDesigns.Carrier(count / 4).WithSolids(solids);
     }
 
     /// <summary>
@@ -102,14 +94,14 @@ public sealed class ColliderScaleTests(ITestOutputHelper output)
         }
 
         // It was checked by the far end of the other, lightly, for a push that far out mostly turns a hull; and only
-        // solids at the two tips were named.
+        // parts at the two tips were named (four solids a part: the first two and the last two parts).
         Assert.True(hulls.State(1).Velocity.Z > second.Velocity.Z + 0.1f, "The tips touched and nothing was found.");
         var scratch = field.Body(1).Scratch!;
         Assert.True(scratch.ContactCount > 0);
         for (var i = 0; i < scratch.ContactCount; i++)
         {
-            Assert.True(scratch.OwnContacts[i].Block < 8, $"The stepping hull was touched at solid {scratch.OwnContacts[i].Block}.");
-            Assert.True(scratch.OtherContacts[i].Block >= 992, $"The other hull was touched at solid {scratch.OtherContacts[i].Block}.");
+            Assert.True(scratch.OwnContacts[i].Block < 2, $"The stepping hull was touched at part {scratch.OwnContacts[i].Block}.");
+            Assert.True(scratch.OtherContacts[i].Block >= 248, $"The other hull was touched at part {scratch.OtherContacts[i].Block}.");
         }
     }
 }

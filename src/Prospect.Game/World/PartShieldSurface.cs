@@ -7,10 +7,13 @@ namespace Prospect.Game.World;
 /// <summary>Successive grid spacings in metres and the work allowed at each spacing.</summary>
 public sealed record PartShieldGrid(ImmutableArray<float> Steps, int Tiles, int References)
 {
+    /// <summary>The finest spacing a grid may have, in metres: a third of a metre keeps the interpolation inside the margin.</summary>
+    internal const float MinStep = 1f / 3;
+
     // At 16 m all negative samples of the shipped designs lie in [-7,7]^3. Even seven edges
     // and twelve triangles per incident cell fit. Smaller catalogues may stop sooner.
     internal static readonly PartShieldGrid Default = new(
-        [1f / ShieldSurface.Resolution, 0.5f, 2f / 3, 0.8f, 1, 1.25f, 1.5f, 2, 3, 4, 6, 8, 12, 16], 4096, 24576);
+        [MinStep, 0.5f, 2f / 3, 0.8f, 1, 1.25f, 1.5f, 2, 3, 4, 6, 8, 12, 16], 4096, 24576);
 
     internal void Validate()
     {
@@ -19,7 +22,7 @@ public sealed record PartShieldGrid(ImmutableArray<float> Steps, int Tiles, int 
         float previous = 0;
         foreach (var step in Steps)
         {
-            if (!(step > previous && step >= 1f / ShieldSurface.Resolution && step <= 16))
+            if (!(step > previous && step >= MinStep && step <= 16))
                 throw new InvalidDataException("Invalid part shield grid spacing.");
             previous = step;
         }
@@ -136,7 +139,7 @@ public sealed class PartShieldSurface
     }
 
     /// <summary>
-    /// As for <see cref="ShieldSurface.Build"/>, returns a vertex count or -1 with zero indices on refusal.
+    /// Returns a vertex count or -1 with zero indices on refusal.
     /// Only use the spans on success. The grid depends on the design, shape and output budgets alone.
     /// One bit per owner, including owners with more than one box. With <paramref name="admitted"/> the spacing is
     /// exactly <paramref name="minimumStep"/>, the one <see cref="Fit"/> gave the design when it was admitted, and
@@ -498,7 +501,7 @@ public sealed class PartShieldSurface
         return false;
     }
 
-    // ShieldSurface's 53-point cover, in hull space. Max of minimum distances gives a closing independent
+    // A 53-point cover, in hull space. Max of minimum distances gives a closing independent
     // of box order and overlap, unlike a pairwise smooth minimum. Square growth follows each box's own axes.
     private static readonly Vector3[] Ball = Cover();
     private static Vector3[] Cover()

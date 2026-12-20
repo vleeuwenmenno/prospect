@@ -309,9 +309,9 @@ internal sealed partial class ClientWorld : IDisposable
     {
         _content = content;
         _replica = new BlockReplica(content);
-        _flight = content.Pod.Flight;
-        _stats = content.Pod.Stats;
-        _ownDesign = (byte)content.PodDesign;
+        _flight = content.Designs[content.DroneDesign].Flight;
+        _stats = content.Designs[content.DroneDesign].Stats;
+        _ownDesign = (byte)content.DroneDesign;
         _near = new HullStore(MaxViews + 1);
         _field = new HullField(_near, content.Designs, authoritative: false);
     }
@@ -363,7 +363,7 @@ internal sealed partial class ClientWorld : IDisposable
             // Admission replaces every consumer of design indices before any pose is accepted.
             _replica.Dispose();
             _replica = new BlockReplica(content);
-            _ownDesign = (byte)content.PodDesign;
+            _ownDesign = (byte)content.DroneDesign;
         }
         _content = content;
         _field = new HullField(_near, content.Designs, authoritative: false);
@@ -698,22 +698,13 @@ internal sealed partial class ClientWorld : IDisposable
         ReadHealth(_ownBlocks, own);
 
         // Records carry no tanks; the header has those of the hull the player flies, one figure for each tank of
-        // its design. Prediction burns from them, and what the hull has of a fuel is those tanks added up.
-        if (header.OwnTanksExact)
-        {
-            // A part ship: its tanks to the last bit, as its mass, and so its next tick, hangs on them.
-            ReadOnlySpan<double> exact = header.OwnTankKilograms;
-            _blocks.SetTanks(_ownBlocks, exact[..header.OwnTankCount]);
-        }
-        else
-        {
-            ReadOnlySpan<float> levels = header.OwnTanks;
-            _blocks.SetTanks(_ownBlocks, levels[..header.OwnTankCount]);
-        }
+        // its design, to the last bit, as its mass, and so its next tick, hangs on them. Prediction burns from them,
+        // and what the hull has of a fuel is those tanks added up.
+        ReadOnlySpan<double> exact = header.OwnTankKilograms;
+        _blocks.SetTanks(_ownBlocks, exact[..header.OwnTankCount]);
 
-        // What a part ship weighs and can do follows its fuel: the figures shown are those of the tanks just heard of.
-        if (OwnDesign.Parts is not null)
-            _blocks.Figures(OwnDesign, _ownBlocks, out _flight, out _stats);
+        // What a ship weighs and can do follows its fuel: the figures shown are those of the tanks just heard of.
+        _blocks.Figures(OwnDesign, _ownBlocks, out _flight, out _stats);
         own.State.Fuel = TankFuel.Total(_blocks.Tanks(_ownBlocks), OwnDesign.Tanks);
         _ownLasers = header.Lasers();
         Reconcile(own.State, own.Order, header.ServerTick, header.AppliedOrderId);
@@ -925,26 +916,16 @@ internal sealed partial class ClientWorld : IDisposable
             _near.State(i) = record.State;
             var mine = record.Owner == _playerId;
             if (mine)
-                _near.State(i).Fuel = OwnedFuel(record.Design, state, _near.Flight(i).FuelCapacity);
+                _near.State(i).Fuel = OwnedFuel(record.Design, state);
             _near.Info(i).Order = mine ? record.Order : default;
             _near.Info(i).Cold = (record.Environment & HullEnvironment.InColdCloud) != 0;
             _near.Flight(i).Cold = _near.Info(i).Cold;
             var age = Math.Clamp(_predictionTick - serverTick, 0, NearStaleTicks);
-            var parts = _field.IsPartHull(i);
-            _near.Info(i).ComputerOff = parts && record.ComputerOff;
+            _near.Info(i).ComputerOff = record.ComputerOff;
             ref readonly var unflown = ref Unflown(mine, _near.Info(i).ComputerOff);
+            // A ship flies by its own step alone, here as in the ticks that follow (see BuildNear).
             for (var step = 0; step < age; step++)
-            {
-                // A ship of parts flies by its own step alone, here as in the ticks that follow (see BuildNear).
-                if (parts)
-                {
-                    _field.AgeParts(i, unflown, serverTick + step + 1);
-                    continue;
-                }
-
-                HullSim.AdvanceShieldClock(ref _near.State(i));
-                HullSim.Step(ref _near.State(i), ref _near.Info(i).Order, unflown, _near.Flight(i), serverTick + step + 1);
-            }
+                _field.AgeParts(i, unflown, serverTick + step + 1);
         }
     }
 
@@ -1126,7 +1107,7 @@ internal sealed partial class ClientWorld : IDisposable
                 continue;
             ref var remote = ref _remotes[kept[record]];
             var design = _content.Designs[remote.Design];
-            if (design.Parts is null || tanks != design.Tanks.Length || told[..tanks].SequenceEqual(_blocks.Tanks(remote.Blocks)))
+            if (tanks != design.Tanks.Length || told[..tanks].SequenceEqual(_blocks.Tanks(remote.Blocks)))
                 continue;
             if (!_blocks.SetTanks(remote.Blocks, told[..tanks]))
                 continue;
@@ -1210,14 +1191,13 @@ internal sealed partial class ClientWorld : IDisposable
             State = record.State,
             Environment = record.Environment,
             Order = record.Order,
-            ComputerOff = record.ComputerOff && _content.Designs[design].Parts is not null,
+            ComputerOff = record.ComputerOff,
         };
 
-        // The player's other hulls are flown forward here under their orders. Nothing says what a block ship's
-        // tanks hold: they are taken as full, which is wrong only for one that has run dry. A ship of parts flies
-        // on the tanks the snapshots told of (ReadTanks).
+        // The player's other hulls are flown forward here under their orders, on the tanks the snapshots told of
+        // (ReadTanks).
         if (record.Owner == _playerId)
-            sample.State.Fuel = OwnedFuel(design, remote.Blocks, remote.Flight.FuelCapacity);
+            sample.State.Fuel = OwnedFuel(design, remote.Blocks);
         return slot;
     }
 
@@ -1235,14 +1215,13 @@ internal sealed partial class ClientWorld : IDisposable
     }
 
     /// <summary>
-    /// The fuel one of the player's other hulls is flown forward with under its order, whose autopilot reads it: a
-    /// ship of blocks has its <paramref name="capacity"/>, as nothing says what its tanks hold; a ship of parts has
-    /// what the tanks it was last told of hold. The one rule wherever such a copy is made.
+    /// The fuel one of the player's other hulls is flown forward with under its order, whose autopilot reads it: what
+    /// the tanks it was last told of hold. The one rule wherever such a copy is made.
     /// </summary>
-    private FuelTanks OwnedFuel(byte design, BlockStateHandle blocks, in FuelTanks capacity)
+    private FuelTanks OwnedFuel(byte design, BlockStateHandle blocks)
     {
         var of = _content.Designs[design];
-        return of.Parts is null ? capacity : TankFuel.Total(_blocks.Tanks(blocks), of.Tanks);
+        return TankFuel.Total(_blocks.Tanks(blocks), of.Tanks);
     }
 
 
@@ -1320,24 +1299,12 @@ internal sealed partial class ClientWorld : IDisposable
             // The player's other hulls are flown by the server, and how is known: fly them the same way up to
             // now. Somebody else's hull may have a pilot; all that can be said of it is that it keeps going.
             // Nothing is run into on the way: what the hull met before the snapshot's tick the server has
-            // settled, and told of. A ship of parts is brought forward by the part step, from the parts and the
-            // tanks its slot holds: StepNear flies it by that step from here on, and the step a block ship takes
-            // is another model, a centimetre and a third of a degree off within the two ticks between the
-            // snapshots that carry other hulls.
-            var parts = _field.IsPartHull(index);
-            info.ComputerOff = parts && sample.ComputerOff;
+            // settled, and told of. A ship is brought forward by its own step, from the parts and the tanks its
+            // slot holds: StepNear flies it by that step from here on.
+            info.ComputerOff = sample.ComputerOff;
             ref readonly var unflown = ref Unflown(mine, info.ComputerOff);
             for (var age = snapshotTick - sample.Tick; age > 0; age--)
-            {
-                if (parts)
-                {
-                    _field.AgeParts(index, unflown, snapshotTick - age + 1);
-                    continue;
-                }
-
-                HullSim.AdvanceShieldClock(ref state);
-                HullSim.Step(ref state, ref info.Order, unflown, flight, snapshotTick - age + 1);
-            }
+                _field.AgeParts(index, unflown, snapshotTick - age + 1);
         }
         _field.SetTraversal(_canonical.AsSpan(0, _canonicalCount));
     }

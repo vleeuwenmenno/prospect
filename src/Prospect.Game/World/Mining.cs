@@ -442,10 +442,7 @@ public sealed class OreChunkSimulation
                 if (c.FetchHull != 0 && field.Hulls.Info(h).WorkDrone) continue;
                 ref var state = ref field.Hulls.State(h);
                 if (state.Jump == JumpPhase.Tunnel) continue;
-                // A part ship's solids may be turned on the hull, and its contacts use plain arithmetic.
-                var design = field.Designs[field.Hulls.Info(h).Design];
-                if (design.Collision.Oriented) Hull<PartFrame>(ref c, half, ref state, design, field, h, rules, ref budget);
-                else Hull<GridFrame>(ref c, half, ref state, design, field, h, rules, ref budget);
+                Hull(ref c, half, ref state, field.Designs[field.Hulls.Info(h).Design], field, h, rules, ref budget);
             }
 
             if (rocks.Galaxy.SectorOf(c.Position) != _coord) continue;
@@ -470,38 +467,25 @@ public sealed class OreChunkSimulation
     }
 
     /// <summary>
-    /// One chunk against one hull: the first of the hull's solids it lies in pushes it out and bounces it. Written
-    /// once for both arithmetics, so a block ship's pass turns nothing it never turned.
+    /// One chunk against one hull: the first of the hull's solids it lies in pushes it out and bounces it. A solid
+    /// may be turned on the hull, and the contact uses plain arithmetic (<see cref="PartFrame"/>).
     /// </summary>
-    private static void Hull<T>(ref OreChunk c, Vector3 half, ref HullState state, HullDesign design, HullField field, int h, MiningRules rules, ref int budget)
-        where T : struct, IContactFrame
+    private static void Hull(ref OreChunk c, Vector3 half, ref HullState state, HullDesign design, HullField field, int h, MiningRules rules, ref int budget)
     {
         var inverse = Quaternion.Conjugate(state.Orientation);
         var local = HullRotation.Rotate(c.Position.RelativeTo(state.Position), inverse);
-        var turn = T.Compose(inverse, c.Orientation);
-        var extent = T.Bounds(half, turn);
+        var turn = PartFrame.Compose(inverse, c.Orientation);
+        var extent = PartFrame.Bounds(half, turn);
         var cursor = 0;
-        while (design.Collision.Next<T>(ref cursor, local - extent, local + extent, field.Hulls.Blocks(h), ref budget, out var b))
+        while (design.Collision.Next(ref cursor, local - extent, local + extent, field.Hulls.Blocks(h), ref budget, out var b))
         {
             ref readonly var box = ref design.Collision.Boxes[b];
             var position = state.Position + HullRotation.Rotate(box.Center, state.Orientation);
-            Vector3 normal;
-            float depth;
-            if (typeof(T) == typeof(GridFrame))
-            {
-                // A block is never turned: its axes are the hull's.
-                var between = HullRotation.Rotate(c.Position.RelativeTo(position), inverse);
-                if (!BoxCollision.Contact<T>(between, half, turn, box.Half, BlockShape.Box, box.Shape, out var normalLocal, out depth)) continue;
-                normal = HullRotation.Rotate(normalLocal, state.Orientation);
-            }
-            else
-            {
-                var orientation = box.In(state.Orientation);
-                var toBox = Quaternion.Conjugate(orientation);
-                var between = HullRotation.Rotate(c.Position.RelativeTo(position), toBox);
-                if (!BoxCollision.Contact<T>(between, half, T.Compose(toBox, c.Orientation), box.Half, BlockShape.Box, box.Shape, out var normalLocal, out depth)) continue;
-                normal = HullRotation.Rotate(normalLocal, orientation);
-            }
+            var orientation = box.In(state.Orientation);
+            var toBox = Quaternion.Conjugate(orientation);
+            var between = HullRotation.Rotate(c.Position.RelativeTo(position), toBox);
+            if (!BoxCollision.Contact<PartFrame>(between, half, PartFrame.Compose(toBox, c.Orientation), box.Half, BlockShape.Box, box.Shape, out var normalLocal, out var depth)) continue;
+            var normal = HullRotation.Rotate(normalLocal, orientation);
 
             c.Position += normal * depth;
             var closing = -Vector3.Dot(c.Velocity - state.Velocity, normal);

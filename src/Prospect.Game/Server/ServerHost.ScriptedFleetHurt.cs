@@ -5,7 +5,6 @@ public sealed partial class ServerHost
     private long _scriptedFleetHurtTick = -1;
     private bool _scriptedFleetHurtBroken;
     private bool _scriptedFleetHurtTank, _scriptedFleetHurtCargo;
-    private bool _scriptedCutHull;
     private int _scriptedCutPart = -1;
 
     /// <summary>
@@ -28,30 +27,16 @@ public sealed partial class ServerHost
             var own = connection.Hull.Index;
             if (_scriptedCutPart >= 0)
             {
-                // One part of the flown ship of parts is destroyed, as a hit that empties it would: what leaves with
+                // One part of the flown ship is destroyed, as a hit that empties it would: what leaves with
                 // it is the wreckage rule's work, after this tick's round.
                 var info = _hulls.Info(own);
                 var design = _content.Designs[info.Design];
-                if (design.Parts is not null && _scriptedCutPart < design.BlockCount && _hulls.BlockStates.Hit(info.BlockState, _scriptedCutPart, float.MaxValue))
+                if (_scriptedCutPart < design.BlockCount && _hulls.BlockStates.Hit(info.BlockState, _scriptedCutPart, float.MaxValue))
                 {
                     _hulls.Info(own).DamageTick = _tick;
                     _hulls.State(own).Hull = (float)_hulls.BlockStates.HitTotal(info.BlockState);
                 }
 
-                continue;
-            }
-            if (_scriptedCutHull)
-            {
-                var info = _hulls.Info(own);
-                var design = _content.Designs[info.Design];
-                var plane = (int)Math.Floor(design.CenterOfMass.Z);
-                for (var b = 0; b < design.BlockCount; b++)
-                {
-                    var box = design.Boxes[b];
-                    if (box.At.Z <= plane && box.At.Z + box.Size.Z > plane)
-                        _hulls.BlockStates.Lose(info.BlockState, b);
-                }
-                _hulls.State(own).AngularVelocity = new System.Numerics.Vector3(0, 0.3f, 0);
                 continue;
             }
             if (_scriptedFleetHurtCargo)

@@ -1531,7 +1531,7 @@ public sealed class SqliteWorldStoreTests : IDisposable
             Designs = small.Designs,
             DesignHashes = small.DesignHashes,
             DesignCount = small.DesignCount,
-            PodDesign = small.PodDesign,
+            StarterDesign = small.StarterDesign,
             DroneDesign = small.DroneDesign,
             WorkDroneDesign = small.WorkDroneDesign,
             StartingFleet = small.StartingFleet,
@@ -1577,6 +1577,9 @@ public sealed class SqliteWorldStoreTests : IDisposable
                 snapshot.Cargo[snapshot.CargoCount++] = new HoldContainer(0, 0, -1, 0, 1, default);
             hull.Tanks = perHull;
             hull.TankStart = snapshot.TankCount;
+            small.OreBins.AsSpan(template.BinStart, template.Bins).CopyTo(snapshot.OreBins.AsSpan(snapshot.BinCount));
+            hull.BinStart = snapshot.BinCount;
+            snapshot.BinCount += hull.Bins;
             snapshot.BlockCount += perHull;
             snapshot.LossCount += perHull;
             snapshot.TankCount += perHull;

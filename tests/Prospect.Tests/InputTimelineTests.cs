@@ -145,12 +145,12 @@ public sealed class InputTimelineTests
     {
         var content = FleetContent.Value;
         using var hulls = new HullStore();
-        var own = hulls.Create(1, (byte)content.PodDesign, content.Pod, Double3.Zero);
-        var old = hulls.Create(2, (byte)content.PodDesign, content.Pod, Double3.Zero);
+        var own = hulls.Create(1, (byte)content.StarterDesign, content.Starter, Double3.Zero);
+        var old = hulls.Create(2, (byte)content.StarterDesign, content.Starter, Double3.Zero);
         var field = new HullField(hulls, content.Designs);
         field.BeginRound();
         hulls.Destroy(old);
-        var replacement = hulls.Create(2, (byte)content.PodDesign, content.Pod, Double3.Zero);
+        var replacement = hulls.Create(2, (byte)content.StarterDesign, content.Starter, Double3.Zero);
         Assert.Equal(old.Index, replacement.Index);
         Assert.NotEqual(old.Generation, replacement.Generation);
         var before = hulls.State(replacement.Index);

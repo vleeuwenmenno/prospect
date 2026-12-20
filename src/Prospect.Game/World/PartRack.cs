@@ -33,7 +33,7 @@ public sealed record PartRack(int Width, int Height, int Inset, BlockFacing Face
 
     /// <summary>Rotation of a packed container relative to its hull.</summary>
     public static Quaternion Turn(HullDesign design, int rack) =>
-        design.Parts is null ? Quaternion.Identity : design.CargoSolids[rack].Orientation;
+        design.CargoSolids[rack].Orientation;
 
     /// <summary>The slot, optionally slid out of the open face by the given margin.</summary>
     public static Vector3 Point(HullDesign design, CargoCatalog cargo, int rack, int size, GridSize at, float? margin = null)

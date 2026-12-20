@@ -45,8 +45,7 @@ internal sealed class PartDrives
 
     /// <summary>
     /// Whether the pilot's flight computer switch reaches this ship (<see cref="FlightInput.ComputerOff"/>): every
-    /// ship of parts but a drone. A drone is a craft of one part, flown with its computer on, as the drone of blocks
-    /// it replaced was.
+    /// ship of parts but a drone. A drone is a craft of one part, flown with its computer on.
     /// </summary>
     internal readonly bool Switch = true;
 
@@ -75,7 +74,7 @@ internal sealed class PartDrives
             if (definition.Scanner is { } scanner)
             {
                 scanners.Add(new(i, scanner.Spec(definition)));
-                // What a scanner draws while it only stands by, as a block ship's scanner mount does.
+                // What a scanner draws while it only stands by.
                 if (part.Figure("power") > 0) modules.Add(new(i, 0, part.Figure("power"), 0, 0));
             }
             if (definition.Tank)

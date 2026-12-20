@@ -571,7 +571,7 @@ public sealed class PartWorkshopTests
             Assert.Equal(shield, w.Shield);
             // The figure the server flies the launched ship by: the row promises nothing else.
             Assert.True(PartRules.TryCreate(content.Parts, parts, out var same, out error), error);
-            Assert.Equal(shield, HullDesign.OfParts("Shielded", HullClass.Ship, System.Numerics.Vector3.One, same!, content.Rules, content.Blocks.Limits).Flight.ShieldCapacity);
+            Assert.Equal(shield, HullDesign.OfParts("Shielded", HullClass.Ship, System.Numerics.Vector3.One, same!, content.Rules, content.ShipRules.Limits).Flight.ShieldCapacity);
         }
     }
 

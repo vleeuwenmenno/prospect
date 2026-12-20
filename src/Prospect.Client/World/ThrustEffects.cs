@@ -32,13 +32,6 @@ internal sealed class ThrustEffects
     public readonly ExhaustCapsule[] Capsules = new ExhaustCapsule[PropulsionLook.PlumeCapacity];
     public readonly int[] Kinds = new int[PropulsionLook.PlumeCapacity];
     public readonly float[] Strengths = new float[PropulsionLook.PlumeCapacity];
-
-    /// <summary>
-    /// For each plume, the look whose throat lights up with it (an index in <see cref="PropulsionLook.GlowModels"/>,
-    /// or -1 for a nozzle without one or too small on screen), and where that nozzle's bell is.
-    /// </summary>
-    public readonly int[] Glows = new int[PropulsionLook.PlumeCapacity];
-    public readonly NozzleBell[] Bells = new NozzleBell[PropulsionLook.PlumeCapacity];
     private int _count;
     private int _weakest = -1;
     private double _seconds;
@@ -54,45 +47,6 @@ internal sealed class ThrustEffects
 
     /// <summary>Plumes written this frame.</summary>
     public int Count => _count;
-
-    // The parts whose lights brighten with thrust (a cold gas array's bands): what they burn and how much of their
-    // colour they gain at full thrust, found once for a session's content. Zero gain: no such part, nothing is lit.
-    private GameContent? _glowContent;
-    private FuelKind _glowFuel;
-    private float _glowGain;
-
-    /// <summary>
-    /// What a hull's mesh instance is told so that the lights of its firing nozzles brighten
-    /// (<see cref="MeshInstance.RockMarks"/>, read by <c>mesh.vert</c> for hulls): the way its array parts fire, in
-    /// the hull's frame, each axis weighted by its throttle, and the gain at full thrust. It reads only
-    /// <see cref="HullView.Thrust"/>, as the plumes do, so a light is lit exactly while its plume shows.
-    /// The first type in <paramref name="content"/> whose model is an array names the fuel and the gain. Allocates nothing.
-    /// </summary>
-    public float4 Glow(GameContent content, in ThrustState thrust)
-    {
-        if (!ReferenceEquals(content, _glowContent))
-        {
-            _glowContent = content;
-            _glowFuel = FuelKind.None;
-            _glowGain = 0f;
-            var types = content.Blocks.Types;
-            for (var i = 0; i < types.Count; i++)
-            {
-                if (!(types[i].Thrust > 0) || !_look.Models.TryGetValue(types[i].Id, out var model) || model.Array is not { } array)
-                    continue;
-                _glowFuel = types[i].Fuel;
-                _glowGain = array.GlowFiring;
-                break;
-            }
-        }
-
-        if (_glowGain <= 0f)
-            return default;
-        var fire = Vector3.Zero;
-        for (var facing = 0; facing < Facings.Count; facing++)
-            fire += Facings.Vector((BlockFacing)facing) * thrust.Firing(_glowFuel, (BlockFacing)facing);
-        return new float4(fire.X, fire.Y, fire.Z, _glowGain);
-    }
 
     /// <summary>Forgets every hull, as when a session ends.</summary>
     public void Clear()
@@ -285,13 +239,6 @@ internal sealed class ThrustEffects
             var seed = (float)(((hull.Id * 2654435761u) ^ ((uint)nozzle.Index * 40503u)) & 1023u) / 37f;
             Kinds[target] = nozzle.Plume;
             Strengths[target] = throttle * grow * (released >= 0 ? 1f - released / Math.Max(look.FadeSeconds, 0.001f) : 1f);
-            Glows[target] = -1;
-            if ((uint)nozzle.Glow < (uint)_look.GlowModels.Length && pixels >= _look.GlowModels[nozzle.Glow].Bell!.GlowPixels)
-            {
-                // The bell runs from its throat end, its length behind the exit, out along the nozzle's facing.
-                Glows[target] = nozzle.Glow;
-                Bells[target] = new NozzleBell(at - axis * nozzle.Depth, Quaternion.Concatenate(WorldView.FaceRotation(nozzle.Facing), orientation), new Vector3(radius, radius, nozzle.Depth));
-            }
             Capsules[target] = new ExhaustCapsule(hull.Id, at, axis, length, radius * (1f + spread),
                 look.ShieldStrength * throttle * grow * (released >= 0 ? 1f - released / look.FadeSeconds : 1f),
                 new Vector3(look.ShieldColor[0], look.ShieldColor[1], look.ShieldColor[2]), look.ShieldSpread);
@@ -348,9 +295,6 @@ internal sealed class ThrustEffects
         return t * t * (3f - 2f * t);
     }
 }
-
-/// <summary>A firing nozzle's bell this frame: its throat end (camera-relative), the turn from the bell's own frame (z along its axis) and its exit radius and length.</summary>
-internal readonly record struct NozzleBell(Vector3 Start, Quaternion Turn, Vector3 Size);
 
 /// <summary>Flight keys a scripted run holds (<c>--thrust</c>), so a capture can show plumes without a person at the keys.</summary>
 internal readonly record struct ScriptedThrust(float Strafe, float Vertical, float Forward, bool Boost, bool Turn = false)

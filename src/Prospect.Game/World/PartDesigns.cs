@@ -41,10 +41,10 @@ public static class PartDesigns
     /// The canonical bytes of a part design with this name, class, colour and tree, without building the design.
     /// Throws <see cref="InvalidDataException"/> for a name that is empty or longer than 255 UTF-8 bytes.
     /// </summary>
-    public static byte[] Encode(string name, HullClass kind, Vector3 color, PartTree tree) => DesignBytes.EncodeParts(name, kind, color, tree);
+    public static byte[] Encode(string name, HullClass kind, Vector3 color, PartTree tree) => DesignBytes.Encode(name, kind, color, tree);
 
-    /// <summary>Whether design bytes say they are a ship of parts: the first thing they hold, read without decoding anything.</summary>
-    public static bool Claims(ReadOnlySpan<byte> bytes) => bytes.Length >= sizeof(int) && BinaryPrimitives.ReadInt32LittleEndian(bytes) == DesignBytes.PartsVersion;
+    /// <summary>Whether design bytes are of the current encoding: the first thing they hold, read without decoding anything.</summary>
+    public static bool Claims(ReadOnlySpan<byte> bytes) => bytes.Length >= sizeof(int) && BinaryPrimitives.ReadInt32LittleEndian(bytes) == DesignBytes.Version;
 
     /// <summary>
     /// The tree a new ship of parts starts as: one command part and nothing else. False with the reason when the

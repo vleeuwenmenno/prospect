@@ -169,7 +169,7 @@ public sealed partial class ServerHost
 
     /// <summary>
     /// A hull replaced by an edit or a repair keeps its bays where they match one of the new design's (the same
-    /// cells and type; on a ship of parts the same part at the same place in the tree, <see cref="PartBays.Match"/>):
+    /// part at the same place in the tree, <see cref="PartBays.Match"/>):
     /// drones inside, out and being rebuilt. A bay that is new starts full; one whose block was lost
     /// starts empty and rebuilds. Drones out of a bay that is gone are given another bay with room, or are lost.
     /// Call it after the new hull exists and before the old one is destroyed.
@@ -183,9 +183,8 @@ public sealed partial class ServerHost
         var after = _content.Designs[_hulls.Info(next.Index).Design];
         Span<int> moved = stackalloc int[DroneBayRules.MaxBays];
         moved.Fill(-1);
-        if (before.Parts is not null && after.Parts is not null && to >= 0)
+        if (to >= 0)
         {
-            // A ship of parts: the same bay is the same part at the same place in the tree (PartBays.Match).
             Span<int> same = stackalloc int[DroneBayRules.MaxBays];
             PartBays.Match(before, after, same);
             for (var n = 0; n < after.Bays.Length; n++)
@@ -194,12 +193,6 @@ public sealed partial class ServerHost
 
         for (var b = 0; b < before.Bays.Length; b++)
         {
-            var box = before.Boxes[before.Bays[b]];
-            for (var n = 0; before.Parts is null && to >= 0 && n < after.Bays.Length && moved[b] < 0; n++)
-            {
-                var other = after.Boxes[after.Bays[n]];
-                if (other.At == box.At && other.Size == box.Size && other.Type == box.Type) moved[b] = n;
-            }
             if (moved[b] >= 0)
             {
                 ref var target = ref _bayPages[to].Bays[moved[b]];
@@ -735,7 +728,7 @@ public sealed partial class ServerHost
 
     /// <summary>
     /// The capsule round a hull, in the world, that drones and what they carry go round (<see cref="HullDesign.KeepOut"/>),
-    /// padded by <paramref name="pad"/> metres: the same rule for a ship of blocks and one of parts.
+    /// padded by <paramref name="pad"/> metres.
     /// </summary>
     private KeepOut KeepOut(HullHandle hull, float pad)
     {

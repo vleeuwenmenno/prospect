@@ -53,7 +53,7 @@ public static class FreeContainerMessage
 
     private static bool ValidClaim(GameContent content, in FreeContainer c) => c.TractorHull == 0
         ? c.TractorMount == 0 && c.TractorRack == 0 && c.TractorStage == 0 && !c.TractorPowered
-        : c.TractorHull >> 16 != 0 && (uint)c.TractorMount < (uint)content.Blocks.Limits.MaxMounts
+        : c.TractorHull >> 16 != 0 && (uint)c.TractorMount < (uint)content.ShipRules.Limits.MaxMounts
             && (uint)c.TractorRack < GeometryAdmission.MaxBlocks && c.TractorStage <= 1;
 
     /// <summary>Writes a full set, including an empty set to withdraw every earlier identity.</summary>

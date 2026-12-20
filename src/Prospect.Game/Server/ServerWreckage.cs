@@ -9,7 +9,6 @@ public sealed partial class ServerHost
 {
     private WreckSettingsMessage _wreckSettings;
     private long _wreckSettingsVersion = 1;
-    private readonly HullConnectivity _wreckPieces = new(GeometryAdmission.MaxBlocks);
 
     // A parent may have been shed, destroyed or replaced by the time we know which pieces survive. Keep its
     // part data once, shared by all its reservations. Once a reservation succeeds there are at most 255 hulls
@@ -78,49 +77,18 @@ public sealed partial class ServerHost
                 if (_hulls.IsAliveAt(i) && _hulls.Info(i).ReservedBlocks != 0) BuildBranch(i);
     }
 
-    private void SplitWreckage(int index)
-    {
-        var source = _hulls.Info(index).BlockState;
-        var designIndex = _hulls.Info(index).Design;
-        var design = _content.Designs[designIndex];
-        if (design.Parts is not null)
-        {
-            SplitPartWreckage(index, designIndex, design);
-            return;
-        }
-
-        _wreckPieces.Find(design, _hulls.Blocks(index));
-        if (_wreckPieces.Count == 0)
-        {
-            var pilot = PilotOf(_hulls.HandleAt(index));
-            if (pilot is not null) LoseHull(pilot); else _hulls.Destroy(_hulls.HandleAt(index));
-            return;
-        }
-        _field.Refit(index);
-        var parent = _hulls.State(index);
-        var parentCenter = _hulls.Flight(index).CenterOfMass;
-        for (var piece = 0; piece < _wreckPieces.Count; piece++)
-        {
-            if (piece == _wreckPieces.Kept) continue;
-            MakeWreck(index, designIndex, design, parent, parentCenter, _wreckPieces.Pieces, piece);
-            for (var b = 0; b < design.BlockCount; b++)
-                if (_wreckPieces.Pieces[b] == piece) _hulls.BlockStates.Lose(source, b);
-        }
-        _field.Refit(index);
-        _hulls.State(index).Hull = (float)_hulls.BlockStates.HitTotal(source);
-        _hulls.Info(index).ConnectivityRevision = _hulls.Revision(index);
-    }
-
     /// <summary>
-    /// A ship of parts that has lost a part comes apart by its tree (<see cref="PartBranches"/>): a lost part takes
-    /// its branch with it, and each branch that left with live parts in it becomes one wreck, by the rule a block
-    /// ship's pieces become wrecks (<see cref="MakeRoomForWreck"/>, <see cref="StartWreck"/>). The hull keeps what still hangs on its command part.
+    /// A ship that has lost a part comes apart by its tree (<see cref="PartBranches"/>): a lost part takes its branch
+    /// with it, and each branch that left with live parts in it becomes one wreck (<see cref="MakeRoomForWreck"/>,
+    /// <see cref="StartWreck"/>). The hull keeps what still hangs on its command part.
     /// A ship that has lost the command part itself has ended: every piece of it is a wreck, the hull is gone and
     /// its pilot is in the escape drone, as after any loss. A wreck has no command part and never ends that way: it
     /// keeps the piece with its lowest part, and is gone only with its last part.
     /// </summary>
-    private void SplitPartWreckage(int index, byte designIndex, HullDesign design)
+    private void SplitWreckage(int index)
     {
+        var designIndex = _hulls.Info(index).Design;
+        var design = _content.Designs[designIndex];
         var source = _hulls.Info(index).BlockState;
         if (BlockSet.Count(_hulls.Blocks(index)) == 0)
         {
@@ -189,30 +157,6 @@ public sealed partial class ServerHost
         if (pilot is not null) LoseHull(pilot); else _hulls.Destroy(_hulls.HandleAt(index));
     }
 
-    /// <summary>
-    /// Makes a wreck of one piece of the hull in a slot: a hull of the same design with no owner and only that
-    /// piece alive, with the hit points and the fuel the piece had, where the hull is and turning as it turns, its
-    /// mass centre going as that point of the hull went. <paramref name="pieces"/> names each block's piece.
-    /// <paramref name="parent"/> and <paramref name="parentCenter"/> are the hull's state and mass centre before any
-    /// piece left. The oldest wrecks give way while the world is full; with no room left the piece is not made, and
-    /// its blocks are simply lost when the caller takes them from the hull. Creating a hull can move the hull
-    /// storage: hold no reference into it across this call.
-    /// </summary>
-    private void MakeWreck(int index, byte designIndex, HullDesign design, in HullState parent, Vector3 parentCenter, ReadOnlySpan<int> pieces, int piece)
-    {
-        if (!MakeRoomForWreck(index, design.BlockCount)) return;
-        var source = _hulls.Info(index).BlockState;
-        var wreck = CreateHull(0, designIndex, parent.Position, fullTanks: false);
-        ref var info = ref _hulls.Info(wreck.Index);
-        info.Wreck = true;
-        info.WreckBorn = _tick;
-        var target = info.BlockState;
-        _hulls.BlockStates.CopyFrom(target, _hulls.BlockStates, source);
-        for (var b = 0; b < design.BlockCount; b++)
-            if (pieces[b] != piece) _hulls.BlockStates.Lose(target, b);
-        StartWreck(wreck.Index, parent, parentCenter);
-    }
-
     private bool MakeRoomForWreck(int index, int blocks)
     {
         // Keep the existing one-byte snapshot record budget and pre-sized hull storage bounded.
@@ -250,8 +194,8 @@ public sealed partial class ServerHost
         _hulls.State(slot).Jump = JumpPhase.None;
         _hulls.State(slot).Thrust = default;
 
-        // Nothing of a wreck works: a branch that left a ship of parts under boost is not boosting.
-        if (_content.Designs[info.Design].Parts is not null) _hulls.State(slot).Boosting = false;
+        // Nothing of a wreck works: a branch that left a ship under boost is not boosting.
+        _hulls.State(slot).Boosting = false;
         _field.RestoreFigures(slot);
         _hulls.State(slot).Hull = (float)_hulls.BlockStates.HitTotal(target);
         _hulls.State(slot).Velocity = parent.Velocity + HullRotation.Rotate(

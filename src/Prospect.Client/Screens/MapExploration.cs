@@ -100,7 +100,7 @@ internal sealed partial class SensorCoverage
     public bool[] Piloted = [];
     public int Count;
 
-    /// <summary>The content's sensor radius: how far a ship of blocks senses, and a sensor placed by hand.</summary>
+    /// <summary>The content's sensor radius: the reach of a sensor placed by hand.</summary>
     public double Radius;
 
     /// <summary>
@@ -167,9 +167,8 @@ internal sealed partial class SensorCoverage
                 _designs[i] = hull.Design;
                 Equipment(designs[hull.Design], hull.Blocks.Span, out _sensor[i], out _charting[i]);
 
-                // The one rule the server reads too: a ship of parts as far as its parts say, never under the
-                // proximity radius; a ship of blocks the content's radius.
-                _reach[i] = designs[hull.Design].SensorRadius(hull.Blocks.Span, _sensor[i], snapshot.Content.Exploration);
+                // The one rule the server reads too: as far as its parts say, never under the proximity radius.
+                _reach[i] = designs[hull.Design].SensorRadius(hull.Blocks.Span, snapshot.Content.Exploration);
             }
 
             if (hull.IsOwn)
@@ -185,17 +184,16 @@ internal sealed partial class SensorCoverage
     }
 
     /// <summary>
-    /// How far a hull senses with the blocks or parts it still has, in metres, and whether it can chart a sector:
-    /// a ship of parts as far as its live parts say, a ship of blocks the content's radius, and a hull with nothing
-    /// that senses only what is beside it. The server's rule (<c>ServerHost.SensorRadius</c>), for the interface.
+    /// How far a hull senses with the parts it still has, in metres, and whether it can chart a sector: as far as its
+    /// live parts say, and a hull with nothing that senses only what is beside it. The server's rule (<c>ServerHost.SensorRadius</c>), for the interface.
     /// </summary>
     public static double RangeOf(HullDesign design, ReadOnlySpan<ulong> alive, ExplorationRules rules, out bool charting)
     {
         Equipment(design, alive, out var sensor, out charting);
-        return design.SensorRadius(alive, sensor, rules);
+        return design.SensorRadius(alive, rules);
     }
 
-    /// <summary>Whether a design has a sensor and a charting block among the blocks it still has.</summary>
+    /// <summary>Whether a design has a sensing and a charting part among the parts it still has.</summary>
     public static void Equipment(HullDesign design, ReadOnlySpan<ulong> alive, out bool sensor, out bool charting)
     {
         sensor = charting = false;

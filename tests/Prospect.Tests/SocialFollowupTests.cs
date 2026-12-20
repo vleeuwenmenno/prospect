@@ -77,7 +77,7 @@ public sealed class SocialFollowupTests
         {
             var content = GameContent.Load();
             ServerNet = new NetworkLink(Link.Server); ClientNet = new NetworkLink(Link.Client);
-            Server = new ServerHost(new ServerConfig { FirstShip = FirstShipChoice.Pod }, content, ServerNet);
+            Server = new ServerHost(new ServerConfig { FirstShip = FirstShipChoice.Starter }, content, ServerNet);
             Client = new ClientSession(ClientNet, content, "Pilot");
             for (var i = 0; i < 10; i++) { TickServer(); TickClient(); }
             Assert.Equal(SessionState.Active, Client.AcquireSnapshot().State);

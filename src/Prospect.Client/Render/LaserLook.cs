@@ -40,8 +40,7 @@ internal sealed class LaserLook
     public float LensRadius { get; init; } = 0.25f;
     public float LensRecess { get; init; } = 0.05f;
 
-    /// <summary>How fast the head turns onto a beam, in degrees a second, and how far off the face normal it can pitch.</summary>
-    public float SlewRate { get; init; } = 360f;
+    /// <summary>How far off the face normal the head may pitch: the model is checked to clear its turntable there.</summary>
     public float MaxPitch { get; init; } = 75f;
 
     /// <summary>The paint of the plating, of the dark frames and of the accent panels, as 0xRRGGBB.</summary>
@@ -101,7 +100,7 @@ internal sealed class LaserLook
             || !(BarrelLength is >= 0.2f and <= 2f) || !(BarrelRadius >= 0.05f && BarrelRadius <= 0.8f * MathF.Min(HeadWidth, HeadHeight))
             || !(MuzzleLength >= 0.05f && MuzzleLength <= 0.8f * BarrelLength) || !(MuzzleRadius > BarrelRadius && MuzzleRadius <= HeadWidth)
             || !(LensRadius >= 0.03f && LensRadius <= 0.85f * MuzzleRadius) || !(LensRecess >= 0.01f && LensRecess <= 0.8f * MuzzleLength)
-            || !(SlewRate is >= 30f and <= 1440f) || !(MaxPitch is >= 15f and <= 85f)
+            || !(MaxPitch is >= 15f and <= 85f)
             // Pitched as far as it goes, neither the body's front nor the muzzle dips into the turntable.
             || HeadFront * MathF.Cos(pitch) - HeadHeight * MathF.Sin(pitch) < -room
             || front * MathF.Cos(pitch) - MuzzleRadius * MathF.Sin(pitch) < -room

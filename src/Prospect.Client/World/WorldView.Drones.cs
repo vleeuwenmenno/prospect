@@ -9,15 +9,12 @@ namespace Prospect.Client.World;
 internal sealed partial class WorldView
 {
     /// <summary>
-    /// True when <paramref name="hull"/> is drawn as the work drone's own model and not from its blocks: a hull of the
-    /// work drone design that still has half its blocks or more (less is debris, drawn block by block like any wreck),
-    /// when the look has a work drone. Dents and lost blocks do not change the model. A work drone built of parts is
-    /// one part, its model that part's own (<see cref="PropulsionModels.BuildShipPart"/>): while it is drawn at all it
-    /// is the model.
+    /// True when <paramref name="hull"/> is a work drone lit as one (<see cref="DrawWorkDroneGlow"/>): a hull of the
+    /// work drone design, when the look has a work drone. A work drone is one part, its model that part's own
+    /// (<see cref="PropulsionModels.BuildShipPart"/>): while it is drawn at all it is the model.
     /// </summary>
     internal static bool IsModelledDrone(SessionSnapshot snapshot, in HullView hull, HullDesign design) =>
-        hull.Design == snapshot.Content.WorkDroneDesign && PropulsionLook.Shared.WorkDrone is not null
-        && (design.Parts is not null || 2 * BlockSet.Count(hull.Blocks.Span) >= design.BlockCount);
+        hull.Design == snapshot.Content.WorkDroneDesign && PropulsionLook.Shared.WorkDrone is not null;
 
     /// <summary>
     /// Draws the light of a work drone over its model: the tractor array under the nose, brighter and pulsing while the

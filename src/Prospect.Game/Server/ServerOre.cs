@@ -33,9 +33,8 @@ public sealed partial class ServerHost
     }
 
     /// <summary>
-    /// Gives a hull that replaces another (an edit or a repair) the ore the old one held where its bins survive: by
-    /// overlap in the shared grid first, the rest into other bins (<see cref="OreBins.Transfer"/>); on a ship of
-    /// parts the same bin first, by its attachments and kind (<see cref="PartOre.Transfer"/>). What finds no room is
+    /// Gives a hull that replaces another (an edit or a repair) the ore the old one held where its bins survive: the
+    /// same bin first, by its attachments and kind, the rest into other bins (<see cref="PartOre.Transfer"/>). What finds no room is
     /// dumped and logged. Call it before the new hull's figures are read.
     /// </summary>
     private void CarryOre(BlockStateHandle oldState, HullDesign from, BlockStateHandle newState, HullDesign to)
@@ -43,9 +42,7 @@ public sealed partial class ServerHost
         if (from.Bins.Length == 0) return;
         Span<OreBin> kept = stackalloc OreBin[OreBins.MaxBins];
         kept = kept[..to.Bins.Length];
-        // A ship of parts has no shared grid: a bin is the same bin by its place in the tree, as a tank is.
-        var dumped = from.Parts is null ? OreBins.Transfer(from, _hulls.BlockStates.Bins(oldState), to, kept)
-            : PartOre.Transfer(from, _hulls.BlockStates.Bins(oldState), to, kept);
+        var dumped = PartOre.Transfer(from, _hulls.BlockStates.Bins(oldState), to, kept);
         if (!_hulls.BlockStates.TrySetOre(newState, kept, Galaxy.Resources.Length))
             Logs.Sim.Warning("An edit's ore did not fit the new hull's bins and was dropped.");
         else if (dumped > OreBins.Crumb)

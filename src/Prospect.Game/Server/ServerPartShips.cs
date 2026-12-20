@@ -6,29 +6,23 @@ namespace Prospect.Game.Server;
 /// <summary>Which ship a server gives a new owner (<see cref="ServerConfig.FirstShip"/>).</summary>
 public enum FirstShipChoice : byte
 {
-    /// <summary>
-    /// The content's starting ship of parts (<see cref="GameContent.Starter"/>): what every game gives. Content that
-    /// names none, as the test fleet's does not, gives the pod.
-    /// </summary>
+    /// <summary>The content's starting ship (<see cref="GameContent.Starter"/>): what every game gives.</summary>
     Starter,
 
-    /// <summary>The content's example ship of parts (<see cref="GameContent.PartShip"/>): tests and scripted captures.</summary>
+    /// <summary>The content's example ship (<see cref="GameContent.PartShip"/>): tests and scripted captures.</summary>
     Example,
-
-    /// <summary>The pod, the ship of blocks: tests and scripted captures of block-only things, until block ships go (P11).</summary>
-    Pod,
 }
 
 // Ships built of parts as hulls in play (docs/roadmap/ships-rework.md, "Into play: stages").
 public sealed partial class ServerHost
 {
     /// <summary>
-    /// The design number of the ship every new owner starts in: the starting ship of parts in every game, the pod or
-    /// the example ship of parts only where a test or a scripted capture asked (<see cref="ServerConfig.FirstShip"/>).
+    /// The design number of the ship every new owner starts in: the starting ship in every game, the example ship
+    /// only where a test or a scripted capture asked (<see cref="ServerConfig.FirstShip"/>).
     /// A part ship is a hull like any other: made by <see cref="CreateHull"/>, stepped by the one field, seen through
     /// <see cref="MaySeeHull"/>, saved and loaded with the world, edited as parts by the player who flies it
     /// (<see cref="BeginEdit"/>, <see cref="ReplacePartHull"/>), repaired as the design it has
-    /// (<see cref="RepairEdit"/>), and taken apart by its tree when it loses a part (<see cref="SplitPartWreckage"/>).
+    /// (<see cref="RepairEdit"/>), and taken apart by its tree when it loses a part (<see cref="SplitWreckage"/>).
     /// </summary>
     private readonly int _firstShip;
 
@@ -36,16 +30,10 @@ public sealed partial class ServerHost
     private int FirstShip => _firstShip;
 
     /// <summary>
-    /// The ship of parts the choice names in this content, or null for the pod. Throws
-    /// <see cref="InvalidDataException"/> when the example is asked for and the content names none.
+    /// The content's example ship. Throws <see cref="InvalidDataException"/> when the content names none.
     /// </summary>
-    private static PartShipFile? FirstShipFile(FirstShipChoice choice, GameContent content) => choice switch
-    {
-        FirstShipChoice.Starter => content.Starter,
-        FirstShipChoice.Example => content.PartShip ?? throw new InvalidDataException("fleet.json names no part ship (partShip)."),
-        FirstShipChoice.Pod => null,
-        _ => throw new InvalidDataException("No such first ship."),
-    };
+    private static PartShipFile ExampleShip(GameContent content) =>
+        content.PartShip ?? throw new InvalidDataException("fleet.json names no part ship (partShip).");
 
     /// <summary>
     /// A saved world's content with a ship of parts in its catalogue, and the ship's number there. A world that has

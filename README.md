@@ -214,7 +214,7 @@ it fires: after 20 s it has overheated and shuts down until it has cooled to 30 
 `blocks.json`: `heatSeconds`, `coolSeconds`, `unlockHeat`). Heat is per laser, so lasers in two groups can take
 turns. The Prospector's two lasers take about 7 MW more than its generators spare, so its battery lasts about 35 s
 of cutting, less while the tractor beams pull chunks. Lasers that run the battery empty shut off and wait: they fire
-again once it has refilled to 20 % (`laserResumeBattery` in `content/blocks/blocks.json`), about 9 s on the
+again once it has refilled to 20 % (`laserResumeBattery` in `content/rules/ships.json`), about 9 s on the
 Prospector at rest, longer while its tractor beams draw. Laser heat and that wait are not saved: a loaded world's
 lasers are cool and ready. What it cuts away
 yields ore from the rock's interior; every 300 kg of one ore breaks off as a loose ore chunk that drifts and bounces
@@ -238,7 +238,7 @@ that ore, else an empty one. A chunk is taken only when the bins have room for a
 pulling. Ore in the bins weighs the ship down. The Ship window (`I`) lists each bin's ore, grade and kilograms
 under ORE, and the Cargo window's ORE tab (`U`) shows a totals row per ore (kilograms, grade weighted by mass, bins used of all
 bins) and a tile per bin in the ore's colour with a fill bar; an empty bin reads EMPTY. Bins are saved with the world, and an edit or repair keeps the ore where
-its bins remain. Drones do not haul ore chunks (switched off, `oreFetch` in `content/blocks/drones.json`); tractor beams take them into the hopper. Not there: selling, moving or dumping ore and a preview in the editor of ore an
+its bins remain. Drones do not haul ore chunks (switched off, `oreFetch` in `content/rules/drones.json`); tractor beams take them into the hopper. Not there: selling, moving or dumping ore and a preview in the editor of ore an
 edit would dump. A rock holds at most 2,048 scrapes and a world 65,536
 (`content/rules/rock_edits.json`); laser and chunk figures are in `content/rules/mining.json` and `blocks.json`. See
 [drones and mining](docs/roadmap/drones-mining.md).
@@ -569,7 +569,7 @@ Milestone 1 (skeleton) is complete. On top of it, the first slice of the world i
   (prograde: a circle with three ticks) and its opposite (retrograde: a circle with a cross), where to point the
   engine to stop; Settings, Steering turns both off. Thrust, boost and shield recharge also draw
   power; the generator refills the battery with the
-  surplus. Boost needs the battery above 5% to start (`boostEnergyFloor` in `content/blocks/blocks.json`), runs
+  surplus. Boost needs the battery above 5% to start (`boostEnergyFloor` in `content/rules/ships.json`), runs
   until the battery is empty, then waits for the battery to pass 5% again; a hull without a battery cannot
   boost. The pilot console at the bottom shows shield and hull on the left, energy and boost heat on the right
   and speed with its unit in a hexagon between them, as slanted segmented bars. The energy bar marks the 5%. Under the
@@ -592,7 +592,7 @@ Milestone 1 (skeleton) is complete. On top of it, the first slice of the world i
 - **Shields break and restart.** A shield that pays out everything it had breaks and goes offline. Offline it
   takes no hits, even with charge in it: every hit lands on the blocks. After 8 s without damaging hits it
   charges back at its normal rate on 4.5 times its normal power, and comes online only at 25% of its capacity
-  (`shieldRestartFraction` and `shieldRestartPowerMultiplier` in `content/blocks/blocks.json`). Online it tops up
+  (`shieldRestartFraction` and `shieldRestartPowerMultiplier` in `content/rules/ships.json`). Online it tops up
   using energy proportional to points restored. FTL and propulsion take priority; insufficient energy slows or
   stops recovery. The world recharge multiplier changes speed and power together, keeping MJ/point fixed.
   The console says `OFFLINE` in red, dims the charge being rebuilt, marks the restart point on the bar
@@ -602,7 +602,7 @@ Milestone 1 (skeleton) is complete. On top of it, the first slice of the world i
   (where, how hard, how long ago), so every client agrees on both.
 - **Shield looks.** Every hull with a shield shows a faint, neutral translucent shell a margin off its blocks: the
   blocks grown round, with gaps of about a block bridged, slopes followed, and the same shell however the shape
-  is split into blocks (`shieldRoundness` and `shieldBlend` in `content/blocks/blocks.json`, shared). A damaged hull's
+  is split into blocks (`shieldRoundness` and `shieldBlend` in `content/rules/ships.json`, shared). A damaged hull's
   shell is built on a worker from the blocks it still has; until then, or if it would not fit, it keeps the shell
   it had or its intact one, so heavy damage can keep the original outline. A design whose intact shell does not fit
   is refused before Apply: some four hundred or more separate parts need more than the room. It shimmers and bends what is
@@ -619,7 +619,7 @@ Milestone 1 (skeleton) is complete. On top of it, the first slice of the world i
   running, so a correction that raises it can read as charging too. Collapses and fade-ins are timed from when
   the server says the change happened: a remote one waits for the hull as drawn, an old one is not replayed.
   Light taps also show feedback without changing damage, charge or recharge delay. The minimum closing speed
-  is `shieldContactSpeed` in `content/blocks/blocks.json`; offline and bypassed shields show no contact.
+  is `shieldContactSpeed` in `content/rules/ships.json`; offline and bypassed shields show no contact.
   Durations, colours, ripple speed and width, the wavering threshold, the bend, the rounding and the shiver are in
   `content/visuals/shields.json`. In the pilot's own hyperspace tunnel their shield's glow and ripples stay all
   round the hull; its bend of the old world fades as the tunnel covers it, so at full cover only its light shows.
@@ -1012,7 +1012,7 @@ galaxy rules in `content/galaxy`, world settings in `content/rules`, the listing
 Four modules exist, each a small part you mount on a block face in the ship editor (**Sensors** tab; a card shows the family, the quality
 as a coloured badge, the mark, range, scan time, power draw and cooldown). All are Common Mk I today; the six
 qualities (Common, Uncommon, Rare, Epic, Legendary, Alien Tech) and their colours are content
-(`content/visuals/modules.json`, `moduleTiers` in `content/blocks/blocks.json`). A ship carries locators of one kind
+(`content/visuals/modules.json`, `moduleTiers` in `content/rules/ships.json`). A ship carries locators of one kind
 only, the basic one or the advanced one; the editor refuses the other kind and says why.
 
 - **Chips.** Over the flight console, one chip for each module the ship you fly carries (none otherwise): its key,
@@ -1305,7 +1305,7 @@ The commented default server file is `content/server/server-settings.jsonc`; cop
 
 Gas-kind simulation is present: cold/normal mixtures, shared icicle shapes and lightning sensor bursts. A cold
 cloud cools: a ship inside one builds boost heat and laser heat at half the rate and sheds it twice as fast
-(`coldCloudHeating`, `coldCloudCooling` in `content/blocks/blocks.json`); the boost heat tooltip and an action
+(`coldCloudHeating`, `coldCloudCooling` in `content/rules/ships.json`); the boost heat tooltip and an action
 group's tooltip say "COLD CLOUD: COOLING ×2" while it applies.
 The renderer draws the kinds: lightning clouds flash and throw branching bolts on the server's burst clock, cold clouds are bluish
 white with an ice halo and glints, overlapping cold and normal clouds are integrated together along each ray, and icicles are drawn
