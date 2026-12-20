@@ -498,9 +498,6 @@ internal sealed unsafe class SceneRenderer : IDisposable
     private readonly GpuBuffer _vertexBuffer;
     private readonly GpuBuffer _indexBuffer;
     private readonly MeshRange[] _meshes;
-    private MeshRange[] _shipMeshes = [];
-    private GpuBuffer _shipVertices;
-    private GpuBuffer _shipIndices;
 
     private VkImage _colorImage;
     private VmaAllocation _colorAllocation;
@@ -1420,38 +1417,6 @@ internal sealed unsafe class SceneRenderer : IDisposable
         ShipParts = new ShipPartRenderer(_gpu, jobs, catalog, look);
     }
 
-    /// <summary>Installs an admission catalogue before frame recording. Both old frame slots finish before retirement.</summary>
-    public void ReplaceShipMeshes(IReadOnlyList<MeshData> meshes)
-    {
-        var vertices = new List<MeshVertex>();
-        var indices = new List<uint>();
-        var ranges = new MeshRange[meshes.Count];
-        for (var i = 0; i < meshes.Count; i++)
-        {
-            ranges[i] = new MeshRange(indices.Count, meshes[i].Indices.Count, vertices.Count);
-            vertices.AddRange(meshes[i].Vertices);
-            indices.AddRange(meshes[i].Indices);
-        }
-        // Admission is the only swap boundary. No recorded or submitted frame can still borrow old buffers.
-        _gpu.Device.WaitIdle();
-        var newVertices = GpuBuffer.CreateStatic<MeshVertex>(_gpu, VkBufferUsageFlags.VertexBufferBit, System.Runtime.InteropServices.CollectionsMarshal.AsSpan(vertices));
-        GpuBuffer newIndices;
-        try
-        {
-            newIndices = GpuBuffer.CreateStatic<uint>(_gpu, VkBufferUsageFlags.IndexBufferBit, System.Runtime.InteropServices.CollectionsMarshal.AsSpan(indices));
-        }
-        catch
-        {
-            newVertices.Destroy(_gpu);
-            throw;
-        }
-        _shipVertices.Destroy(_gpu);
-        _shipIndices.Destroy(_gpu);
-        _shipVertices = newVertices;
-        _shipIndices = newIndices;
-        _shipMeshes = ranges;
-    }
-
     /// <summary>Models drawn from uploaded triangles this frame.</summary>
     public int ModelDraws => _modelDraws;
     public int SparkVertices { get; private set; }
@@ -1549,19 +1514,11 @@ internal sealed unsafe class SceneRenderer : IDisposable
         Span<VkBuffer> buffers = [_vertexBuffer.Buffer, _instanceBuffers[frameIndex].Buffer];
         Span<ByteSize64> offsets = [zero, zero];
         commands.BindPipeline(VkPipelineBindPoint.Graphics, pipeline);
-        int bound = -1;
+        commands.BindVertexBuffers(0, buffers, offsets);
+        commands.BindIndexBuffer(_indexBuffer.Buffer, zero, VkIndexType.UInt32);
         foreach (var batch in batches)
         {
-            var ship = batch.Mesh < WorldView.ShipMeshSlots;
-            var kind = ship ? 1 : 0;
-            if (bound != kind)
-            {
-                buffers[0] = ship ? _shipVertices.Buffer : _vertexBuffer.Buffer;
-                commands.BindVertexBuffers(0, buffers, offsets);
-                commands.BindIndexBuffer(ship ? _shipIndices.Buffer : _indexBuffer.Buffer, zero, VkIndexType.UInt32);
-                bound = kind;
-            }
-            var mesh = ship ? _shipMeshes[batch.Mesh] : _meshes[batch.Mesh];
+            var mesh = _meshes[batch.Mesh];
             commands.DrawIndexed(mesh.IndexCount, batch.InstanceCount, mesh.FirstIndex, mesh.VertexOffset, batch.FirstInstance);
         }
     }
@@ -2040,8 +1997,6 @@ internal sealed unsafe class SceneRenderer : IDisposable
         _frameLayout.Dispose();
         _sceneLayout.Dispose();
         DestroyBuffers();
-        _shipVertices.Destroy(_gpu);
-        _shipIndices.Destroy(_gpu);
     }
 
     /// <summary>

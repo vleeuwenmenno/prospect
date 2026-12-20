@@ -308,8 +308,8 @@ test: need-dotnet ## Run the unit tests
 
 # A new game starts in the starter, a ship of parts with no role (content/parts/starter.json): the empty scene, the
 # resizes and the sky's runs fly it. A view about a role flies the example ship of parts that has it (Freighter, Miner,
-# Surveyor); --fly-parts says so outright. No line flies the Prospector, the ship of blocks: only the block editor's
-# views below still do, and they die with the block editor. Cargo: the Freighter's rack releases a container at 5 s, it drifts away, a beam picks it up and the rack takes it back;
+# Surveyor); --fly-parts says so outright. Cargo: the Freighter's rack releases a container at 5 s, it drifts away, a
+# beam picks it up and the rack takes it back;
 # it fails on any managed allocation, and when the container was never seen loose or is not back in the hold at the end.
 # Drones: three launch at 1.5 s, hold station and are called home at 12 s; it fails on any managed allocation, and when
 # no drone was seen out or the bay is not full again with every drone docked at the end.
@@ -324,7 +324,7 @@ FETCH_BENCH := $(BIN)/fetch-bench
 # through the real aim and fails unless it cut the rock and freed a chunk. The ore bench does the same and lets the
 # ship's tractor beam lead the chunks into its hopper: it fails unless a beam held a chunk and a bin holds ore at the end.
 
-bench: need-dotnet ## Release benchmark: empty scene, resizing, editor panels, cargo, drones, scrapes, the mining laser, ore collection, a ship built of parts and the sky's bakes (fails below target or on allocation)
+bench: need-dotnet ## Release benchmark: empty scene, resizing, the workshop, cargo, drones, scrapes, the mining laser, ore collection, a ship built of parts and the sky's bakes (fails below target or on allocation)
 	$(call step,Building the client (Release))
 	$(Q)"$(DOTNET)" build $(CLIENT) -c Release $(QUIET)
 	$(call step,Benchmarking an empty scene at 1920x1080)

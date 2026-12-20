@@ -1239,7 +1239,6 @@ internal sealed class App : IDisposable
             var prepared = _catalogueMeshes.Prepare(designs);
             if (prepared is not null)
             {
-                _scene.ReplaceShipMeshes(prepared);
                 World.ShipMeshes = prepared;
                 World.InstallPartHulls(designs!);
                 _catalogueMeshes.Accept(designs!, prepared);
