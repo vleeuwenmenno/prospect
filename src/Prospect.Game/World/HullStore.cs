@@ -88,6 +88,22 @@ public struct HullInfo
     /// <summary>Active tractor demand prepared before this hull steps; never durable.</summary>
     public float TractorDemand;
 
+    /// <summary>True while a joint of the hull broke in this round and the hull has not been taken apart yet.</summary>
+    internal bool Tears;
+
+    /// <summary>
+    /// The rams the hull is in (<see cref="RamTable"/>). The pilot's client is told them and a saved world keeps them;
+    /// a wreck starts with those of the ship it broke off.
+    /// </summary>
+    public RamTable Rams;
+
+    /// <summary>
+    /// The <see cref="Entity"/> of the ship a wreck broke off, however often it broke since; zero for a hull that is
+    /// no wreck of another. What is left of a ship is that ship to whoever it rams: a ram that comes apart does not
+    /// strike as two. A client puts numbers of its own here (<see cref="Client.ClientWorld"/>). Saved.
+    /// </summary>
+    public ulong Family;
+
     /// <summary>
     /// How the hull moved before this round's step, kept by <see cref="TractorSimulation.Plan"/>: what its beams hold
     /// is carried along with the change the step makes (<see cref="Approach.Carry"/>). Never sent or saved.

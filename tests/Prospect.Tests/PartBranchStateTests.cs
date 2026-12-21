@@ -48,6 +48,7 @@ public sealed class PartBranchStateTests
             {
                 var part = random.Next(design.BlockCount);
                 var intact = design.IntactHitPoints[part];
+                if (BlockSet.Has(states.Alive(parent), part)) states.RamShares(parent)[part] = (uint)random.Next();
                 states.Hit(parent, part, random.Next(3) == 0 ? intact * 2 : intact * (float)random.NextDouble() * 0.9f);
             }
 
@@ -58,7 +59,7 @@ public sealed class PartBranchStateTests
             var tanks = states.Tanks(parent);
             for (var part = 0; part < design.BlockCount; part++)
                 parts[part] = new SplitPart(branches.Pieces[part], part < losses.Length ? losses[part] : 0,
-                    health[part], design.TankOf(part) is >= 0 and var tank ? tanks[tank] : 0);
+                    health[part], design.TankOf(part) is >= 0 and var tank ? tanks[tank] : 0, states.RamShares(parent)[part]);
 
             for (var piece = 0; piece < branches.Count; piece++)
             {
@@ -91,6 +92,7 @@ public sealed class PartBranchStateTests
         Assert.Equal(BitConverter.DoubleToInt64Bits(states.HitTotal(expected)), BitConverter.DoubleToInt64Bits(states.HitTotal(actual)));
         Assert.True(MemoryMarshal.AsBytes(states.HitPoints(expected)).SequenceEqual(MemoryMarshal.AsBytes(states.HitPoints(actual))), $"{what}: hit points");
         Assert.True(MemoryMarshal.AsBytes(states.Tanks(expected)).SequenceEqual(MemoryMarshal.AsBytes(states.Tanks(actual))), $"{what}: fuel");
+        Assert.True(states.RamShares(expected).SequenceEqual(states.RamShares(actual)), $"{what}: what rams took");
         Assert.True(states.CollisionCounts(expected).SequenceEqual(states.CollisionCounts(actual)), $"{what}: collision counts");
     }
 }

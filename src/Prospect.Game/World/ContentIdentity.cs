@@ -33,7 +33,7 @@ public readonly struct ContentIdentity : IEquatable<ContentIdentity>
     /// equipment and draw their idle power, and its drone bays are bays. 33: a crash loads the joints between parts
     /// (<see cref="PartJoints"/>), and what it does is capped.
     /// </summary>
-    public const uint EvaluatorVersion = 33;
+    public const uint EvaluatorVersion = 34;
 
     private readonly ulong _low;
     private readonly ulong _high;

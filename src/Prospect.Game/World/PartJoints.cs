@@ -3,16 +3,16 @@ using System.Numerics;
 namespace Prospect.Game.World;
 
 /// <summary>
-/// What a crash does besides its damage: the shock that runs through the ship's joints and the most it may take of
-/// any one part. The default is a hit that loads no joint and may take a part whole.
+/// What a crash does besides its damage: the shock that runs through the ship's joints, and which ship it was with.
+/// The default is a hit that loads no joint and may take a part whole.
 /// </summary>
 internal readonly record struct Crash
 {
     /// <summary>The impulse the crash gave the hull, in tonne metres per second along the hull's own axes.</summary>
     public Vector3 Shock { get; init; }
 
-    /// <summary>The most this crash may take of a part, as a share of the part's hit points when whole. Zero is no limit.</summary>
-    public float PartShare { get; init; }
+    /// <summary>The ship it was with (<see cref="HullField.Family"/>), whose ram it counts to; zero for a rock or anything else.</summary>
+    public ulong Partner { get; init; }
 }
 
 /// <summary>Working memory of <see cref="PartJoints.Tear"/> for ships of up to so many parts, taken once.</summary>

@@ -312,7 +312,7 @@ public sealed class PartJointTests(ITestOutputHelper output)
             state.ShieldOffline = shield <= 0;
             var body = field.Body(slot);
             body.Contacts = new[] { new VisualContact { Block = 1, Point = design.BlockOffsets[1] } };
-            HullSim.Damage(ref state, hulls.Flight(slot), ref body, [2UL], 1, amount, null, new Crash { Shock = new Vector3(6000, 0, 0), PartShare = 0.6f });
+            HullSim.Damage(ref state, hulls.Flight(slot), ref body, [2UL], 1, amount, null, new Crash { Shock = new Vector3(6000, 0, 0) });
             Assert.Equal(BlockSet.Count(body.Torn) > 0, field.Torn(slot));
             return BlockSet.Count(body.Torn);
         }
@@ -334,7 +334,7 @@ public sealed class PartJointTests(ITestOutputHelper output)
         void Touch()
         {
             var body = field.Body(slot);
-            HullSim.Damage(ref hulls.State(slot), hulls.Flight(slot), ref body, [1UL], 1, 1e6f, null, new Crash { PartShare = Content.Rules.RamPartShare });
+            HullSim.Damage(ref hulls.State(slot), hulls.Flight(slot), ref body, [1UL], 1, 1e6f, null, new Crash { Partner = 7 });
         }
 
         float Cockpit() => hulls.BlockHp(slot)[0] / design.IntactHitPoints[0];
@@ -354,7 +354,7 @@ public sealed class PartJointTests(ITestOutputHelper output)
     [InlineData("rules/ships.json", "\"collisionDamageCap\": 3000", "\"collisionDamageCap\": 0")]
     [InlineData("rules/ships.json", "\"collisionShockCap\": 6000", "\"collisionShockCap\": -1")]
     [InlineData("rules/ships.json", "\"ramPartShare\": 0.6", "\"ramPartShare\": 1")]
-    [InlineData("rules/ships.json", "\"ramSeconds\": 2", "\"ramSeconds\": 9")]
+    [InlineData("rules/ships.json", "\"ramSeconds\": 2", "\"ramSeconds\": 61")]
     [InlineData("rules/ships.json", "\"jointPushShare\": 0.1", "\"jointPushShare\": 1.1")]
     [InlineData("rules/ships.json", "\"jointBreaks\": 3", "\"jointBreaks\": 65")]
     [InlineData("parts/industrial.json", "\"jointStrength\": 150", "\"jointStrength\": 0")]

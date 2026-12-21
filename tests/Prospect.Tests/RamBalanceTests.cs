@@ -60,7 +60,7 @@ public sealed class RamBalanceTests(ITestOutputHelper output)
                     foreach (var speed in new[] { 5f, 20f, 50f, 100f, Rated, Boosted })
                     {
                         var r = Ram(Giant, victim, dir, aim, offset, speed, shield);
-                        output.WriteLine($"{victim.Name,-8} {(shield ? "shield" : "bare"),-6} {name,-14} {speed,4:0}: {r.Victim} | ram {r.Ram} | contacts {r.Contacts}");
+                        output.WriteLine($"{victim.Name,-8} {(shield ? "shield" : "bare"),-6} {name,-14} {speed,4:0}: {r.Victim} | ram {r.Ram} | contacts {r.Contacts} over {r.Lasted / 60f:0.0} s");
                     }
     }
 
@@ -136,6 +136,34 @@ public sealed class RamBalanceTests(ITestOutputHelper output)
         var full = Ram(Giant, Giant, dir, aim, offset, 100, false, contacts: 1, load: 100_000);
         output.WriteLine($"{name}: {at.Victim} | loaded ram {full.Victim}");
         Assert.Equal((at.Victim.HitPoints, at.Victim.Torn, at.Victim.Left), (full.Victim.HitPoints, full.Victim.Torn, full.Victim.Left));
+    }
+
+    /// <summary>
+    /// The caps hold for the crash and not for each touch: from the first until the ships have parted neither loses
+    /// more than the damage of one, more joints than one breaks or more of a part than one may take. A crash that
+    /// drags on past a ram's time is two, and none of these does.
+    /// </summary>
+    [Fact]
+    public void AllTheContactsOfACrashTogetherStayUnderItsCaps()
+    {
+        var rules = Content.Rules;
+        var (many, most) = (0, 0d);
+        foreach (var victim in new[] { Starter, Skiff, Giant })
+            foreach (var (name, dir, aim, offset) in Ways(victim))
+                foreach (var speed in new[] { 20f, 50f, 100f, Rated, Boosted })
+                {
+                    var r = Ram(Giant, victim, dir, aim, offset, speed, false);
+                    if (r.Contacts > 1) many++;
+                    foreach (var hurt in new[] { r.Victim, r.Ram })
+                    {
+                        most = Math.Max(most, hurt.Taken);
+                        Assert.True(hurt.Taken <= rules.CollisionDamageCap * 1.0001 && hurt.Torn <= rules.JointBreaks && hurt.Weakest >= 1 - rules.RamPartShare - 1e-4f,
+                            $"{victim.Name} {name} {speed}, {r.Contacts} contacts over {r.Lasted} ticks: {hurt}");
+                    }
+                }
+
+        output.WriteLine($"{many} crashes of several contacts, at most {most:0} points taken of one ship");
+        Assert.True(many >= 10);
     }
 
     /// <summary>Docking, leaning and bumping under the safe speed load no joint and cost nothing.</summary>
@@ -219,13 +247,16 @@ public sealed class RamBalanceTests(ITestOutputHelper output)
     }
 
     /// <summary>What a crash left of one ship.</summary>
-    internal sealed record Hurt(bool Alive, float Cockpit, float Weakest, double HitPoints, int Destroyed, int Torn, int Left, int Jets, float Spin, bool Flies)
+    internal sealed record Hurt(bool Alive, float Cockpit, float Weakest, double HitPoints, double Taken, int Destroyed, int Torn, int Left, int Jets, float Spin, bool Flies)
     {
         public override string ToString() =>
-            $"{(Alive ? "alive" : "KILLED"),-6} cockpit {Cockpit,4:0} hp, weakest part {Weakest,4:P0}, destroyed {Destroyed,2}, joints torn {Torn,2}, parts left {Left,2}, jets {Jets,2} {(Flies ? "that fire" : "dead     ")}, spin {Spin,5:0.0}";
+            $"{(Alive ? "alive" : "KILLED"),-6} cockpit {Cockpit,4:0} hp, weakest part {Weakest,4:P0}, taken {Taken,5:0}, destroyed {Destroyed,2}, joints torn {Torn,2}, parts left {Left,2}, jets {Jets,2} {(Flies ? "that fire" : "dead     ")}, spin {Spin,5:0.0}";
     }
 
-    internal sealed record Outcome(Hurt Victim, Hurt Ram, int Contacts);
+    internal sealed record Outcome(Hurt Victim, Hurt Ram, int Contacts, int Lasted);
+
+    /// <summary>How long two ships must have been apart for a crash to be over, and the longest one is watched, in ticks.</summary>
+    private const int Parted = 180, Longest = 60 * 60;
 
     internal static Outcome Ram(HullDesign ram, HullDesign victim, Vector3 direction, Vector3 aim, Vector3 offset, float speed, bool shield, int contacts = int.MaxValue, double load = 0)
     {
@@ -257,25 +288,34 @@ public sealed class RamBalanceTests(ITestOutputHelper output)
             Assert.True(hulls.BlockStates.TrySetOre(hulls.Info(rammer).BlockState, bins, Content.Galaxy.Resources.Length));
         }
 
-        var ticks = (int)(gap / speed * 60) + 90;
+        // The whole of the crash: from the first touch until they have not touched for three seconds.
+        var ticks = 0;
+        var (seen, first, last) = (0, -1, (int)(gap / speed * 60) + 60);
+        var taken = new double[2];
         var destroyed = new int[2];
         var torn = new int[2];
         var gone = new bool[2];
         var health = new double[2];
-        for (var t = 0; t < ticks && met < contacts; t++)
+        for (; ticks < last + Parted && ticks < Longest && met < contacts; ticks++)
         {
+            var t = ticks;
+            for (var at = 0; at < 2; at++) health[at] = hulls.BlockStates.HitTotal(hulls.Info(both[at]).BlockState);
             int[] before = [BlockSet.Count(hulls.Blocks(struck)), BlockSet.Count(hulls.Blocks(rammer))];
             field.BeginRound();
             for (var at = 0; at < 2; at++)
                 if (!gone[at]) field.Step(both[at], default, tick: t);
-            for (var at = 0; at < 2; at++) health[at] = hulls.BlockStates.HitTotal(hulls.Info(both[at]).BlockState);
             for (var at = 0; at < 2; at++)
             {
+                taken[at] += health[at] - (health[at] = hulls.BlockStates.HitTotal(hulls.Info(both[at]).BlockState));
                 destroyed[at] += before[at] - BlockSet.Count(hulls.Blocks(both[at]));
                 torn[at] += BlockSet.Count(field.Body(both[at]).Torn);
                 gone[at] |= !BlockSet.Has(hulls.Blocks(both[at]), 0);
                 if (!gone[at]) field.ShedBranches(both[at]);
             }
+
+            if (met == seen) continue;
+            (seen, last) = (met, t);
+            if (first < 0) first = t;
         }
 
         Hurt Of(int at)
@@ -287,7 +327,7 @@ public sealed class RamBalanceTests(ITestOutputHelper output)
             var points = hulls.BlockStates.HitPoints(hulls.Info(both[at]).BlockState);
             var weakest = 1f;
             foreach (var part in BlockSet.Each(alive)) weakest = Math.Min(weakest, points[part] / design.IntactHitPoints[part]);
-            return new Hurt(!gone[at], points[0], weakest, health[at], destroyed[at], torn[at], BlockSet.Count(alive), jets,
+            return new Hurt(!gone[at], points[0], weakest, health[at], taken[at], destroyed[at], torn[at], BlockSet.Count(alive), jets,
                 hulls.State(both[at]).AngularVelocity.Length(), false);
         }
 
@@ -309,7 +349,7 @@ public sealed class RamBalanceTests(ITestOutputHelper output)
         // What they are left with first, then each on its own, far from the other.
         var (one, other) = (Of(0), Of(1));
         hulls.State(rammer).Position += new Double3(0, 1e6, 0);
-        return new Outcome(one with { Flies = Flies(struck, gone[0]) }, other with { Flies = Flies(rammer, gone[1]) }, met);
+        return new Outcome(one with { Flies = Flies(struck, gone[0]) }, other with { Flies = Flies(rammer, gone[1]) }, met, last - first);
     }
 
     /// <summary>Takes the hull's shield down, as a hit that emptied it long ago leaves it.</summary>

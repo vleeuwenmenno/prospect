@@ -511,6 +511,20 @@ public ref struct HullBody
     /// </summary>
     internal Span<ulong> Torn;
     internal Span<bool> Tears;
+
+    /// <summary>
+    /// The rams the hull is in and what each took of each part, and the ship it is to those it strikes. Empty for a
+    /// body with nobody to keep them, for which every contact is a crash of its own.
+    /// </summary>
+    internal Span<RamTable> Rams;
+    internal Span<uint> RamShares;
+    internal ulong Family;
+
+    /// <summary>
+    /// The hull is in pieces and will be taken apart when the round is over (<see cref="HullField.ShedBranches"/>). Its
+    /// drive waits for that: the ship enters the tunnel with what is left of it, if that has a drive, or not at all.
+    /// </summary>
+    internal bool ComingApart;
 }
 
 /// <summary>One simulation step of a hull under its pilot or its standing order.</summary>
@@ -553,7 +567,7 @@ public static class HullSim
 
         var energyBefore = state.Energy;
         var attitude = state.Orientation;
-        if (Jump(ref state, ref order, ref input, flight))
+        if (Jump(ref state, ref order, ref input, flight, body.ComingApart))
         {
             // The drive turns the nose onto the destination as it fires. A ship of parts keeps only attitudes the
             // wire carries unchanged (PartHull.Settle), and no part step runs in the tunnel to settle this one: left
@@ -646,9 +660,9 @@ public static class HullSim
     /// it. Calculation runs concurrently; once both finish the hull is gone for the length of the tunnel,
     /// and then it is at its destination.
     /// Returns true while the hull is in the tunnel, when it neither flies nor collides. A hull without a drive
-    /// drops the order.
+    /// drops the order. With <paramref name="hold"/> set a drive that is ready does not fire in this tick.
     /// </summary>
-    internal static bool Jump(ref HullState state, ref HullOrder order, ref FlightInput input, in FlightParams flight)
+    internal static bool Jump(ref HullState state, ref HullOrder order, ref FlightInput input, in FlightParams flight, bool hold = false)
     {
         if (state.Jump is JumpPhase.Align or JumpPhase.Charge && (flight.Ftl == FtlKind.None || flight.FtlPower <= 0))
             order.Kind = OrderKind.None;
@@ -717,7 +731,7 @@ public static class HullSim
                     var taken = Math.Min(Math.Min(flight.FtlPower * Dt, state.Energy), Math.Max(0f, flight.FtlEnergy - state.JumpTimer));
                     state.Energy -= taken;
                     state.JumpTimer += taken;
-                    if (state.JumpTimer < flight.FtlEnergy || state.JumpCalculation < flight.FtlCalculateSeconds)
+                    if (hold || state.JumpTimer < flight.FtlEnergy || state.JumpCalculation < flight.FtlCalculateSeconds)
                         return false;
 
                     state.JumpTunnelSeconds = JumpTravelSeconds(state.Position, order.Target, flight);
@@ -1211,7 +1225,7 @@ public static class HullSim
                     ContactMass = involved,
                     ShieldPoint = touch.ShieldTheirsSum / touch.Weight,
                     Damage = harmless ? 0f : ImpactDamage(closing, involved, otherFlight, otherDesign.CollisionRules),
-                    Crash = new Crash { Shock = localNormal * -shock, PartShare = otherDesign.CollisionRules.RamPartShare },
+                    Crash = new Crash { Shock = localNormal * -shock, Partner = body.Family },
                 },
                 touchTheirs
             );
@@ -1220,7 +1234,7 @@ public static class HullSim
             var shieldPoint = touch.ShieldMineSum / touch.Weight;
             ShieldContact(ref state, flight, body.Design, touchMine, closing, shieldPoint, involved);
             var damage = harmless ? 0f : ImpactDamage(closing, involved, flight, design.CollisionRules);
-            var crash = new Crash { Shock = ownNormal * shock, PartShare = design.CollisionRules.RamPartShare };
+            var crash = new Crash { Shock = ownNormal * shock, Partner = field.Family(j) };
             if (damage > 0 && Damage(ref state, flight, ref body, touchMine, BlockSet.Count(touchMine), damage, shieldPoint, crash))
             {
                 state.Position += pushed;
@@ -1490,7 +1504,8 @@ public static class HullSim
     /// <paramref name="touching"/> is the <see cref="BlockSet"/> of the blocks that touched. Returns true if the
     /// hull is destroyed: no live blocks remain. <paramref name="crash"/> says what else the hit does: the share of its
     /// shock the shield let through runs through the joints (<see cref="PartJoints.Tear"/>), as the ship was when
-    /// it was struck, and no part gives more than the crash may take of it.
+    /// it was struck. A crash with another hull is one contact of a ram (<see cref="RamTable"/>), which has
+    /// one budget over all of them and takes no more than its share of any part; one with a rock stands alone.
     /// </summary>
     internal static bool Damage(ref HullState state, in FlightParams flight, ref HullBody body, scoped ReadOnlySpan<ulong> touching, int touchCount, float amount,
         Vector3? shieldPoint = null, in Crash crash = default)
@@ -1499,14 +1514,31 @@ public static class HullSim
         body.Damaged = true;
 
         // Two ships that ram each other touch more than once: the struck one spins and swings its tail into the other.
-        // The recharge delay every hit restarts says how long ago the last one was, and both sides have it. A wreck's
-        // does not run, and a wreck needs no mercy.
+        // All of it is one ram, with one budget of damage, shock and breaks that every contact draws on, shield or not.
         var rules = body.Design.CollisionRules;
-        var sameRam = !flight.Wreck && state.ShieldCooldown > Math.Max(0f, flight.ShieldDelay - rules.RamSeconds);
+        var shock = crash.Shock;
+        var breaks = rules.JointBreaks;
+        var ram = -1;
+        if (crash.Partner != 0 && !body.Rams.IsEmpty)
+        {
+            ram = RamTable.Open(ref body.Rams[0], body.Family, crash.Partner, rules, body.RamShares);
+            ref var record = ref body.Rams[0][ram];
+            amount = Math.Min(amount, record.Damage);
+            record.Damage -= amount;
+            var length = shock.Length();
+            if (length > record.Shock) shock *= record.Shock / length;
+            record.Shock = Math.Max(0f, record.Shock - length);
+            breaks = record.Breaks;
+        }
+
         state.ShieldCooldown = flight.ShieldDelay;
         var remaining = amount;
         var cost = flight.CollisionShieldCost;
-        if (cost > 0 && flight.ShieldCapacity > 0 && !state.ShieldOffline)
+
+        // The share of the shock that reaches the joints is the share of the damage that gets past the shield. A ram
+        // that has done all its damage may have shock left: a shield that still stands stops it.
+        var through = cost > 0 && flight.ShieldCapacity > 0 && !state.ShieldOffline ? 0f : 1f;
+        if (amount > 0 && through == 0f)
         {
             // What the shield can still take at that price. A shield that cannot take it all goes to exactly
             // zero, not to whatever the division left over.
@@ -1527,11 +1559,13 @@ public static class HullSim
                 remaining = amount - holds;
             }
 
+            through = remaining / amount;
+
             if (absorbed > 0)
                 RecordShieldHit(ref state, flight, body.Design, touching, absorbed, shieldPoint);
         }
 
-        if (remaining <= 0)
+        if (remaining <= 0 && through <= 0)
             return false;
 
         if (body.States is not { } states)
@@ -1542,8 +1576,14 @@ public static class HullSim
         }
 
         if (!body.Torn.IsEmpty && body.Scratch is { } scratch && body.Design.Joints.Tear(body.Alive, body.Tanks, body.Cargo, body.Ore, body.Contacts,
-            crash.Shock * (remaining / amount), rules.JointBreaks, body.Torn, scratch.Joints) > 0)
+            shock * through, breaks, body.Torn, scratch.Joints) is > 0 and var broken)
+        {
             body.Tears[0] = true;
+            if (ram >= 0) body.Rams[0][ram].Breaks -= (byte)broken;
+        }
+
+        if (remaining <= 0)
+            return false;
 
         var share = remaining / touchCount;
         var blocks = body.Design.BlockCount;
@@ -1553,13 +1593,11 @@ public static class HullSim
             if (b >= blocks)
                 break;
             var hit = share;
-            if (crash.PartShare > 0)
+            if (ram >= 0)
             {
-                // The most one ram takes of a part, over all its contacts: what a part has left when it starts under
-                // that is out of reach until the ram is over.
-                var whole = body.Design.BlockHitPoints(b);
-                hit = Math.Min(hit, whole * crash.PartShare);
-                if (sameRam) hit = Math.Min(hit, Math.Max(0f, states.HitPoints(body.State)[b] - whole * (1f - crash.PartShare)));
+                // What a part has left is out of reach of a ram that has had its share of it, and asks for no more.
+                if (!BlockSet.Has(body.Alive, b)) continue;
+                hit = RamTable.Take(ref body.RamShares[b], ram, hit, body.Design.BlockHitPoints(b) * rules.RamPartShare);
             }
 
             states.Hit(body.State, b, hit);

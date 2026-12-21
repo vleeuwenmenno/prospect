@@ -3,8 +3,8 @@ using System.Runtime.InteropServices;
 
 namespace Prospect.Game.World;
 
-/// <summary>A parent's piece labels, health and fuel by part, alongside the original loss log in revision order.</summary>
-internal readonly record struct SplitPart(int Piece, int Loss, float Health, double Fuel);
+/// <summary>A parent's piece labels, health, fuel and what open rams took by part, alongside the original loss log in revision order.</summary>
+internal readonly record struct SplitPart(int Piece, int Loss, float Health, double Fuel, uint RamShare);
 
 /// <summary>Names one hull's block state in a <see cref="BlockStateStore"/>. The generation makes a released handle detectably stale.</summary>
 public readonly record struct BlockStateHandle(int Index, int Generation)
@@ -126,7 +126,8 @@ public sealed unsafe partial class BlockStateStore : IDisposable
     public static long BytesFor(HullDesign design, bool hitPoints) =>
         sizeof(Header) + (long)BlockSet.WordCount(design.BlockCount) * sizeof(ulong) + (hitPoints ? (long)design.BlockCount * sizeof(float) : 0) + (long)design.BlockCount * sizeof(int) + (long)design.Collision.IntactCounts.Length * sizeof(int)
         + TankPadding(design.BlockCount, design.Collision.NodeCount, hitPoints) + (long)design.Tanks.Length * sizeof(double)
-        + (long)CargoCapacityFor(design) * sizeof(HoldContainer) + (long)design.Bins.Length * sizeof(OreBin);
+        + (long)CargoCapacityFor(design) * sizeof(HoldContainer) + (long)design.Bins.Length * sizeof(OreBin)
+        + (long)BlockSet.WordCount(design.BlockCount) * sizeof(ulong) + (long)design.BlockCount * sizeof(uint);
 
     // Before the tanks come four bytes for each block's hit points, if kept, four for each loss and four for each
     // of the collision counts; everything before those is a multiple of eight.
@@ -181,6 +182,8 @@ public sealed unsafe partial class BlockStateStore : IDisposable
         for (var i = 0; i < tanks.Length; i++)
             levels[i] = tanks[i].Capacity;
         BinsOf(header).Fill(OreBin.Empty);
+        TornOf(header).Clear();
+        RamSharesOf(header).Clear();
         return new BlockStateHandle(index, slot.Generation);
     }
 
@@ -369,6 +372,9 @@ public sealed unsafe partial class BlockStateStore : IDisposable
             points = 0f;
         }
 
+        // Nothing is left of it for a ram to take.
+        RamSharesOf(header)[block] = 0;
+
         // A tank that is lost loses what it held.
         if (header->Tanks != 0 && design.TankOf(block) is >= 0 and var tank)
             TanksOf(header)[tank] = 0.0;
@@ -401,6 +407,7 @@ public sealed unsafe partial class BlockStateStore : IDisposable
         var health = HitPointsOf(header);
         var levels = TanksOf(header);
         var counts = CollisionCountsOf(header);
+        var rams = RamSharesOf(header);
         counts.Clear();
         health.Clear();
         levels.Clear();
@@ -410,6 +417,7 @@ public sealed unsafe partial class BlockStateStore : IDisposable
             if (parts[i].Piece == piece)
             {
                 health[i] = parts[i].Health;
+                rams[i] = parts[i].RamShare;
                 if (design.TankOf(i) is >= 0 and var tank) levels[tank] = parts[i].Fuel;
                 design.Collision.Add(counts, i);
                 continue;
@@ -575,6 +583,32 @@ public sealed unsafe partial class BlockStateStore : IDisposable
 
     private static Span<float> HitPointsOf(Header* header) =>
         new((byte*)(header + 1) + BlockSet.WordCount(header->Blocks) * sizeof(ulong), header->Blocks);
+
+    // The torn joints and the rams' shares end the memory: words first, as what comes before is a multiple of eight.
+    private static Span<ulong> TornOf(Header* header)
+    {
+        var bins = BinsOf(header);
+        return new Span<ulong>((byte*)System.Runtime.CompilerServices.Unsafe.AsPointer(ref MemoryMarshal.GetReference(bins)) + (nint)header->Bins * sizeof(OreBin),
+            BlockSet.WordCount(header->Blocks));
+    }
+
+    private static Span<uint> RamSharesOf(Header* header)
+    {
+        var torn = TornOf(header);
+        return new Span<uint>((byte*)System.Runtime.CompilerServices.Unsafe.AsPointer(ref MemoryMarshal.GetReference(torn)) + (nint)torn.Length * sizeof(ulong), header->Blocks);
+    }
+
+    /// <summary>
+    /// The joints of the hull that broke in this round, under the parts that hung on them. Kept with the hull, so
+    /// every hull there can be has room for its own from the moment it is made. <see cref="HullField"/> clears it.
+    /// </summary>
+    internal Span<ulong> Torn(BlockStateHandle handle) => TornOf(Find(handle));
+
+    /// <summary>
+    /// What each ram the hull is in has taken of each part: a byte for each place of its <see cref="RamTable"/>, in
+    /// <see cref="RamTable.WholeShare"/> steps of the most one ram may take of the part. Zero for a part that is lost.
+    /// </summary>
+    internal Span<uint> RamShares(BlockStateHandle handle) => RamSharesOf(Find(handle));
 
     /// <summary>Frees every chunk. Spans and handles from the store are dead after this.</summary>
     public void Dispose()

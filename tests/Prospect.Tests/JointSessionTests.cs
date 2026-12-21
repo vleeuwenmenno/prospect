@@ -34,14 +34,14 @@ public class JointSessionTests(ITestOutputHelper output)
 
     /// <summary>
     /// Sets a hull off to strike the side of another at one of its parts, nose first, and takes the shield of the one
-    /// it strikes down for longer than a ram lasts.
+    /// it strikes down.
     /// </summary>
     private static int Ram(HullStore hulls, HullField field, int slot, int part, byte with, float speed, float distance, Func<Double3, HullHandle>? create = null)
     {
         ref var state = ref hulls.State(slot);
         var design = field.Designs[hulls.Info(slot).Design];
         if (design.Flight.ShieldCapacity > 0)
-            (state.Shield, state.ShieldOffline, state.ShieldCooldown) = (0, true, design.Flight.ShieldDelay - design.CollisionRules.RamSeconds - 0.1f);
+            (state.Shield, state.ShieldOffline, state.ShieldCooldown) = (0, true, design.Flight.ShieldDelay);
         var turn = Quaternion.Normalize(state.Orientation * Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.PI / 2));
         var across = HullRotation.Rotate(Vector3.UnitX, state.Orientation);
         var target = state.Position + HullRotation.Rotate(design.BlockOffsets[part], state.Orientation);

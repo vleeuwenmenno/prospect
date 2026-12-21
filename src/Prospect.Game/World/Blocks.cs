@@ -160,8 +160,8 @@ public sealed record FlightRules
     public float RamPartShare { get; init; } = 1f;
 
     /// <summary>
-    /// How long after a hit a contact between two hulls is still part of the same ram, in seconds: a rammed hull spins
-    /// and swings into the other, and all of that together takes no more than <see cref="RamPartShare"/> of a part.
+    /// How long a ram lasts from its first contact, in seconds: a rammed hull spins and swings into the other, and all
+    /// of that together is one crash under the caps here (<see cref="RamTable"/>). No contact makes it last longer.
     /// </summary>
     public float RamSeconds { get; init; }
 
@@ -317,8 +317,8 @@ public sealed class ShipRules
             throw new InvalidDataException($"{path}: collisionDamageCap and collisionShockCap must be above 0 and at most a thousand million");
         if (!(rules.RamPartShare > 0 && rules.RamPartShare < 1))
             throw new InvalidDataException($"{path}: ramPartShare is a share of a part's hit points, above 0 and under 1");
-        if (!(rules.RamSeconds >= 0 && rules.RamSeconds <= rules.ShieldRechargeDelaySeconds))
-            throw new InvalidDataException($"{path}: ramSeconds is from 0 to shieldRechargeDelaySeconds, by which it is counted");
+        if (!(rules.RamSeconds >= 0 && rules.RamSeconds <= 60))
+            throw new InvalidDataException($"{path}: ramSeconds is from 0 to 60");
         if (!(rules.JointPushShare >= 0 && rules.JointPushShare <= 1) || rules.JointBreaks is < 0 or > 64)
             throw new InvalidDataException($"{path}: jointPushShare is from 0 to 1 and jointBreaks from 0 to 64");
         if (!(rules.BoostFuelMultiplier >= 1 && rules.BoostFuelMultiplier <= 100))

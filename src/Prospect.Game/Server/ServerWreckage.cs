@@ -110,6 +110,9 @@ public sealed partial class ServerHost
             var losses = states.Losses(source);
             var health = states.HitPoints(source);
             var tanks = states.Tanks(source);
+            var rams = _hulls.Info(index).Rams;
+            var family = _field.Family(index);
+            var shares = states.RamShares(source);
             for (var piece = 0; piece < branches.Count; piece++)
             {
                 if (piece == kept || !MakeRoomForWreck(index, design.BlockCount)) continue;
@@ -123,7 +126,7 @@ public sealed partial class ServerHost
                     _oreUsed += bins.Length;
                     for (var part = 0; part < design.BlockCount; part++)
                         _splitParts[_splitUsed++] = new SplitPart(branches.Pieces[part], part < losses.Length ? losses[part] : 0,
-                            health[part], design.TankOf(part) is >= 0 and var tank ? tanks[tank] : 0);
+                            health[part], design.TankOf(part) is >= 0 and var tank ? tanks[tank] : 0, shares[part]);
                 }
 
                 var slot = _hulls.ReserveWreck(designIndex, design.BlockCount, parent).Index;
@@ -131,6 +134,10 @@ public sealed partial class ServerHost
                 info.Entity = _nextEntityId++;
                 info.Wreck = true;
                 info.WreckBorn = _tick;
+
+                // It is still in the crash that broke it off, and still that ship to whoever that ship is ramming.
+                info.Rams = rams;
+                info.Family = family;
                 ClearActionGroups(slot);
                 _reservations[slot] = new Reservation(start, piece, losses.Length, states.HitTotal(source), parentCenter, cargoStart, _cargoUsed - cargoStart,
                     oreStart, _oreUsed - oreStart);
