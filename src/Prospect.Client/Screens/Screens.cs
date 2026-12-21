@@ -53,6 +53,7 @@ internal sealed partial class ScreenHost
         _claimTipForMap = () => _mapPointer.Claim();
         InitializeTips();
         _claimNoticesForMap = () => _mapPointer.Claim();
+        _refusalSentence = RefusalSentence;
         InitializeNotices();
         _mapPanels = new MapPanels(app.Settings);
         _app.Actions.Changed += OnBindingsChanged;

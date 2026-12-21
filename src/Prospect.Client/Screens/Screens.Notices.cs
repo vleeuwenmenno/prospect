@@ -21,6 +21,9 @@ internal sealed partial class ScreenHost
     // when the interface is made, so the first crack of a game reads no file in a frame.
     private readonly ShipDamage _shipDamage = new(WorkshopLook.ReadCards());
     private readonly Action _claimNoticesForMap;
+
+    // Kept: naming the method where it is handed over makes a delegate each time, 64 bytes a frame while notices are on.
+    private readonly EditRefusalText _refusalSentence;
     private readonly float[] _noticeHeights = new float[NoticeBoard.MaxVisible];
     private HudRect _noticeRect;
     private bool _noticesShown;
@@ -53,7 +56,7 @@ internal sealed partial class ScreenHost
         _shipDamage.Track(_notices, snapshot.OwnHull >= 0 ? world.Own.Id : 0,
             world.Own.Design < snapshot.Content.Designs.Length ? snapshot.Content.Designs[world.Own.Design] : null,
             world.Own.Cracked.Span, world.Own.Leaking.Span, snapshot.Content.Rules);
-        _editorNotices.Update(_notices, world.Editor, RefusalSentence);
+        _editorNotices.Update(_notices, world.Editor, _refusalSentence);
         // Only while they can be read: a notice does not run out behind a menu.
         if (NoticesVisible)
             _notices.Update(_ui.DeltaTime);
