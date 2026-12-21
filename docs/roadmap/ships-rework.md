@@ -101,6 +101,9 @@ Reference: Star Citizen's components.
 - **Crashes come first (2026-12-21).** They are the main thing that breaks a joint. Weapon hits come second.
 - **Ramming is never the best weapon (2026-12-21).** A giant ship does not kill a small one in one ram at normal flying
   speeds. It cripples it, and the small ship's pilot keeps a chance to get away.
+- **The escape drone is that chance (2026-12-21).** A small ship that snaps may be dead in the water.
+- **One crash can only spin a ship so fast (2026-12-21).** A limit, as content. Not built yet.
+- **The escape drone waits a second or two between launches (2026-12-21).** Never after losing a ship. Not built yet.
 
 The rules that hold ramming down. The figures are tuned by a test in which a giant wedge rams small and equal ships:
 
@@ -1843,7 +1846,7 @@ How to work on it: `AGENTS.md`, "Joints and ramming (P12a)".
 - A ship struck hard from the side snaps in two. A straight nose hit crumples it and leaves it in one piece.
 - Both ships feel the shock: a long wedge that strikes at an angle snaps its own tip off.
 - A giant's ram never kills a small ship. Past about 100 m/s it can leave the pilot with half a ship.
-- That half has no power or no fuel in every case measured. The way out is then the escape drone (Open 36).
+- That half has no power or no fuel in every case measured. The way out is then the escape drone, as decided.
 - Flying, turning and docking never break anything.
 
 ### The rule
@@ -2087,23 +2090,19 @@ From P12a: joints and ramming. Each is built one way so the stage works; none wa
 
 35. The figures: strengths 150, 2,400, 9,600 and 38,400; caps 3,000 and 6,000; 3 breaks a crash.
     Recommended: keep them until ramming has been played, then tune with `RamBalanceTests`.
-36. A small ship that snaps is dead in the water: the pilot's half has no power or no fuel, and the pilot leaves in
-    the escape drone. Built: so. Recommended: keep it if the drone counts as "a chance to get away". If not, give
-    cockpits a small battery and jets of their own; raising the strengths instead makes snapping rare for every ship.
+36. Settled (2026-12-21): the escape drone is enough of a chance to get away. See "Decided: damage".
 37. A ram lasts 2 seconds from its first contact, and a ship keeps 4 at once; a fifth ship shares one of those. So four
     ships at once can take four budgets off one ship. Recommended: keep it; ganging up should work.
 38. Rocks are outside that limit, so a rock kills where a ship cannot. Recommended: keep it; a rock is nobody's weapon.
 39. Joints pressed together count a tenth, so ships hold nose on and snap from the side. Recommended: keep it.
 40. A module never breaks out of its bay. Recommended: keep it; crack stages can hurt modules later.
-41. A hard glancing hit spins a light ship very fast: the Starter up to 219 rad/s. It did before P12a too.
-    Recommended: cap the spin one crash can give. It is a flight figure, so it was left alone.
+41. Settled (2026-12-21): the spin one crash gives is limited. See "Decided: damage"; not built yet.
 42. A loose container that strikes a ship loads no joint. Recommended: keep it.
 43. A player's ships are each a rammer of their own, 16 at most. Handing control between them gives none a new budget,
     but two that ram together bring two. Recommended: keep it; each risks a ship.
 44. A ship shoved into a rock is hurt by the rock without the ram's limits, so a shove can kill where the ram cannot.
     Recommended: keep it with 38, and look at it again when ramming has been played.
-45. The escape drone can still be launched and taken back every tick. It does no more damage than one ram, but each
-    launch is a free shove. Recommended: a wait of a second or two between launches, never after losing a ship.
+45. Settled (2026-12-21): a wait between launches, never after losing a ship. See "Decided: damage"; not built yet.
 
 Working assumptions for stage 3 only
 
