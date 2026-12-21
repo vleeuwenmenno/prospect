@@ -29,6 +29,7 @@ internal static class ShipSheet
     internal enum Section : byte
     {
         Identity,
+        Damage,
         Flight,
         Power,
         Fuel,
@@ -40,7 +41,7 @@ internal static class ShipSheet
     }
 
     /// <summary>The number of <see cref="Section"/> values.</summary>
-    public const int Sections = 9;
+    public const int Sections = 10;
 
     /// <summary>
     /// The window follows the command view's selection the way the old data sheet did: the first selected hull,
@@ -61,10 +62,12 @@ internal static class ShipSheet
 
     /// <summary>
     /// True when the section shows for a hull. Fuel, cargo and ore contents are told only for the hull flown; the
-    /// figures that follow from the blocks (capacity, bins, bays, mounts) show for any hull.
+    /// figures that follow from the blocks (capacity, bins, bays, mounts) show for any hull. Damage shows for any hull
+    /// too, while a part of it is cracked: every client is told every hull's hit points.
     /// </summary>
-    public static bool Shows(Section section, in HullStats stats, HullDesign design, bool isOwn) => section switch
+    public static bool Shows(Section section, in HullStats stats, HullDesign design, bool isOwn, bool cracked = false) => section switch
     {
+        Section.Damage => cracked,
         Section.Fuel => isOwn && FuelKinds(stats) > 0,
         Section.Cargo => stats.CargoHold > 0f,
         Section.Ore => design.Bins.Length > 0,

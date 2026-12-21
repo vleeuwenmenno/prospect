@@ -98,6 +98,9 @@ internal sealed partial class ScreenHost
         ShipRow(draw, width, "Parts"u8, stats.Blocks == design.BlockCount ? Kit.F($"{stats.Blocks}") : Kit.F($"{stats.Blocks} of {design.BlockCount}"),
             stats.Blocks == design.BlockCount ? Theme.Text : Theme.Bad);
 
+        if (ShipSheet.Shows(ShipSheet.Section.Damage, stats, design, hull.IsOwn, BlockSet.Count(hull.Cracked.Span) > 0))
+            DrawDamageRows(draw, width, snapshot, design, hull);
+
         ShipSection(draw, width, "FLIGHT"u8);
         ShipRow(draw, width, "Max velocity"u8, Kit.F($"{stats.MaxSpeed:0} m/s"));
         ShipRow(draw, width, "Max velocity, boost"u8, Kit.F($"{stats.BoostMaxSpeed:0} m/s"));
@@ -154,8 +157,10 @@ internal sealed partial class ScreenHost
                     continue;
                 ShipRow(draw, width, ConsoleFuel.FullName(kind), Kit.F($"{ConsoleFuel.Amount(hull.Fuel, kind):0} / {capacity:0} kg"), ConsoleFuel.Color(hull.Fuel, kind));
                 var minutes = ConsoleFuel.MinutesLeft(hull.Fuel, kind);
+                if (ConsoleFuel.Leak(hull.Fuel, kind) is > 0f and var leak)
+                    ShipRow(draw, width, "Leaking into space"u8, Kit.F($"{leak:0.0#} kg/s"), Theme.Bad);
                 if (!float.IsNaN(minutes))
-                    ShipRow(draw, width, "Left at this burn"u8, ConsoleFuel.MinutesText(minutes));
+                    ShipRow(draw, width, "Left at this rate"u8, ConsoleFuel.MinutesText(minutes));
             }
         }
 
@@ -246,6 +251,33 @@ internal sealed partial class ScreenHost
             _actionGroupKeys.Update(_app.Actions);
             ActionGroupPanel.DrawActionGroupsSection(snapshot, hull.Id, design, bridge, _actionGroupKeys, width, ActionGroupLook.Current);
         }
+    }
+
+    /// <summary>
+    /// The cracked parts by kind, each with what it costs in plain words, then what a crack means and how it is mended.
+    /// The figures of the sections under it already count them.
+    /// </summary>
+    private void DrawDamageRows(ImDrawListPtr draw, float width, SessionSnapshot snapshot, HullDesign design, in HullView hull)
+    {
+        var rules = snapshot.Content.Rules;
+        _shipDamage.Read(design, hull.Cracked.Span, hull.Leaking.Span, rules);
+        ShipSection(draw, width, "DAMAGE"u8);
+        ShipRow(draw, width, "Cracked parts"u8, Kit.F($"{_shipDamage.Cracked} of {hull.Stats.Blocks}"), Theme.Bad);
+        Span<byte> words = stackalloc byte[48];
+        foreach (ref readonly var row in _shipDamage.Rows)
+            for (var i = 0; ShipDamage.Words(row, i, rules, words, out var length); i++)
+            {
+                // A part with more than one cost has a row for each; only the first names it.
+                var name = i > 0 ? ""u8 : row.Count > 1 ? Kit.F($"{_shipDamage.Name(row.Kind)} {row.Kind.Size} ×{row.Count}") : Kit.F($"{_shipDamage.Name(row.Kind)} {row.Kind.Size}");
+                ShipRow(draw, width, name, words[..length], Theme.Bad);
+            }
+
+        if (_shipDamage.Unlisted > 0)
+            ShipRow(draw, width, "More cracked parts"u8, Kit.F($"+{_shipDamage.Unlisted}"), Theme.TextMute);
+        if (_shipDamage.JointsOnly > 0)
+            ShipRow(draw, width, _shipDamage.Count > 0 ? Kit.F($"Other parts ×{_shipDamage.JointsOnly}") : Kit.F($"Parts ×{_shipDamage.JointsOnly}"), "work as before"u8, Theme.TextDim);
+        Kit.Space(Theme.Space1);
+        Kit.Paragraph(_ui.Sans, Theme.FontCaption, Theme.TextMute, "Every cracked part tears off sooner. Repair the ship in the workshop."u8, width / Kit.Scale);
     }
 
     /// <summary>An asteroid's survey: only what the player's scan found, never what the sector generated.</summary>

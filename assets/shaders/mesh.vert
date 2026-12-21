@@ -25,7 +25,9 @@ layout(location = 5) out float metal;
 // five bits a channel (PropulsionModels.Paint). Flat: a facet's three vertices carry the same paint.
 layout(location = 6) flat out vec3 paint;
 // Loose ore chunk (material 0.03 to 0.12, grade in it): rockMarks carries its look figures instead of rock marks
-// (vein scale, vein cover at grade 0 and at grade 1, glint). crystal is 1 on an ore crystal's facets, whose normals
+// (vein scale, vein cover at grade 0 and at grade 1, glint). A cracked part of a ship carries its fractures' figures
+// there (metres between fractures, their width in metres, how dark they are, a seed), all zero while it is whole.
+// crystal is 1 on an ore crystal's facets, whose normals
 // have a length of 1.25 (OreChunkModels).
 layout(location = 8) flat out vec4 oreFigures;
 layout(location = 9) flat out float crystal;
@@ -36,7 +38,7 @@ void main()
     bool ore = tint.a > 0.02 && tint.a < 0.125;
     bool hull = tint.a - 4.0 * float(slot) > 0.5;
     markMask = ore || hull ? uvec4(0u) : uvec4(rockMarks);
-    oreFigures = ore ? rockMarks : vec4(0.0);
+    oreFigures = ore || hull ? rockMarks : vec4(0.0);
     vec4 p = vec4(position, 1.0);
     worldPosition = vec3(dot(row0, p), dot(row1, p), dot(row2, p));
     // Models are scaled per axis and hulls drawn out along their length, so a normal is turned by the cofactor

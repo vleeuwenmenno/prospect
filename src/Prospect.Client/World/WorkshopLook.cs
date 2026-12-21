@@ -135,6 +135,14 @@ internal sealed record WorkshopLook(float Yaw, float Pitch, float Orbit, float Z
         return t;
     }
 
+    /// <summary>The names of the parts alone, by part id, for the interface outside the workshop.</summary>
+    internal static Dictionary<string, WorkshopCard> ReadCards()
+    {
+        var path = AppPaths.Content("visuals", "part_editor.json");
+        var t = JsonSerializer.Deserialize<WorkshopLook>(File.ReadAllBytes(path), JsonSerializerOptions.Web);
+        return t is not null && t.Valid() ? t.Cards : throw new InvalidDataException(path);
+    }
+
     // A new ship starts from a cockpit under Load, so none is on the palette.
     internal bool Shows(PartDefinition part, int group, string query) => part.Role != "cockpit" && !part.Craft &&
         (Groups[group].Matches(part, query) || query.Length > 0 && (

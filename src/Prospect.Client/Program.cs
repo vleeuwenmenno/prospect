@@ -150,6 +150,9 @@ internal static class Program
           --cut-part <part>,<sec> Scripted unsaved private local game, with --open part-fly: the flown ship of parts
                                   loses that part of its tree (0 is the command part) that many seconds in; with
                                   --open part-build-edit the workshop then opens on the damaged ship, Repair lit
+          --crack-part <parts>,<sec>
+                                  Scripted unsaved private local game: these parts of the flown ship, joined by + (or
+                                  all), are hit until they crack that many seconds in (0 is the command part)
           --hurt-fleet <sec>      With --capture or --bench: hurt the other owned hulls that many seconds in;
                                   --hurt-kind damaged, broken, or tank (the flown hull loses its last fuel tank)
           --fill-bins <sec>       With --capture or --bench: fill the flown hull's ore bins that many seconds in, so the
@@ -631,6 +634,13 @@ internal static class Program
                     && float.TryParse(cut[1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var cutPartAt) && cutPartAt is >= 0f and <= 600f:
                     options.HurtFleetSeconds = cutPartAt;
                     options.CutPart = cutPart;
+                    i++;
+                    break;
+                case "--crack-part" when hasValue && args[i + 1].Split(',') is { Length: 2 } crack
+                    && (crack[0] == "all" || crack[0].Split('+').All(p => int.TryParse(p, out var n) && n is >= 0 and < 1024))
+                    && float.TryParse(crack[1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var crackAt) && crackAt is >= 0f and <= 600f:
+                    options.HurtFleetSeconds = crackAt;
+                    options.CrackParts = crack[0] == "all" ? [] : [.. crack[0].Split('+').Select(int.Parse)];
                     i++;
                     break;
                 case "--hurt-fleet" when hasValue && float.TryParse(args[i + 1], out var hurtAt) && hurtAt is >= 0f and <= 600f:

@@ -21,6 +21,7 @@
     { "id": "fillDone", "text": "Debug: tanks filled.", "accent": "info", "seconds": 4 },
     { "id": "fillRefused", "text": "Debug: the server refused to fill that tank.", "accent": "bad", "seconds": 6 },
     { "id": "fillOff", "text": "Debug: filling tanks is off on this server.", "accent": "bad", "seconds": 6 },
+    { "id": "partsCracked", "text": "Parts cracked. Click for the damage.", "accent": "bad", "seconds": 10, "action": "openShipWindow" },
     { "id": "fuelLowNitrogen", "text": "Nitrogen is low.", "accent": "bad", "seconds": 8 },
     { "id": "fuelLowHydrazine", "text": "Hydrazine is low.", "accent": "bad", "seconds": 8 },
     { "id": "fuelLowBipropellant", "text": "Bipropellant is low.", "accent": "bad", "seconds": 8 },

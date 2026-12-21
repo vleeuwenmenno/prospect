@@ -89,6 +89,13 @@ public sealed class ServerConfig
     public int ScriptedCutPart { get; init; } = -1;
 
     /// <summary>
+    /// With <see cref="ScriptedFleetHurtSeconds"/>: instead of hurting the other hulls, these parts of the flown ship,
+    /// by their index in the tree, are hit down to four fifths of the share they crack at, so they are cracked and
+    /// hold. Empty for every part, null for none.
+    /// </summary>
+    public int[]? ScriptedCrackParts { get; init; }
+
+    /// <summary>
     /// Debug: whether the ship editor's Fill tank button works (<see cref="EditorRequestKind.FillTank"/>): it fills the
     /// tanks of the hull being edited to capacity. Off by default; a private local game turns it on and a dedicated
     /// server only with <c>--debug-fill</c>. To be removed with the button.
@@ -648,6 +655,7 @@ public sealed partial class ServerHost : ITickHandler, ITransportHandler, IDispo
                 _scriptedFleetHurtTank = config.ScriptedFleetHurtTank;
                 _scriptedFleetHurtCargo = config.ScriptedFleetHurtCargo;
                 _scriptedCutPart = config.ScriptedCutPart;
+                _scriptedCrackParts = config.ScriptedCrackParts;
                 _scriptedFleetHurtTick = (long)MathF.Ceiling(hurtAt / HullSim.Dt);
             }
             _maxPlayers = config.MaxPlayers;

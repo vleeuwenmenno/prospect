@@ -19,6 +19,8 @@ internal sealed class ThrustEffects
     /// <summary>Hulls whose ignitions are remembered at once: every hull a snapshot can hold.</summary>
     public const int Slots = 256;
 
+    // Vents are numbered past any nozzle, so a tank's gas never moves in step with a jet's.
+    private const int VentSeed = 512;
     private const int Groups = ThrustTable.Kinds * Facings.Count;
     private readonly uint[] _ids = new uint[Slots];
     private readonly bool[] _seen = new bool[Slots];
@@ -159,7 +161,6 @@ internal sealed class ThrustEffects
             return;
         var thrust = hull.Thrust;
         var alive = hull.Blocks.Span;
-        var time = (float)(_seconds % 1000.0);
         foreach (ref readonly var nozzle in nozzles)
         {
             if (nozzle.Plume < 0 || !BlockSet.Has(alive, nozzle.Block))
@@ -182,80 +183,103 @@ internal sealed class ThrustEffects
                     continue;
             }
             var age = (float)Math.Min(_seconds - _ignited[slot * Groups + group], 1000.0);
-
-            var radius = nozzle.ExitRadius;
-            var exit = nozzle.Exit;
-            exit.Z *= stretch;
-            var at = position + Vector3.Transform(exit, orientation);
-            var axis = Vector3.Transform(Facings.Vector(nozzle.Facing), orientation);
-
-            var puff = look.IsPuff;
-            var ion = look.IsIon;
-            var boost = thrust.Boosted && !puff;
-            // A flame grows out of its sparks; a puff opens almost at once.
-            var grow = puff ? Smooth(0f, look.GrowSeconds, age) : Smooth(look.SparkSeconds * 0.4f, look.SparkSeconds + look.GrowSeconds, age);
-            var length = radius * look.Length * (look.MinLength + (1f - look.MinLength) * throttle) * MathF.Max(grow, 0.02f) * (boost ? _look.BoostLength : 1f);
-            // The cap on brightness: boost raises it a little, never past what the compression in the shader holds.
-            var brightness = look.Brightness * (0.55f + 0.45f * throttle) * (boost ? _look.BoostBrightness : 1f);
-            var spread = look.Spread;
-            var burst = 0f;
-            if (puff)
-            {
-                // A valve opening throws a denser, slightly wider burst that settles to a steady jet; the shader
-                // thickens the gas with it (it rides where a flame's shock node would) and the light follows.
-                burst = look.Burst * MathF.Exp(-age / look.BurstSeconds);
-                brightness *= 1f + 0.35f * burst;
-                spread *= 1f + 0.15f * burst;
-            }
-            else
-            {
-                brightness *= 0.3f + 0.7f * grow;
-            }
-            if (released >= 0f)
-                brightness *= 1f - released / MathF.Max(look.FadeSeconds, 1e-3f);
-            var sparking = look.Sparks > 0 && age < look.SparkSeconds && released < 0f;
-            var sparkSpeed = look.SparkSpeed * radius;
-            var width = radius * (1f + spread) * 1.15f;
-            if (sparking)
-                width = MathF.Max(width, sparkSpeed * look.SparkSeconds * 0.5f + radius);
-            var reach = MathF.Max(length * 1.1f, sparking ? sparkSpeed * look.SparkSeconds : 0f) + width;
-
-            // Left out when off screen or too small to see; past the budget, the largest on screen stay.
-            var middle = at + axis * (0.5f * reach);
-            var depth = Vector3.Dot(middle, _forward);
-            var bound = 0.5f * reach + width;
-            if (depth < -bound)
-                continue;
-            var limit = MathF.Max(depth, 0f) * _tanHalf + bound * 1.5f;
-            if (MathF.Abs(Vector3.Dot(middle, _up)) > limit || MathF.Abs(Vector3.Dot(middle, _right)) > limit * _aspect + bound * 1.5f)
-                continue;
-            var pixels = radius * _height / (MathF.Max(at.Length(), radius) * _tanHalf);
-            if (pixels < _look.MinPixels)
-                continue;
-            var target = Place(pixels);
-            if (target < 0)
-                continue;
-
-            var seed = (float)(((hull.Id * 2654435761u) ^ ((uint)nozzle.Index * 40503u)) & 1023u) / 37f;
-            Kinds[target] = nozzle.Plume;
-            Strengths[target] = throttle * grow * (released >= 0 ? 1f - released / Math.Max(look.FadeSeconds, 0.001f) : 1f);
-            Capsules[target] = new ExhaustCapsule(hull.Id, at, axis, length, radius * (1f + spread),
-                look.ShieldStrength * throttle * grow * (released >= 0 ? 1f - released / look.FadeSeconds : 1f),
-                new Vector3(look.ShieldColor[0], look.ShieldColor[1], look.ShieldColor[2]), look.ShieldSpread);
-            output[target] = Instances[target] = new PlumeInstance
-            {
-                ExitRadius = new float4(at.X, at.Y, at.Z, radius),
-                AxisLength = new float4(axis.X, axis.Y, axis.Z, length),
-                CoreBright = new float4(look.Core[0], look.Core[1], look.Core[2], brightness),
-                EdgeKind = new float4(look.Edge[0], look.Edge[1], look.Edge[2], look.ShaderKind),
-                SparkAge = new float4(look.Spark[0], look.Spark[1], look.Spark[2], age),
-                Shape = new float4(spread, puff ? burst : boost ? look.Diamonds * 1.2f : look.Diamonds, look.DiamondSpacing * radius, seed),
-                Motion = new float4(time, look.Flicker, look.SparkSeconds, sparkSpeed),
-                // An ion glow starts at the grid, a little inside its ring; a puff at the nozzle; a flame in its bell.
-                Extent = new float4(puff ? 0.02f * radius : ion ? nozzle.Depth * 0.45f : nozzle.Depth * 0.6f, look.Turbulence, sparking ? look.Sparks : 0f, width),
-                Flow = new float4(released, look.FlowSpeed * radius, look.CoreLength * radius * (boost ? 1.3f : 1f), look.Opening * radius),
-            };
+            Write(hull.Id, nozzle.Plume, nozzle.Index, nozzle.Exit, Facings.Vector(nozzle.Facing), nozzle.ExitRadius, nozzle.Depth,
+                throttle, age, released, thrust.Boosted, position, orientation, stretch, output);
         }
+    }
+
+    /// <summary>
+    /// Writes the gas a drawn hull's cracked tanks lose (<see cref="HullView.Leaking"/>) among this frame's plumes, as a
+    /// steady puff at each tank's vent. A hull in its jump's tunnel loses none, so none is shown.
+    /// </summary>
+    public void AddLeaks(in HullView hull, ReadOnlySpan<TankVent> vents, Vector3 position, Quaternion orientation, float stretch, Span<PlumeInstance> output)
+    {
+        var leaking = hull.Leaking.Span;
+        if (leaking.IsEmpty || hull.Jump == JumpPhase.Tunnel)
+            return;
+        foreach (ref readonly var vent in vents)
+            if (BlockSet.Has(leaking, vent.Part))
+                Write(hull.Id, vent.Plume, VentSeed + vent.Part, vent.Exit, vent.Out, vent.Radius, 0f, 1f, 1000f, -1f, false,
+                    position, orientation, stretch, output);
+    }
+
+    // One plume, from the nozzle or the vent it leaves: where it is in the hull's frame, how hard it runs, how long it
+    // has run and, once it has stopped (released zero or more), for how long its last gas has been clearing.
+    private void Write(uint id, int plume, int index, Vector3 exit, Vector3 way, float radius, float inner, float throttle, float age, float released,
+        bool boosted, Vector3 position, Quaternion orientation, float stretch, Span<PlumeInstance> output)
+    {
+        var look = _look.PlumeOrder[plume];
+        exit.Z *= stretch;
+        var at = position + Vector3.Transform(exit, orientation);
+        var axis = Vector3.Transform(way, orientation);
+        var time = (float)(_seconds % 1000.0);
+
+        var puff = look.IsPuff;
+        var ion = look.IsIon;
+        var boost = boosted && !puff;
+        // A flame grows out of its sparks; a puff opens almost at once.
+        var grow = puff ? Smooth(0f, look.GrowSeconds, age) : Smooth(look.SparkSeconds * 0.4f, look.SparkSeconds + look.GrowSeconds, age);
+        var length = radius * look.Length * (look.MinLength + (1f - look.MinLength) * throttle) * MathF.Max(grow, 0.02f) * (boost ? _look.BoostLength : 1f);
+        // The cap on brightness: boost raises it a little, never past what the compression in the shader holds.
+        var brightness = look.Brightness * (0.55f + 0.45f * throttle) * (boost ? _look.BoostBrightness : 1f);
+        var spread = look.Spread;
+        var burst = 0f;
+        if (puff)
+        {
+            // A valve opening throws a denser, slightly wider burst that settles to a steady jet; the shader
+            // thickens the gas with it (it rides where a flame's shock node would) and the light follows.
+            burst = look.Burst * MathF.Exp(-age / look.BurstSeconds);
+            brightness *= 1f + 0.35f * burst;
+            spread *= 1f + 0.15f * burst;
+        }
+        else
+        {
+            brightness *= 0.3f + 0.7f * grow;
+        }
+        if (released >= 0f)
+            brightness *= 1f - released / MathF.Max(look.FadeSeconds, 1e-3f);
+        var sparking = look.Sparks > 0 && age < look.SparkSeconds && released < 0f;
+        var sparkSpeed = look.SparkSpeed * radius;
+        var width = radius * (1f + spread) * 1.15f;
+        if (sparking)
+            width = MathF.Max(width, sparkSpeed * look.SparkSeconds * 0.5f + radius);
+        var reach = MathF.Max(length * 1.1f, sparking ? sparkSpeed * look.SparkSeconds : 0f) + width;
+
+        // Left out when off screen or too small to see; past the budget, the largest on screen stay.
+        var middle = at + axis * (0.5f * reach);
+        var depth = Vector3.Dot(middle, _forward);
+        var bound = 0.5f * reach + width;
+        if (depth < -bound)
+            return;
+        var limit = MathF.Max(depth, 0f) * _tanHalf + bound * 1.5f;
+        if (MathF.Abs(Vector3.Dot(middle, _up)) > limit || MathF.Abs(Vector3.Dot(middle, _right)) > limit * _aspect + bound * 1.5f)
+            return;
+        var pixels = radius * _height / (MathF.Max(at.Length(), radius) * _tanHalf);
+        if (pixels < _look.MinPixels)
+            return;
+        var target = Place(pixels);
+        if (target < 0)
+            return;
+
+        var seed = (float)(((id * 2654435761u) ^ ((uint)index * 40503u)) & 1023u) / 37f;
+        Kinds[target] = plume;
+        Strengths[target] = throttle * grow * (released >= 0 ? 1f - released / Math.Max(look.FadeSeconds, 0.001f) : 1f);
+        Capsules[target] = new ExhaustCapsule(id, at, axis, length, radius * (1f + spread),
+            look.ShieldStrength * throttle * grow * (released >= 0 ? 1f - released / look.FadeSeconds : 1f),
+            new Vector3(look.ShieldColor[0], look.ShieldColor[1], look.ShieldColor[2]), look.ShieldSpread);
+        output[target] = Instances[target] = new PlumeInstance
+        {
+            ExitRadius = new float4(at.X, at.Y, at.Z, radius),
+            AxisLength = new float4(axis.X, axis.Y, axis.Z, length),
+            CoreBright = new float4(look.Core[0], look.Core[1], look.Core[2], brightness),
+            EdgeKind = new float4(look.Edge[0], look.Edge[1], look.Edge[2], look.ShaderKind),
+            SparkAge = new float4(look.Spark[0], look.Spark[1], look.Spark[2], age),
+            Shape = new float4(spread, puff ? burst : boost ? look.Diamonds * 1.2f : look.Diamonds, look.DiamondSpacing * radius, seed),
+            Motion = new float4(time, look.Flicker, look.SparkSeconds, sparkSpeed),
+            // An ion glow starts at the grid, a little inside its ring; a puff at the nozzle; a flame in its bell.
+            Extent = new float4(puff ? 0.02f * radius : ion ? inner * 0.45f : inner * 0.6f, look.Turbulence, sparking ? look.Sparks : 0f, width),
+            Flow = new float4(released, look.FlowSpeed * radius, look.CoreLength * radius * (boost ? 1.3f : 1f), look.Opening * radius),
+        };
     }
 
     // A group's fuel: the three fuels, then the ion parts, which burn none.

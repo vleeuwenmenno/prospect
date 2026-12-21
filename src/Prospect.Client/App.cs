@@ -433,6 +433,9 @@ internal sealed class AppOptions
     /// <summary>Scripted private capture (<c>--cut-part index,seconds</c>): the flown ship of parts loses this part; below zero for none.</summary>
     public int CutPart { get; set; } = -1;
 
+    /// <summary>Scripted private capture (<c>--crack-part 4+6,seconds</c>): these parts of the flown ship crack; empty for all, null for none.</summary>
+    public int[]? CrackParts { get; set; }
+
     /// <summary>Target the asteroid nearest the ship once its sector has loaded; for captures of the target panel.</summary>
     public bool TargetRock { get; set; }
 
@@ -508,7 +511,7 @@ internal sealed class App : IDisposable
     private static int ScriptedEscorts(AppOptions options) =>
         options.OpenView is "jump-fleet" or "jump-fleet-ahead" or "map-ftl" or "command-fog-pair" or "command-fog-far"
             or "command-menu-fleet" or "exhaust-shield" or "exhaust-shield-cold"
-        || options.HurtFleetSeconds is not null && !options.HurtFleetTank && !options.HurtFleetCargo && options.CutPart < 0
+        || options.HurtFleetSeconds is not null && !options.HurtFleetTank && !options.HurtFleetCargo && options.CutPart < 0 && options.CrackParts is null
         || options.TargetNearest ? 2 : 0;
 
     public const string VersionLabel = "PROSPECT 0.1.0";
@@ -970,6 +973,7 @@ internal sealed class App : IDisposable
                 ScriptedFleetHurtTank = _options.HurtFleetTank,
                 ScriptedFleetHurtCargo = _options.HurtFleetCargo,
                 ScriptedCutPart = _options.CutPart,
+                ScriptedCrackParts = _options.CrackParts,
                 SpawnSector = spawn,
                 ChartedRadius = _options.ChartedRadius,
                 Visibility = hosting.Visibility,
@@ -2113,6 +2117,8 @@ internal sealed class App : IDisposable
                     Console.WriteLine($"capture {_capturesTaken:D2} part loss at {_sinceSplash:F1}s: {(_options.CutPart >= 0 ? $"part {_options.CutPart} cut at {_options.HurtFleetSeconds:F1}s" : $"struck at {_options.RamShipSpeed:F0} m/s")}; flying {(snapshot.OwnIsDrone ? "the drone" : $"a hull of {ownParts} live parts")}; {wrecks} wrecks of {wreckParts} parts seen");
                 }
 
+                if (_options.CrackParts is not null && snapshot is { OwnHull: >= 0 })
+                    Console.WriteLine($"capture {_capturesTaken:D2} cracks at {_sinceSplash:F1}s: {BlockSet.Count(World.Own.Cracked.Span)} parts cracked, {BlockSet.Count(World.Own.Leaking.Span)} tanks leaking {World.Own.Fuel.Leak.Bipropellant:F2} kg/s, burning {World.Own.Fuel.Burn.Bipropellant:F2} kg/s, {World.Own.Fuel.Amount.Bipropellant:F0} kg left");
                 Console.WriteLine($"capture {_capturesTaken:D2} part ship at {_sinceSplash:F1}s: shield {World.Own.Shield:F1}/{World.Own.Stats.ShieldCapacity:F0}, offline {World.Own.ShieldOffline}, {World.Shields.Draws.Length} shells, grid {snapshot?.Content.Designs[World.Own.Design].ShellStep:F3} m; {World.DrawnParts} parts of {World.DrawnPartHulls} hulls drawn, models built {World.PartHullsBuilt}; speed {World.Own.Velocity.Length():F1} m/s, hull {World.Own.Hull:F0} of {World.Own.Stats.HullPoints:F0}, fuel {World.Own.Fuel.Amount.Bipropellant:F0} kg; at {World.OwnPosition.X:F2} {World.OwnPosition.Y:F2} {World.OwnPosition.Z:F2}, attitude {World.Own.Orientation.X:F4} {World.Own.Orientation.Y:F4} {World.Own.Orientation.Z:F4} {World.Own.Orientation.W:F4}; computer {(snapshot is { ComputerOff: true } ? "off" : "on")}");
                 if (_options.Thrust is not null)
                 {

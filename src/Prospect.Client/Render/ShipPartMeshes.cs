@@ -8,10 +8,17 @@ namespace Prospect.Client.Render;
 /// <summary>
 /// A resolved catalogue key and a rigid pose in the ship's frame, in metres. <paramref name="Covered"/> says the part
 /// sits under a closed bay's cover (<see cref="PartCovers"/>): it keeps its place in the list, so indices still name
-/// the tree's parts, and is not drawn.
+/// the tree's parts, and is not drawn. <paramref name="Crack"/> is zero for a whole part, else the seed of the
+/// fractures it is drawn with (<see cref="CrackSeed"/>).
 /// </summary>
-internal readonly record struct ShipPartDraw(ResolvedPart Part, Vector3 Position, Quaternion Rotation, bool Covered = false)
+internal readonly record struct ShipPartDraw(ResolvedPart Part, Vector3 Position, Quaternion Rotation, bool Covered = false, float Crack = 0f)
 {
+    /// <summary>
+    /// The seed of a cracked part's fractures, above 0 and at most 1: from its place in the tree alone, so every player
+    /// sees the same and two of a kind on one ship crack in their own ways.
+    /// </summary>
+    internal static float CrackSeed(int part) => ((uint)(part + 1) * 2654435761u % 1000u + 1u) / 1000f;
+
     /// <summary>Use the tree's canonical order for selection and hover indices.</summary>
     internal static ShipPartDraw From(PartTree tree, int index)
         => From(tree.Resolved[index], tree.Poses[index]) with { Covered = PartCovers.Over(tree, index) >= 0 };

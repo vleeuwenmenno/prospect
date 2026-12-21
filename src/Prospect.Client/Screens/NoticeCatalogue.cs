@@ -64,6 +64,9 @@ internal static class NoticeKinds
     /// <summary>Loose ore chunk near the hull flown: no bin has room for its ore because the bins hold other ores.</summary>
     public const string OreNoBin = "oreNoBin";
 
+    /// <summary>Parts of the own ship cracked: which, and what it costs, are the words it is posted with.</summary>
+    public const string PartsCracked = "partsCracked";
+
     /// <summary>A tank of the own hull dropped under the low mark, one kind for each fuel.</summary>
     public const string FuelLowNitrogen = "fuelLowNitrogen";
 
@@ -77,7 +80,7 @@ internal static class NoticeKinds
     public const string FuelEmptyBipropellant = "fuelEmptyBipropellant";
 
     /// <summary>Every kind, for validation.</summary>
-    public static readonly string[] All = [GasResults, AsteroidResults, LocatorResults, ModuleNoPower, ModuleCancelled, SectorCharted, ShipBuilt, ShipRebuilt, ShipFlown, EditRefused, FollowOutOfSector, FollowMissing, EditAsking, FillDone, FillRefused, FillOff, OreBinsFull, OreNoBin, FuelLowNitrogen, FuelLowHydrazine, FuelLowBipropellant, FuelEmptyNitrogen, FuelEmptyHydrazine, FuelEmptyBipropellant];
+    public static readonly string[] All = [GasResults, AsteroidResults, LocatorResults, ModuleNoPower, ModuleCancelled, SectorCharted, ShipBuilt, ShipRebuilt, ShipFlown, EditRefused, FollowOutOfSector, FollowMissing, EditAsking, FillDone, FillRefused, FillOff, OreBinsFull, OreNoBin, PartsCracked, FuelLowNitrogen, FuelLowHydrazine, FuelLowBipropellant, FuelEmptyNitrogen, FuelEmptyHydrazine, FuelEmptyBipropellant];
 }
 
 /// <summary>What a click on a notice's body does. Named in the file, like a tip's trigger; an unknown name is refused.</summary>
@@ -94,6 +97,9 @@ internal enum NoticeAction : byte
 
     /// <summary>Opens the Cargo window on its ORE tab, where the bins and what keeps them from taking more are shown.</summary>
     OpenCargoOreWindow,
+
+    /// <summary>Opens the Ship window, whose DAMAGE section lists the cracked parts.</summary>
+    OpenShipWindow,
 }
 
 /// <summary>One kind of notice as the file defines it, with its text's key names resolved from the loaded bindings.</summary>

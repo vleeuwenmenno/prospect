@@ -42,6 +42,45 @@ float noise(vec3 x)
         f.z);
 }
 
+// The fractures of a cracked part (oreFigures: metres between them, width in metres, darkness, seed), in the part's own
+// frame, so they lie still on it and every player sees the same. The part is cut into shards by scattered points; a
+// fracture runs along the wall between the nearest two, straight with sharp corners, where that pair parted: they
+// branch and break off instead of covering the part like tiles, wide in patches of slow noise. x how deep in a fracture
+// this pixel is, y the chipped edge beside it.
+vec2 fractures(vec3 at, vec3 facet, float pixel)
+{
+    float cell = oreFigures.x;
+    float seed = oreFigures.w;
+    vec3 p = at / cell + vec3(seed * 17.31, seed * 5.17, seed * 29.83);
+    p += 0.16 * vec3(noise(p * 2.3), noise(p * 2.3 + 11.7), noise(p * 2.3 + 23.1));
+    vec3 base = floor(p);
+    vec3 first = vec3(0.0), second = vec3(0.0);
+    vec3 one = vec3(0.0), other = vec3(0.0);
+    float d1 = 1e9, d2 = 1e9;
+    for (int i = 0; i < 27; i++)
+    {
+        vec3 c = base + vec3(i % 3, (i / 3) % 3, i / 9) - 1.0;
+        vec3 q = c + 0.15 + 0.7 * vec3(hash(c), hash(c + 37.7), hash(c + 71.3));
+        vec3 to = q - p;
+        float d = dot(to, to);
+        if (d < d1) { d2 = d1; second = first; other = one; d1 = d; first = to; one = c; }
+        else if (d < d2) { d2 = d; second = to; other = c; }
+    }
+    vec3 across = normalize(second - first);
+    // Measured along the skin, not through the part: a wall that lies nearly flat with the skin would else be a blot.
+    float wall = dot(0.5 * (first + second), across) * cell / max(length(cross(across, facet)), 0.05);
+    // Wide in patches and fine everywhere else, so no cracked part ever looks whole.
+    float open = mix(0.4, 1.0, smoothstep(0.3, 0.55, noise(p * 0.55 + 3.7)));
+    // Two walls in five never broke: branches that end at a corner, not a floor of tiles.
+    open *= step(0.4, hash(one + other + 5.3));
+    float width = max(oreFigures.y * open, pixel * 0.75);
+    float line = (1.0 - smoothstep(width * 0.55, width, wall)) * smoothstep(0.02, 0.25, open);
+    float chip = (1.0 - smoothstep(width, width * 2.4, wall)) * smoothstep(0.2, 0.7, open) * (1.0 - line);
+    // Closer together than a few pixels they are gone rather than a shimmer.
+    float seen = 1.0 - smoothstep(0.12, 0.35, pixel / cell);
+    return vec2(line, chip) * seen;
+}
+
 // Shade the actual rock fragments: no decal plane, depth copy, hatch texture or detached geometry.
 vec3 exhaustMarks(vec3 lit, vec3 normal, float pixel)
 {
@@ -209,6 +248,15 @@ void main()
         vec3 cell = abs(fract(localPosition + 0.5) - 0.5);
         float seam = smoothstep(0.47, 0.5, max(max(cell.x * (1.0 - abs(n.x)), cell.y * (1.0 - abs(n.y))), cell.z * (1.0 - abs(n.z))));
         albedo *= 1.0 - 0.45 * seam;
+    }
+
+    // A cracked part: dark fractures with a bright chipped edge, before the light falls on it.
+    if (color.a > 0.5 && oreFigures.x > 0.0)
+    {
+        vec3 facet = cross(dFdx(localPosition), dFdy(localPosition));
+        vec2 broken = fractures(localPosition, facet / max(length(facet), 1e-12), pixelSize);
+        albedo = mix(albedo, albedo * 1.35 + 0.04, broken.y * 0.6);
+        albedo *= 1.0 - broken.x * oreFigures.z;
     }
 
     vec3 sun = frame.sunDirection.xyz;

@@ -1366,7 +1366,10 @@ internal sealed partial class WorldView
             var stretch = visual.Stretch;
             // A plume may reach a visible shield even while its hull is outside the view.
             if (visual.Visible && ShipMeshes is { } shipMeshes && hull.Design < shipMeshes.Length)
+            {
                 _thrust.Add(thrustSlot, hull, shipMeshes[hull.Design].Nozzles, position, orientation, stretch, plumes);
+                _thrust.AddLeaks(hull, shipMeshes[hull.Design].Vents, position, orientation, stretch, plumes);
+            }
             if (!visual.Visible || !Visible(position, design.Flight.Radius * stretch, aspect, out _))
                 continue;
             // The material says what the mesh is and, above it in steps of four, which opening cuts it.

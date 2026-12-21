@@ -16,6 +16,8 @@
   "lineWidth": 2,
   "ghostGap": 1.15,
 
+  "cracks": { "spacing": 0.5, "width": 0.014, "depth": 0.92, "vent": "vent", "ventRadius": 0.035 },
+
   "chamfer": 0.38,
   "flange": 0.075,
   "inset": 0.105,

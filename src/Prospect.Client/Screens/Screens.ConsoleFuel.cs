@@ -73,7 +73,7 @@ internal sealed partial class ScreenHost
         var level = ConsoleFuel.Level(fuel, kind);
         var flowValue = ConsoleFuel.Flow(fuel, kind);
         var flow = level == FuelLevel.Empty ? "EMPTY"u8 : ConsoleFuel.FlowText(flowValue);
-        var flowColor = level == FuelLevel.Empty ? Theme.Bad : flowValue < 0f ? FlightConsole.DrawColor : flowValue > 0f ? FlightConsole.ChargeColor : Theme.TextMute;
+        var flowColor = level == FuelLevel.Empty || ConsoleFuel.Leak(fuel, kind) > 0f ? Theme.Bad : flowValue < 0f ? FlightConsole.DrawColor : flowValue > 0f ? FlightConsole.ChargeColor : Theme.TextMute;
         var arrow = flowValue != 0f && level != FuelLevel.Empty;
         var tuning = PowerReadout.Current;
         var arrowRoom = arrow ? Kit.Px(tuning.ArrowWidth + tuning.ArrowGap) : 0f;

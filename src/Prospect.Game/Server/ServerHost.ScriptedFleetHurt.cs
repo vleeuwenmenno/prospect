@@ -6,6 +6,7 @@ public sealed partial class ServerHost
     private bool _scriptedFleetHurtBroken;
     private bool _scriptedFleetHurtTank, _scriptedFleetHurtCargo;
     private int _scriptedCutPart = -1;
+    private int[]? _scriptedCrackParts;
 
     /// <summary>
     /// The scripted capture's fleet damage: once, at the configured tick, the player's hulls other than the one flown
@@ -25,6 +26,18 @@ public sealed partial class ServerHost
             if (connection.State != ConnectionState.Active)
                 continue;
             var own = connection.Hull.Index;
+            if (_scriptedCrackParts is { } cracks)
+            {
+                var info = _hulls.Info(own);
+                var design = _content.Designs[info.Design];
+                for (var b = 0; b < design.BlockCount; b++)
+                    if (cracks.Length == 0 || Array.IndexOf(cracks, b) >= 0)
+                        _hulls.BlockStates.Hit(info.BlockState, b, design.BlockHitPoints(b) * (1f - 0.8f * _content.Rules.CrackedBelow));
+                _hulls.Info(own).DamageTick = _tick;
+                _hulls.State(own).Hull = (float)_hulls.BlockStates.HitTotal(info.BlockState);
+                _field.Refit(own);
+                continue;
+            }
             if (_scriptedCutPart >= 0)
             {
                 // One part of the flown ship is destroyed, as a hit that empties it would: what leaves with

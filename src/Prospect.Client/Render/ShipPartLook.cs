@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using System.Text.Json;
+using Brutal.Numerics;
 using Prospect.Engine.IO;
 
 namespace Prospect.Client.Render;
@@ -210,6 +211,9 @@ internal sealed class ShipPartLook
     /// <summary>The sleek skin (<see cref="Prospect.Game.World.PartOption.Skin"/>): flush faceted panels, thin seams, few lights.</summary>
     public SleekLook Sleek { get; set; } = new();
 
+    /// <summary>The fractures of a cracked part and the vent of a leaking tank.</summary>
+    public CrackLook Cracks { get; set; } = new();
+
     /// <summary>The shipped file, read once.</summary>
     public static ShipPartLook Current => _current ??= Load(AppPaths.Content("visuals", "ship_parts.json"));
 
@@ -277,6 +281,9 @@ internal sealed class ShipPartLook
             && Within(cover.Band, 0.02f, 0.2f) && cover.Stripes is >= 3 and <= 12 && Within(cover.Hinge, 0.005f, cover.Margin)
             && Within(cover.Latch, 2f * Seam, 0.2f)))
             throw new InvalidDataException("ship_parts.json: a bayCover figure is out of range (the cover stands outside the bay's walls and over its lifting rails, inside the class's width).");
+        if (Cracks is not { } cracks || !(Within(cracks.Spacing, 0.1f, 1f) && Within(cracks.Width, 0.002f, 0.1f) && Within(cracks.Depth, 0f, 1f)
+            && Within(cracks.VentRadius, 0.005f, 0.2f)) || string.IsNullOrWhiteSpace(cracks.Vent))
+            throw new InvalidDataException("ship_parts.json: a cracks figure is out of range, or vent names no plume.");
         var sleek = Sleek;
         if (sleek is null || !(Colour(sleek.Hull) && Colour(sleek.Panel) && Colour(sleek.Trim) && Colour(sleek.Seam) && Colour(sleek.Accent)
             && Colour(sleek.Glass) && Colour(sleek.Strip) && Colour(sleek.Drive) && Within(sleek.Inset, 0.01f, 0.06f)
@@ -286,6 +293,34 @@ internal sealed class ShipPartLook
             || ShieldPetals is < 6 or > 12 || DriveCoils is < 2 or > 4)
             throw new InvalidDataException("ship_parts.json: a module detail count is out of range.");
     }
+}
+
+/// <summary>
+/// How a cracked part looks, the <c>cracks</c> entry of <c>ship_parts.json</c>. Lengths are shares of the half width of
+/// the part's size class, so a small part's fractures are finer. Look only: the model is the whole part's.
+/// </summary>
+internal sealed class CrackLook
+{
+    /// <summary>How far apart fractures lie.</summary>
+    public float Spacing { get; set; } = 0.5f;
+
+    /// <summary>The width of a fracture at its widest.</summary>
+    public float Width { get; set; } = 0.014f;
+
+    /// <summary>How dark it is, 0 to 1.</summary>
+    public float Depth { get; set; } = 0.92f;
+
+    /// <summary>The plume a leaking tank vents, by name in <c>propulsion.json</c>'s <c>plumes</c>.</summary>
+    public string Vent { get; set; } = "vent";
+
+    /// <summary>The radius of the hole it vents from.</summary>
+    public float VentRadius { get; set; } = 0.035f;
+
+    /// <summary>
+    /// What <c>mesh.vert</c> takes for a cracked part of a class this many metres wide from the middle: the spacing and
+    /// width of its fractures in metres, how dark they are, and their seed (<see cref="ShipPartDraw.CrackSeed"/>).
+    /// </summary>
+    internal float4 Figures(float half, float seed) => new(Spacing * half, Width * half, Depth, seed);
 }
 
 /// <summary>

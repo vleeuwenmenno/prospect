@@ -117,6 +117,7 @@ internal sealed unsafe class ShipPartRenderer : IDisposable
 
             _ends[slot]++;
             _pending[_count] = Instance(at, turn, part.Position, part.Rotation, tint, loose != null ? 1.25f : material, stretch);
+            if (part.Crack > 0f) _pending[_count].RockMarks = _look.Cracks.Figures(_catalog.Sizes[part.Part.Definition.Size].WidthMm / 2000f, part.Crack);
             _slots[_count++] = slot;
         }
         return complete;

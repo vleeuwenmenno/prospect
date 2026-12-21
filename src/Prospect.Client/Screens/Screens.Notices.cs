@@ -16,6 +16,10 @@ internal sealed partial class ScreenHost
     private NoticeCatalogue _noticeCatalogue = null!;
     private NoticeBoard _notices = null!;
     private readonly NoticeTracker _noticeTracker = new();
+
+    // Which parts are cracked and what it costs: the Ship window's DAMAGE section and the notice. The names are read
+    // when the interface is made, so the first crack of a game reads no file in a frame.
+    private readonly ShipDamage _shipDamage = new(WorkshopLook.ReadCards());
     private readonly Action _claimNoticesForMap;
     private readonly float[] _noticeHeights = new float[NoticeBoard.MaxVisible];
     private HudRect _noticeRect;
@@ -46,6 +50,9 @@ internal sealed partial class ScreenHost
             return;
         _noticeTracker.Update(_notices, snapshot.Modules.Scan, snapshot.Exploration.Scan, snapshot.NewShip, world.Own.Id, world.Own.Fuel,
             world.OreIntakeCounts, OreName(snapshot, world.OreBlockedOther));
+        _shipDamage.Track(_notices, snapshot.OwnHull >= 0 ? world.Own.Id : 0,
+            world.Own.Design < snapshot.Content.Designs.Length ? snapshot.Content.Designs[world.Own.Design] : null,
+            world.Own.Cracked.Span, world.Own.Leaking.Span, snapshot.Content.Rules);
         _editorNotices.Update(_notices, world.Editor, RefusalSentence);
         // Only while they can be read: a notice does not run out behind a menu.
         if (NoticesVisible)
@@ -128,6 +135,9 @@ internal sealed partial class ScreenHost
             case NoticeAction.OpenCargoOreWindow:
                 OpenCargoWindow(false, CargoTab.Ore);
                 break;
+            case NoticeAction.OpenShipWindow:
+                OpenPane(SocialPane.Ship);
+                break;
         }
     }
 
@@ -143,6 +153,7 @@ internal sealed partial class ScreenHost
     {
         _notices.Clear();
         _noticeTracker.Reset();
+        _shipDamage.Reset();
         _editorNotices.Reset();
         _noticesShown = false;
     }

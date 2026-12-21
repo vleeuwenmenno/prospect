@@ -204,6 +204,12 @@ internal readonly record struct ThrustNozzle(
 );
 
 /// <summary>
+/// Where a design's tank vents once it is cracked (<see cref="Prospect.Game.Client.HullView.Leaking"/>): on the skin of
+/// the tank's box, in the hull's frame, and the way the gas goes. Built with the mesh.
+/// </summary>
+internal readonly record struct TankVent(int Part, Vector3 Exit, Vector3 Out, float Radius, int Plume);
+
+/// <summary>
 /// The box a model fills (a container, a turret's base): its centre and half extents in its own frame, the way it
 /// faces and the size of one unit.
 /// </summary>

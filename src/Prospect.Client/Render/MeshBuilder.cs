@@ -24,6 +24,9 @@ internal sealed class MeshData
 
     /// <summary>The nozzles of a hull's thrust parts, in the hull's frame, in block order; empty for every other mesh.</summary>
     public ThrustNozzle[] Nozzles = [];
+
+    /// <summary>Where each fuel tank of a hull vents once it is cracked, in tank order; empty for every other mesh.</summary>
+    public TankVent[] Vents = [];
 }
 
 internal static class MeshBuilder
@@ -79,7 +82,64 @@ internal static class MeshBuilder
         }
 
         mesh.Nozzles = nozzles;
+        mesh.Vents = Vents(design, look, parts);
         return mesh;
+    }
+
+    // Where the cracked tanks of a design vent. The four sides of a tank's largest box are tried a few places along its
+    // length, beginning at a side its number picks, and the first whose way out no other box stands in is taken: the
+    // gas must be seen to leave the ship, not blow into the part beside it. It hangs on the design alone, so every
+    // player sees a tank leak at the same place. A tank walled in on every side vents at the first place all the same.
+    private static TankVent[] Vents(HullDesign design, PropulsionLook look, ShipPartLook parts)
+    {
+        if (!look.Plumes.ContainsKey(parts.Cracks.Vent) || design.Tanks.Length == 0)
+            return [];
+        var tree = design.Parts;
+        var plume = look.PlumeIndex(parts.Cracks.Vent);
+        var solids = PartSolid.Expand(tree);
+        var vents = new TankVent[design.Tanks.Length];
+        ReadOnlySpan<double> along = [0.35, -0.35, 0, 0.7, -0.7];
+        ReadOnlySpan<double> out_ = [0.05, 0.25, 0.5, 1, 1.5];
+        for (var i = 0; i < vents.Length; i++)
+        {
+            var part = design.Tanks[i].Block;
+            var box = default(PartSolid);
+            var room = -1d;
+            foreach (ref readonly var solid in solids.AsSpan())
+                if (solid.Owner == part && solid.Half.X * solid.Half.Y * solid.Half.Z > room)
+                    (box, room) = (solid, solid.Half.X * solid.Half.Y * solid.Half.Z);
+            var radius = parts.Cracks.VentRadius * tree.Catalog.Sizes[tree.Resolved[part].Definition.Size].WidthMm / 2000f;
+            var best = -1;
+            for (var place = 0; place < 4 * along.Length && best < out_.Length; place++)
+            {
+                var side = (place + part) % 4;
+                var way = (side < 2 ? box.X : box.Y) * (side % 2 == 0 ? 1 : -1);
+                var skin = box.Center + way * (side < 2 ? box.Half.X : box.Half.Y) + box.Z * (box.Half.Z * along[place / 4]);
+                var clear = 0;
+                while (clear < out_.Length && !Inside(solids, skin + way * out_[clear]))
+                    clear++;
+                if (clear <= best)
+                    continue;
+                best = clear;
+                vents[i] = new TankVent(part, new((float)skin.X, (float)skin.Y, (float)skin.Z), new((float)way.X, (float)way.Y, (float)way.Z), radius, plume);
+            }
+        }
+
+        return vents;
+    }
+
+    private static bool Inside(ReadOnlySpan<PartSolid> solids, Double3 point)
+    {
+        foreach (ref readonly var solid in solids)
+        {
+            var d = point - solid.Center;
+            if (Math.Abs(d.X * solid.X.X + d.Y * solid.X.Y + d.Z * solid.X.Z) < solid.Half.X + 0.02
+                && Math.Abs(d.X * solid.Y.X + d.Y * solid.Y.Y + d.Z * solid.Y.Z) < solid.Half.Y + 0.02
+                && Math.Abs(d.X * solid.Z.X + d.Y * solid.Z.Y + d.Z * solid.Z.Z) < solid.Half.Z + 0.02)
+                return true;
+        }
+
+        return false;
     }
 
     /// <summary>

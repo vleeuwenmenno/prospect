@@ -233,8 +233,8 @@ public sealed class FuelCalloutTests
         var nitrogen = Tip(own, new FuelPick(FuelKind.Nitrogen, 2, 0, false));
         Assert.Equal("NITROGEN: OK", nitrogen[0]);
         Assert.Contains("STORED: 50 / 100 KG", nitrogen);
-        Assert.Contains("BURN: -0.20 KG/S", nitrogen);
-        Assert.Contains("LEFT AT THIS BURN: 4.2 MIN", nitrogen);
+        Assert.Contains("FLOW: -0.20 KG/S", nitrogen);
+        Assert.Contains("LEFT AT THIS RATE: 4.2 MIN", nitrogen);
         Assert.Contains("TANKS: 2", nitrogen);
         Assert.Contains("CLICK TO SHOW THE TANKS", nitrogen);
         Assert.DoesNotContain(nitrogen, line => line.Contains("BIPROP", StringComparison.Ordinal));
@@ -242,7 +242,7 @@ public sealed class FuelCalloutTests
         var biprop = Tip(own, new FuelPick(FuelKind.Bipropellant, 5, 1, true));
         Assert.Equal("BIPROPELLANT: OK", biprop[0]);
         Assert.Contains("STORED: 2000 / 4000 KG", biprop);
-        Assert.Contains("BURN: —", biprop);
+        Assert.Contains("FLOW: —", biprop);
         Assert.Contains("TANKS: 4 OF 5, 1 LOST", biprop);
         Assert.Contains("CLICK TO HIDE THE TANKS", biprop);
         Assert.DoesNotContain(biprop, line => line.Contains("NITROGEN", StringComparison.Ordinal));

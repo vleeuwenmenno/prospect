@@ -85,19 +85,21 @@ internal sealed partial class WorldView
     /// The parts of a design's list (<see cref="ListPartHulls"/>) that a hull with these alive bits draws, into
     /// <paramref name="left"/>; the count. A part under a closed bay's cover (<see cref="ShipPartDraw.Covered"/>) is
     /// left out only while that bay is still on the hull: a module that outlived its bay is a wreck of its own, in
-    /// the open, and is drawn.
+    /// the open, and is drawn. A part in <paramref name="cracked"/> is drawn with its fractures.
     /// </summary>
-    internal static int PartsLeft(ReadOnlySpan<ShipPartDraw> parts, PartTree tree, ReadOnlySpan<ulong> alive, Span<ShipPartDraw> left)
+    internal static int PartsLeft(ReadOnlySpan<ShipPartDraw> parts, PartTree tree, ReadOnlySpan<ulong> alive, Span<ShipPartDraw> left, ReadOnlySpan<ulong> cracked = default)
     {
         var count = 0;
         for (var i = 0; i < parts.Length; i++)
         {
             if (!BlockSet.Has(alive, i))
                 continue;
-            if (!parts[i].Covered)
-                left[count++] = parts[i];
-            else if (!BlockSet.Has(alive, tree.Parts[i].Parent))
-                left[count++] = parts[i] with { Covered = false };
+            if (parts[i].Covered && BlockSet.Has(alive, tree.Parts[i].Parent))
+                continue;
+            left[count] = parts[i] with { Covered = false };
+            if (!cracked.IsEmpty && BlockSet.Has(cracked, i))
+                left[count] = left[count] with { Crack = ShipPartDraw.CrackSeed(i) };
+            count++;
         }
 
         return count;
@@ -112,7 +114,7 @@ internal sealed partial class WorldView
         if (_scene.ShipParts is not { } renderer || hull.Design >= _partHulls.Length || _partHulls[hull.Design] is not { } parts
             || _partTrees[hull.Design] is not { } tree)
             return;
-        var left = PartsLeft(parts, tree, hull.Blocks.Span, _partsLeft);
+        var left = PartsLeft(parts, tree, hull.Blocks.Span, _partsLeft, hull.Cracked.Span);
 
         PartHullsBuilt &= renderer.Draw(_partsLeft.AsSpan(0, left), origin, orientation, camera, material: material, stretch: stretch);
         DrawnPartHulls++;

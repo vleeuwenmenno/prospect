@@ -148,7 +148,7 @@ internal static class ConsoleTip
         kind == FuelKind.None ? Theme.Accent : ConsoleFuel.Color(fuel, kind);
 
     /// <summary>
-    /// One fuel's details: what its tanks hold out of what they can hold, the flow, how long it lasts at this burn,
+    /// One fuel's details: what its tanks hold out of what they can hold, what a cracked tank leaks, the flow, how long it lasts at this rate,
     /// and its tanks, with those lost, and what a click does. Only that fuel: each fuel has its own cell.
     /// </summary>
     private static void Fuel<T>(ref T sink, in FuelFlow fuel, in FuelPick pick)
@@ -168,8 +168,10 @@ internal static class ConsoleTip
         var amount = ConsoleFuel.Amount(fuel, kind);
         var flow = ConsoleFuel.Flow(fuel, kind);
         sink.Line("STORED"u8, ConsoleFuel.Stored(amount, capacity), level >= FuelLevel.Low ? Theme.Bad : Theme.Text);
-        sink.Line("BURN"u8, ConsoleFuel.FlowText(flow), flow < 0f ? FlightConsole.DrawColor : flow > 0f ? FlightConsole.ChargeColor : Theme.TextMute);
-        sink.Line("LEFT AT THIS BURN"u8, ConsoleFuel.MinutesText(ConsoleFuel.MinutesLeft(fuel, kind)), Theme.Text);
+        if (ConsoleFuel.Leak(fuel, kind) is > 0f and var leak)
+            sink.Line("CRACKED TANK LEAKS"u8, Kit.F($"{leak:0.0#} KG/S"), Theme.Bad);
+        sink.Line("FLOW"u8, ConsoleFuel.FlowText(flow), flow < 0f ? FlightConsole.DrawColor : flow > 0f ? FlightConsole.ChargeColor : Theme.TextMute);
+        sink.Line("LEFT AT THIS RATE"u8, ConsoleFuel.MinutesText(ConsoleFuel.MinutesLeft(fuel, kind)), Theme.Text);
         if (pick.Lost > 0)
             sink.Line("TANKS"u8, Kit.F($"{pick.Tanks - pick.Lost} OF {pick.Tanks}, {pick.Lost} LOST"), Theme.Bad);
         else
