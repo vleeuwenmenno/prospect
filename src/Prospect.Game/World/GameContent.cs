@@ -1656,15 +1656,16 @@ public static class HullSim
 
             states.Hit(body.State, b, hit);
             if (ram >= 0 && !BlockSet.Has(body.Alive, b)) body.Broke[0] |= (byte)(1 << ram);
+
+            // A dent is as deep as what the part was really dealt: a ram that has had its share of it dents it no more.
+            if (body.Visual.IsEmpty) continue;
+            ref var visual = ref body.Visual[0];
+            var retain = BlockSet.Has(states.Alive(body.State), b);
+            foreach (var contact in body.Contacts)
+                if (contact.Block == b)
+                    visual.Hit(body.Design, b, hit, contact.Point, -contact.Normal, body.ContactTick, retain);
         }
 
-        if (!body.Visual.IsEmpty)
-        {
-            ref var visual = ref body.Visual[0];
-            foreach (var contact in body.Contacts)
-                if ((uint)contact.Block < blocks)
-                    visual.Hit(body.Design, contact.Block, share, contact.Point, -contact.Normal, body.ContactTick, BlockSet.Has(states.Alive(body.State), contact.Block));
-        }
         state.Hull = (float)states.HitTotal(body.State);
 
         // Whether anything is left is counted, not read off the total: the total is kept by subtraction, and

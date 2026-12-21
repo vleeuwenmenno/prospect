@@ -2187,6 +2187,8 @@ How to work on it: `AGENTS.md`, "Dents (P12c)".
   Strength: a byte, 1 to 255.
 - A blow that takes 2 % of a part's hit points dents it (`dentThreshold`); all of them makes the deepest dent
   (`dentFullDamage` 1). A blow that destroys the part leaves no dent.
+- The share is of what the part was really dealt: a ram takes at most 60 % of a part, so it dents no deeper than
+  that, and a contact after its share is used up dents nothing.
 - Depth: up to 0.3 of the part's class width (`dentMaxDepth`). Radius: 0.35 to 0.7 of it (`dentReach` 0.7).
   It reaches half as far again along the blow.
 - Figures are `rules/ships.json`: what the server records. How the metal looks is `visuals/ship_parts.json`.

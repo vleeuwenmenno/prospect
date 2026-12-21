@@ -176,6 +176,45 @@ public class RamBudgetTests(ITestOutputHelper output)
     }
 
     /// <summary>
+    /// A ram's dent is as deep as the damage it really did the part: no deeper than its share of the part, and none at
+    /// all where that share is used up and a contact takes nothing more.
+    /// </summary>
+    [Fact]
+    public void ARamDentsAPartByWhatItTookOfIt()
+    {
+        using var rig = new PartShipRig(configure: PartShipRig.OpenSpace);
+        var hulls = rig.Hulls;
+        rig.Step(20);
+        (rig.State.Shield, rig.State.ShieldOffline) = (0, true);
+        var design = rig.Design;
+        const int part = 0;
+        var points = design.BlockHitPoints(part);
+        var half = design.BlockHalfExtents[part];
+        void Strike(Vector3 side, float amount)
+        {
+            var body = rig.Field.Body(rig.Slot);
+            Span<ulong> touching = stackalloc ulong[body.Alive.Length];
+            BlockSet.Add(touching, part);
+            body.Contacts = new[] { new VisualContact { Block = part, Point = design.BlockOffsets[part] + side * half, Normal = side } };
+            HullSim.Damage(ref rig.State, hulls.Flight(rig.Slot), ref body, touching, 1, amount, null, new Crash { Partner = 500 });
+        }
+
+        // A blow of the part's whole hit points does 60 % of them: the dent is a 60 % dent.
+        Strike(Vector3.UnitX, points);
+        Assert.Equal(points * (1 - rig.Design.CollisionRules.RamPartShare), hulls.BlockHp(rig.Slot)[part], 3);
+        Assert.Equal(1, rig.Info.Visual.Count);
+        var strength = (int)(rig.Design.CollisionRules.RamPartShare / rig.Design.CollisionRules.DentFullDamage * 255);
+        Assert.Equal(strength, rig.Info.Visual.Dents[0].Strength);
+
+        // The same ram on the far side takes nothing more of the part, and leaves no dent there.
+        var version = rig.Info.Visual.Version;
+        Strike(-Vector3.UnitX, points);
+        Assert.Equal(points * (1 - rig.Design.CollisionRules.RamPartShare), hulls.BlockHp(rig.Slot)[part], 3);
+        Assert.Equal(version, rig.Info.Visual.Version);
+        Assert.Equal(1, rig.Info.Visual.Count);
+    }
+
+    /// <summary>
     /// A ship struck as it comes out of a jump breaks up. Its wrecks are in no jump, so every clock of the jump is
     /// theirs no longer: a record that says otherwise is one no client reads, and the rest of the snapshot with it.
     /// </summary>
