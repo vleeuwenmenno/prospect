@@ -1851,7 +1851,7 @@ measured table: the rework page, "P12a as built".
   `jointPushShare`, `jointBreaks`. `parts/industrial.json`: `jointStrength` a size class. All required and checked at
   load. Retune only with `RamBalanceTests`: it prints the whole table (`-showliveoutput`) and holds the owner's rules.
 - Plain doubles in tree order, no memory: server and client must break the same joints. Evaluator 35,
-  protocol 88, codec 27.
+  protocol 88, codec 27 (since moved: see the next section).
 - **A loaded rammer:** the client flies another player's ship without its load and may predict other breaks. Accepted;
   `RamSessionTests` holds that nothing of it stays. Open in the rework page, "Open cargo choices".
 - **A wreck is in no jump:** `StartWreck` clears every jump clock. One left over makes a record no client reads, and
@@ -1863,6 +1863,45 @@ measured table: the rework page, "P12a as built".
   `--open part-fly --sector -5,0,0 --break-shield 3 --ram-ship 150 --look 30 --look-height 6 --zoom 1.6
   --capture-after 4 --capture-count 8 --capture-every 0.3`. Each capture prints the ship's live parts and the wrecks.
   `--ram 100` against a rock, belly first, costs the Skiff modules and breaks no joint.
+
+### Cracked parts, crash spin and the drone's wait (P12b)
+
+What the player sees and every figure: the rework page, "P12b as built". Evaluator 37, protocol 89, codec 27.
+
+- **One rule.** `HullDesign.IsCracked(part, hitPoints)`: under `crackedBelow` of its intact points and not gone. It is
+  worked out from the hit points, which records and saves carry as the same floats. Never send, save or guess a stage.
+  - The set is `BlockStateStore.Cracked(handle)`, kept beside the hit points: whatever writes hit points calls `Crack`.
+    A new way to write them must too. The interface reads `HullView.Cracked` and `Leaking`.
+  - It is in the key of `HullField.ReadFigures`, which a crash calls again: a part that cracked gives less in that very tick.
+- **One share.** `PartFlight.Gives(rules, cracked, part)` is the only place a crack becomes a figure: 1 or
+  `crackedOutput`. `PartHull.Figures`, the step and `PartAllocator.Prepare` ask it. A part gives less and takes what it
+  took: burn, power draw, shield capacity, jump range and energy stay. A new figure of a part asks `Gives` or is listed as
+  unchanged under Open 50 of the rework page.
+- **The leak** is `PartFlight.Leak`, after the burn: capacity / `crackedTankSeconds` a second until empty. It is in the
+  books as `FuelFlow.Leak`, beside `Burn`. None from a wreck (`Drift`) and none in the tunnel.
+- **Joints** beside a cracked part hold `crackedJointShare` (`PartJoints.Load`), once and not twice.
+- **Spin.** `HullSim.Tumble` is the one way a crash changes a hull's spin: rock, hull and wreck alike. It bounds the spin at the
+  larger of `crashSpinLimit` and what the hull had, so it keeps no budget. Never clamp a spin after the fact: that brakes a
+  pilot. Retune with `RamBalanceTests`; `ramSeconds` hangs on it, as ships that do not spin away stay in contact longer.
+- **The drone's wait.** `TakeControl` holds `Connection.NextEscapeDrone` (`escapeDroneWaitSeconds`). `LoseHull` never asks it.
+  A refusal goes through `RefuseControl` (`ControlRefusedMessage`, 53) and is read as `WorldView.ControlRefused`. A new
+  reason to refuse a control request is a `ControlRefusal` and its words in `Screens.World.cs`, never silence.
+- **Drawing.** `ShipPartDraw.Crack` (a seed from the part, `CrackSeed`; zero is whole) goes in the instance's `RockMarks`;
+  `mesh.frag`'s `fractures` draws them from the part's own frame. Never from the camera or the time. Figures: `cracks` in
+  `ship_parts.json` (`CrackLook`).
+  - A leaking tank's vent is `ThrustEffects.AddLeaks`: the `vent` plume of `propulsion.json` at `MeshData.Vents`, worked
+    out once a design on the tank's most open side.
+  - A module under a closed cover is not drawn, so its cracks are not either; the Ship window lists it.
+- **Words.** `ShipDamage` (font-free, fixed buffers) reads the sets for the Ship window's DAMAGE section and the
+  `partsCracked` notice (`Track`: once a crossing, one a crash). It names a cost from the part's figures, never its role.
+- **Tests:** `PartCrackTests`, `PartCrackViewTests`, `PartJointTests` (spin), `RamBalanceTests` (thrust and fuel left after a ram),
+  `ControlRangeTests` (the wait), `PartShipLossTests` (repair), `PartShipSaveTests` (a leak across a save).
+- **Capture:** `--crack-part <parts joined by +|all>,<seconds>` (scripted runs only, unsaved private local game; with
+  `--capture` or `--bench`): the server hits those parts of the flown ship down until they are cracked.
+  - `--open part-fly --sector -5,0,0 --crack-part all,2 --look 60 --zoom 0.6 --capture-after 6` (the Skiff). Without
+    `part-fly` the Starter flies: the sleek skin.
+  - `--open part-fly-info` for the DAMAGE rows, `--fuel-tip bipropellant` for the leak, `--notices-sample on` for the notice.
+  - Each capture prints the ship's cracked parts and what leaks. A real crash: `--ram-ship 50` with `--break-shield 3`.
 
 ### Sensors and FTL (P6)
 

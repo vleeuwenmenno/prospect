@@ -1461,3 +1461,18 @@ The header is 1,272 bytes at most, so 255 hulls still fit one snapshot: 65,532 o
 
 A near copy of another player's loaded ship flies without its cargo and ore, which are not on the wire. So a client may
 predict other breaks when such a ship rams it. The next snapshots replace them (`RamSessionTests`).
+
+### Cracked parts and the drone's wait (P12b, protocol 89)
+
+- **A crack is not sent.** A part under `crackedBelow` of its hit points is cracked, and every hull record carries the hit
+  points as the very floats the server has. So a client finds the same parts cracked, to the bit. No byte was added.
+- **Prediction.** A client flies its own cracked ship, and its copy of another's, with the same shares and the same leak.
+  The tanks it is sent are what the leak left, as after any burn.
+- **`ControlRefused` (53, reliable, 4 bytes):** id, reason, ticks to wait (uint16).
+  - Sent to the one pilot whose request to step out was refused. The server decides; a client asks as before.
+  - Reason 1: the next escape drone is not ready (`escapeDroneWaitSeconds`). Reason 2: the world has no room for one.
+  - Any other reason, or bytes missing or to spare, is refused by the reader.
+  - A pilot who lost the ship is never refused: that drone does not go through a request.
+- **Content identity.** `rules/ships.json` gained `crashSpinLimit`, `escapeDroneWaitSeconds`, `crackedBelow`, `crackedOutput`,
+  `crackedJointShare` and `crackedTankSeconds`.
+- **Evaluator 37.** 36: a crash spins a hull only up to a limit. 37: cracks.

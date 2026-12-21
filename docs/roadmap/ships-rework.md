@@ -102,8 +102,8 @@ Reference: Star Citizen's components.
 - **Ramming is never the best weapon (2026-12-21).** A giant ship does not kill a small one in one ram at normal flying
   speeds. It cripples it, and the small ship's pilot keeps a chance to get away.
 - **The escape drone is that chance (2026-12-21).** A small ship that snaps may be dead in the water.
-- **One crash can only spin a ship so fast (2026-12-21).** A limit, as content. Not built yet.
-- **The escape drone waits a second or two between launches (2026-12-21).** Never after losing a ship. Not built yet.
+- **One crash can only spin a ship so fast (2026-12-21).** A limit, as content. Built: "P12b as built".
+- **The escape drone waits a second or two between launches (2026-12-21).** Never after losing a ship. Built: "P12b as built".
 
 The rules that hold ramming down. The figures are tuned by a test in which a giant wedge rams small and equal ships:
 
@@ -679,7 +679,7 @@ Sensing and building:
 ## Into play: stages
 
 How a part ship becomes a hull the server owns. Twelve stages, in the order agreed above.
-Each is seen working before the next starts. P1 to P11 and the first slice of P12 are built; the rest is the plan.
+Each is seen working before the next starts. P1 to P11 and the first two slices of P12 are built; the rest is the plan.
 
 What every stage stands on:
 
@@ -755,7 +755,8 @@ What they change, and their risks:
 1. **P10. The starting ship is a part ship. Built.** See: a new game starts in the Starter. Role views fly an example ship.
 2. **P11. The workshop replaces the block editor. Built.** See: the editor key opens the workshop; no block is left.
 3. **P12. Damage in full.** See: a hit cracks a part, a joint tears, every player sees the same dent.
-   **P12a, built:** joints tear in a crash and ramming is held down. Still to come: crack stages and dents.
+   **P12a, built:** joints tear in a crash and ramming is held down.
+   **P12b, built:** cracked parts work worse, leak and show it. Still to come: dents.
 
 What they change, and their risks:
 
@@ -768,8 +769,8 @@ What they change, and their risks:
   The game is unreleased.
 - P11: the two drones become part designs first. Then block ships, the block editor, their messages and their
   design encoding are deleted: protocol, save codec and evaluator all move, and every older world is refused.
-- P12: protocol and save codec gain a crack stage and dents a part. Needs Open 1.
-  P12a moved both for its record of each ram.
+- P12: protocol and save codec gain dents a part. A crack stage needed neither: it follows from the hit points.
+  P12a moved both for its record of each ram, P12b the protocol for the refusal of a drone.
 - After P12: research and the sleek family.
 
 ## P1 as built
@@ -1879,7 +1880,7 @@ Which joints break in one crash:
 
 Each ship keeps a record of every ram it is in: at most 4, one a ship on the other side.
 
-- **Opens** at the first contact between two ships over the safe speed. **Ends** `ramSeconds` (2) later.
+- **Opens** at the first contact between two ships over the safe speed. **Ends** `ramSeconds` (5; 2 before P12b) later.
   No contact renews it: whoever still pushes after that starts a second ram.
 - **Holds** what is left of the damage, the shock and the breaks, and how much of its 60 % each part has given.
 - **Another ship is another ram**, with a whole budget of its own. A scrape along one ship spares nobody from the next.
@@ -1896,7 +1897,7 @@ A light touch by a third ship in between changes nothing.
 
 **A fifth ship** at the same moment gets no record. Its contact draws on the one with the most damage left.
 
-- So nothing makes a spent ram whole before its two seconds are over: not a light touch, not twenty.
+- So nothing makes a spent ram whole before its five seconds are over: not a light touch, not twenty.
 - Light touches cannot protect a ship either: what they left unspent is there for the next.
 - A ship is never hurt by more than four whole rams at once. Only with all four spent does a fifth ship do nothing.
 
@@ -1914,6 +1915,8 @@ The old rule: excess speed squared × reduced mass × 0.02, the same to both shi
 
 ### Measured: now
 
+Measured again with the cracks and the spin limit of P12b.
+
 A 968 t wedge rams each ship (`RamBalanceTests`). Each figure is the whole collision: every contact until the ships
 have been apart for 3 seconds. No ship is killed and no part destroyed, at any speed up to 356 m/s (boost), from any of
 26 directions at the cockpit, with or without a shield. "Snaps" is parts left of all parts.
@@ -1923,20 +1926,19 @@ have been apart for 3 seconds. No ship is killed and no part destroyed, at any s
 | Starter, nose on | crumples | crumples | crumples | snaps, 4 of 9 |
 | Starter, from the side or glancing | crumples | crumples | snaps, 4 of 9 | snaps, 4 of 9 |
 | Skiff, nose on | crumples | crumples | crumples | crumples |
-| Skiff, from the side | crumples | snaps, 6 of 21 | snaps, 6 of 21 | snaps, 6 of 21 |
+| Skiff, at the cockpit or the middle | crumples | snaps, 6 of 21 | snaps, 6 of 21 | snaps, 6 of 21 |
+| Skiff, at the tail | crumples | crumples | snaps, 6 of 21 | snaps, 6 of 21 |
 | Skiff, glancing | crumples | snaps, 2 of 21 | snaps, 2 of 21 | snaps, 2 of 21 |
-| Skiff with shield: nose, middle, glancing | crumples | crumples | crumples | crumples |
+| Skiff with shield: nose, middle, tail, glancing | crumples | crumples | crumples | crumples |
 | Skiff with shield, at the cockpit | crumples | crumples | snaps, 6 of 21 | snaps, 6 of 21 |
-| Skiff with shield, at the tail | crumples | snaps, 6 of 21 | crumples | crumples |
 | Equal giant: cockpit, middle, tail | snaps, 21, 23 and 32 of 46 | the same | the same | the same |
 
 - **Crumples:** parts down to 40 % at worst, every jet still firing.
-- **Several contacts:** 24 of the 100 collisions from 20 m/s up touch two to thirteen times. No ship lost more than
+- **Several contacts:** 20 of the 100 collisions from 20 m/s up touch more than once. No ship lost more than
   3,000 points in one.
 - **The ram's own spine:** glancing on an equal giant, its tip snaps off from 20 m/s (33 of 46 parts left).
-  It can lose parts on a Skiff too, from 50 m/s (42 of 46 left) and more from 100 (33 of 46).
-- **A shield does not always save it.** At the cockpit the Skiff snaps from 178 m/s. At the tail it snaps at 100 and
-  not at 178 or 356: at 100 it is the second contact that does it, after the first took the shield down.
+  It can lose parts on a Skiff too, from 50 m/s (44 of 46 left) and more from 100 (33 of 46).
+- **A shield does not always save it.** Struck at the cockpit, the Skiff snaps from 178 m/s.
 - **Ships of one size:** Skiff on Skiff crumples at 50 m/s and snaps from the side at about 100.
 - **Rocks:** 4 m/s does nothing. Nose first at 100 m/s kills the Starter and the Skiff, as before.
 
@@ -1980,8 +1982,125 @@ have been apart for 3 seconds. No ship is killed and no part destroyed, at any s
 
 1. Weapons do not break joints: there are none. `PartJoints.Tear` is the one call a hit will use.
 2. The workshop does not show what a joint holds.
-3. No crack stages and no drawn dents: the next slice of P12.
+3. No drawn dents: the next slice of P12. Cracks are "P12b as built".
 4. Nothing is seen or heard at the break itself: no sparks, no sound.
+
+## P12b as built
+
+A part under half its hit points is cracked: it shows, it works worse, its tank leaks and it tears off sooner.
+A crash can no longer spin a ship wildly, and escape drones cannot be launched back to back.
+How to work on it: `AGENTS.md`, "Cracked parts, crash spin and the drone's wait (P12b)".
+
+### What the player sees
+
+- **Fractures** on a cracked part: dark, angular breaks over its whole skin. Every player sees the same ones.
+- **A vent** on a cracked tank: a thin pale puff from one spot, until the tank is empty.
+- **The Ship window (`I`), DAMAGE:** each cracked part and what it costs, such as "60 % thrust" or "leaks 34.7 kg/s".
+- **The fuel readout** counts the leak in its flow and in its minutes left. The flow is red while a tank leaks.
+- **One notice** when parts crack. A crash leaves one, not twenty. A click opens the Ship window.
+- After a hard crash the ship tumbles for some seconds, and the gyro stops it.
+
+### The rule for cracks
+
+**A cracked part gives 60 % and takes what it always took.**
+
+| Part | While cracked |
+| --- | --- |
+| Engine, thruster, drive unit | 60 % thrust for the same fuel and power |
+| Reactor | 60 % power |
+| Battery | room for 60 % of the energy |
+| Gyro | 60 % torque |
+| Shield emitter | recharges at 60 %; the shield is as large |
+| Jump drive | charges at 60 %; same range, same energy |
+
+- **Cockpits and drones** follow the same rule through what is built into them.
+- **Tanks leak** into space at one rate: ten minutes from full to empty. A leak pushes nothing.
+- **Joints** beside a cracked part hold 75 %. Two cracked neighbours count once.
+- **Everything else works as before:** sensors, scanners, lasers, tractor beams, racks, hoppers, bays and bins.
+- **Repair** in the workshop mends cracks, as it mends lost parts.
+
+What does not leak:
+
+- A wreck. Nothing of a wreck works, its leaks among it.
+- A ship in the jump tunnel. No tank changes there.
+- A lost tank: its fuel went with it, as before.
+
+Top speed falls with the push: a Skiff with every part cracked is rated 137 m/s, not 177.
+
+### The rule for spin
+
+- **A crash leaves a ship turning at most at 3 rad/s** (`crashSpinLimit`), against ships and rocks alike.
+- **A ship that already turned faster keeps its spin.** The limit brakes nothing.
+- **It cannot steer.** It only takes away from what the blow would have added.
+- It needs no budget a ram: it asks the spin there is, so many contacts cannot stack past it.
+- **A ram now lasts 5 seconds, not 2.** A ship that no longer spins away stays in contact longer. At 2 a long crash
+  counted as a second ram and could kill a Skiff at 35 m/s.
+
+### The rule for the drone
+
+- **1.5 seconds between two launches** (`escapeDroneWaitSeconds`). The server decides.
+- **Never after losing a ship:** that pilot gets a drone at once.
+- **A refusal is said,** where the game says a ship is out of your sector: "The next escape drone is ready in 1.2 s".
+  A world too full for a drone now says so too; before, nothing happened.
+
+### Measured: rams
+
+The same 968 t wedge, before this slice and after. Spin is the most at any moment, in rad/s. "Push" is what is left of
+the ship's strongest push and "fuel" of its full tanks when the crash ends.
+
+| Struck, no shield | Spin before | Spin now | Cracked | Push | Fuel |
+| --- | --- | --- | --- | --- | --- |
+| Starter, side, 50 m/s | 16.3 | 3.0 | 3 | 75 % | 99 % |
+| Starter, glancing, 100 m/s | 61.5 | 3.0 | 1 | 100 % | 100 % |
+| Starter, glancing, 356 m/s | 237.8 | 3.0 | 1, snapped | 27 % | 0 % |
+| Skiff, cockpit side, 50 m/s | 4.3 | 3.0 | 3 | 67 % | 100 % |
+| Skiff, tail side, 50 m/s | 5.2 | 3.0 | 4 | 67 % | 99 % |
+| Skiff, tail side, 356 m/s | 37.1 | 3.1 | 0, snapped | 1 % | 0 % |
+
+- **No ship killed, no part destroyed** by one ram: 2,352 rams from every side, up to boost speed.
+- **Up to 50 m/s** the five ways of the table leave every ship able to fly, with at least 67 % push, 99 % fuel and
+  nearly ten minutes before the leaking tank is dry.
+- **From 196 odd directions** the Starter flies on at 100 m/s and under. The Skiff does at 35; at 50 it snaps in 55 (Open 53).
+- **Weaker joints hardly matter:** 736 of the 2,352 rams snap the ship, 732 without cracks.
+- **A ship that did not snap** stops tumbling within 9.3 seconds.
+
+### Measured: the rest
+
+- Skiff: a full tank (20,800 kg) leaks 34.7 kg/s. Starter: 0.92 kg/s of 550 kg. Ten minutes each.
+- Two seconds of full thrust: 17.5 m/s whole, 11.7 m/s cracked, for the same 29.2 kg.
+- A client flying a cracked, leaking ship: 900 snapshots, none corrected. Through a tank running dry: 300, none.
+- Drawing: a cracked, leaking Skiff under boost runs at 163 fps with 0 bytes taken in the frame loop.
+
+### Why nothing new is sent or saved
+
+- **The crack is worked out from the hit points.** Every hull record and every save carries those in full, as the very
+  floats the server has. So both sides find the same parts cracked, to the bit.
+- No byte was added to a hull record or to the header, so 255 hulls still fit a snapshot.
+- The fractures' pattern comes from the part's number and place, so every player sees the same.
+
+### Versions
+
+- Evaluator 37: 36 is the spin limit, 37 the cracks.
+- Protocol 89: the refusal of a drone (message 53).
+- Save codec 27: unchanged.
+- `ships.json` gained six figures. Older worlds and clients are refused, with no migration.
+
+### Tested
+
+- `PartCrackTests`: the rule, each share, the leak's books to the kilogram, wrecks, joints, a leaking ship no snapshot
+  corrects, another player's cracked ship, no memory.
+- `PartCrackViewTests`: which parts are drawn cracked, the vent's place on every shipped ship, the words, one notice a crash.
+- `PartJointTests`: the spin limit. `RamBalanceTests`: the owner's rules, now with thrust and fuel left.
+- `ControlRangeTests`: the drone's wait. `PartShipLossTests`: repair mends cracks.
+- `PartShipSaveTests`: a world saved in the middle of a leak plays on to the bit, two servers side by side.
+- Capture: `--open part-fly --crack-part all,2`.
+
+### What is not there
+
+1. No dents: the model keeps its shape.
+2. No fragments, sparks or sound when a part cracks.
+3. The workshop does not mark cracked parts on a damaged ship.
+4. The target panel does not say which parts of another ship are cracked. The model shows it.
 
 ## Decided: the gap
 
@@ -2081,7 +2200,8 @@ From P11a.
 
 30. The escape drone turns faster than the block drone did (90 to 155 degrees a second against about 51 to 59):
     its jets add torque. Recommended: keep it; a faster drone is easier to fly away from a wreck.
-31. A drone of one part is lost whole when that part is. Recommended: keep it until P12 gives parts damage stages.
+31. A drone of one part is lost whole when that part is. Since P12b it is cracked first: under half its points it
+    pushes, turns and charges at 60 %. Recommended: keep it.
 32. Settled by P11: the pod is deleted with the block editor.
 33. The drones' ship files are in no identity, as other ship files; `industrial.json` is. Recommended: keep it so.
 34. Settled by P11: the workshop's warnings read a craft's own push and generation.
@@ -2091,18 +2211,39 @@ From P12a: joints and ramming. Each is built one way so the stage works; none wa
 35. The figures: strengths 150, 2,400, 9,600 and 38,400; caps 3,000 and 6,000; 3 breaks a crash.
     Recommended: keep them until ramming has been played, then tune with `RamBalanceTests`.
 36. Settled (2026-12-21): the escape drone is enough of a chance to get away. See "Decided: damage".
-37. A ram lasts 2 seconds from its first contact, and a ship keeps 4 at once; a fifth ship shares one of those. So four
+37. A ram lasts 5 seconds from its first contact (2 before P12b), and a ship keeps 4 at once; a fifth ship shares one of those. So four
     ships at once can take four budgets off one ship. Recommended: keep it; ganging up should work.
 38. Rocks are outside that limit, so a rock kills where a ship cannot. Recommended: keep it; a rock is nobody's weapon.
 39. Joints pressed together count a tenth, so ships hold nose on and snap from the side. Recommended: keep it.
-40. A module never breaks out of its bay. Recommended: keep it; crack stages can hurt modules later.
-41. Settled (2026-12-21): the spin one crash gives is limited. See "Decided: damage"; not built yet.
+40. A module never breaks out of its bay. Recommended: keep it; cracks hurt modules now.
+41. Settled (2026-12-21): the spin one crash gives is limited. Built: "P12b as built".
 42. A loose container that strikes a ship loads no joint. Recommended: keep it.
 43. A player's ships are each a rammer of their own, 16 at most. Handing control between them gives none a new budget,
     but two that ram together bring two. Recommended: keep it; each risks a ship.
 44. A ship shoved into a rock is hurt by the rock without the ram's limits, so a shove can kill where the ram cannot.
     Recommended: keep it with 38, and look at it again when ramming has been played.
-45. Settled (2026-12-21): a wait between launches, never after losing a ship. See "Decided: damage"; not built yet.
+45. Settled (2026-12-21): a wait between launches, never after losing a ship. Built: "P12b as built".
+
+From P12b: cracks, the spin limit and the drone's wait. Each is built one way; none was decided by the owner.
+
+46. The crack figures: cracked under 50 % of its hit points, gives 60 %, joints hold 75 %, a full tank empties in 10 minutes.
+    Recommended: keep them until played. They are four numbers in `rules/ships.json`.
+47. The spin limit: 3 rad/s (about half a turn a second), the same for every ship. Recommended: keep it.
+48. The drone's wait: 1.5 seconds. Recommended: keep it.
+49. A cracked jet burns full fuel, and draws full power, for 60 % of the push. So damage costs range too.
+    Recommended: keep it. The other choice, less burn as well, makes a cracked engine only a smaller one.
+50. Sensors, scanners, lasers, tractor beams, racks, hoppers, drone bays and ore bins work as before while cracked.
+    Only their joints are weaker. Recommended: keep it for now, then give the laser and the tractor beam the same 60 %
+    (cut and pull are one figure each). A rack or bin that spills is a rule of its own.
+51. A leak cannot be stopped but by repair, and a parked ship leaks too. Recommended: keep it. If it annoys, let the
+    computer pump a cracked tank into whole ones with room.
+52. A leak pushes nothing. Recommended: keep it; a push would steer the ship by its damage.
+53. A bare Skiff struck at 50 m/s at an odd corner can snap: 55 of 196 directions, and the half with the cockpit cannot
+    fly. The five named ways all hold. It is P12a's rule, not the cracks': the count is the same without them.
+    At 35 m/s none snaps. Recommended: try a stronger S joint (2,400 now) with `RamBalanceTests`, if play shows it.
+54. A cracked module under a closed bay cover shows no fractures; the Ship window lists it. Recommended: keep it.
+55. A blind jump that goes wrong hurts all parts alike, so it can crack the whole ship at once.
+    Recommended: keep it; it is what the risk now means.
 
 Working assumptions for stage 3 only
 

@@ -693,6 +693,13 @@ Ships of blocks are gone (P11 in [ships rework](roadmap/ships-rework.md)). Every
   - None of those ships need still exist: what is left of a ship long gone loads.
 - Codec 27, evaluator 35 and the two content files refuse older worlds, with no migration.
 
+## Cracked parts (codec 27, unchanged)
+
+- **Nothing new is saved.** Which parts are cracked follows from their hit points, which a hull's record has in full.
+- A world closed in the middle of a leak plays on to the bit: the tanks are saved as doubles (`PartShipSaveTests`).
+- The wait for the next escape drone is not saved: it is a second or two, and a loaded world starts with none.
+- Evaluator 37 and the six new figures of `rules/ships.json` refuse older worlds, with no migration.
+
 ## Tractor acquisition (codec 15)
 
 - Free-body position, velocity, orientation and payload are part of the 110-byte saved record.

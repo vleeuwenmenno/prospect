@@ -87,6 +87,11 @@ and a hyperspace drive; 21 parts, 66.8 t full). A part ship is a hull the server
   shield takes its share first. Flying, turning and docking never break a joint.
 - A ram has limits. It never destroys a part it found whole, so even a giant cripples a small ship and does not kill it.
   A half that snapped off with your cockpit usually has no power or fuel: leave it in the escape drone. A rock still kills.
+- A part under half its hit points is cracked: it shows fractures, works at 60 % and tears off sooner. A cracked engine
+  pushes less for the same fuel, and a cracked tank leaks into space, ten minutes from full to empty. The Ship window (`I`)
+  lists each cracked part and what it costs, a notice says so, and Repair in the workshop mends it.
+- A crash leaves a ship turning at 3 rad/s at most, so a working gyro stops the tumble within seconds.
+- The next escape drone is ready 1.5 seconds after the last. A pilot who lost the ship gets one at once.
 - Losing the cockpit the ship was built from ends the ship: all of it is wreckage and you are in the escape drone.
 - Other players are sent its design and see it. You can step out into the escape drone, order it to a point and step
   back in.
@@ -126,7 +131,8 @@ The scripted view `--fly-parts --open drones` flies the Surveyor (`content/parts
   faster than before (about 90 to 155 degrees a second), has no lit glow, and is lost whole when its one part is.
   The workshop opens on it and warns of no engine or reactor it does not need. Older saved worlds are refused.
   A wreck cannot be joined on again.
-- Not built: parts that crack in stages, dents you can see, weapons, and a display of what a joint holds.
+- Not built: dents you can see, weapons, and a display of what a joint holds. A cracked sensor, scanner, laser, tractor beam,
+  rack, hopper, drone bay or ore bin works as before; only its joints are weaker.
 - Not built: keys for pitch and yaw with the computer off. Plumes show only where the ship is pushed along its own
   axes, so jets that only turn it show none.
 - A world saved before the Starter gains it when opened: its players keep the ships they had.
