@@ -415,9 +415,9 @@ public struct SnapshotHeader
 {
     /// <summary>
     /// The fixed fields, the count of the own hull's tanks and eight bytes for each of them, then the count of its
-    /// lasers, two bytes of heat for each and a bit for each that is shut down.
+    /// lasers, two bytes of heat for each and a bit for each that is shut down, and last the rams it is in.
     /// </summary>
-    public const int MaxWireSize = 25 + 1 + TankFuel.MaxTanks * sizeof(double) + 1 + LaserHeat.MaxLasers * sizeof(ushort) + LaserHeat.MaxLasers / 8;
+    public const int MaxWireSize = 25 + 1 + TankFuel.MaxTanks * sizeof(double) + 1 + LaserHeat.MaxLasers * sizeof(ushort) + LaserHeat.MaxLasers / 8 + RamWire.Room;
 
     // The bits of the header's one byte of flags.
     private const byte DroneBit = 1, AwaitingPowerBit = 2;
@@ -481,6 +481,9 @@ public struct SnapshotHeader
     /// </summary>
     public bool OwnLasersAwaitingPower;
 
+    /// <summary>The rams <see cref="OwnHull"/> is in, for the receiver to predict the rest of them with.</summary>
+    public RamWire OwnRams;
+
     /// <summary>Room for the heat of each laser of one hull as it travels: 0 is cool, 65535 overheated.</summary>
     [System.Runtime.CompilerServices.InlineArray(LaserHeat.MaxLasers)]
     public struct LaserHeatWire { private ushort _element0; }
@@ -505,8 +508,8 @@ public struct SnapshotHeader
         return lasers;
     }
 
-    /// <summary>The bytes this header takes: fewer than <see cref="MaxWireSize"/> for a hull with fewer tanks or lasers.</summary>
-    public readonly int WireSize => 25 + 1 + OwnTankCount * sizeof(double) + 1 + OwnLaserCount * sizeof(ushort) + (OwnLaserCount + 7) / 8;
+    /// <summary>The bytes this header takes: fewer than <see cref="MaxWireSize"/> for a hull with fewer tanks, lasers or rams.</summary>
+    public readonly int WireSize => 25 + 1 + OwnTankCount * sizeof(double) + 1 + OwnLaserCount * sizeof(ushort) + (OwnLaserCount + 7) / 8 + OwnRams.WireSize;
 
     public readonly void Write(ref NetWriter writer)
     {
@@ -526,6 +529,7 @@ public struct SnapshotHeader
             writer.WriteUInt16(OwnLaserHeat[i]);
         for (var i = 0; i < (OwnLaserCount + 7) / 8; i++)
             writer.WriteByte((byte)(OwnLasersLocked >> i * 8));
+        OwnRams.Write(ref writer);
     }
 
     public static bool TryRead(ref NetReader reader, out SnapshotHeader header)
@@ -561,6 +565,7 @@ public struct SnapshotHeader
             header.OwnLasersLocked |= (ulong)reader.ReadByte() << i * 8;
         var lasers = (header.OwnLaserCount == LaserHeat.MaxLasers || header.OwnLasersLocked >> header.OwnLaserCount == 0)
             && (header.OwnLaserCount > 0 || !header.OwnLasersAwaitingPower);
+        if (!RamWire.TryRead(ref reader, out header.OwnRams)) return false;
 
         return reader.IsValid && flags <= (DroneBit | AwaitingPowerBit) && header.ServerTick >= 0 && header.ServerTick <= long.MaxValue - 256 && tanks && lasers;
     }

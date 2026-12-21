@@ -88,7 +88,7 @@ public sealed class PartShipTankWireTests(ITestOutputHelper output)
         // The budget itself: 255 records with no health beside the largest header, which is what every hull may
         // take at least. Tanks ride in what the records leave, so they are not in this sum and cannot break it.
         Assert.Equal(252, HullRecord.BareSize);
-        Assert.Equal(1179, SnapshotHeader.MaxWireSize);
+        Assert.Equal(1272, SnapshotHeader.MaxWireSize);
         Assert.True(SnapshotHeader.MaxWireSize + byte.MaxValue * HullRecord.BareSize <= 65536);
 
         using var world = new TankWorld(Skiffs, ships: 254, output);

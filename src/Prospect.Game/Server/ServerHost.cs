@@ -1756,6 +1756,19 @@ public sealed partial class ServerHost : ITickHandler, ITransportHandler, IDispo
             // The heat of its lasers, which the client steps on with the same rule between snapshots.
             ref readonly var ownInfo = ref _hulls.Info(connection.Hull.Index);
             header.SetLasers(ownInfo.Lasers, LaserHeat.Count(_content.Designs[ownInfo.Design]));
+
+            // The rams it is in, with the hulls the next contact of each could be with. The client knows hulls by their
+            // handles, not by the ship they were part of, so the server says which counts to which.
+            if (RamTable.Any(ownInfo.Rams))
+            {
+                header.OwnRams.Rams = ownInfo.Rams;
+                var family = _field.Family(connection.Hull.Index);
+                for (var i = 0; i < _hulls.Slots; i++)
+                    if (i != connection.Hull.Index && _hulls.IsAliveAt(i) && BlockSet.Has(connection.Visible, i)
+                        && RamTable.Find(ownInfo.Rams, family, _field.Family(i)) is >= 0 and var place)
+                        header.OwnRams.Link(_hulls.HandleAt(i).Packed, place);
+                header.OwnRams.Tell(_hulls.BlockStates.RamShares(ownInfo.BlockState), SnapshotHeader.MaxWireSize - header.WireSize);
+            }
         }
 
         // While the player's hull is knocking against others, those go out every tick as well: the client

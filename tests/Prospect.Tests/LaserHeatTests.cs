@@ -500,8 +500,9 @@ public sealed class LaserHeatTests
         var writer = new NetWriter(buffer);
         header.Write(ref writer);
 
-        // A tank is a count and a double; the lasers a count, two bytes a laser and a byte for every eight of them.
-        Assert.Equal(25 + 1 + 8 + 1 + 3 * 2 + 1, writer.Length);
+        // A tank is a count and a double; the lasers a count, two bytes a laser and a byte for every eight of them; a byte
+        // says there is no ram.
+        Assert.Equal(25 + 1 + 8 + 1 + 3 * 2 + 1 + 1, writer.Length);
         Assert.Equal(header.WireSize, writer.Length);
         var reader = new NetReader(writer.Written[1..]);
         Assert.True(SnapshotHeader.TryRead(ref reader, out var read));
@@ -534,10 +535,10 @@ public sealed class LaserHeatTests
         bytes[25 + 1 + 8] = LaserHeat.MaxLasers + 1;
         reader = new NetReader(bytes.AsSpan(1));
         Assert.False(SnapshotHeader.TryRead(ref reader, out _));
-        reader = new NetReader(writer.Written[1..^1]);
+        reader = new NetReader(writer.Written[1..^2]);
         Assert.False(SnapshotHeader.TryRead(ref reader, out _));
 
-        // Every laser a hull may have: all sixty-four bits travel, and the header fills its bound with every tank.
+        // Every laser a hull may have: all sixty-four bits travel, and the header with every tank fills its bound but for the rams.
         var full = new LaserHeatState { Locked = ulong.MaxValue };
         for (var part = 0; part < LaserHeat.MaxLasers; part++) full.Heat[part] = part / 63f;
         header = new SnapshotHeader { ServerTick = 1, OwnHull = 1, OwnTankCount = TankFuel.MaxTanks };
@@ -545,7 +546,7 @@ public sealed class LaserHeatTests
         Assert.Equal(LaserHeat.MaxLasers, header.OwnLaserCount);
         writer = new NetWriter(buffer);
         header.Write(ref writer);
-        Assert.Equal(SnapshotHeader.MaxWireSize, writer.Length);
+        Assert.Equal(SnapshotHeader.MaxWireSize - RamWire.Room + 1, writer.Length);
         reader = new NetReader(writer.Written[1..]);
         Assert.True(SnapshotHeader.TryRead(ref reader, out read));
         got = read.Lasers();

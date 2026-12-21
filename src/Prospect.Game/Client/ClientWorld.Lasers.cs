@@ -31,6 +31,9 @@ internal sealed partial class ClientWorld
     // The own hull's laser heat as the newest snapshot gave it: where prediction starts from.
     private LaserHeatState _ownLasers;
 
+    // The rams the own hull is in as the last snapshot told them (StartRams).
+    private RamWire _ownRams;
+
     // The pilot's aim and group changes, once a received snapshot allows reliable commands.
     private void SendLaserCommands(PlayerInputBridge bridge, ITransport transport, bool sendCommands)
     {

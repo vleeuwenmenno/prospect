@@ -707,6 +707,7 @@ internal sealed partial class ClientWorld : IDisposable
         _blocks.Figures(OwnDesign, _ownBlocks, out _flight, out _stats);
         own.State.Fuel = TankFuel.Total(_blocks.Tanks(_ownBlocks), OwnDesign.Tanks);
         _ownLasers = header.Lasers();
+        _ownRams = header.OwnRams;
         Reconcile(own.State, own.Order, header.ServerTick, header.AppliedOrderId);
     }
 
@@ -1245,6 +1246,7 @@ internal sealed partial class ClientWorld : IDisposable
         _near.State(0) = own;
         _near.Flight(0) = _flight;
         _near.Info(0).Lasers = _ownLasers;
+        StartRams();
         _canonicalCount = 1;
         _canonical[0] = 0;
 
@@ -1278,6 +1280,7 @@ internal sealed partial class ClientWorld : IDisposable
             _near.BlockStates.CopyFrom(_near.Info(index).BlockState, _blocks, remote.Blocks);
             _near.Info(index).PredictDamage = remote.HasHealth;
             _near.Info(index).Wreck = remote.Owner == 0;
+            _near.Info(index).Family = Family(remote.Id);
             _near.Info(index).FittedRevision = _blocks.Revision(remote.Blocks);
             _near.Info(index).ConnectivityRevision = _blocks.Revision(remote.Blocks);
             var at = _canonicalCount++;
@@ -1307,6 +1310,34 @@ internal sealed partial class ClientWorld : IDisposable
                 _field.AgeParts(index, unflown, snapshotTick - age + 1);
         }
         _field.SetTraversal(_canonical.AsSpan(0, _canonicalCount));
+    }
+
+    // What a hull is called in the predicted world's rams. A client does not know which ship a wreck broke off, so the
+    // server says which hulls each open ram is with (RamWire.Links): those are called by the ram's place, one up from
+    // zero, and every other hull by its handle, above any place. A hull that comes near in the meantime opens one.
+    private ulong Family(uint hull)
+    {
+        for (var i = 0; i < _ownRams.LinkCount; i++)
+            if (_ownRams.Links[i].Hull == hull) return _ownRams.Links[i].Place + 1ul;
+        return 1ul << 32 | hull;
+    }
+
+    /// <summary>
+    /// Puts the own hull of the predicted world into the rams the last snapshot told of, with what they took of its
+    /// parts, so the contacts still to come do to it what the server's will.
+    /// </summary>
+    private void StartRams()
+    {
+        ref var info = ref _near.Info(0);
+        info.Family = Family(_ownHullId);
+        info.Rams = _ownRams.Rams;
+        for (var i = 0; i < RamTable.Places; i++)
+            if (info.Rams[i].Ticks > 0) info.Rams[i].Partner = (ulong)i + 1;
+        var shares = _near.BlockStates.RamShares(info.BlockState);
+        var alive = _near.Blocks(0);
+        shares.Clear();
+        for (var i = 0; i < _ownRams.PartCount; i++)
+            if (_ownRams.Parts[i] is var told && told.Part < shares.Length && BlockSet.Has(alive, told.Part)) shares[told.Part] = told.Taken;
     }
 
     /// <summary>
