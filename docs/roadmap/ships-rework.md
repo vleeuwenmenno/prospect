@@ -2130,7 +2130,8 @@ the ship's strongest push and "fuel" of its full tanks when the crash ends.
 - `RamBalanceTests`: the owner's rules, now with thrust and fuel left. `HullCollisionTests`: no two hulls inside
   each other, and no pair at up to 400 m/s on the wrong side of each other after a tick.
 - `PartCrackSaveTests`: worlds saved in every tick of a crash and of a blind jump all load.
-- `PredictionCorrectionTests`: a client that stalls and catches up is compared at the same tick.
+- `PredictionCorrectionTests`: a client that stalls up to 12 ticks catches up and is compared at the same tick.
+  After a longer silence it takes the server's word, with no correction.
 - `FleetInViewTests`: 64 of the largest ships come into view and the client's tick takes no memory.
 - `ControlRangeTests`: the drone's wait. `PartShipLossTests`: repair mends cracks.
 - `PartShipSaveTests`: a world saved in the middle of a leak plays on to the bit, two servers side by side.

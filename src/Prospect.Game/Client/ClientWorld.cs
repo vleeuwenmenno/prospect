@@ -645,6 +645,10 @@ internal sealed partial class ClientWorld : IDisposable
         if (!SnapshotHeader.TryRead(ref reader, out var header) || !header.OwnRams.Fits(_content.Rules))
             return;
 
+        // Before a record is taken: a hull that lost a part is put into the predicted world where the snapshot has it,
+        // and flown on over the missed ticks from there it would run ahead, into hulls the server never saw it meet.
+        CatchUp(header);
+
         var own = default(HullRecord);
         var hasOwn = false;
 
@@ -1059,24 +1063,28 @@ internal sealed partial class ClientWorld : IDisposable
     internal Correction LastCorrection;
 
     /// <summary>
-    /// Flies the prediction on to the tick of a snapshot that is ahead of it, as after a stall of the client or a pause
-    /// between the ticks it predicts for. Two states are only ever held against each other at the same tick: a hull in
-    /// the tunnel goes two thirds of a kilometre in one, and that gap was taken for a fault of the prediction and bled
-    /// off the drawn hull. The ticks missed had no input of the player's, which is how the server flew them. False when
-    /// the gap is too long to fly, and then there is nothing to compare.
+    /// Flies the prediction on to the tick of a snapshot that is ahead of it, as after a short stall of the client or a
+    /// pause between the ticks it predicts for. Two states are only ever held against each other at the same tick: a
+    /// hull in the tunnel goes two thirds of a kilometre in one, and that gap was taken for a fault of the prediction and
+    /// bled off the drawn hull. The ticks missed had no input of the player's, which is how the server flew them.
+    /// <para>
+    /// Only while the hulls nearby are still something to run into (<see cref="NearStaleTicks"/>). Older than that they
+    /// are guesses, and flown on they met the player's hull where the server's never did; so then nothing is flown and
+    /// nothing compared, and the snapshot is taken as it is (<see cref="Reconcile"/>). It also bounds the work.
+    /// </para>
     /// </summary>
-    private bool CatchUp(long snapshotTick)
+    private void CatchUp(in SnapshotHeader header)
     {
-        if (snapshotTick - _predictionTick >= PendingCapacity || _near.Slots == 0 || !_near.IsAliveAt(0)) return false;
-        var order = _order;
-        while (_predictionTick < snapshotTick)
+        if (!_hasOwnState || header.OwnHull != _ownHullId || header.ControlEpoch != _controlEpoch || header.ServerTick - _snapshotTick > NearStaleTicks
+            || _near.Slots == 0 || !_near.IsAliveAt(0))
+            return;
+        while (_predictionTick < header.ServerTick)
         {
             _predictionTick++;
-            StepNear(ref order, Hold);
+            _ticksSinceSnapshot++;
+            StepNear(ref _order, Hold);
+            _predicted = _near.State(0);
         }
-
-        _predicted = _near.State(0);
-        return true;
     }
 
     private void Reconcile(in HullState authoritative, in HullOrder authoritativeOrder, long snapshotTick, ushort appliedOrderId)
@@ -1092,7 +1100,12 @@ internal sealed partial class ClientWorld : IDisposable
             Array.Clear(_pending);
             PhaseResets++;
         }
-        else if (hadState && snapshotTick > _predictionTick) hadState = CatchUp(snapshotTick);
+        else if (snapshotTick > _predictionTick)
+        {
+            // The snapshot is of a tick the prediction never came to (CatchUp): the server's word, with nothing to correct.
+            hadState = false;
+        }
+
         BuildNear(authoritative, snapshotTick);
         _near.Info(0).Order = authoritativeOrder;
         _appliedOrderId = appliedOrderId;

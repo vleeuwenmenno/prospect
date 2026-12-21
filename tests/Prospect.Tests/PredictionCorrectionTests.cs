@@ -4,6 +4,7 @@ using Prospect.Engine.IO;
 using Prospect.Engine.Net;
 using Prospect.Engine.Time;
 using Prospect.Game.Client;
+using Prospect.Game.Protocol;
 using Prospect.Game.Server;
 using Prospect.Game.World;
 using Xunit;
@@ -350,5 +351,100 @@ public sealed class PredictionCorrectionTests
         for (var n = 0; n < 1500 && rig.State.Jump != JumpPhase.None; n++) rig.Step();
         rig.Step(60);
         rig.AssertNeverCorrected("the arrival");
+    }
+
+    /// <summary>
+    /// A client told nothing for longer than the hulls nearby are something to run into takes the server's word. Flown
+    /// on for the second it missed, a drone that had stopped long ago was met here and drawn metres off; and flying a
+    /// fleet on for four seconds held the tick up for half a second.
+    /// </summary>
+    [Theory]
+    [InlineData(2, 60)]
+    [InlineData(2, 13)]
+    [InlineData(64, 255)]
+    public void ALongSilenceFliesNothingOnAndIsNoCorrection(int hulls, int silence)
+    {
+        using var told = new Told();
+        told.Snapshot(100, hulls, (i, state) => state with { Position = new Double3(i * -5, 0, 0), Velocity = i == 1 ? Vector3.UnitX * 10 : default });
+        var compared = told.World.LastCorrection.Count;
+        told.Snapshot(100 + silence, hulls, (i, state) => state with { Position = new Double3(i * -5 + (i == 1 ? 3 : 0), 0, 0) });
+        Assert.Equal(compared, told.World.LastCorrection.Count);
+        Assert.Equal(0f, told.World.PredictionError);
+        Assert.Equal(Double3.Zero, told.Shown);
+    }
+
+    /// <summary>
+    /// A hull nearby that lost a part while the client missed a few ticks is told of where it is after them. It is flown
+    /// there once and not on from there: passing this close it met the player's hull in a tick that has not come yet.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AHullThatLostAPartInTheMissedTicksIsNotFlownThroughThemTwice(bool loses)
+    {
+        using var told = new Told();
+        const float Speed = 40;
+        told.Snapshot(100, 2, At(-3 - 12 * Speed / 60), starter: 1);
+        told.Snapshot(103, 2, At(-3 - 9 * Speed / 60), starter: 1);
+        var compared = told.World.LastCorrection.Count;
+        told.Snapshot(112, 2, At(-3), starter: 1, lost: loses);
+        Assert.Equal(compared + 1, told.World.LastCorrection.Count);
+        Assert.Equal(0f, told.World.LastCorrection.Position);
+        Assert.Equal(0f, told.World.LastCorrection.Velocity);
+
+        static Func<int, HullState, HullState> At(float x) => (i, state) => i == 0 ? state : state with { Position = new Double3(x, 0, 0), Velocity = Vector3.UnitX * Speed };
+    }
+
+    /// <summary>A client's world that is told snapshots by hand and never ticks in between: a client that is held up.</summary>
+    private sealed class Told : IDisposable
+    {
+        private readonly SessionSnapshot _views;
+
+        internal Told()
+        {
+            World = new ClientWorld(Shipped);
+            World.SetPlayer(1);
+            World.SetOwnHull(1 << 16);
+            _views = new SessionSnapshot(Shipped);
+        }
+
+        internal ClientWorld World { get; }
+
+        /// <summary>Where the player's hull is drawn.</summary>
+        internal Double3 Shown { get; private set; }
+
+        internal void Snapshot(long tick, int hulls, Func<int, HullState, HullState> place, int starter = -1, bool lost = false)
+        {
+            var writer = new NetWriter(new byte[SnapshotHeader.MaxSnapshotBytes]);
+            new SnapshotHeader { ServerTick = tick, OwnHull = 1 << 16, HullCount = (byte)hulls }.Write(ref writer);
+            for (var i = 0; i < hulls; i++)
+            {
+                var design = i == starter ? Shipped.StarterDesign : Shipped.DroneDesign;
+                var record = new HullRecord
+                {
+                    Id = (uint)(1 << 16 | i),
+                    Owner = (uint)(i + 1),
+                    Design = (byte)design,
+                    HasHealth = true,
+                    ComputerOff = i > 0,
+                    State = place(i, HullState.Spawn(default, Shipped.Designs[design].Flight)),
+                };
+                if (i == starter && lost)
+                {
+                    record.Revision = 1;
+                    record.LossCount = 1;
+                    record.Losses[0] = Shipped.Designs[design].BlockCount - 1;
+                }
+
+                record.Write(ref writer);
+            }
+
+            var reader = new NetReader(writer.Written[1..]);
+            World.OnSnapshot(ref reader, tick);
+            World.BuildViews(_views.Hulls, _views.BlockWords, _views.OwnTanks, tick, tick, out var own);
+            Shown = _views.Hulls[own].Position;
+        }
+
+        public void Dispose() => World.Dispose();
     }
 }
