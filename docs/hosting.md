@@ -552,6 +552,8 @@ Lead increases leave explicit fallback gaps; decreases pause assignment while re
 Transmitted targets never change.
 
 Reconciliation restores authoritative T and replays every interval through the prediction horizon.
+Where T is past the horizon (a client that stalled), the old prediction is first flown on to T, so only the same tick
+is ever compared.
 Assignment stops at the 32-slot window; silence for 256 client ticks requires a fresh usable pose.
 Phase drift beyond eight intervals triggers bounded gap/wait correction.
 Render-time estimation is separate from physics interval ticks; session clocks can be injected in tests.
@@ -1475,4 +1477,5 @@ predict other breaks when such a ship rams it. The next snapshots replace them (
   - A pilot who lost the ship is never refused: that drone does not go through a request.
 - **Content identity.** `rules/ships.json` gained `crashSpinLimit`, `escapeDroneWaitSeconds`, `crackedBelow`, `crackedOutput`,
   `crackedJointShare` and `crackedTankSeconds`.
-- **Evaluator 37.** 36: a crash spins a hull only up to a limit. 37: cracks.
+- **Evaluator 39.** 36: a crash spins a hull only up to a limit. 37: cracks. 38: charge that no longer fits is spilled in the
+  tick its battery cracks. 39: a limited push is worked out with the spin it really gives.

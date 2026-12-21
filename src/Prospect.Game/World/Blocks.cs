@@ -168,7 +168,8 @@ public sealed record FlightRules
 
     /// <summary>
     /// How long a ram lasts from its first contact, in seconds: a rammed hull spins and swings into the other, and all
-    /// of that together is one crash under the caps here (<see cref="RamTable"/>). No contact makes it last longer.
+    /// of that together is one crash under the caps here (<see cref="RamTable"/>). No contact makes it last longer. A
+    /// budget that is spent also spares a hull from a second hit by the same ship inside that time.
     /// </summary>
     public float RamSeconds { get; init; }
 

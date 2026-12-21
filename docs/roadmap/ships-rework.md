@@ -1880,8 +1880,10 @@ Which joints break in one crash:
 
 Each ship keeps a record of every ram it is in: at most 4, one a ship on the other side.
 
-- **Opens** at the first contact between two ships over the safe speed. **Ends** `ramSeconds` (5; 2 before P12b) later.
+- **Opens** at the first contact between two ships over the safe speed. **Ends** `ramSeconds` (3.5) later.
   No contact renews it: whoever still pushes after that starts a second ram.
+- **A spent budget also spares a ship from a second honest hit** by the same ship inside those 3.5 seconds:
+  what the first took is not taken twice.
 - **Holds** what is left of the damage, the shock and the breaks, and how much of its 60 % each part has given.
 - **Another ship is another ram**, with a whole budget of its own. A scrape along one ship spares nobody from the next.
 - **A rock opens none** and has no 60 %. Flying into one nose first at 100 m/s still kills.
@@ -1897,7 +1899,7 @@ A light touch by a third ship in between changes nothing.
 
 **A fifth ship** at the same moment gets no record. Its contact draws on the one with the most damage left.
 
-- So nothing makes a spent ram whole before its five seconds are over: not a light touch, not twenty.
+- So nothing makes a spent ram whole before its 3.5 seconds are over: not a light touch, not twenty.
 - Light touches cannot protect a ship either: what they left unspent is there for the next.
 - A ship is never hurt by more than four whole rams at once. Only with all four spent does a fifth ship do nothing.
 
@@ -1915,7 +1917,7 @@ The old rule: excess speed squared × reduced mass × 0.02, the same to both shi
 
 ### Measured: now
 
-Measured again with the cracks and the spin limit of P12b.
+Measured again with the cracks, the spin limit and the energy rule of P12b.
 
 A 968 t wedge rams each ship (`RamBalanceTests`). Each figure is the whole collision: every contact until the ships
 have been apart for 3 seconds. No ship is killed and no part destroyed, at any speed up to 356 m/s (boost), from any of
@@ -1934,10 +1936,10 @@ have been apart for 3 seconds. No ship is killed and no part destroyed, at any s
 | Equal giant: cockpit, middle, tail | snaps, 21, 23 and 32 of 46 | the same | the same | the same |
 
 - **Crumples:** parts down to 40 % at worst, every jet still firing.
-- **Several contacts:** 20 of the 100 collisions from 20 m/s up touch more than once. No ship lost more than
+- **Several contacts:** 18 of the 100 collisions from 20 m/s up touch more than once. No ship lost more than
   3,000 points in one.
 - **The ram's own spine:** glancing on an equal giant, its tip snaps off from 20 m/s (33 of 46 parts left).
-  It can lose parts on a Skiff too, from 50 m/s (44 of 46 left) and more from 100 (33 of 46).
+  It can lose parts on a Skiff too, from 100 m/s (33 of 46 left).
 - **A shield does not always save it.** Struck at the cockpit, the Skiff snaps from 178 m/s.
 - **Ships of one size:** Skiff on Skiff crumples at 50 m/s and snaps from the side at about 100.
 - **Rocks:** 4 m/s does nothing. Nose first at 100 m/s kills the Starter and the Skiff, as before.
@@ -2025,6 +2027,9 @@ What does not leak:
 - A ship in the jump tunnel. No tank changes there.
 - A lost tank: its fuel went with it, as before.
 
+**A battery that cracks spills what no longer fits,** in that very tick. A shield does the same if it ever holds more than
+the ship can. So no tick ends with more in a ship than it has room for, and every tick can be saved and loaded.
+
 Top speed falls with the push: a Skiff with every part cracked is rated 137 m/s, not 177.
 
 ### The rule for spin
@@ -2033,8 +2038,35 @@ Top speed falls with the push: a Skiff with every part cracked is rated 137 m/s,
 - **A ship that already turned faster keeps its spin.** The limit brakes nothing.
 - **It cannot steer.** It only takes away from what the blow would have added.
 - It needs no budget a ram: it asks the spin there is, so many contacts cannot stack past it.
-- **A ram now lasts 5 seconds, not 2.** A ship that no longer spins away stays in contact longer. At 2 a long crash
-  counted as a second ram and could kill a Skiff at 35 m/s.
+- **A crash never makes energy.** Where the limit takes spin away, the push is worked out with the spin that is left.
+  Before, the push stayed whole: a spinning Skiff came off a rock with 352 kJ more than it had.
+- **What one ship gains the other gives.** Each has its own limit, and the push on the two stays equal and opposite.
+- **Under the limit nothing changed,** to the last bit.
+- **Joints and parts feel the blow the crash alone would give.** The limit is a rule of the game, so it spares no joint
+  and breaks none.
+- **A struck ship flies only the rest of its tick.** A light hull thrown back at 400 m/s could come out on the far side of
+  the ship that threw it.
+
+### How long a ram lasts
+
+**3.5 seconds** (`ramSeconds`). It was 2 in P12a and 5 for a while in this slice.
+
+- Too short, and one long crash counts as two rams. The second may kill.
+- Too long, and it spares a ship from hits it should feel.
+- The shortest value at which one ram kills nobody was measured. The same rams at each value:
+
+| Seconds | Killed, of 2,482 from every side | Killed, of 4,000 at random |
+| --- | --- | --- |
+| 1 | 11 | 2 |
+| 2 | 6 | 2 |
+| 2.5 | 0 | 1 |
+| 3 | 2 | 0 |
+| **3.5** | **0** | **0** |
+| 5 | 0 | 0 |
+
+- At 3.5 another 16,000 random rams killed nobody either.
+- The longest crash of the 2,482 is now 5.4 seconds; before the energy rule it was 52.
+- So 11 of them do outlast one ram. The worst left a part at 39 % where one ram stops at 40.
 
 ### The rule for the drone
 
@@ -2053,21 +2085,23 @@ the ship's strongest push and "fuel" of its full tanks when the crash ends.
 | Starter, side, 50 m/s | 16.3 | 3.0 | 3 | 75 % | 99 % |
 | Starter, glancing, 100 m/s | 61.5 | 3.0 | 1 | 100 % | 100 % |
 | Starter, glancing, 356 m/s | 237.8 | 3.0 | 1, snapped | 27 % | 0 % |
-| Skiff, cockpit side, 50 m/s | 4.3 | 3.0 | 3 | 67 % | 100 % |
-| Skiff, tail side, 50 m/s | 5.2 | 3.0 | 4 | 67 % | 99 % |
-| Skiff, tail side, 356 m/s | 37.1 | 3.1 | 0, snapped | 1 % | 0 % |
+| Skiff, cockpit side, 50 m/s | 4.3 | 3.0 | 3 | 100 % | 100 % |
+| Skiff, tail side, 50 m/s | 5.2 | 3.0 | 3 | 67 % | 99 % |
+| Skiff, tail side, 356 m/s | 37.1 | 3.2 | 0, snapped | 1 % | 0 % |
 
-- **No ship killed, no part destroyed** by one ram: 2,352 rams from every side, up to boost speed.
+- **No ship killed, no part destroyed** by one crash: 2,482 rams from every side, up to boost speed,
+  130 of them on a Skiff with its shield up.
 - **Up to 50 m/s** the five ways of the table leave every ship able to fly, with at least 67 % push, 99 % fuel and
   nearly ten minutes before the leaking tank is dry.
-- **From 196 odd directions** the Starter flies on at 100 m/s and under. The Skiff does at 35; at 50 it snaps in 55 (Open 53).
-- **Weaker joints hardly matter:** 736 of the 2,352 rams snap the ship, 732 without cracks.
-- **A ship that did not snap** stops tumbling within 9.3 seconds.
+- **From 196 odd directions** the Starter flies on at 100 m/s and under. The Skiff does at 35; at 50 it snaps in 53 (Open 53).
+- **Weaker joints change nothing here:** 773 of the 2,482 rams snap the ship, and the same 773 without cracks.
+- **A ship that snapped** may tumble at up to 3.2 rad/s: no blow turns it faster than 3, but an uneven piece wobbles.
+- **A ship that did not snap** stops tumbling within 9.1 seconds.
 
 ### Measured: the rest
 
 - Skiff: a full tank (20,800 kg) leaks 34.7 kg/s. Starter: 0.92 kg/s of 550 kg. Ten minutes each.
-- Two seconds of full thrust: 17.5 m/s whole, 11.7 m/s cracked, for the same 29.2 kg.
+- Two seconds of full thrust: 17.5 m/s whole, 10.5 m/s cracked, for the same 29.2 kg.
 - A client flying a cracked, leaking ship: 900 snapshots, none corrected. Through a tank running dry: 300, none.
 - Drawing: a cracked, leaking Skiff under boost runs at 163 fps with 0 bytes taken in the frame loop.
 
@@ -2080,7 +2114,7 @@ the ship's strongest push and "fuel" of its full tanks when the crash ends.
 
 ### Versions
 
-- Evaluator 37: 36 is the spin limit, 37 the cracks.
+- Evaluator 39: 36 is the spin limit, 37 the cracks, 38 the spilled charge, 39 the energy rule.
 - Protocol 89: the refusal of a drone (message 53).
 - Save codec 27: unchanged.
 - `ships.json` gained six figures. Older worlds and clients are refused, with no migration.
@@ -2090,7 +2124,12 @@ the ship's strongest push and "fuel" of its full tanks when the crash ends.
 - `PartCrackTests`: the rule, each share, the leak's books to the kilogram, wrecks, joints, a leaking ship no snapshot
   corrects, another player's cracked ship, no memory.
 - `PartCrackViewTests`: which parts are drawn cracked, the vent's place on every shipped ship, the words, one notice a crash.
-- `PartJointTests`: the spin limit. `RamBalanceTests`: the owner's rules, now with thrust and fuel left.
+- `CrashTurnTests`: a million random contacts, ship on rock and ship on ship: no energy made, momentum kept, the spin
+  limit held, and the same bits where the limit does not bite.
+- `RamBalanceTests`: the owner's rules, now with thrust and fuel left. `HullCollisionTests`: no two hulls inside each other.
+- `PartCrackSaveTests`: worlds saved in every tick of a crash and of a blind jump all load.
+- `PredictionCorrectionTests`: a client that stalls and catches up is compared at the same tick.
+- `FleetInViewTests`: 64 of the largest ships come into view and the client's tick takes no memory.
 - `ControlRangeTests`: the drone's wait. `PartShipLossTests`: repair mends cracks.
 - `PartShipSaveTests`: a world saved in the middle of a leak plays on to the bit, two servers side by side.
 - Capture: `--open part-fly --crack-part all,2`.
@@ -2211,8 +2250,10 @@ From P12a: joints and ramming. Each is built one way so the stage works; none wa
 35. The figures: strengths 150, 2,400, 9,600 and 38,400; caps 3,000 and 6,000; 3 breaks a crash.
     Recommended: keep them until ramming has been played, then tune with `RamBalanceTests`.
 36. Settled (2026-12-21): the escape drone is enough of a chance to get away. See "Decided: damage".
-37. A ram lasts 5 seconds from its first contact (2 before P12b), and a ship keeps 4 at once; a fifth ship shares one of those. So four
-    ships at once can take four budgets off one ship. Recommended: keep it; ganging up should work.
+37. A ram lasts 3.5 seconds from its first contact, and a ship keeps 4 at once; a fifth ship shares one of those. So four
+    ships at once can take four budgets off one ship. And the same ship's second hit inside 3.5 seconds costs nothing
+    once the first took all. Recommended: keep both; ganging up should work, and a
+    shorter time lets one long crash kill.
 38. Rocks are outside that limit, so a rock kills where a ship cannot. Recommended: keep it; a rock is nobody's weapon.
 39. Joints pressed together count a tenth, so ships hold nose on and snap from the side. Recommended: keep it.
 40. A module never breaks out of its bay. Recommended: keep it; cracks hurt modules now.
@@ -2238,7 +2279,7 @@ From P12b: cracks, the spin limit and the drone's wait. Each is built one way; n
 51. A leak cannot be stopped but by repair, and a parked ship leaks too. Recommended: keep it. If it annoys, let the
     computer pump a cracked tank into whole ones with room.
 52. A leak pushes nothing. Recommended: keep it; a push would steer the ship by its damage.
-53. A bare Skiff struck at 50 m/s at an odd corner can snap: 55 of 196 directions, and the half with the cockpit cannot
+53. A bare Skiff struck at 50 m/s at an odd corner can snap: 53 of 196 directions, and the half with the cockpit cannot
     fly. The five named ways all hold. It is P12a's rule, not the cracks': the count is the same without them.
     At 35 m/s none snaps. Recommended: try a stronger S joint (2,400 now) with `RamBalanceTests`, if play shows it.
 54. A cracked module under a closed bay cover shows no fractures; the Ship window lists it. Recommended: keep it.

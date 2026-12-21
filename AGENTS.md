@@ -1866,23 +1866,32 @@ measured table: the rework page, "P12a as built".
 
 ### Cracked parts, crash spin and the drone's wait (P12b)
 
-What the player sees and every figure: the rework page, "P12b as built". Evaluator 37, protocol 89, codec 27.
+What the player sees and every figure: the rework page, "P12b as built". Evaluator 39, protocol 89, codec 27.
 
 - **One rule.** `HullDesign.IsCracked(part, hitPoints)`: under `crackedBelow` of its intact points and not gone. It is
   worked out from the hit points, which records and saves carry as the same floats. Never send, save or guess a stage.
   - The set is `BlockStateStore.Cracked(handle)`, kept beside the hit points: whatever writes hit points calls `Crack`.
     A new way to write them must too. The interface reads `HullView.Cracked` and `Leaking`.
   - It is in the key of `HullField.ReadFigures`, which a crash calls again: a part that cracked gives less in that very tick.
+  - It is also the one place a hull's figures become its own, so it spills what no longer fits (`Energy`, `Shield`). The load
+    rule refuses a hull that holds more than its figures. New state bounded by a figure is clamped there too.
 - **One share.** `PartFlight.Gives(rules, cracked, part)` is the only place a crack becomes a figure: 1 or
   `crackedOutput`. `PartHull.Figures`, the step and `PartAllocator.Prepare` ask it. A part gives less and takes what it
   took: burn, power draw, shield capacity, jump range and energy stay. A new figure of a part asks `Gives` or is listed as
   unchanged under Open 50 of the rework page.
 - **The leak** is `PartFlight.Leak`, after the burn: capacity / `crackedTankSeconds` a second until empty. It is in the
-  books as `FuelFlow.Leak`, beside `Burn`. None from a wreck (`Drift`) and none in the tunnel.
+  books as `FuelFlow.Leak`, beside `Burn`. None from a wreck (`Drift`) and none in the tunnel;
+  `ClientWorld.PublishLeaks` says so too.
 - **Joints** beside a cracked part hold `crackedJointShare` (`PartJoints.Load`), once and not twice.
-- **Spin.** `HullSim.Tumble` is the one way a crash changes a hull's spin: rock, hull and wreck alike. It bounds the spin at the
-  larger of `crashSpinLimit` and what the hull had, so it keeps no budget. Never clamp a spin after the fact: that brakes a
-  pilot. Retune with `RamBalanceTests`; `ramSeconds` hangs on it, as ships that do not spin away stay in contact longer.
+- **Spin.** `CrashTurn` (`World/CrashTurn.cs`), called by `HullSim.Bounce`, is the one way a crash changes a hull's spin: rock,
+  hull and wreck alike. It bounds the spin at the larger of `crashSpinLimit` and what the hull had, so it keeps no budget.
+  - Where the limit bites, the push is solved with the spin each body really takes. Never bound a spin and keep the push: that
+    makes energy. Never clamp a spin after the fact: that brakes a pilot. `CrashTurnTests` holds the energy and the momentum.
+  - Joints and hit points are asked with `blow`, the push the contact would make with no limit. The limited push is larger and
+    snapped a Skiff at 35 m/s.
+  - A contact the limit does not touch goes the plain way, bit for bit.
+  - A hull struck before its own step meets the one that struck it only in the rest of the tick (`HullField.Unmet`).
+  - Retune with `RamBalanceTests`; `ramSeconds` hangs on it: 3.5 is the shortest at which one ram kills no small ship.
 - **The drone's wait.** `TakeControl` holds `Connection.NextEscapeDrone` (`escapeDroneWaitSeconds`). `LoseHull` never asks it.
   A refusal goes through `RefuseControl` (`ControlRefusedMessage`, 53) and is read as `WorldView.ControlRefused`. A new
   reason to refuse a control request is a `ControlRefusal` and its words in `Screens.World.cs`, never silence.
@@ -1894,7 +1903,7 @@ What the player sees and every figure: the rework page, "P12b as built". Evaluat
   - A module under a closed cover is not drawn, so its cracks are not either; the Ship window lists it.
 - **Words.** `ShipDamage` (font-free, fixed buffers) reads the sets for the Ship window's DAMAGE section and the
   `partsCracked` notice (`Track`: once a crossing, one a crash). It names a cost from the part's figures, never its role.
-- **Tests:** `PartCrackTests`, `PartCrackViewTests`, `PartJointTests` (spin), `RamBalanceTests` (thrust and fuel left after a ram),
+- **Tests:** `PartCrackTests`, `PartCrackViewTests`, `PartCrackSaveTests` (a save in any tick loads), `CrashTurnTests` (spin), `RamBalanceTests` (thrust and fuel left after a ram),
   `ControlRangeTests` (the wait), `PartShipLossTests` (repair), `PartShipSaveTests` (a leak across a save).
 - **Capture:** `--crack-part <parts joined by +|all>,<seconds>` (scripted runs only, unsaved private local game; with
   `--capture` or `--bench`): the server hits those parts of the flown ship down until they are cracked.

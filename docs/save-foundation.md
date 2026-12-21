@@ -698,7 +698,8 @@ Ships of blocks are gone (P11 in [ships rework](roadmap/ships-rework.md)). Every
 - **Nothing new is saved.** Which parts are cracked follows from their hit points, which a hull's record has in full.
 - A world closed in the middle of a leak plays on to the bit: the tanks are saved as doubles (`PartShipSaveTests`).
 - The wait for the next escape drone is not saved: it is a second or two, and a loaded world starts with none.
-- Evaluator 37 and the six new figures of `rules/ships.json` refuse older worlds, with no migration.
+- A hull holds no more charge than its battery has room for at the end of any tick, a crash's included. The load rule stays strict.
+- Evaluator 39 and the six new figures of `rules/ships.json` refuse older worlds, with no migration.
 
 ## Tractor acquisition (codec 15)
 
