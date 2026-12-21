@@ -42,11 +42,15 @@ public sealed class ShieldTimingTests : IDisposable
     private readonly ushort[] _indices = new ushort[ShieldVisuals.MaxIndices];
     private long _tick;
 
+    // The ticks are run by hand, so the clock is too: by the wall clock a busy machine is a slow link, to which a client
+    // answers by holding back a tick.
+    private readonly ManualTime _clock = new();
+
     public ShieldTimingTests()
     {
-        _client = new ClientSession(_link.Client, _content, "Pilot");
-        _observer = new ClientSession(_observerLink.Client, _content, "Observer");
-        _server = new ServerHost(new ServerConfig { MaxPlayers = 2, FirstShip = FirstShipChoice.Starter }, _content, _link.Server, _observerLink.Server);
+        _client = new ClientSession(_link.Client, _content, "Pilot", clock: _clock);
+        _observer = new ClientSession(_observerLink.Client, _content, "Observer", clock: _clock);
+        _server = new ServerHost(new ServerConfig { Clock = _clock, MaxPlayers = 2, FirstShip = FirstShipChoice.Starter }, _content, _link.Server, _observerLink.Server);
         // A client's mesh worker builds a ship of parts' intact shell; this test has none, so build them here.
         foreach (var design in _content.Designs)
             GeometryAdmission.Shell(design);
@@ -70,6 +74,7 @@ public sealed class ShieldTimingTests : IDisposable
 
     private void Step()
     {
+        _clock.Advance(ManualTime.Tick);
         ((ITickHandler)_server).Tick(_tick);
         ((ITickHandler)_client).Tick(_tick);
         ((ITickHandler)_observer).Tick(_tick++);
