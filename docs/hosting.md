@@ -512,7 +512,8 @@ How it is drawn: `docs/roadmap/ships-rework.md`, "P12c as built".
 - A client that sees a newer version asks for it in its acknowledgement (13 bytes, at most 32 entries).
 - `VisualState` (26) on the bulk lane: the 16 records as words, 128 bytes, in the word transfer envelope (20 bytes).
   A late arrival is sent it the same way.
-- At most one set every `visualTicks` (6) a connection, apart from the blocks' own request spacing.
+- At most one set every `visualTicks` (6) a connection, apart from the blocks' own request spacing. The spacing is
+  counted from the last set the transport took: sets held back by a full lane go out one at a time, longest waiting first.
   Loss recovery comes first. A client installs a whole set or nothing; poses never wait for dents.
 - The reader refuses a set of the wrong size, an old or unasked version, and any bad record.
 

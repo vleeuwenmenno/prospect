@@ -288,6 +288,10 @@ public sealed class VisualDamageTests
         internal int Attempts;
         internal uint LastBlockHull;
         internal readonly List<uint> VisualAttempts = [];
+        internal readonly List<(long Tick, uint Hull)> VisualSent = [];
+        internal long Tick;
+        // A lane with no peer behind it that takes what it is not told to refuse, for a sender tested on its own.
+        internal bool Takes;
         public string Description => inner.Description;
         public int MaxPayloadSize => inner.MaxPayloadSize;
         public bool IsInProcess => inner.IsInProcess;
@@ -306,8 +310,12 @@ public sealed class VisualDamageTests
             {
                 Attempts++;
                 var reader = new NetReader(payload[1..]);
-                VisualAttempts.Add(reader.ReadUInt32());
+                var hull = reader.ReadUInt32();
+                VisualAttempts.Add(hull);
                 if (Refuse) return false;
+                if (!inner.Send(peer, channel, payload) && !Takes) return false;
+                VisualSent.Add((Tick, hull));
+                return true;
             }
             return inner.Send(peer, channel, payload);
         }
@@ -315,6 +323,46 @@ public sealed class VisualDamageTests
         public ulong GetPeerOrigin(int peer) => inner.GetPeerOrigin(peer);
         public void Disconnect(int peer) => inner.Disconnect(peer);
         public void Dispose() { }
+    }
+
+    /// <summary>
+    /// Sets held back by a lane that takes nothing go out one spacing apart once it takes them again, never together:
+    /// the spacing is of the sets the transport took, not of the ones that were queued.
+    /// </summary>
+    [Fact]
+    public void DentSetsGoOutASpacingApartEvenAfterTheLaneWasFull()
+    {
+        var design = Content.Starter;
+        using var hulls = new HullStore(2);
+        var a = hulls.Create(1, 0, design, default);
+        var b = hulls.Create(2, 0, design, default);
+        foreach (var hull in new[] { a, b })
+            hulls.Info(hull.Index).Visual.Hit(design, 0, design.BlockHitPoints(0) * 0.2f, design.BlockOffsets[0], Vector3.UnitX, 1);
+        var sender = new BlockSender(Content.BlockTransfers);
+        using var link = new LoopbackLink();
+        var wire = new RefuseVisual(link.Server) { Takes = true };
+        var buffer = new byte[Content.BlockTransfers.BytesPerTick];
+        var spacing = Content.BlockTransfers.VisualTicks;
+        var visible = new ulong[] { ulong.MaxValue };
+        var bytes = new byte[27];
+        for (long tick = 0; tick < 8 * spacing; tick++)
+        {
+            // The client asks for both sets in every acknowledgement; the lane takes nothing for the first spacing and a tick.
+            var writer = new NetWriter(bytes);
+            writer.WriteByte(2);
+            foreach (var hull in new[] { a, b }) { writer.WriteUInt32(hull.Packed); writer.WriteUInt32(0); writer.WriteByte(2); writer.WriteUInt32(0); }
+            var reader = new NetReader(writer.Written);
+            sender.Receive(ref reader, hulls, tick, visible);
+            wire.Refuse = tick <= spacing;
+            wire.Tick = tick;
+            sender.Send(wire, 0, buffer, tick, visible);
+        }
+
+        Assert.Contains(wire.VisualSent, sent => sent.Hull == a.Packed);
+        Assert.Contains(wire.VisualSent, sent => sent.Hull == b.Packed);
+        for (var i = 1; i < wire.VisualSent.Count; i++)
+            Assert.True(wire.VisualSent[i].Tick - wire.VisualSent[i - 1].Tick >= spacing,
+                $"sets went out at {string.Join(", ", wire.VisualSent.Select(sent => sent.Tick))}");
     }
 
     [Theory]

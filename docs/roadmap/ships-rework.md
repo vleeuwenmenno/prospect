@@ -2198,7 +2198,8 @@ How to work on it: `AGENTS.md`, "Dents (P12c)".
 - 16 dents a ship, 4 struck on one part.
 - Two dents nearer than half their reach are one, and the deeper stands. A ram that touches on many ticks leaves one.
 - Full: a harder blow takes the place of the lightest. A lighter one leaves nothing.
-- A set is 128 bytes, sent at most once every 6 ticks a connection (`visualTicks` in `net/blocks.json`).
+- A set is 128 bytes, sent at most once every 6 ticks a connection (`visualTicks` in `net/blocks.json`), counted from
+  the last set the transport took.
 - A world saves at most 255 × 128 bytes of dents.
 - A hull record shrank from 252 bytes to 250: a spark's contact is a dent now. A snapshot has 514 bytes to spare.
 

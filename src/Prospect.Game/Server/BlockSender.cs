@@ -13,7 +13,8 @@ internal sealed class BlockSender
     private readonly bool[] _designQueued = new bool[256];
     private long _nextRequest;
     // Dents keep a spacing of their own: a set is one small message, and one that waited its turn behind a ship's
-    // blocks would show half a second after the crash that made it.
+    // blocks would show half a second after the crash that made it. It is the first tick a set may go out: counted
+    // from the last set the transport took, so sets held back by a full lane do not all go out together after it.
     private long _nextVisual;
     private int _replace;
 
@@ -100,7 +101,6 @@ internal sealed class BlockSender
                     available.Count = VisualDamageState.Capacity;
                     available.Offset = 0;
                     available.Deadline = tick + _rules.TransferTicks;
-                    _nextVisual = tick + _rules.VisualTicks;
                     continue;
                 }
                 var words = hulls.Blocks(index);
@@ -124,7 +124,22 @@ internal sealed class BlockSender
         {
             if (transfer.Hull != 0 && tick > transfer.Deadline) transfer.Clear();
             if (transfer.Hull is not (0 or uint.MaxValue) && ((int)(transfer.Hull & 65535) / 64 >= visible.Length || !BlockSet.Has(visible, (int)(transfer.Hull & 65535)))) transfer.Clear();
-            transfer.Send(transport, peer, buffer, ref budget);
+            if (!Waiting(transfer)) transfer.Send(transport, peer, buffer, ref budget);
+        }
+
+        // A set that has not gone out yet goes out a spacing after the last one the transport took, the longest
+        // waiting first, so a set queued behind one the lane refused is neither sent with it nor passed over for ever.
+        var tried = 0;
+        while (tick >= _nextVisual)
+        {
+            var next = -1;
+            for (var i = 0; i < _transfers.Length; i++)
+                if ((tried & 1 << i) == 0 && Waiting(_transfers[i]) && (next < 0 || _transfers[i].Deadline < _transfers[next].Deadline)) next = i;
+            if (next < 0) return;
+            tried |= 1 << next;
+            if (_transfers[next].Send(transport, peer, buffer, ref budget)) _nextVisual = tick + _rules.VisualTicks;
         }
     }
+
+    private static bool Waiting(BlockTransfer transfer) => transfer.Visual && transfer.Hull != 0 && transfer.Offset == 0;
 }
