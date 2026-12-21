@@ -955,14 +955,14 @@ internal static class Program
         Logs.Initialize(verbose ? LogLevel.Debug : LogLevel.Information);
         PreciseSleep.EnableHighResolutionTimer();
 
-        // BRUTAL's job runners borrow thread-pool threads; make sure enough exist up front so the first burst of
-        // jobs does not wait on the pool's slow thread injection.
+        // BRUTAL's job runners borrow pool threads. SetMinThreads permits fast growth but starts no workers.
         ThreadPool.GetMinThreads(out var workers, out var completion);
         ThreadPool.SetMinThreads(Math.Max(workers, Environment.ProcessorCount), completion);
 
         try
         {
             if (socialScript.Seconds > 0) return socialScript.Run(options);
+            WarmJobThreads();
             using var app = new App(options);
             app.Run();
             return app.ExitCode;
@@ -982,6 +982,22 @@ internal static class Program
             Console.Error.WriteLine($"Fatal: {e}");
             return 1;
         }
+    }
+
+    // Even one runner can hand off between pool threads. Dispatch may start another worker before the
+    // previous one parks, allocating about 1 KiB during play. Warm the pool up to the runner limit at startup.
+    // Each callback waits for its peers so one worker cannot drain the queue alone. Bound the wait in case
+    // the host restricts the pool. ThreadsToKeepAlive keeps the workers available after the warmup.
+    private static void WarmJobThreads()
+    {
+        var count = Math.Min(Environment.ProcessorCount, 16);
+        var ready = new CountdownEvent(count);
+        for (var i = 0; i < count; i++)
+            ThreadPool.UnsafeQueueUserWorkItem(static gate =>
+            {
+                gate.Signal();
+                gate.Wait(1000);
+            }, ready, preferLocal: false);
     }
 
     /// <summary>A fuel as the command line names it, or none for any other word.</summary>
