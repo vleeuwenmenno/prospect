@@ -684,13 +684,10 @@ public sealed class PowerAndDamageTests
         Assert.Equal(pebble, struck.Items[0].Rock);
         Assert.Equal(Content.Starter.FullMask(), alive);
 
-        // The pebble is sent on its way at a speed anyone can see, and the two part, the hull off to one side.
+        // The pebble is sent on its way at a speed anyone can see, and the two part along the contact normal.
         var pebbleSpeed = struck.Items[0].Velocity.X;
         Assert.True(pebbleSpeed > 0.2f, $"the pebble left at {pebbleSpeed:0.00} m/s");
-        var rock = rocks.Sector(pebble.Sector).Asteroids[pebble.Index];
-        var apart = Vector3.Normalize(state.Position.RelativeTo(galaxy.CenterOf(pebble.Sector) + rock.LocalPosition));
-        var leaving = Vector3.Dot(state.Velocity - struck.Items[struck.Count - 1].Velocity, apart);
-        Assert.True(leaving > 0f, $"the pebble at {struck.Items[struck.Count - 1].Velocity}, the hull at {state.Velocity}: they should separate");
+        Assert.True(pebbleSpeed > state.Velocity.X, $"the pebble at {pebbleSpeed:0.00} m/s, the hull at {state.Velocity.X:0.00} m/s: they should separate");
 
         // A rock kilometres across: find one, in the nearest sector that has one.
         var giant = default(RockRef);
@@ -772,8 +769,8 @@ public sealed class PowerAndDamageTests
         Assert.True(met.Count >= 1, "the pod flew through the asteroid at its new place");
         Assert.Equal(OrdinaryRock, met.Items[0].Rock);
         Assert.Equal(moved, met.Items[0].Offset);
-        // The rock takes the fall out of the hull, which slides off along it: a crash may not spin it away.
-        Assert.True(bounced.Velocity.Y > -2f, $"the hull still falls at {bounced.Velocity}");
+        // The two part along the normal: the hull comes off the rock faster than the rock goes down.
+        Assert.True(bounced.Velocity.Y > met.Items[0].Velocity.Y);
     }
 
     [Fact]
@@ -981,6 +978,32 @@ public sealed class HullCollisionTests : IDisposable
         }
 
         return smallest;
+    }
+
+    /// <summary>How deep the solids of the parts two hulls still have lie in each other, in metres: zero while they only touch.</summary>
+    private float Overlap(int a, int b)
+    {
+        var (first, second) = (_field.Designs[_hulls.Info(a).Design], _field.Designs[_hulls.Info(b).Design]);
+        var intoSecond = Quaternion.Conjugate(_hulls.State(b).Orientation);
+        var turn = intoSecond * _hulls.State(a).Orientation;
+        var apart = Vector3.Transform(_hulls.State(a).Position.RelativeTo(_hulls.State(b).Position), intoSecond);
+        var deepest = 0f;
+        foreach (ref readonly var mine in first.Collision.Boxes.AsSpan())
+        {
+            if (!BlockSet.Has(_hulls.Blocks(a), mine.Owner))
+                continue;
+            foreach (ref readonly var theirs in second.Collision.Boxes.AsSpan())
+            {
+                if (!BlockSet.Has(_hulls.Blocks(b), theirs.Owner))
+                    continue;
+                var axes = Quaternion.Conjugate(theirs.In(Quaternion.Identity));
+                var between = Vector3.Transform(apart + Vector3.Transform(mine.Center, turn) - theirs.Center, axes);
+                if (BoxCollision.Contact(between, mine.Half, axes * mine.In(turn), theirs.Half, out _, out var depth))
+                    deepest = Math.Max(deepest, depth);
+            }
+        }
+
+        return deepest;
     }
 
     /// <summary>
@@ -1196,13 +1219,15 @@ public sealed class HullCollisionTests : IDisposable
         {
             Tick();
             closest = Math.Min(closest, Gap(drone, pod));
-            Assert.True(_hulls.State(drone).Position.RelativeTo(_hulls.State(pod).Position).X > 0, "the drone went through the pod");
+            var overlap = Overlap(drone, pod);
+            Assert.True(overlap < 0.001f, $"tick {i} ended with the hulls {overlap} m inside each other");
+            Assert.True(_hulls.State(drone).Position.RelativeTo(_hulls.State(pod).Position).X > 0, $"the drone was through the pod after tick {i}");
         }
 
         // It never got inside the pod, let alone through it: it was turned aside, and the pod thrown back. Block
-        // centres of a pod cell (half 0.5 m) and a drone cell (half 0.125 m) touch at 0.625 m, and
-        // a drone that a crash may not spin away lies against the pod a little longer.
-        Assert.True(closest > 0.6f, $"the hulls were {closest} m apart at the closest");
+        // centres of a pod cell (half 0.5 m) and a drone cell (half 0.125 m) touch at 0.625 m; the drone's wider
+        // shape (gyros and plating a cell to each side) comes closer by a few centimetres than the old one did.
+        Assert.True(closest > 0.65f, $"the hulls were {closest} m apart at the closest");
         Assert.True(_hulls.State(drone).Velocity.X > -200f, $"the drone kept {_hulls.State(drone).Velocity}");
         Assert.True(_hulls.State(pod).Velocity.X < -10f);
     }

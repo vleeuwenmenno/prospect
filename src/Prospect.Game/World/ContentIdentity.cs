@@ -33,10 +33,12 @@ public readonly struct ContentIdentity : IEquatable<ContentIdentity>
     /// equipment and draw their idle power, and its drone bays are bays. 33: a crash loads the joints between parts
     /// (<see cref="PartJoints"/>), and what it does is capped. 34: it is one ram over all its contacts. 35: a ship past
     /// the rams a hull keeps draws on one of those (<see cref="RamTable.Open"/>). 36: a crash spins a hull only
-    /// up to a limit (<see cref="HullSim.Tumble"/>). 37: a cracked part gives less, its joints hold less and its tank leaks
+    /// up to a limit. 37: a cracked part gives less, its joints hold less and its tank leaks
     /// (<see cref="HullDesign.IsCracked"/>). 38: what a hull holds over its figures is gone in the tick they shrink.
+    /// 39: a push whose spin is limited is worked out with that spin (<see cref="CrashTurn"/>),
+    /// and a hull struck before its step meets the one that struck it only in the rest of the tick.
     /// </summary>
-    public const uint EvaluatorVersion = 38;
+    public const uint EvaluatorVersion = 39;
 
     private readonly ulong _low;
     private readonly ulong _high;

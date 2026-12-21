@@ -950,7 +950,7 @@ public static class HullSim
 
         // One impulse along the contact normal; the asteroid takes its share without turning.
         var rockMass = rocks.Mass(rock.Radius);
-        var impulse = Bounce(ref state, flight, contact, normal, rockVelocity, movable ? 1f / rockMass : 0f, 0f, rules.CrashSpinLimit, out var closing);
+        var impulse = Bounce(ref state, flight, contact, normal, StruckBody.Solid(rockVelocity, movable ? 1f / rockMass : 0f), 0f, rules.CrashSpinLimit, out var closing, out var blow, out _);
         if (impulse <= 0)
             return false;
 
@@ -975,7 +975,7 @@ public static class HullSim
         var shieldPoint = PartFrame.Rotate(shieldPointSum / touchCount, Quaternion.Conjugate(state.Orientation));
         ShieldContact(ref state, flight, body.Design, touching, closing, shieldPoint, movable ? flight.Mass * rockMass / (flight.Mass + rockMass) : flight.Mass);
         var damage = ImpactDamage(closing, flight.Mass, flight, body.Design.CollisionRules);
-        var crash = new Crash { Shock = PartFrame.Rotate(normal * Shock(impulse, closing, body.Design.CollisionRules), Quaternion.Conjugate(state.Orientation)) };
+        var crash = new Crash { Shock = PartFrame.Rotate(normal * Shock(blow, closing, body.Design.CollisionRules), Quaternion.Conjugate(state.Orientation)) };
         return damage > 0 && Damage(ref state, flight, ref body, touching, owners, damage, shieldPoint, crash);
     }
 
@@ -1109,7 +1109,9 @@ public static class HullSim
         // Both flew during the tick, so the path to search is the one between them: two hulls that keep
         // station have none, however fast they go. In a further step of the same round the other has
         // had its tick and stands where it ended.
-        var path = field.IsFirstStep ? travel - otherTravel : travel;
+        // Where the other struck this one before its step, only the rest of the tick is left to search between them.
+        var unmet = field.Unmet(j);
+        var path = (field.IsFirstStep ? travel - otherTravel : travel) * unmet;
         var pathLength = path.Length();
 
         // Broad phase: the two spheres, with room for the distance flown this tick. Written so that a
@@ -1181,8 +1183,8 @@ public static class HullSim
             var otherArm = PartFrame.Rotate(touch.PointSum / touch.Weight, other.Orientation);
             var otherSpin = PartFrame.Rotate(other.AngularVelocity, other.Orientation);
             var otherComArm = otherArm - HullRotation.Rotate(otherFlight.CenterOfMass, other.Orientation);
-            var otherLever = Lever(other.Orientation, otherComArm, normal);
-            var otherInverseMass = 1f / otherFlight.Mass + Vector3.Dot(otherLever / otherFlight.Inertia, otherLever);
+            var struckBody = StruckBody.Hull(other.Velocity + Vector3.Cross(otherSpin, otherComArm), otherFlight,
+                other.AngularVelocity, -Lever(other.Orientation, otherComArm, normal));
 
             // Hulls that only lean on each other do not bounce: at rest they would never settle.
             var impulse = Bounce(
@@ -1190,16 +1192,18 @@ public static class HullSim
                 flight,
                 otherArm - centre,
                 normal,
-                other.Velocity + Vector3.Cross(otherSpin, otherComArm),
-                otherInverseMass,
+                struckBody,
                 flight.CollisionSafeSpeed,
                 design.CollisionRules.CrashSpinLimit,
-                out var closing
+                out var closing,
+                out var blow,
+                out var otherTurn
             );
             if (impulse <= 0)
                 continue;
 
             // It struck here: the rest of this tick's flight is lost.
+            remaining *= unmet;
             var lost = travel * remaining;
             pushed -= lost;
             travel -= lost;
@@ -1216,18 +1220,20 @@ public static class HullSim
             // yet to fly will fly all of its tick at the velocity the impact leaves it with: up to the
             // impact it had the one it came with, and that difference is made up now, so it leaves from
             // where it was struck and not from a tick's flight short of there.
+            var at = stepped ? 0f : field.IsFirstStep ? 1f - remaining : 1f;
             var shift =
-                !stepped ? normal * (impulse / otherFlight.Mass * Dt * (field.IsFirstStep ? 1f - remaining : 1f))
+                !stepped ? normal * (impulse / otherFlight.Mass * Dt * at)
                 : field.IsFirstStep ? -otherTravel * remaining
                 : Vector3.Zero;
-            var shock = Shock(impulse, closing, design.CollisionRules);
+            var shock = Shock(blow, closing, design.CollisionRules);
             field.Add(
                 new HullImpulse
                 {
                     Hull = j,
                     Shift = shift,
+                    At = at,
                     Velocity = -normal * (impulse / otherFlight.Mass),
-                    AngularVelocity = -otherLever * impulse / otherFlight.Inertia,
+                    AngularVelocity = otherTurn,
                     ContactSpeed = closing,
                     ContactMass = involved,
                     ShieldPoint = touch.ShieldTheirsSum / touch.Weight,
@@ -1439,67 +1445,67 @@ public static class HullSim
 
     /// <summary>
     /// One impulse along the contact normal between the hull and what it touched, shared by inverse mass with the
-    /// hull free to turn. <paramref name="contact"/> is the point of contact from the hull's centre,
-    /// <paramref name="otherVelocity"/> the other body's velocity there and <paramref name="otherInverseMass"/>
-    /// how freely it gives way. A contact slower than <paramref name="restSpeed"/> does not bounce, and none
-    /// spins the hull past <paramref name="spinLimit"/>. Returns the
-    /// impulse in tonne metres per second, or zero when the two are not closing.
+    /// hull free to turn. <paramref name="contact"/> is the point of contact from the hull's centre and
+    /// <paramref name="struck"/> the other body as the contact finds it. A contact slower than
+    /// <paramref name="restSpeed"/> does not bounce. Returns the
+    /// impulse in tonne metres per second, or zero when the two are not closing; <paramref name="struckTurn"/> is what it
+    /// adds to the spin of the struck body, about that body's own axes.
     /// </summary>
-    private static float Bounce(
+    /// <remarks>
+    /// None spins either past <paramref name="spinLimit"/> or the spin it has. A contact that would is worked out again
+    /// with the spins both are left with (<see cref="CrashTurn"/>), so the two part as fast as they should and never with
+    /// more energy than they met with. Every other contact is the plain one, to the bit.
+    /// <para>
+    /// <paramref name="blow"/> is the impulse the contact would have without the limit, and what the joints feel
+    /// (<see cref="Shock"/>). A ship that may not turn away is pushed harder instead, by a rule of the game and not by
+    /// the crash, so it breaks no joint that a ship free to turn would have kept.
+    /// </para>
+    /// </remarks>
+    internal static float Bounce(
         ref HullState state,
         in FlightParams flight,
         Vector3 contact,
         Vector3 normal,
-        Vector3 otherVelocity,
-        float otherInverseMass,
+        in StruckBody struck,
         float restSpeed,
         float spinLimit,
-        out float closing
+        out float closing,
+        out float blow,
+        out Vector3 struckTurn
     )
     {
+        blow = 0f;
+        struckTurn = default;
         contact -= HullRotation.Rotate(flight.CenterOfMass, state.Orientation);
         // Closing speed at the point of contact, including the hull's spin.
         var spin = PartFrame.Rotate(state.AngularVelocity, state.Orientation);
-        closing = -Vector3.Dot(state.Velocity + Vector3.Cross(spin, contact) - otherVelocity, normal);
+        closing = -Vector3.Dot(state.Velocity + Vector3.Cross(spin, contact) - struck.Velocity, normal);
         if (closing <= 0)
             return 0f;
 
         var lever = Lever(state.Orientation, contact, normal);
         var turning = Vector3.Dot(lever / flight.Inertia, lever);
         var bounce = closing > restSpeed ? flight.CollisionBounce : 0f;
-        var impulse = closing * (1f + bounce) / (1f / flight.Mass + otherInverseMass + turning);
+        var impulse = closing * (1f + bounce) / (1f / flight.Mass + struck.InverseMass + turning);
+        blow = impulse;
+        var turn = lever * impulse / flight.Inertia;
+        if (struck.Turns) struckTurn = struck.Lever * impulse / struck.Inertia;
+
+        var own = new CrashTurn(state.AngularVelocity, flight.Inertia, lever, spinLimit);
+        var other = struck.Turns ? new CrashTurn(struck.Spin, struck.Inertia, struck.Lever, spinLimit) : default;
+        if (own.Free(turn) && other.Free(struckTurn))
+        {
+            state.AngularVelocity += turn;
+        }
+        else
+        {
+            impulse = (float)CrashTurn.Solve(own, other, closing, bounce, 1.0 / flight.Mass + struck.Give, impulse, out var ownSpin, out var struckSpin);
+            state.AngularVelocity = ownSpin;
+            if (struck.Turns) struckTurn = struckSpin - struck.Spin;
+        }
+
         state.Velocity += normal * (impulse / flight.Mass);
-        state.AngularVelocity = Tumble(state.AngularVelocity, lever * impulse / flight.Inertia, spinLimit);
         return impulse;
-    }
-
-    /// <summary>
-    /// The spin of a hull once a crash has added <paramref name="added"/> to it: as much of that as leaves the hull
-    /// turning no faster than <paramref name="limit"/>, or than it already did. So a crash never spins a ship past the
-    /// limit however many times the two touch, a hull that already turns faster keeps its spin, and the limit itself
-    /// brakes nothing: a blow against the spin still slows it, as any blow does.
-    /// </summary>
-    /// <remarks>
-    /// What the limit takes from the spin goes nowhere: the push stays what it was. Two hulls that would have parted by
-    /// spinning apart touch again in the next ticks instead, which is one ram with one budget (<see cref="RamTable"/>).
-    /// It asks nothing but the spin and the blow, so there is no budget to keep, send or save, and a ram, a rock and a
-    /// piece of the ship's own wreck all count alike. Worked out in doubles in a fixed order: the server and the
-    /// predicting client must come to the same bits.
-    /// </remarks>
-    internal static Vector3 Tumble(Vector3 spin, Vector3 added, float limit)
-    {
-        double sx = spin.X, sy = spin.Y, sz = spin.Z, ax = added.X, ay = added.Y, az = added.Z;
-        var had = sx * sx + sy * sy + sz * sz;
-        var most = Math.Max(had, (double)limit * limit);
-        double x = sx + ax, y = sy + ay, z = sz + az;
-        if (!(x * x + y * y + z * z > most)) return spin + added;
-
-        // The largest share of the blow that ends on the sphere of the most spin: the spin starts inside it or on it, so
-        // there is always one, and none is left for a blow that only speeds up a hull already at the most.
-        var a = ax * ax + ay * ay + az * az;
-        var b = sx * ax + sy * ay + sz * az;
-        var share = Math.Clamp((Math.Sqrt(Math.Max(0, b * b + a * (most - had))) - b) / a, 0, 1);
-        return new Vector3((float)(sx + ax * share), (float)(sy + ay * share), (float)(sz + az * share));
     }
 
     /// <summary>

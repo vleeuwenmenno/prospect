@@ -180,7 +180,7 @@ public sealed record FlightRules
 
     /// <summary>
     /// The spin a crash may leave a hull with, in radians a second. A crash adds to a hull's spin only up to this, and
-    /// nothing to one that already turns faster: see <see cref="HullSim.Tumble"/>.
+    /// leaves one that already turns faster no faster than it was: see <see cref="CrashTurn"/>.
     /// </summary>
     public float CrashSpinLimit { get; init; } = float.PositiveInfinity;
 

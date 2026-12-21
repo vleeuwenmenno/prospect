@@ -86,9 +86,9 @@ public sealed class RamBalanceTests(ITestOutputHelper output)
                     output.WriteLine($"{file,-8} {name,-14} {speed,4:0}: spin {was.Peak,6:0.0} -> {now.Peak,4:0.0} rad/s, stops after {was.Recovers,5:0.0} -> {now.Recovers,4:0.0} s, joints {was.Torn} -> {now.Torn}, jets {was.Jets} -> {now.Jets}");
                     most = Math.Max(most, now.Peak);
 
-                    // The turn's axis wanders a little about a ship that is not round, so a free tumble may pass the figure
-                    // by a few hundredths. A ship that kept its gyro stops within seconds.
-                    Assert.True(now.Peak <= limit * 1.05f, $"{file} {name} {speed}: {now}");
+                    // No blow leaves it faster. The turn's axis wanders about a ship that is not round, so one whose gyro
+                    // broke off tumbles on at up to a twentieth more. A ship that kept its gyro stops within seconds.
+                    Assert.True(now.Struck <= limit * 1.0001f && now.Peak <= limit * (now.Torn == 0 ? 1.05f : 1.1f), $"{file} {name} {speed}: {now}");
                     if (now.Torn == 0) Assert.True(now.Recovers < 15, $"{file} {name} {speed}: {now}");
                 }
 
@@ -170,21 +170,26 @@ public sealed class RamBalanceTests(ITestOutputHelper output)
     [Fact]
     public void AGiantKillsNoSmallShipFromAnySide()
     {
-        var jobs = new List<(HullDesign Victim, float Speed, Vector3 Way, Vector3 Aim)>();
+        var jobs = new List<(HullDesign Victim, float Speed, Vector3 Way, Vector3 Aim, bool Shield)>();
         foreach (var victim in new[] { Starter, Skiff })
             foreach (var speed in new[] { 20f, 35f, 50f, 100f, Rated, Boosted })
                 for (var n = 0; n < 125; n++)
                 {
                     var way = new Vector3(n % 5 - 2, n / 5 % 5 - 2, n / 25 - 2);
                     if (way.LengthSquared() < 4) continue;
-                    jobs.Add((victim, speed, way, victim.BlockOffsets[0]));
-                    jobs.Add((victim, speed, way, victim.Flight.CenterOfMass));
+                    jobs.Add((victim, speed, way, victim.BlockOffsets[0], false));
+                    jobs.Add((victim, speed, way, victim.Flight.CenterOfMass, false));
                 }
 
+        // A shield takes its share first, and what is behind it is held to the same rule.
+        foreach (var speed in new[] { 20f, 50f, 100f, Rated, Boosted })
+            for (var n = 0; n < 27; n++)
+                if (new Vector3(n % 3 - 1, n / 3 % 3 - 1, n / 9 - 1) is var way && way != Vector3.Zero) jobs.Add((Skiff, speed, way, Skiff.BlockOffsets[0], true));
+
         var results = new Outcome[jobs.Count];
-        Spread(jobs.Count, i => results[i] = Ram(Giant, jobs[i].Victim, Vector3.Normalize(jobs[i].Way), jobs[i].Aim, default, jobs[i].Speed, false));
+        Spread(jobs.Count, i => results[i] = Ram(Giant, jobs[i].Victim, Vector3.Normalize(jobs[i].Way), jobs[i].Aim, default, jobs[i].Speed, jobs[i].Shield));
         for (var i = 0; i < jobs.Count; i++)
-            Assert.True(results[i].Victim is { Alive: true, Destroyed: 0 }, $"{jobs[i].Victim.Name} along {jobs[i].Way} at {jobs[i].Speed}, {results[i].Contacts} contacts over {results[i].Lasted} ticks: {results[i].Victim}");
+            Assert.True(results[i].Victim is { Alive: true, Destroyed: 0 }, $"{jobs[i].Victim.Name}{(jobs[i].Shield ? ", shielded," : "")} along {jobs[i].Way} at {jobs[i].Speed}, {results[i].Contacts} contacts over {results[i].Lasted} ticks: {results[i].Victim}");
         for (var i = 0; i < jobs.Count; i++)
         {
             // Bare of its shield and struck at 50 m/s from a corner no pilot chose, a Skiff may snap; one in one piece flies.
@@ -373,9 +378,9 @@ public sealed class RamBalanceTests(ITestOutputHelper output)
 
     /// <summary>
     /// What a crash left of one ship. <c>Push</c> is what is left of its strongest push and <c>Fuel</c> of its full
-    /// tanks as the crash ends; <c>Dry</c> is the seconds its leaks leave it if it burns nothing.
+    /// tanks as the crash ends; <c>Struck</c> is the fastest it turned in a tick with a contact, <c>Peak</c> in any; <c>Dry</c> is the seconds its leaks leave it if it burns nothing.
     /// </summary>
-    internal sealed record Hurt(bool Alive, float Cockpit, float Weakest, double HitPoints, double Taken, int Destroyed, int Torn, int Left, int Jets, float Spin, float Peak, float Recovers, bool Flies, int Cracked, float Push, float Fuel, float Dry)
+    internal sealed record Hurt(bool Alive, float Cockpit, float Weakest, double HitPoints, double Taken, int Destroyed, int Torn, int Left, int Jets, float Spin, float Struck, float Peak, float Recovers, bool Flies, int Cracked, float Push, float Fuel, float Dry)
     {
         public override string ToString() =>
             $"{(Alive ? "alive" : "KILLED"),-6} cockpit {Cockpit,4:0} hp, weakest part {Weakest,4:P0}, taken {Taken,5:0}, destroyed {Destroyed,2}, joints torn {Torn,2}, parts left {Left,2}, jets {Jets,2} {(Flies ? "that fire" : "dead     ")}, spin {Peak,5:0.0} at most, {Recovers,4:0.0} s to stop, {Cracked} cracked, push {Push:P0}, fuel {Fuel:P0}{(float.IsFinite(Dry) ? $", dry in {Dry / 60:0.0} min" : "")}";
@@ -424,6 +429,7 @@ public sealed class RamBalanceTests(ITestOutputHelper output)
         var torn = new int[2];
         var gone = new bool[2];
         var peak = new float[2];
+        var spun = new float[2];
         var health = new double[2];
         for (; ticks < last + Parted && ticks < Longest && met < contacts; ticks++)
         {
@@ -441,6 +447,7 @@ public sealed class RamBalanceTests(ITestOutputHelper output)
                 gone[at] |= !BlockSet.Has(hulls.Blocks(both[at]), 0);
                 if (!gone[at]) field.ShedBranches(both[at]);
                 peak[at] = Math.Max(peak[at], hulls.State(both[at]).AngularVelocity.Length());
+                if (met != seen) spun[at] = Math.Max(spun[at], hulls.State(both[at]).AngularVelocity.Length());
             }
 
             if (met == seen) continue;
@@ -458,7 +465,7 @@ public sealed class RamBalanceTests(ITestOutputHelper output)
             var weakest = 1f;
             foreach (var part in BlockSet.Each(alive)) weakest = Math.Min(weakest, points[part] / design.IntactHitPoints[part]);
             return new Hurt(!gone[at], points[0], weakest, health[at], taken[at], destroyed[at], torn[at], BlockSet.Count(alive), jets,
-                hulls.State(both[at]).AngularVelocity.Length(), peak[at], 0, false, BlockSet.Count(hulls.BlockStates.Cracked(hulls.Info(both[at]).BlockState)),
+                hulls.State(both[at]).AngularVelocity.Length(), spun[at], peak[at], 0, false, BlockSet.Count(hulls.BlockStates.Cracked(hulls.Info(both[at]).BlockState)),
                 Strongest(hulls.Flight(both[at])) / Strongest(design.Flight), Held(both[at], design) / Full(design), Dry(both[at], design));
         }
 

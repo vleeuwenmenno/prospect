@@ -182,6 +182,18 @@ public struct HullInfo
     public long FlownRound;
 
     /// <summary>
+    /// The slot of the hull that last struck this one before its own step, how much of the tick was gone by then, and
+    /// the round of the <see cref="HullField"/> it was in: the two have met up to there.
+    /// </summary>
+    public int StruckBy;
+
+    /// <inheritdoc cref="StruckBy" />
+    public float StruckAt;
+
+    /// <inheritdoc cref="StruckBy" />
+    public long StruckRound;
+
+    /// <summary>
     /// The hull's durable name on the server that decides it: given once when the hull comes into the world, never
     /// reused, kept across a save and across a repair or an edit, which replace the hull and its handle. Zero on a
     /// client, which knows hulls by handle only.

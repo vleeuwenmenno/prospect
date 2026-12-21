@@ -378,41 +378,6 @@ public sealed class PartJointTests(ITestOutputHelper output)
         Assert.Throws<InvalidDataException>(copy.Load);
     }
 
-    /// <summary>
-    /// The limit on the spin of a crash: it takes away only from what a blow adds, in any direction and however often
-    /// the hull is struck, and leaves alone a spin the pilot has, faster than the limit or not.
-    /// </summary>
-    [Fact]
-    public void ABlowAddsSpinOnlyUpToTheLimitAndBrakesNone()
-    {
-        const float limit = 3;
-        Assert.Equal(new Vector3(1, 2, 0), HullSim.Tumble(new Vector3(1, 0, 0), new Vector3(0, 2, 0), limit));
-        Assert.Equal(new Vector3(0, 5, 0), HullSim.Tumble(new Vector3(0, 5, 0), new Vector3(0, 9, 0), limit));
-        Assert.Equal(new Vector3(0, 4, 0), HullSim.Tumble(new Vector3(0, 5, 0), new Vector3(0, -1, 0), limit));
-        Assert.Equal(new Vector3(0, -3, 0), HullSim.Tumble(new Vector3(0, 1, 0), new Vector3(0, -100, 0), limit));
-
-        var random = new Random(5);
-        Vector3 Any(float size) => new Vector3(random.NextSingle() - 0.5f, random.NextSingle() - 0.5f, random.NextSingle() - 0.5f) * size;
-        for (var hull = 0; hull < 200; hull++)
-        {
-            var spin = Any(8);
-            for (var blow = 0; blow < 50; blow++)
-            {
-                var most = Math.Max(spin.Length(), limit);
-                var added = Any(random.Next(2) == 0 ? 1 : 400);
-                var after = HullSim.Tumble(spin, added, limit);
-                Assert.True(after.Length() <= most * (1 + 1e-5f), $"{spin} + {added} = {after}");
-
-                // What is left of the blow lies along it, and only as much was taken as had to be.
-                var given = after - spin;
-                Assert.True(Vector3.Cross(given, added).Length() <= 1e-3f * added.Length() && Vector3.Dot(given, added) >= -1e-3f * added.Length());
-                if ((spin + added).Length() < most) Assert.Equal(spin + added, after);
-                else Assert.True(after.Length() >= most * (1 - 1e-4f), $"{spin} + {added} = {after}");
-                spin = after;
-            }
-        }
-    }
-
     /// <summary>Nothing flying does loads a joint: full thrust, boost and a hard tumble leave every one of them.</summary>
     [Fact]
     public void FlyingAndTurningNeverTear()

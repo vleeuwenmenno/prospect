@@ -18,7 +18,10 @@ internal struct HullImpulse
     /// </summary>
     public Vector3 Shift;
 
-    /// <summary>The change to its velocity, and to its angular velocity about its own axes.</summary>
+    /// <summary>How much of the tick was gone when it was struck, for a hull that has yet to fly it; zero for one that has.</summary>
+    public float At;
+
+    /// <summary>The change to its velocity, and to its angular velocity about its own axes, within the limit on a crash's spin.</summary>
     public Vector3 Velocity;
     public Vector3 AngularVelocity;
 
@@ -286,6 +289,18 @@ public sealed class HullField
     internal bool HasStepped(int index) => _hulls.Info(index).Round == _round;
 
     /// <summary>
+    /// The share of the tick in which the stepping hull may still run into the hull in a slot: all of it, or what was
+    /// left when that hull struck it in this round. Its place was set back then by a flight it never made, so that its
+    /// step ends where it should; searched for contacts, that flight led a light hull thrown back at speed through the
+    /// ship that threw it, and out on the far side.
+    /// </summary>
+    internal float Unmet(int index)
+    {
+        ref var info = ref _hulls.Info(Self);
+        return IsFirstStep && info.StruckRound == _round && info.StruckBy == index ? 1f - info.StruckAt : 1f;
+    }
+
+    /// <summary>
     /// Marks a hull that will not step in this round, such as one whose pilot's input has not arrived: it has
     /// had its tick and stays where it is, whatever its velocity says. Call it before any hull steps, so the
     /// others meet it there and not a tick's flight ahead.
@@ -397,9 +412,10 @@ public sealed class HullField
             struckInfo.ContactTick = (long)tick;
             ContactObserved?.Invoke(index, impulse.Hull, (long)tick);
             Moved(ref struckInfo, impulse.Shift);
+            if (impulse.At > 0) (struckInfo.StruckBy, struckInfo.StruckAt, struckInfo.StruckRound) = (index, impulse.At, _round);
             state.Position += impulse.Shift;
             state.Velocity += impulse.Velocity;
-            state.AngularVelocity = HullSim.Tumble(state.AngularVelocity, impulse.AngularVelocity, _designs[struckInfo.Design].CollisionRules.CrashSpinLimit);
+            state.AngularVelocity += impulse.AngularVelocity;
             var struck = Body(impulse.Hull);
             struck.ContactTick = (long)tick;
             struck.Contacts = _visualContacts.AsSpan(i * FlightRules.MaxCollisionContacts, _visualCounts[i]);
