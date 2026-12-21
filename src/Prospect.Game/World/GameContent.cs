@@ -947,7 +947,7 @@ public static class HullSim
 
         // One impulse along the contact normal; the asteroid takes its share without turning.
         var rockMass = rocks.Mass(rock.Radius);
-        var impulse = Bounce(ref state, flight, contact, normal, rockVelocity, movable ? 1f / rockMass : 0f, 0f, out var closing);
+        var impulse = Bounce(ref state, flight, contact, normal, rockVelocity, movable ? 1f / rockMass : 0f, 0f, rules.CrashSpinLimit, out var closing);
         if (impulse <= 0)
             return false;
 
@@ -1190,6 +1190,7 @@ public static class HullSim
                 other.Velocity + Vector3.Cross(otherSpin, otherComArm),
                 otherInverseMass,
                 flight.CollisionSafeSpeed,
+                design.CollisionRules.CrashSpinLimit,
                 out var closing
             );
             if (impulse <= 0)
@@ -1437,7 +1438,8 @@ public static class HullSim
     /// One impulse along the contact normal between the hull and what it touched, shared by inverse mass with the
     /// hull free to turn. <paramref name="contact"/> is the point of contact from the hull's centre,
     /// <paramref name="otherVelocity"/> the other body's velocity there and <paramref name="otherInverseMass"/>
-    /// how freely it gives way. A contact slower than <paramref name="restSpeed"/> does not bounce. Returns the
+    /// how freely it gives way. A contact slower than <paramref name="restSpeed"/> does not bounce, and none
+    /// spins the hull past <paramref name="spinLimit"/>. Returns the
     /// impulse in tonne metres per second, or zero when the two are not closing.
     /// </summary>
     private static float Bounce(
@@ -1448,6 +1450,7 @@ public static class HullSim
         Vector3 otherVelocity,
         float otherInverseMass,
         float restSpeed,
+        float spinLimit,
         out float closing
     )
     {
@@ -1463,8 +1466,37 @@ public static class HullSim
         var bounce = closing > restSpeed ? flight.CollisionBounce : 0f;
         var impulse = closing * (1f + bounce) / (1f / flight.Mass + otherInverseMass + turning);
         state.Velocity += normal * (impulse / flight.Mass);
-        state.AngularVelocity += lever * impulse / flight.Inertia;
+        state.AngularVelocity = Tumble(state.AngularVelocity, lever * impulse / flight.Inertia, spinLimit);
         return impulse;
+    }
+
+    /// <summary>
+    /// The spin of a hull once a crash has added <paramref name="added"/> to it: as much of that as leaves the hull
+    /// turning no faster than <paramref name="limit"/>, or than it already did. So a crash never spins a ship past the
+    /// limit however many times the two touch, a hull that already turns faster keeps its spin, and the limit itself
+    /// brakes nothing: a blow against the spin still slows it, as any blow does.
+    /// </summary>
+    /// <remarks>
+    /// What the limit takes from the spin goes nowhere: the push stays what it was. Two hulls that would have parted by
+    /// spinning apart touch again in the next ticks instead, which is one ram with one budget (<see cref="RamTable"/>).
+    /// It asks nothing but the spin and the blow, so there is no budget to keep, send or save, and a ram, a rock and a
+    /// piece of the ship's own wreck all count alike. Worked out in doubles in a fixed order: the server and the
+    /// predicting client must come to the same bits.
+    /// </remarks>
+    internal static Vector3 Tumble(Vector3 spin, Vector3 added, float limit)
+    {
+        double sx = spin.X, sy = spin.Y, sz = spin.Z, ax = added.X, ay = added.Y, az = added.Z;
+        var had = sx * sx + sy * sy + sz * sz;
+        var most = Math.Max(had, (double)limit * limit);
+        double x = sx + ax, y = sy + ay, z = sz + az;
+        if (!(x * x + y * y + z * z > most)) return spin + added;
+
+        // The largest share of the blow that ends on the sphere of the most spin: the spin starts inside it or on it, so
+        // there is always one, and none is left for a blow that only speeds up a hull already at the most.
+        var a = ax * ax + ay * ay + az * az;
+        var b = sx * ax + sy * ay + sz * az;
+        var share = Math.Clamp((Math.Sqrt(Math.Max(0, b * b + a * (most - had))) - b) / a, 0, 1);
+        return new Vector3((float)(sx + ax * share), (float)(sy + ay * share), (float)(sz + az * share));
     }
 
     /// <summary>

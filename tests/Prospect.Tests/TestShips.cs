@@ -10,15 +10,15 @@ namespace Prospect.Tests;
 internal static class TestShips
 {
     /// <summary>A design from the text of a part design file.</summary>
-    internal static HullDesign Of(GameContent content, string json, string name = "Test")
+    internal static HullDesign Of(GameContent content, string json, string name = "Test", FlightRules? rules = null)
     {
         Assert.True(PartBytes.TryJson(content.Parts, Encoding.UTF8.GetBytes(json), out var tree, out var error), error);
-        return HullDesign.OfParts(name, HullClass.Ship, Vector3.One, tree!, content.Rules, content.ShipRules.Limits);
+        return HullDesign.OfParts(name, HullClass.Ship, Vector3.One, tree!, rules ?? content.Rules, content.ShipRules.Limits);
     }
 
     /// <summary>One of the shipped example ships (<c>content/parts/&lt;file&gt;.json</c>) as a design of <paramref name="content"/>.</summary>
-    internal static HullDesign Example(GameContent content, string file) =>
-        Of(content, File.ReadAllText(Prospect.Engine.IO.AppPaths.Content("parts", file + ".json")), file);
+    internal static HullDesign Example(GameContent content, string file, FlightRules? rules = null) =>
+        Of(content, File.ReadAllText(Prospect.Engine.IO.AppPaths.Content("parts", file + ".json")), file, rules);
 
     /// <summary>
     /// A design of an S cockpit with a chain of parts behind it, each joined to the tail of the one before by its

@@ -936,9 +936,11 @@ public sealed class ColliderTests(ITestOutputHelper output)
         field.BeginRound();
         field.Step(1, default);
         Assert.True(hulls.State(1).Velocity.X > -59, "The plates passed through each other.");
-        // The struck plate flies on at what the impact left it with; the round over, neither has passed the other.
+        // The struck plate flies on at what the impact left it with; the round over, neither has passed the other. That is
+        // asked across the plates: turned ones may slide along each other as far as they like.
         field.Step(0, default);
-        Assert.True(hulls.State(1).Position.RelativeTo(hulls.State(0).Position).X > 0, "The plate ended beyond the other.");
+        var across = Vector3.Transform(Vector3.UnitX, tilt);
+        Assert.True(Vector3.Dot(hulls.State(1).Position.RelativeTo(hulls.State(0).Position), across) > 0, "The plate ended beyond the other.");
         Assert.Equal(0, field.Body(1).Scratch!.OwnContacts[0].Block);
     }
 

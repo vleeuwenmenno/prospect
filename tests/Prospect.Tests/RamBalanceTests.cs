@@ -64,6 +64,38 @@ public sealed class RamBalanceTests(ITestOutputHelper output)
                     }
     }
 
+    /// <summary>
+    /// The owner's rule: a crash makes a small ship tumble where all can see it, and its pilot gets it back. The same
+    /// rams with no limit on the spin beside it, which is what it was before.
+    /// </summary>
+    [Fact]
+    public void ACrashSpinsAShipNoFasterThanItsPilotRecoversFrom()
+    {
+        var limit = Content.Rules.CrashSpinLimit;
+        var free = Content.Rules with { CrashSpinLimit = float.PositiveInfinity };
+        foreach (var file in new[] { "starter", "skiff" })
+        {
+            var victim = TestShips.Example(Content, file);
+            var loose = TestShips.Example(Content, file, free);
+            var most = 0f;
+            foreach (var (name, dir, aim, offset) in Ways(victim))
+                foreach (var speed in new[] { 20f, 50f, 100f, Rated, Boosted })
+                {
+                    var was = Ram(Giant, loose, dir, aim, offset, speed, false).Victim;
+                    var now = Ram(Giant, victim, dir, aim, offset, speed, false).Victim;
+                    output.WriteLine($"{file,-8} {name,-14} {speed,4:0}: spin {was.Peak,6:0.0} -> {now.Peak,4:0.0} rad/s, stops after {was.Recovers,5:0.0} -> {now.Recovers,4:0.0} s, joints {was.Torn} -> {now.Torn}, jets {was.Jets} -> {now.Jets}");
+                    most = Math.Max(most, now.Peak);
+
+                    // The turn's axis wanders a little about a ship that is not round, so a free tumble may pass the figure
+                    // by a few hundredths. A ship that kept its gyro stops within seconds.
+                    Assert.True(now.Peak <= limit * 1.05f, $"{file} {name} {speed}: {now}");
+                    if (now.Torn == 0) Assert.True(now.Recovers < 15, $"{file} {name} {speed}: {now}");
+                }
+
+            Assert.True(most > limit * 0.99f);
+        }
+    }
+
     private static bool[] Shields(HullDesign design) => design.Flight.ShieldCapacity > 0 ? [false, true] : [false];
 
     /// <summary>
@@ -88,16 +120,62 @@ public sealed class RamBalanceTests(ITestOutputHelper output)
                         if (speed <= 50 || r.Victim.Torn == 0) Assert.True(r.Victim.Flies, $"{victim.Name} {name} {speed}: {r.Victim}");
                         if (speed >= 100 && !shield) Assert.True(r.Victim.Torn > 0 || r.Victim.Weakest < 0.45f, $"{victim.Name} {name} {speed} is hardly hurt: {r.Victim}");
                     }
-
-                    // Every face, edge and corner of a cube round the cockpit.
-                    for (var n = 0; n < 27; n++)
-                    {
-                        var way = new Vector3(n % 3 - 1, n / 3 % 3 - 1, n / 9 - 1);
-                        if (way == Vector3.Zero) continue;
-                        var r = Ram(Giant, victim, Vector3.Normalize(way), victim.BlockOffsets[0], default, speed, shield);
-                        Assert.True(r.Victim.Alive && r.Victim.Destroyed == 0, $"{victim.Name} cockpit along {way} {speed}: {r.Victim}");
-                    }
                 }
+    }
+
+    /// <summary>
+    /// The same rule from every side: along every face, edge and corner of a cube and ways between, at the cockpit and at
+    /// the middle of the ship. A crash that drags on, as the struck ship turns its tail into the ram seconds later, is one
+    /// ram, or a second one would take what the first left.
+    /// </summary>
+    [Fact]
+    public void AGiantKillsNoSmallShipFromAnySide()
+    {
+        var jobs = new List<(HullDesign Victim, float Speed, Vector3 Way, Vector3 Aim)>();
+        foreach (var victim in new[] { Starter, Skiff })
+            foreach (var speed in new[] { 20f, 35f, 50f, 100f, Rated, Boosted })
+                for (var n = 0; n < 125; n++)
+                {
+                    var way = new Vector3(n % 5 - 2, n / 5 % 5 - 2, n / 25 - 2);
+                    if (way.LengthSquared() < 4) continue;
+                    jobs.Add((victim, speed, way, victim.BlockOffsets[0]));
+                    jobs.Add((victim, speed, way, victim.Flight.CenterOfMass));
+                }
+
+        var results = new Outcome[jobs.Count];
+        Spread(jobs.Count, i => results[i] = Ram(Giant, jobs[i].Victim, Vector3.Normalize(jobs[i].Way), jobs[i].Aim, default, jobs[i].Speed, false));
+        for (var i = 0; i < jobs.Count; i++)
+            Assert.True(results[i].Victim is { Alive: true, Destroyed: 0 }, $"{jobs[i].Victim.Name} along {jobs[i].Way} at {jobs[i].Speed}, {results[i].Contacts} contacts over {results[i].Lasted} ticks: {results[i].Victim}");
+        output.WriteLine($"{jobs.Count} rams, the longest {results.Max(r => r.Lasted) / 60f:0.0} s, {results.Count(r => r.Victim.Torn > 0)} snapped the ship");
+    }
+
+    /// <summary>
+    /// Runs work on a few threads of its own. The pool's are left alone: other tests wait on work that needs them, and
+    /// a sweep of seconds would hold every one.
+    /// </summary>
+    private static void Spread(int count, Action<int> work)
+    {
+        var next = -1;
+        var failed = default(Exception);
+        var threads = new Thread[Math.Clamp(Environment.ProcessorCount / 4, 1, 4)];
+        for (var t = 0; t < threads.Length; t++)
+        {
+            threads[t] = new Thread(() =>
+            {
+                try
+                {
+                    for (int i; (i = Interlocked.Increment(ref next)) < count;) work(i);
+                }
+                catch (Exception e)
+                {
+                    Interlocked.CompareExchange(ref failed, e, null);
+                }
+            });
+            threads[t].Start();
+        }
+
+        foreach (var thread in threads) thread.Join();
+        if (failed is not null) throw new InvalidOperationException("a ram failed", failed);
     }
 
     /// <summary>The shock runs through both: struck side on a giant snaps, and at an angle the ram snaps its own spine.</summary>
@@ -226,6 +304,7 @@ public sealed class RamBalanceTests(ITestOutputHelper output)
                     field.ShedBranches(0);
                 }
 
+                Assert.True(hulls.State(0).AngularVelocity.Length() <= Content.Rules.CrashSpinLimit * 1.05f, $"{design.Name} {speed} {side}: {hulls.State(0).AngularVelocity}");
                 var alive = BlockSet.Has(hulls.Blocks(0), 0);
                 output.WriteLine($"{design.Name} into a rock of {rock.Radius:0} m at {speed} m/s, {(side ? "side on" : "nose first")}: {(alive ? "alive" : "KILLED")}, {BlockSet.Count(hulls.Blocks(0))} parts left, {torn} joints torn");
                 if (speed < 5) Assert.True(alive && torn == 0 && BlockSet.Count(hulls.Blocks(0)) == design.BlockCount);
@@ -247,10 +326,10 @@ public sealed class RamBalanceTests(ITestOutputHelper output)
     }
 
     /// <summary>What a crash left of one ship.</summary>
-    internal sealed record Hurt(bool Alive, float Cockpit, float Weakest, double HitPoints, double Taken, int Destroyed, int Torn, int Left, int Jets, float Spin, bool Flies)
+    internal sealed record Hurt(bool Alive, float Cockpit, float Weakest, double HitPoints, double Taken, int Destroyed, int Torn, int Left, int Jets, float Spin, float Peak, float Recovers, bool Flies)
     {
         public override string ToString() =>
-            $"{(Alive ? "alive" : "KILLED"),-6} cockpit {Cockpit,4:0} hp, weakest part {Weakest,4:P0}, taken {Taken,5:0}, destroyed {Destroyed,2}, joints torn {Torn,2}, parts left {Left,2}, jets {Jets,2} {(Flies ? "that fire" : "dead     ")}, spin {Spin,5:0.0}";
+            $"{(Alive ? "alive" : "KILLED"),-6} cockpit {Cockpit,4:0} hp, weakest part {Weakest,4:P0}, taken {Taken,5:0}, destroyed {Destroyed,2}, joints torn {Torn,2}, parts left {Left,2}, jets {Jets,2} {(Flies ? "that fire" : "dead     ")}, spin {Peak,5:0.0} at most, {Recovers,4:0.0} s to stop";
     }
 
     internal sealed record Outcome(Hurt Victim, Hurt Ram, int Contacts, int Lasted);
@@ -295,6 +374,7 @@ public sealed class RamBalanceTests(ITestOutputHelper output)
         var destroyed = new int[2];
         var torn = new int[2];
         var gone = new bool[2];
+        var peak = new float[2];
         var health = new double[2];
         for (; ticks < last + Parted && ticks < Longest && met < contacts; ticks++)
         {
@@ -311,6 +391,7 @@ public sealed class RamBalanceTests(ITestOutputHelper output)
                 torn[at] += BlockSet.Count(field.Body(both[at]).Torn);
                 gone[at] |= !BlockSet.Has(hulls.Blocks(both[at]), 0);
                 if (!gone[at]) field.ShedBranches(both[at]);
+                peak[at] = Math.Max(peak[at], hulls.State(both[at]).AngularVelocity.Length());
             }
 
             if (met == seen) continue;
@@ -328,7 +409,21 @@ public sealed class RamBalanceTests(ITestOutputHelper output)
             var weakest = 1f;
             foreach (var part in BlockSet.Each(alive)) weakest = Math.Min(weakest, points[part] / design.IntactHitPoints[part]);
             return new Hurt(!gone[at], points[0], weakest, health[at], taken[at], destroyed[at], torn[at], BlockSet.Count(alive), jets,
-                hulls.State(both[at]).AngularVelocity.Length(), false);
+                hulls.State(both[at]).AngularVelocity.Length(), peak[at], 0, false);
+        }
+
+        // How long the pilot takes to stop the turn with what is left of the ship, hands off and the computer on.
+        float Recovers(int slot, bool lost)
+        {
+            if (lost) return float.PositiveInfinity;
+            for (var tick = 0; tick < 60 * 60; tick++)
+            {
+                if (hulls.State(slot).AngularVelocity.Length() < 0.05f) return tick / 60f;
+                field.BeginRound();
+                field.Step(slot, new FlightInput { Dampeners = true }, tick: ticks + tick);
+            }
+
+            return float.PositiveInfinity;
         }
 
         // Five seconds on, with whatever power and fuel is left on it: does a push still light a jet?
@@ -349,6 +444,7 @@ public sealed class RamBalanceTests(ITestOutputHelper output)
         // What they are left with first, then each on its own, far from the other.
         var (one, other) = (Of(0), Of(1));
         hulls.State(rammer).Position += new Double3(0, 1e6, 0);
+        one = one with { Recovers = Recovers(struck, gone[0]) };
         return new Outcome(one with { Flies = Flies(struck, gone[0]) }, other with { Flies = Flies(rammer, gone[1]) }, met, last - first);
     }
 

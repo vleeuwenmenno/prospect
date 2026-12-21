@@ -500,7 +500,7 @@ public class RamSessionTests(ITestOutputHelper output)
                 case "damage over the cap": ram.Damage = 3001; break;
                 case "damage not a number": ram.Damage = float.NaN; break;
                 case "shock over the cap": ram.Shock = 6001; break;
-                case "too long": ram.Ticks = 121; break;
+                case "too long": ram.Ticks = (ushort)(Giants.Rules.RamSeconds * 60 + 1); break;
                 case "too many breaks": ram.Breaks = 4; break;
                 case "no partner": ram.Partner = 0; break;
                 case "a partner there never was": ram.Partner = world.NextEntityId; break;

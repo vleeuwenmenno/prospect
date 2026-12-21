@@ -397,7 +397,7 @@ public sealed class HullField
             Moved(ref struckInfo, impulse.Shift);
             state.Position += impulse.Shift;
             state.Velocity += impulse.Velocity;
-            state.AngularVelocity += impulse.AngularVelocity;
+            state.AngularVelocity = HullSim.Tumble(state.AngularVelocity, impulse.AngularVelocity, _designs[struckInfo.Design].CollisionRules.CrashSpinLimit);
             var struck = Body(impulse.Hull);
             struck.ContactTick = (long)tick;
             struck.Contacts = _visualContacts.AsSpan(i * FlightRules.MaxCollisionContacts, _visualCounts[i]);

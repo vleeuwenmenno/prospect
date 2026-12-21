@@ -145,7 +145,7 @@ public sealed record FlightRules
     public required float CollisionBounce { get; init; }
 
     /// <summary>The most each of the figures of a crash may be: what bounds what a server can say of a ram.</summary>
-    internal const float MaxCrashCap = 1e9f, MaxRamSeconds = 60f;
+    internal const float MaxCrashCap = 1e9f, MaxRamSeconds = 60f, MaxCrashSpin = 100f;
     internal const int MaxJointBreaks = 64;
 
     /// <summary>The most damage one crash does to a hull in all, before its shield. More speed or mass adds nothing past it.</summary>
@@ -174,6 +174,13 @@ public sealed record FlightRules
 
     /// <summary>The most joints one crash breaks in a hull.</summary>
     public int JointBreaks { get; init; } = 1;
+
+    /// <summary>
+    /// The spin a crash may leave a hull with, in radians a second. A crash adds to a hull's spin only up to this, and
+    /// nothing to one that already turns faster: see <see cref="HullSim.Tumble"/>.
+    /// </summary>
+    public float CrashSpinLimit { get; init; } = float.PositiveInfinity;
+
     /// <summary>Megajoules a jump takes per tonne of hull; the drive charges this much before it fires.</summary>
     public required float FtlEnergyPerTonne { get; init; }
 
@@ -298,6 +305,7 @@ public sealed class ShipRules
             RamSeconds = r.GetProperty("ramSeconds"u8).GetSingle(),
             JointPushShare = r.GetProperty("jointPushShare"u8).GetSingle(),
             JointBreaks = r.GetProperty("jointBreaks"u8).GetInt32(),
+            CrashSpinLimit = r.GetProperty("crashSpinLimit"u8).GetSingle(),
             FtlEnergyPerTonne = r.GetProperty("ftlEnergyPerTonne"u8).GetSingle(),
             FtlAlignDegrees = r.GetProperty("ftlAlignDegrees"u8).GetSingle(),
             FtlCalculateSeconds = r.GetProperty("ftlCalculateSeconds"u8).GetSingle(),
@@ -325,6 +333,8 @@ public sealed class ShipRules
             throw new InvalidDataException($"{path}: ramSeconds is from 0 to 60");
         if (!(rules.JointPushShare >= 0 && rules.JointPushShare <= 1) || rules.JointBreaks is < 0 or > FlightRules.MaxJointBreaks)
             throw new InvalidDataException($"{path}: jointPushShare is from 0 to 1 and jointBreaks from 0 to 64");
+        if (!(rules.CrashSpinLimit > 0 && rules.CrashSpinLimit <= FlightRules.MaxCrashSpin))
+            throw new InvalidDataException($"{path}: crashSpinLimit is in radians a second, above 0 and at most {FlightRules.MaxCrashSpin}");
         if (!(rules.BoostFuelMultiplier >= 1 && rules.BoostFuelMultiplier <= 100))
             throw new InvalidDataException($"{path}: boostFuelMultiplier must be from 1 to 100");
         if (!float.IsFinite(rules.ShieldImpactEnergyFraction) || rules.ShieldImpactEnergyFraction <= 0)

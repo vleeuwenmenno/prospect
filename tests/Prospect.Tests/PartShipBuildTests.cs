@@ -751,6 +751,10 @@ internal sealed class PartYard : IDisposable
             MaxPlayers = players,
             Clock = clock,
             FirstShip = firstShip,
+
+            // Open space: a ship that flies a long manoeuvre blind meets a rock in the home sector, and is lost there.
+            // A saved world keeps its own.
+            SpawnSector = kept is null ? new SectorCoord(-5, 0, 0) : default,
             AllowDebugFill = kept is null,
             ScriptedEscorts = escorts,
             World = kept,
