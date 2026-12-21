@@ -354,7 +354,7 @@ public sealed class PartJointTests(ITestOutputHelper output)
     [InlineData("rules/ships.json", "\"collisionDamageCap\": 3000", "\"collisionDamageCap\": 0")]
     [InlineData("rules/ships.json", "\"collisionShockCap\": 6000", "\"collisionShockCap\": -1")]
     [InlineData("rules/ships.json", "\"ramPartShare\": 0.6", "\"ramPartShare\": 1")]
-    [InlineData("rules/ships.json", "\"ramSeconds\": 5", "\"ramSeconds\": 61")]
+    [InlineData("rules/ships.json", "\"ramSeconds\": 3.5", "\"ramSeconds\": 61")]
     [InlineData("rules/ships.json", "\"jointPushShare\": 0.1", "\"jointPushShare\": 1.1")]
     [InlineData("rules/ships.json", "\"jointBreaks\": 3", "\"jointBreaks\": 65")]
     [InlineData("rules/ships.json", "\"crashSpinLimit\": 3", "\"crashSpinLimit\": 0")]
