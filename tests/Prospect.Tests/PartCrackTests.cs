@@ -282,6 +282,63 @@ public sealed class PartCrackTests(ITestOutputHelper output)
     }
 
     /// <summary>
+    /// A cracked tank loses nothing in the tunnel of a jump, and nobody is told that it does: neither the pilot nor the
+    /// owner who watches the ship go from the drone. It leaks, and is said to, before and after.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ATankInTheTunnelIsNotSaidToLeak(bool fromTheDrone)
+    {
+        using var rig = new PartShipRig(configure: PartShipRig.OpenSpace);
+        var (slot, id) = (rig.Slot, rig.Hulls.HandleAt(rig.Slot).Packed);
+        var tank = rig.Design.Tanks[0];
+        if (fromTheDrone)
+        {
+            rig.Clients[0].Input.RequestControl(0);
+            for (var n = 0; n < 200 && !rig.Snap().OwnIsDrone; n++) rig.Step();
+            rig.Step(60);
+        }
+
+        Leave(rig.Hulls, slot, tank.Block, 0.4f);
+        rig.Step(30);
+        HullView Shown() => fromTheDrone ? rig.Seen(id)!.Value : rig.View();
+        Assert.True(BlockSet.Has(Shown().Leaking.Span, tank.Block));
+
+        var galaxy = rig.Snap().Galaxy!;
+        rig.Hulls.Info(slot).Order = new HullOrder { Kind = OrderKind.Jump, Target = galaxy.CenterOf(galaxy.SectorOf(rig.Hulls.State(slot).Position)) + new Double3(80_000, 0, -80_000) };
+        for (var n = 0; n < 4000 && rig.Hulls.State(slot).Jump != JumpPhase.Tunnel; n++) rig.Step();
+        Assert.Equal(JumpPhase.Tunnel, rig.Hulls.State(slot).Jump);
+        rig.Step(60);
+
+        var held = TankHarness.Levels(rig.Hulls, slot).Sum();
+        Assert.True(held > 0);
+        var told = 0;
+        for (var n = 0; n < 1500 && rig.Hulls.State(slot).Jump == JumpPhase.Tunnel; n++)
+        {
+            Assert.Equal(held, TankHarness.Levels(rig.Hulls, slot).Sum());
+            var view = Shown();
+            Assert.Equal(1, BlockSet.Count(view.Cracked.Span));
+
+            // The pilot's own ship is shown a few ticks ahead, so it leaves the tunnel before the server's does.
+            if (view.Jump == JumpPhase.Tunnel)
+            {
+                told++;
+                Assert.True(BlockSet.Count(view.Leaking.Span) == 0, $"told of a leak {n} ticks on in the tunnel");
+                Assert.True(view.Fuel.Leak[tank.Kind] < 0.01f, $"told of {view.Fuel.Leak[tank.Kind]} kg/s {n} ticks on in the tunnel");
+            }
+
+            rig.Step();
+        }
+
+        Assert.True(told > 90, $"seen in the tunnel for {told} ticks");
+        rig.Step(200);
+        Assert.Equal(JumpPhase.None, rig.Hulls.State(slot).Jump);
+        Assert.True(BlockSet.Has(Shown().Leaking.Span, tank.Block));
+        Assert.True(TankHarness.Levels(rig.Hulls, slot).Sum() < held);
+    }
+
+    /// <summary>
     /// The client's copy of a cracked ship near the drone it flies: made from the hit points and tanks it is told, it
     /// steadies itself on weaker jets and leaks as the server's does.
     /// </summary>

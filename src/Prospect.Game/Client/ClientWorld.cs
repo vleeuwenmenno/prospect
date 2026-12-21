@@ -785,7 +785,7 @@ internal sealed partial class ClientWorld : IDisposable
                 Design = _ownDesign,
                 Blocks = Publish(_blocks.Alive(_ownBlocks), blockWords, ref used),
                 Cracked = Publish(_blocks.Cracked(_ownBlocks), blockWords, ref used),
-                Leaking = PublishLeaks(_ownBlocks, levels, wreck: false, blockWords, ref used),
+                Leaking = PublishLeaks(_ownBlocks, levels, tight: _predicted.Jump == JumpPhase.Tunnel, blockWords, ref used),
                 Revision = _blocks.Revision(_ownBlocks),
                 Stats = _stats,
                 IsOwn = true,
@@ -832,7 +832,7 @@ internal sealed partial class ClientWorld : IDisposable
             views[count] = Interpolate(r, ref remote, renderTick);
             views[count].Blocks = Publish(_blocks.Alive(remote.Blocks), blockWords, ref used);
             views[count].Cracked = Publish(_blocks.Cracked(remote.Blocks), blockWords, ref used);
-            views[count].Leaking = PublishLeaks(remote.Blocks, _blocks.Tanks(remote.Blocks), wreck: remote.Owner == 0, blockWords, ref used);
+            views[count].Leaking = PublishLeaks(remote.Blocks, _blocks.Tanks(remote.Blocks), tight: remote.Owner == 0 || views[count].Jump == JumpPhase.Tunnel, blockWords, ref used);
             views[count].Stats = remote.Stats;
             views[count++].Revision = _blocks.Revision(remote.Blocks);
         }
@@ -870,15 +870,18 @@ internal sealed partial class ClientWorld : IDisposable
         return published;
     }
 
-    /// <summary>Writes the cracked tanks of a hull that still hold fuel, from the kilograms in each.</summary>
-    private ReadOnlyMemory<ulong> PublishLeaks(BlockStateHandle state, ReadOnlySpan<double> levels, bool wreck, ulong[] blockWords, ref int used)
+    /// <summary>
+    /// Writes the cracked tanks of a hull that lose fuel now: those that still hold some, from the kilograms in each.
+    /// None of a hull whose tanks are <paramref name="tight"/>: a wreck and a ship in its jump's tunnel lose none.
+    /// </summary>
+    private ReadOnlyMemory<ulong> PublishLeaks(BlockStateHandle state, ReadOnlySpan<double> levels, bool tight, ulong[] blockWords, ref int used)
     {
         var cracked = _blocks.Cracked(state);
         var published = new Memory<ulong>(blockWords, used, cracked.Length);
         used += cracked.Length;
         var leaking = published.Span;
         leaking.Clear();
-        if (wreck) return published;
+        if (tight) return published;
         var tanks = _blocks.Design(state).Tanks;
         for (var i = 0; i < tanks.Length && i < levels.Length; i++)
             if (levels[i] > 0 && BlockSet.Has(cracked, tanks[i].Block)) BlockSet.Add(leaking, tanks[i].Block);
