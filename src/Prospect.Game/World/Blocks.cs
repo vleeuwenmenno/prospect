@@ -143,6 +143,33 @@ public sealed record FlightRules
     public required float CollisionSafeSpeed { get; init; }
     public required float CollisionDamagePerTonneSpeedSquared { get; init; }
     public required float CollisionBounce { get; init; }
+
+    /// <summary>The most damage one crash does to a hull in all, before its shield. More speed or mass adds nothing past it.</summary>
+    public float CollisionDamageCap { get; init; } = float.PositiveInfinity;
+
+    /// <summary>The most impulse one crash sends through a hull's joints, in tonne metres per second.</summary>
+    public float CollisionShockCap { get; init; } = float.PositiveInfinity;
+
+    /// <summary>What the world's collision damage multiplies that shock by, cap included.</summary>
+    public float CollisionShockScale { get; init; } = 1f;
+
+    /// <summary>
+    /// The most one crash between two hulls takes of any part, as a share of the part's hit points when whole. Under
+    /// 1, so a ram cripples a part it finds whole and never destroys it. A rock is no weapon and has no such limit.
+    /// </summary>
+    public float RamPartShare { get; init; } = 1f;
+
+    /// <summary>
+    /// How long after a hit a contact between two hulls is still part of the same ram, in seconds: a rammed hull spins
+    /// and swings into the other, and all of that together takes no more than <see cref="RamPartShare"/> of a part.
+    /// </summary>
+    public float RamSeconds { get; init; }
+
+    /// <summary>The share a push along a joint counts for when it presses the two parts together, 0 to 1.</summary>
+    public float JointPushShare { get; init; } = 1f;
+
+    /// <summary>The most joints one crash breaks in a hull.</summary>
+    public int JointBreaks { get; init; } = 1;
     /// <summary>Megajoules a jump takes per tonne of hull; the drive charges this much before it fires.</summary>
     public required float FtlEnergyPerTonne { get; init; }
 
@@ -197,6 +224,8 @@ public sealed record FlightRules
         this with
         {
             CollisionDamagePerTonneSpeedSquared = CollisionDamagePerTonneSpeedSquared * catalog.Number(settings, "collisionDamage"),
+            CollisionDamageCap = CollisionDamageCap * catalog.Number(settings, "collisionDamage"),
+            CollisionShockScale = catalog.Number(settings, "collisionDamage"),
             CollisionShieldCost = catalog.Number(settings, "collisionShields"),
             ShieldRechargeMultiplier = catalog.Number(settings, "shieldRecharge"),
             FtlSpeed = catalog.Number(settings, "ftlSpeedKmPerSecond") * 1000,
@@ -259,6 +288,12 @@ public sealed class ShipRules
             CollisionSafeSpeed = r.GetProperty("collisionSafeSpeed"u8).GetSingle(),
             CollisionDamagePerTonneSpeedSquared = r.GetProperty("collisionDamagePerTonneSpeedSquared"u8).GetSingle(),
             CollisionBounce = r.GetProperty("collisionBounce"u8).GetSingle(),
+            CollisionDamageCap = r.GetProperty("collisionDamageCap"u8).GetSingle(),
+            CollisionShockCap = r.GetProperty("collisionShockCap"u8).GetSingle(),
+            RamPartShare = r.GetProperty("ramPartShare"u8).GetSingle(),
+            RamSeconds = r.GetProperty("ramSeconds"u8).GetSingle(),
+            JointPushShare = r.GetProperty("jointPushShare"u8).GetSingle(),
+            JointBreaks = r.GetProperty("jointBreaks"u8).GetInt32(),
             FtlEnergyPerTonne = r.GetProperty("ftlEnergyPerTonne"u8).GetSingle(),
             FtlAlignDegrees = r.GetProperty("ftlAlignDegrees"u8).GetSingle(),
             FtlCalculateSeconds = r.GetProperty("ftlCalculateSeconds"u8).GetSingle(),
@@ -278,6 +313,14 @@ public sealed class ShipRules
             throw new InvalidDataException("Invalid visual dent limits.");
         if (rules.CollisionTreeVisits is < 1 or > 1000000 || rules.CollisionBoxTests is < 1 or > 1000000 || rules.CollisionContacts is < 1 or > FlightRules.MaxCollisionContacts || rules.CollisionStrides is < 1 or > 1024)
             throw new InvalidDataException($"{path}: invalid collision budgets");
+        if (!(rules.CollisionDamageCap > 0 && rules.CollisionDamageCap <= 1e9f) || !(rules.CollisionShockCap > 0 && rules.CollisionShockCap <= 1e9f))
+            throw new InvalidDataException($"{path}: collisionDamageCap and collisionShockCap must be above 0 and at most a thousand million");
+        if (!(rules.RamPartShare > 0 && rules.RamPartShare < 1))
+            throw new InvalidDataException($"{path}: ramPartShare is a share of a part's hit points, above 0 and under 1");
+        if (!(rules.RamSeconds >= 0 && rules.RamSeconds <= rules.ShieldRechargeDelaySeconds))
+            throw new InvalidDataException($"{path}: ramSeconds is from 0 to shieldRechargeDelaySeconds, by which it is counted");
+        if (!(rules.JointPushShare >= 0 && rules.JointPushShare <= 1) || rules.JointBreaks is < 0 or > 64)
+            throw new InvalidDataException($"{path}: jointPushShare is from 0 to 1 and jointBreaks from 0 to 64");
         if (!(rules.BoostFuelMultiplier >= 1 && rules.BoostFuelMultiplier <= 100))
             throw new InvalidDataException($"{path}: boostFuelMultiplier must be from 1 to 100");
         if (!float.IsFinite(rules.ShieldImpactEnergyFraction) || rules.ShieldImpactEnergyFraction <= 0)
@@ -440,6 +483,9 @@ public sealed class HullDesign
     /// <summary>The ship's mass by part, compiled once and only ever read.</summary>
     internal PartMassSums PartSums { get; }
 
+    /// <summary>The joints its parts hang on and what each holds in a crash.</summary>
+    internal PartJoints Joints { get; }
+
     /// <summary>The box the ship's solids lie in, in metres.</summary>
     internal Vector3 PartExtent { get; }
 
@@ -483,6 +529,7 @@ public sealed class HullDesign
         Parts = parts;
         Drives = drives;
         PartSums = new PartMassSums(parts);
+        Joints = new PartJoints(parts, PartSums, rules.JointPushShare);
         // Admission built the tree of the solids already.
         Collision = solids;
         BlockOffsets = new Vector3[types.Length];

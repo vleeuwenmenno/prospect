@@ -42,7 +42,13 @@ public sealed class PartBranches
     /// Labels the live parts of a hull of <paramref name="tree"/>. <paramref name="wreck"/> says the hull has no
     /// owner, which decides only what stays (<see cref="Kept"/>). Takes no memory.
     /// </summary>
-    public void Find(PartTree tree, ReadOnlySpan<ulong> alive, bool wreck)
+    public void Find(PartTree tree, ReadOnlySpan<ulong> alive, bool wreck) => Find(tree, alive, wreck, default);
+
+    /// <summary>
+    /// As the other form, for a hull some of whose joints broke in this tick: <paramref name="torn"/> names the parts
+    /// that hung on them, and such a part starts a piece of its own though its parent lives. Empty when none broke.
+    /// </summary>
+    internal void Find(PartTree tree, ReadOnlySpan<ulong> alive, bool wreck, ReadOnlySpan<ulong> torn)
     {
         var parts = tree.Parts;
         if (parts.Length > _pieces.Length || alive.Length != BlockSet.WordCount(parts.Length))
@@ -59,7 +65,7 @@ public sealed class PartBranches
 
             // A tree lists a parent before its children, so the parent's piece is known.
             var parent = parts[i].Parent;
-            _pieces[i] = parent >= 0 && _pieces[parent] >= 0 ? _pieces[parent] : Count++;
+            _pieces[i] = parent >= 0 && _pieces[parent] >= 0 && (torn.IsEmpty || !BlockSet.Has(torn, i)) ? _pieces[parent] : Count++;
         }
 
         Kept = Count > 0 && (wreck || BlockSet.Has(alive, 0)) ? 0 : -1;

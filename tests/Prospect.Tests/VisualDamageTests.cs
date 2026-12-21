@@ -54,7 +54,8 @@ public sealed class VisualDamageTests
     [Theory]
     [InlineData(false, 20, true)]
     [InlineData(false, 2, false)]
-    [InlineData(false, 1000, false)]
+    // The hardest ram leaves a part it found whole standing, so it leaves a dent as well.
+    [InlineData(false, 1000, true)]
     public void BothCollisionSidesGateOnSurvivingPostShieldDamage(bool shield, float speed, bool dent)
     {
         var design = Design();

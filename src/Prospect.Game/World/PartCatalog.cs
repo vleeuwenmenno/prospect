@@ -318,7 +318,15 @@ public readonly record struct PartLimits(int MaxParts, int MaxDepth, int MaxBoxe
     int MaxBytes, int MaxJsonBytes, int MaxExtentMm);
 
 /// <summary>A joining class and the number of slots in each alternative module layout.</summary>
-public sealed record PartSize(int WidthMm, ImmutableDictionary<string, int> Fits);
+public sealed record PartSize(int WidthMm, ImmutableDictionary<string, int> Fits)
+{
+    /// <summary>
+    /// The impulse in tonne metres per second a joint of this class holds in a crash before it breaks
+    /// (<see cref="PartJoints"/>). Zero in a catalogue that names none, whose joints never break; the game's own
+    /// catalogue must name one for every class (<see cref="GameContent.Load(string, string)"/>).
+    /// </summary>
+    public double JointStrength { get; init; }
+}
 
 /// <summary>Shared part data. Stable ordinals depend only on identifiers, never on file order.</summary>
 public sealed class PartCatalog
@@ -408,7 +416,7 @@ public sealed class PartCatalog
             file.Ores.Any(string.IsNullOrWhiteSpace) || file.Ores.Distinct().Count() != file.Ores.Length)
             throw new InvalidDataException("Invalid part limits, sizes or ores.");
         foreach (var (id, size) in Sizes)
-            if (string.IsNullOrWhiteSpace(id) || size is null || size.WidthMm <= 0 ||
+            if (string.IsNullOrWhiteSpace(id) || size is null || size.WidthMm <= 0 || !(size.JointStrength >= 0 && size.JointStrength <= 1e9) ||
                 size.Fits.Any(f => !Sizes.TryGetValue(f.Key, out var module) || module is null ||
                     module.WidthMm > size.WidthMm || f.Value <= 0))
                 throw new InvalidDataException("Invalid size or bay layout.");

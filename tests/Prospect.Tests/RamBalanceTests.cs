@@ -1,0 +1,321 @@
+using System.Numerics;
+using System.Text;
+using Prospect.Game.World;
+using Xunit;
+
+namespace Prospect.Tests;
+
+/// <summary>Ships rammed through the real collision step, and what each is left with.</summary>
+public sealed class RamBalanceTests(ITestOutputHelper output)
+{
+    private static readonly GameContent Content = GameContent.Load();
+
+    internal static string GiantJson()
+    {
+        var parts = new List<string> { """{ "type": "cockpit", "size": "M" }""" };
+        int Add(string type, string size, int steps, int parent, string on, string face, int u = 0)
+        {
+            var length = steps > 0 ? $", \"steps\": {steps}" : "";
+            parts.Add($$"""{ "type": "{{type}}", "size": "{{size}}"{{length}}, "parent": {{parent}}, "join": { "on": "{{on}}", "using": "{{face}}", "u": {{u}} } }""");
+            return parts.Count - 1;
+        }
+
+        // Preorder: a segment's arms come before the segment behind it.
+        var at = 0;
+        foreach (var arm in new[] { 12, 9, 6, 3 })
+        {
+            at = Add("fuselage", "M", 8, at, "tail", "nose");
+            foreach (var side in new[] { 0, 1 })
+                foreach (var u in new[] { -2500, 2500 })
+                    Add("fuselage", "S", arm, Add("hardpoint", "S", 0, at, $"face:0:{side}", "base", u), "out", "nose");
+            at = Add("oreBin", "M", 6, at, "tail", "nose");
+            at = Add("oreBin", "M", 6, at, "tail", "nose");
+        }
+
+        Add("tailCap", "M", 0, at, "tail", "nose");
+        var text = new StringBuilder("{ \"version\": 3, \"parts\": [ ");
+        text.AppendJoin(", ", parts);
+        return text.Append(" ] }").ToString();
+    }
+
+    private static readonly HullDesign Giant = TestShips.Of(Content, GiantJson(), "Giant");
+    private static readonly HullDesign Skiff = TestShips.Example(Content, "skiff");
+    private static readonly HullDesign Starter = TestShips.Example(Content, "starter");
+
+    /// <summary>The rated top speed without boost of the ships here, and that under boost, in metres a second.</summary>
+    private const float Rated = 178, Boosted = 356;
+
+    /// <summary>
+    /// The figures the balance is tuned by, in full: every ship under the giant's ram, from the safe speed to double the
+    /// rated speed, and what is left of both.
+    /// </summary>
+    [Fact]
+    public void Table()
+    {
+        foreach (var d in new[] { Giant, Skiff, Starter })
+            output.WriteLine($"{d.Name}: {d.BlockCount} parts, {d.Flight.Mass:0.0} t, extent {d.PartExtent}, top {d.Flight.MaxSpeed:0}, boost {d.Flight.BoostMaxSpeed:0}, shield {d.Flight.ShieldCapacity}, cockpit {d.IntactHitPoints[0]} hp");
+        foreach (var victim in new[] { Starter, Skiff, Giant })
+            foreach (var shield in Shields(victim))
+                foreach (var (name, dir, aim, offset) in Ways(victim))
+                    foreach (var speed in new[] { 5f, 20f, 50f, 100f, Rated, Boosted })
+                    {
+                        var r = Ram(Giant, victim, dir, aim, offset, speed, shield);
+                        output.WriteLine($"{victim.Name,-8} {(shield ? "shield" : "bare"),-6} {name,-14} {speed,4:0}: {r.Victim} | ram {r.Ram} | contacts {r.Contacts}");
+                    }
+    }
+
+    private static bool[] Shields(HullDesign design) => design.Flight.ShieldCapacity > 0 ? [false, true] : [false];
+
+    /// <summary>
+    /// The owner's rule: a giant does not kill a small ship in one ram at any speed it is rated for, a blow straight at
+    /// the cockpit from anywhere included. It cripples it. It holds under boost as well.
+    /// </summary>
+    [Fact]
+    public void AGiantCripplesASmallShipInOneRamAndDoesNotKillIt()
+    {
+        foreach (var victim in new[] { Starter, Skiff })
+            foreach (var shield in Shields(victim))
+                foreach (var speed in new[] { 20f, 50f, 100f, Rated, Boosted })
+                {
+                    foreach (var (name, dir, aim, offset) in Ways(victim))
+                    {
+                        var r = Ram(Giant, victim, dir, aim, offset, speed, shield);
+                        Assert.True(r.Victim.Alive && r.Victim.Destroyed == 0, $"{victim.Name} {name} {speed}: {r.Victim}");
+                        Assert.True(r.Ram.Alive, $"ram, {victim.Name} {name} {speed}: {r.Ram}");
+
+                        // Up to 50 m/s it flies away on its own jets. A ship that snaps leaves its reactor or its tanks
+                        // behind, and its pilot has the escape drone (Open 36 in the rework page).
+                        if (speed <= 50 || r.Victim.Torn == 0) Assert.True(r.Victim.Flies, $"{victim.Name} {name} {speed}: {r.Victim}");
+                        if (speed >= 100 && !shield) Assert.True(r.Victim.Torn > 0 || r.Victim.Weakest < 0.45f, $"{victim.Name} {name} {speed} is hardly hurt: {r.Victim}");
+                    }
+
+                    // Every face, edge and corner of a cube round the cockpit.
+                    for (var n = 0; n < 27; n++)
+                    {
+                        var way = new Vector3(n % 3 - 1, n / 3 % 3 - 1, n / 9 - 1);
+                        if (way == Vector3.Zero) continue;
+                        var r = Ram(Giant, victim, Vector3.Normalize(way), victim.BlockOffsets[0], default, speed, shield);
+                        Assert.True(r.Victim.Alive && r.Victim.Destroyed == 0, $"{victim.Name} cockpit along {way} {speed}: {r.Victim}");
+                    }
+                }
+    }
+
+    /// <summary>The shock runs through both: struck side on a giant snaps, and at an angle the ram snaps its own spine.</summary>
+    [Fact]
+    public void TheShockRunsThroughBothShips()
+    {
+        var (struck, ramming) = (0, 0);
+        foreach (var (name, dir, aim, offset) in Ways(Giant))
+            foreach (var speed in new[] { 20f, 50f, 100f, Rated })
+            {
+                var r = Ram(Giant, Giant, dir, aim, offset, speed, false);
+                Assert.True(r.Victim.Alive && r.Ram.Alive, $"{name} {speed}: {r.Victim} | {r.Ram}");
+                struck += r.Victim.Torn;
+                ramming += r.Ram.Torn;
+                if (name == "side on") Assert.True(r.Victim.Torn > 0, $"{speed}: {r.Victim}");
+                if (name == "glancing") Assert.True(r.Ram.Torn > 0, $"{speed}: {r.Ram}");
+            }
+
+        output.WriteLine($"joints torn over all runs: struck {struck}, ram {ramming}");
+    }
+
+    /// <summary>Past the caps a crash is the same crash: more speed or more mass costs neither ship more.</summary>
+    [Fact]
+    public void PastTheCapMoreSpeedOrMassAddsNothing()
+    {
+        var (name, dir, aim, offset) = Ways(Giant).First(w => w.Name == "side on");
+        var at = Ram(Giant, Giant, dir, aim, offset, 50, false, contacts: 1);
+        foreach (var speed in new[] { 100f, Rated, Boosted })
+        {
+            var r = Ram(Giant, Giant, dir, aim, offset, speed, false, contacts: 1);
+            Assert.Equal((at.Victim.HitPoints, at.Victim.Torn, at.Victim.Left), (r.Victim.HitPoints, r.Victim.Torn, r.Victim.Left));
+            Assert.Equal((at.Ram.HitPoints, at.Ram.Torn, at.Ram.Left), (r.Ram.HitPoints, r.Ram.Torn, r.Ram.Left));
+        }
+
+        // The same blow in the same place by the same tip, from a ram whose holds are full.
+        var full = Ram(Giant, Giant, dir, aim, offset, 100, false, contacts: 1, load: 100_000);
+        output.WriteLine($"{name}: {at.Victim} | loaded ram {full.Victim}");
+        Assert.Equal((at.Victim.HitPoints, at.Victim.Torn, at.Victim.Left), (full.Victim.HitPoints, full.Victim.Torn, full.Victim.Left));
+    }
+
+    /// <summary>Docking, leaning and bumping under the safe speed load no joint and cost nothing.</summary>
+    [Fact]
+    public void AGentleBumpHurtsNothing()
+    {
+        foreach (var victim in new[] { Starter, Skiff, Giant })
+            foreach (var (name, dir, aim, offset) in Ways(victim))
+                foreach (var speed in new[] { 1f, 5f })
+                {
+                    var r = Ram(Giant, victim, dir, aim, offset, speed, false);
+                    foreach (var hurt in new[] { r.Victim, r.Ram })
+                        Assert.True(hurt is { Alive: true, Torn: 0, Destroyed: 0, Weakest: 1 }, $"{victim.Name} {name} {speed}: {hurt}");
+                }
+    }
+
+    /// <summary>A drone is one part and has no joint to break; one ram leaves it flying too.</summary>
+    [Fact]
+    public void ADroneHasNoJoints()
+    {
+        foreach (var drone in new[] { Content.Designs[Content.DroneDesign], Content.Designs[Content.WorkDroneDesign] })
+        {
+            Assert.Equal(1, drone.BlockCount);
+            var r = Ram(Giant, drone, Vector3.UnitX, default, default, 100, false);
+            Assert.True(r.Victim is { Alive: true, Torn: 0 }, r.Victim.ToString());
+        }
+    }
+
+    /// <summary>
+    /// A rock is no weapon, so the limit on what a ram takes of a part does not hold for one: a ship that flies
+    /// into a rock nose first at half its speed has lost its cockpit, as before joints broke.
+    /// </summary>
+    [Fact]
+    public void ARockIsStillDeadlyAtSpeed()
+    {
+        var rocks = new RockField(Content.Galaxy);
+        var sector = rocks.Sector(default);
+        var pick = 0;
+        for (var i = 0; i < sector.AsteroidCount; i++)
+            if (sector.Asteroids[i].Radius > sector.Asteroids[pick].Radius) pick = i;
+        ref readonly var rock = ref sector.Asteroids[pick];
+        foreach (var design in new[] { Starter, Skiff })
+            foreach (var (speed, side) in new[] { (4f, false), (20f, false), (100f, false), (Rated, false), (100f, true), (Rated, true) })
+            {
+                using var hulls = new HullStore(1);
+                var field = new HullField(hulls, [design]);
+                hulls.Create(1, 0, design, Content.Galaxy.CenterOf(default) + rock.LocalPosition + Vector3.UnitZ * (rock.Radius * 1.5f + 40));
+                Strip(hulls, 0);
+                if (side) hulls.State(0).Orientation = PartHull.Settle(Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.PI / 2));
+                hulls.State(0).Velocity = -Vector3.UnitZ * speed;
+                var torn = 0;
+                var input = default(FlightInput);
+                input.Dampeners = false;
+                for (var t = 0; t < 60 * 60 && hulls.State(0).ShieldCooldown == 0 && BlockSet.Has(hulls.Blocks(0), 0); t++)
+                {
+                    field.BeginRound();
+                    field.Step(0, input, rocks, t);
+                    torn += BlockSet.Count(field.Body(0).Torn);
+                    if (hulls.State(0).Velocity.Z >= 0) break;
+                    field.ShedBranches(0);
+                }
+
+                var alive = BlockSet.Has(hulls.Blocks(0), 0);
+                output.WriteLine($"{design.Name} into a rock of {rock.Radius:0} m at {speed} m/s, {(side ? "side on" : "nose first")}: {(alive ? "alive" : "KILLED")}, {BlockSet.Count(hulls.Blocks(0))} parts left, {torn} joints torn");
+                if (speed < 5) Assert.True(alive && torn == 0 && BlockSet.Count(hulls.Blocks(0)) == design.BlockCount);
+                else if (!side && speed >= 100) Assert.False(alive);
+                else if (side) Assert.True(torn > 0 || BlockSet.Count(hulls.Blocks(0)) < design.BlockCount);
+            }
+    }
+
+    private static IEnumerable<(string Name, Vector3 Direction, Vector3 Aim, Vector3 Offset)> Ways(HullDesign victim)
+    {
+        var box = victim.PartExtent * 0.5f;
+        var middle = Vector3.Zero;
+        for (var i = 0; i < victim.BlockCount; i++) middle += victim.BlockOffsets[i] / victim.BlockCount;
+        yield return ("nose on", Vector3.UnitZ, victim.BlockOffsets[0], default);
+        yield return ("cockpit side", Vector3.UnitX, victim.BlockOffsets[0], default);
+        yield return ("side on", Vector3.UnitX, victim.Flight.CenterOfMass, default);
+        yield return ("tail side", Vector3.UnitX, new Vector3(0, 0, middle.Z + (victim.Flight.CenterOfMass.Z - victim.BlockOffsets[0].Z) * 0.8f), default);
+        yield return ("glancing", Vector3.Normalize(new Vector3(0.5f, 0, 1)), victim.BlockOffsets[0], new Vector3(1.5f + victim.BlockHalfExtents[0].X, 0, 0));
+    }
+
+    /// <summary>What a crash left of one ship.</summary>
+    internal sealed record Hurt(bool Alive, float Cockpit, float Weakest, double HitPoints, int Destroyed, int Torn, int Left, int Jets, float Spin, bool Flies)
+    {
+        public override string ToString() =>
+            $"{(Alive ? "alive" : "KILLED"),-6} cockpit {Cockpit,4:0} hp, weakest part {Weakest,4:P0}, destroyed {Destroyed,2}, joints torn {Torn,2}, parts left {Left,2}, jets {Jets,2} {(Flies ? "that fire" : "dead     ")}, spin {Spin,5:0.0}";
+    }
+
+    internal sealed record Outcome(Hurt Victim, Hurt Ram, int Contacts);
+
+    internal static Outcome Ram(HullDesign ram, HullDesign victim, Vector3 direction, Vector3 aim, Vector3 offset, float speed, bool shield, int contacts = int.MaxValue, double load = 0)
+    {
+        using var hulls = new HullStore(4);
+        var field = new HullField(hulls, [ram, victim]);
+        var met = 0;
+        field.ContactObserved = (_, _, _) => met++;
+
+        // The ram's tip is the far end of its spine, +Z in its own frame.
+        var turn = Quaternion.CreateFromRotationMatrix(Matrix4x4.CreateWorld(Vector3.Zero, -direction, MathF.Abs(direction.Y) > 0.9f ? Vector3.UnitX : Vector3.UnitY));
+        var tip = 0f;
+        for (var i = 0; i < ram.BlockCount; i++) tip = Math.Max(tip, ram.BlockOffsets[i].Z + ram.BlockHalfExtents[i].Z);
+        var struck = hulls.Create(1, 1, victim, Double3.Zero).Index;
+        var gap = victim.Collision.Radius + 1;
+        var start = aim + offset - direction * (gap + tip);
+        var rammer = hulls.Create(2, 0, ram, new Double3(start.X, start.Y, start.Z)).Index;
+        hulls.State(rammer).Orientation = PartHull.Settle(turn);
+        hulls.State(rammer).Velocity = direction * speed;
+        int[] both = [struck, rammer];
+        foreach (var i in both)
+        {
+            if (!shield) Strip(hulls, i);
+        }
+
+        if (load > 0)
+        {
+            var bins = new OreBin[ram.Bins.Length];
+            for (var i = 0; i < bins.Length; i++) bins[i] = new OreBin { Resource = 0, Kg = Math.Min(load, ram.Bins[i].Capacity), Grade = 0.5f };
+            Assert.True(hulls.BlockStates.TrySetOre(hulls.Info(rammer).BlockState, bins, Content.Galaxy.Resources.Length));
+        }
+
+        var ticks = (int)(gap / speed * 60) + 90;
+        var destroyed = new int[2];
+        var torn = new int[2];
+        var gone = new bool[2];
+        var health = new double[2];
+        for (var t = 0; t < ticks && met < contacts; t++)
+        {
+            int[] before = [BlockSet.Count(hulls.Blocks(struck)), BlockSet.Count(hulls.Blocks(rammer))];
+            field.BeginRound();
+            for (var at = 0; at < 2; at++)
+                if (!gone[at]) field.Step(both[at], default, tick: t);
+            for (var at = 0; at < 2; at++) health[at] = hulls.BlockStates.HitTotal(hulls.Info(both[at]).BlockState);
+            for (var at = 0; at < 2; at++)
+            {
+                destroyed[at] += before[at] - BlockSet.Count(hulls.Blocks(both[at]));
+                torn[at] += BlockSet.Count(field.Body(both[at]).Torn);
+                gone[at] |= !BlockSet.Has(hulls.Blocks(both[at]), 0);
+                if (!gone[at]) field.ShedBranches(both[at]);
+            }
+        }
+
+        Hurt Of(int at)
+        {
+            var alive = hulls.Blocks(both[at]);
+            var design = at == 0 ? victim : ram;
+            var jets = 0;
+            foreach (var nozzle in design.PartNozzles) if (BlockSet.Has(alive, nozzle.Part)) jets++;
+            var points = hulls.BlockStates.HitPoints(hulls.Info(both[at]).BlockState);
+            var weakest = 1f;
+            foreach (var part in BlockSet.Each(alive)) weakest = Math.Min(weakest, points[part] / design.IntactHitPoints[part]);
+            return new Hurt(!gone[at], points[0], weakest, health[at], destroyed[at], torn[at], BlockSet.Count(alive), jets,
+                hulls.State(both[at]).AngularVelocity.Length(), false);
+        }
+
+        // Five seconds on, with whatever power and fuel is left on it: does a push still light a jet?
+        bool Flies(int slot, bool lost)
+        {
+            if (lost) return false;
+            var lit = false;
+            for (var tick = 0; tick < 300; tick++)
+            {
+                field.BeginRound();
+                field.Step(slot, new FlightInput { Forward = 127, Strafe = 127, Dampeners = true }, tick: ticks + tick);
+                if (tick >= 290) lit |= hulls.State(slot).Thrust is { X: not 0 } or { Y: not 0 } or { Z: not 0 };
+            }
+
+            return lit;
+        }
+
+        // What they are left with first, then each on its own, far from the other.
+        var (one, other) = (Of(0), Of(1));
+        hulls.State(rammer).Position += new Double3(0, 1e6, 0);
+        return new Outcome(one with { Flies = Flies(struck, gone[0]) }, other with { Flies = Flies(rammer, gone[1]) }, met);
+    }
+
+    /// <summary>Takes the hull's shield down, as a hit that emptied it long ago leaves it.</summary>
+    private static void Strip(HullStore hulls, int hull)
+    {
+        hulls.State(hull).Shield = 0;
+        hulls.State(hull).ShieldOffline = true;
+    }
+}

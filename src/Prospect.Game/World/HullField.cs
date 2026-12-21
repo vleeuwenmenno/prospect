@@ -34,6 +34,9 @@ internal struct HullImpulse
 
     /// <summary>The struck box surface in the receiving hull's local coordinates.</summary>
     public Vector3 ShieldPoint;
+
+    /// <summary>What the contact does to its joints and the most it takes of a part, in its own axes.</summary>
+    public Crash Crash;
 }
 
 /// <summary>
@@ -51,6 +54,7 @@ public sealed class ContactScratch
         PairB = new int[FlightRules.MaxCollisionContacts];
         Mine = new ulong[BlockSet.WordCount(blocks)];
         Theirs = new ulong[BlockSet.WordCount(blocks)];
+        Joints = new JointScratch(blocks);
     }
 
     /// <summary>Working memory for the largest of some designs.</summary>
@@ -70,6 +74,9 @@ public sealed class ContactScratch
     /// <summary>The stepping hull's blocks that touch, and the other hull's.</summary>
     internal ulong[] Mine { get; }
     internal ulong[] Theirs { get; }
+
+    /// <summary>Room to work out what every joint of the largest design carries.</summary>
+    internal JointScratch Joints { get; }
 
     internal static int Largest(ReadOnlySpan<HullDesign> designs)
     {
@@ -103,6 +110,14 @@ public sealed class HullField
     private readonly int[] _visualCounts = new int[MaxContacts];
     private int _touchWords;
     private ulong[] _touching;
+
+    // The joints that broke in this round, a set for each slot under the parts that hung on them. Two parts on a
+    // broken joint are both alive, so this is what says the hull is in pieces until the tick takes it apart. It is
+    // never sent or saved: whoever steps a round sheds the branches after it, and a new round starts with none.
+    // Room for every slot a world uses (255 hulls); a hull beyond that, which only a test makes, has joints that hold.
+    private const int TornSlots = 256;
+    private ulong[] _torn;
+    private readonly bool[] _tears = new bool[TornSlots];
     private ContactScratch _scratch;
     private readonly int[] _lost = new int[MaxContacts];
 
@@ -164,6 +179,7 @@ public sealed class HullField
         var blocks = Math.Max(ContactScratch.Largest(designs), reserveBlocks);
         _touchWords = BlockSet.WordCount(blocks);
         _touching = new ulong[MaxContacts * _touchWords];
+        _torn = new ulong[TornSlots * _touchWords];
         _scratch = new ContactScratch(blocks);
         PrepareParts();
     }
@@ -219,6 +235,9 @@ public sealed class HullField
         {
             _touchWords = BlockSet.WordCount(blocks);
             _touching = new ulong[MaxContacts * _touchWords];
+
+            // Between steps nothing is torn: a tick that tears a joint takes the hull apart before it ends.
+            _torn = new ulong[TornSlots * _touchWords];
             _scratch = new ContactScratch(blocks);
         }
 
@@ -257,6 +276,7 @@ public sealed class HullField
         for (var i = 0; i < _hulls.Slots; i++)
         {
             _participants[i] = _hulls.HandleAt(i);
+            Mend(i);
             if (_hulls.IsAliveAt(i))
             {
                 if (_hulls.Info(i).BlockState.IsValid) Refit(i);
@@ -392,7 +412,7 @@ public sealed class HullField
 
             // The hull that was run into takes damage as surely as the one that ran into it.
             struckInfo.DamageTick = (long)tick;
-            if (HullSim.Damage(ref state, _hulls.Flight(impulse.Hull), ref struck, touching, BlockSet.Count(touching), impulse.Damage, impulse.ShieldPoint))
+            if (HullSim.Damage(ref state, _hulls.Flight(impulse.Hull), ref struck, touching, BlockSet.Count(touching), impulse.Damage, impulse.ShieldPoint, impulse.Crash))
                 _lost[_lostCount++] = impulse.Hull;
             Refit(impulse.Hull);
         }
@@ -408,13 +428,27 @@ public sealed class HullField
 
     /// <summary>
     /// The pieces the ship in a slot has come apart into, by the one rule (<see cref="PartBranches"/>): a lost part
-    /// takes its branch with it. The labels are good until the next hull is asked.
+    /// takes its branch with it, and so does a joint that broke in this round. The labels are good until the next hull is asked.
     /// </summary>
     internal PartBranches Branches(int index)
     {
         ref var info = ref _hulls.Info(index);
-        _branches.Find(_designs[info.Design].Parts, _hulls.Blocks(index), info.Wreck);
+        var alive = _hulls.Blocks(index);
+        _branches.Find(_designs[info.Design].Parts, alive, info.Wreck, Torn(index) ? _torn.AsSpan(index * _touchWords, alive.Length) : default);
         return _branches;
+    }
+
+    /// <summary>True for a hull with a joint that broke in this round and that has not been taken apart yet.</summary>
+    internal bool Torn(int index) => index < TornSlots && _tears[index];
+
+    /// <summary>
+    /// Forgets the broken joints of a slot: the hull has been taken apart, or another hull stands there now.
+    /// </summary>
+    internal void Mend(int index)
+    {
+        if (!Torn(index)) return;
+        _tears[index] = false;
+        _torn.AsSpan(index * _touchWords, _touchWords).Clear();
     }
 
     /// <summary>
@@ -425,7 +459,7 @@ public sealed class HullField
     /// calls it after its own round, on the isolated copy it predicts with, so a hull that it saw lose a part flies on
     /// without the branch in the very tick the server's does. What became of the branch the client is told.
     /// <para>
-    /// Does nothing for a hull that has lost no part since it was last looked at, and for a
+    /// Does nothing for a hull that has lost no part and broken no joint since it was last looked at, and for a
     /// ship that has lost its command part: that ship has ended, which only the server brings about. Returns true
     /// when parts were taken. Takes no memory.
     /// </para>
@@ -434,9 +468,10 @@ public sealed class HullField
     {
         ref var info = ref _hulls.Info(index);
         var revision = _hulls.Revision(index);
-        if (info.ConnectivityRevision == revision)
+        if (info.ConnectivityRevision == revision && !Torn(index))
             return false;
         var branches = Branches(index);
+        Mend(index);
         if (branches.Kept < 0)
             return false;
         info.ConnectivityRevision = revision;
@@ -534,6 +569,8 @@ public sealed class HullField
             States = _authoritative || info.PredictDamage ? _hulls.BlockStates : null,
             State = info.BlockState,
             Scratch = _scratch,
+            Torn = index < TornSlots ? _torn.AsSpan(index * _touchWords, _touchWords) : default,
+            Tears = index < TornSlots ? _tears.AsSpan(index, 1) : default,
             Tanks = _hulls.BlockStates.TankLevels(info.BlockState),
             CollisionCounts = _hulls.BlockStates.CollisionCounts(info.BlockState),
         };

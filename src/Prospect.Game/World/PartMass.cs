@@ -14,6 +14,12 @@ public readonly record struct InertiaTensor(double XX, double YY, double ZZ, dou
         d.Y * d.Y + d.Z * d.Z, d.X * d.X + d.Z * d.Z, d.X * d.X + d.Y * d.Y,
         -d.X * d.Y, -d.X * d.Z, -d.Y * d.Z);
 
+    /// <summary>The angular momentum of a body with this inertia that turns at <paramref name="spin"/>.</summary>
+    internal Double3 Times(Double3 spin) => new(
+        XX * spin.X + XY * spin.Y + XZ * spin.Z,
+        XY * spin.X + YY * spin.Y + YZ * spin.Z,
+        XZ * spin.X + YZ * spin.Y + ZZ * spin.Z);
+
     /// <summary>Solves I α = torque in design axes. An empty hull cannot accelerate.</summary>
     public Double3 Solve(Double3 torque)
     {
@@ -182,6 +188,27 @@ public sealed class PartMassSums
             if (ore[b].Kg > 0 && BlockSet.Has(alive, _bins[b]))
                 sum = sum.Merge(_dry[_bins[b]].Scale(ore[b].Kg / 1000 / _dry[_bins[b]].Mass));
         return sum;
+    }
+
+    /// <summary>One part's dry mass, centre and inertia in the design's frame.</summary>
+    internal ref readonly PartMass Dry(int part) => ref _dry[part];
+
+    /// <summary>
+    /// How many times its dry mass each live part weighs with what it carries: the fuel in a tank, the containers in a
+    /// rack, the ore in a bin, in the same tonnes the hull's own mass counts. Zero for a lost part. What a part carries is
+    /// spread as the part is, so its centre and the shape of its inertia are the dry ones.
+    /// </summary>
+    internal void Factors(ReadOnlySpan<ulong> alive, ReadOnlySpan<double> tanks, ReadOnlySpan<HoldContainer> cargo, ReadOnlySpan<OreBin> ore, Span<double> into)
+    {
+        for (var i = 0; i < _dry.Length; i++) into[i] = BlockSet.Has(alive, i) ? 1 : 0;
+        for (var t = 0; t < tanks.Length && t < _tanks.Length; t++) Carry(_tanks[t].Owner, tanks[t], alive, into);
+        foreach (ref readonly var c in cargo) Carry(c.Rack, c.Amount, alive, into);
+        for (var b = 0; b < ore.Length && b < _bins.Length; b++) Carry(_bins[b], ore[b].Kg, alive, into);
+    }
+
+    private void Carry(int part, double kilograms, ReadOnlySpan<ulong> alive, Span<double> into)
+    {
+        if (kilograms > 0 && BlockSet.Has(alive, part)) into[part] += kilograms / 1000 / _dry[part].Mass;
     }
 
     private void Check(ReadOnlySpan<ulong> alive, ReadOnlySpan<double> fills)

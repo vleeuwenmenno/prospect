@@ -92,7 +92,8 @@ public class PartShipLossTests(ITestOutputHelper output)
         // Let the ram reach the tank throughout prediction and confirmation.
         rig.State.Shield = 0;
         rig.State.ShieldOffline = true;
-        rig.State.ShieldCooldown = rig.Design.Flight.ShieldDelay;
+        // Down for longer than a ram lasts: a hit that recent would make this one part of the same ram.
+        rig.State.ShieldCooldown = rig.Design.Flight.ShieldDelay - rig.Design.CollisionRules.RamSeconds - 0.1f;
         hulls.BlockStates.SetHitPoints(rig.Info.BlockState, Tank, 0.01f);
         var pod = (byte)rig.Server.Content.StarterDesign;
         var target = rig.State.Position + HullRotation.Rotate(rig.Design.BlockOffsets[Tank], rig.State.Orientation);

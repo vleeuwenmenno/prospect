@@ -42,7 +42,7 @@ public sealed partial class ServerHost
             if (!_hulls.IsAliveAt(i)) continue;
             if (_hulls.Info(i).ReservedBlocks != 0) continue;
             var revision = _hulls.Revision(i);
-            if (_hulls.Info(i).ConnectivityRevision == revision) continue;
+            if (_hulls.Info(i).ConnectivityRevision == revision && !_field.Torn(i)) continue;
             SplitWreckage(i);
         }
         Span<Double3> pilots = stackalloc Double3[byte.MaxValue];
@@ -78,8 +78,8 @@ public sealed partial class ServerHost
     }
 
     /// <summary>
-    /// A ship that has lost a part comes apart by its tree (<see cref="PartBranches"/>): a lost part takes its branch
-    /// with it, and each branch that left with live parts in it becomes one wreck (<see cref="MakeRoomForWreck"/>,
+    /// A ship that has lost a part or broken a joint comes apart by its tree (<see cref="PartBranches"/>): a lost part
+    /// takes its branch with it, a broken joint lets go of the branch behind it, and each branch that left with live parts in it becomes one wreck (<see cref="MakeRoomForWreck"/>,
     /// <see cref="StartWreck"/>). The hull keeps what still hangs on its command part.
     /// A ship that has lost the command part itself has ended: every piece of it is a wreck, the hull is gone and
     /// its pilot is in the escape drone, as after any loss. A wreck has no command part and never ends that way: it
@@ -137,6 +137,7 @@ public sealed partial class ServerHost
             }
             if (kept < 0)
             {
+                _field.Mend(index);
                 EndHull(index);
                 return;
             }
@@ -146,6 +147,7 @@ public sealed partial class ServerHost
             _field.ShedBranches(index);
         }
 
+        _field.Mend(index);
         _hulls.State(index).Hull = (float)_hulls.BlockStates.HitTotal(source);
         _hulls.Info(index).ConnectivityRevision = _hulls.Revision(index);
     }

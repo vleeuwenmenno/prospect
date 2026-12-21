@@ -325,6 +325,9 @@ public sealed class GameContent
         // The part catalogue: a part design names its parts by their place in it, and both sides fly a part ship
         // by its figures. The example part ship is a design file like those of ships/, read under the catalogue.
         var parts = PartCatalog.Load(System.Text.Encoding.UTF8.GetString(Shared("parts", "industrial.json")).TrimStart('\uFEFF'), cargo);
+        foreach (var (id, size) in parts.Sizes)
+            if (!(size.JointStrength > 0)) throw new InvalidDataException($"industrial.json: size {id} names no jointStrength.");
+
         // A laser part cuts by the rules a laser block does: a radius a scrape may have, and a bite no wider than the cut.
         foreach (var part in parts.Parts)
             if (part.Laser is { } beam && (beam.CutRadius * 1000 < rockEdits.MinRadiusMm || beam.CutRadius * 1000 > rockEdits.MaxRadiusMm
@@ -501,6 +504,13 @@ public ref struct HullBody
     /// that only shows on the shield leaves it clear. Whoever steps the body reads it afterwards.
     /// </summary>
     public bool Damaged;
+
+    /// <summary>
+    /// The joints of the hull that broke in this round, and whether any did: the field's, which takes the hull apart
+    /// by them. Empty for a body with nobody to do that, whose joints then hold.
+    /// </summary>
+    internal Span<ulong> Torn;
+    internal Span<bool> Tears;
 }
 
 /// <summary>One simulation step of a hull under its pilot or its standing order.</summary>
@@ -944,8 +954,9 @@ public static class HullSim
         body.Contacts = Scratch(body).OwnContacts.AsSpan(0, touchCount);
         var shieldPoint = PartFrame.Rotate(shieldPointSum / touchCount, Quaternion.Conjugate(state.Orientation));
         ShieldContact(ref state, flight, body.Design, touching, closing, shieldPoint, movable ? flight.Mass * rockMass / (flight.Mass + rockMass) : flight.Mass);
-        var damage = ImpactDamage(closing, flight.Mass, flight);
-        return damage > 0 && Damage(ref state, flight, ref body, touching, owners, damage, shieldPoint);
+        var damage = ImpactDamage(closing, flight.Mass, flight, body.Design.CollisionRules);
+        var crash = new Crash { Shock = PartFrame.Rotate(normal * Shock(impulse, closing, body.Design.CollisionRules), Quaternion.Conjugate(state.Orientation)) };
+        return damage > 0 && Damage(ref state, flight, ref body, touching, owners, damage, shieldPoint, crash);
     }
 
     /// <summary>The most words of solids, sixty-four a word, that a pass of <see cref="Free"/> marks on the stack.</summary>
@@ -1188,6 +1199,7 @@ public static class HullSim
                 !stepped ? normal * (impulse / otherFlight.Mass * Dt * (field.IsFirstStep ? 1f - remaining : 1f))
                 : field.IsFirstStep ? -otherTravel * remaining
                 : Vector3.Zero;
+            var shock = Shock(impulse, closing, design.CollisionRules);
             field.Add(
                 new HullImpulse
                 {
@@ -1198,7 +1210,8 @@ public static class HullSim
                     ContactSpeed = closing,
                     ContactMass = involved,
                     ShieldPoint = touch.ShieldTheirsSum / touch.Weight,
-                    Damage = harmless ? 0f : ImpactDamage(closing, involved, otherFlight),
+                    Damage = harmless ? 0f : ImpactDamage(closing, involved, otherFlight, otherDesign.CollisionRules),
+                    Crash = new Crash { Shock = localNormal * -shock, PartShare = otherDesign.CollisionRules.RamPartShare },
                 },
                 touchTheirs
             );
@@ -1206,8 +1219,9 @@ public static class HullSim
             body.Contacts = Scratch(body).OwnContacts.AsSpan(0, Scratch(body).ContactCount);
             var shieldPoint = touch.ShieldMineSum / touch.Weight;
             ShieldContact(ref state, flight, body.Design, touchMine, closing, shieldPoint, involved);
-            var damage = harmless ? 0f : ImpactDamage(closing, involved, flight);
-            if (damage > 0 && Damage(ref state, flight, ref body, touchMine, BlockSet.Count(touchMine), damage, shieldPoint))
+            var damage = harmless ? 0f : ImpactDamage(closing, involved, flight, design.CollisionRules);
+            var crash = new Crash { Shock = ownNormal * shock, PartShare = design.CollisionRules.RamPartShare };
+            if (damage > 0 && Damage(ref state, flight, ref body, touchMine, BlockSet.Count(touchMine), damage, shieldPoint, crash))
             {
                 state.Position += pushed;
                 return true;
@@ -1448,12 +1462,22 @@ public static class HullSim
 
     /// <summary>
     /// The damage of an impact: none up to the safe speed, then growing with the square of the speed over it,
-    /// for each tonne that had to be stopped.
+    /// for each tonne that had to be stopped, up to the most one crash does (<see cref="FlightRules.CollisionDamageCap"/>).
     /// </summary>
-    private static float ImpactDamage(float closing, float mass, in FlightParams flight)
+    private static float ImpactDamage(float closing, float mass, in FlightParams flight, FlightRules rules)
     {
         var excess = closing - flight.CollisionSafeSpeed;
-        return excess > 0 ? excess * excess * mass * flight.CollisionDamagePerTonneSpeedSquared : 0f;
+        return excess > 0 ? Math.Min(excess * excess * mass * flight.CollisionDamagePerTonneSpeedSquared, rules.CollisionDamageCap) : 0f;
+    }
+
+    /// <summary>
+    /// What a crash sends through a hull's joints of the impulse it gave the hull: the share of it that belongs to the
+    /// speed over the safe speed, so docking and leaning load nothing, up to the most one crash does.
+    /// </summary>
+    private static float Shock(float impulse, float closing, FlightRules rules)
+    {
+        var excess = closing - rules.CollisionSafeSpeed;
+        return excess > 0 ? Math.Min(impulse * (excess / closing), rules.CollisionShockCap) * rules.CollisionShockScale : 0f;
     }
 
     /// <summary>
@@ -1464,12 +1488,21 @@ public static class HullSim
     /// recharge delay. A block at zero is gone, and its loss is counted in the body's block state. Only the blocks
     /// that touched are looked at: the hull's total comes from the running total its block state keeps.
     /// <paramref name="touching"/> is the <see cref="BlockSet"/> of the blocks that touched. Returns true if the
-    /// hull is destroyed: no live blocks remain.
+    /// hull is destroyed: no live blocks remain. <paramref name="crash"/> says what else the hit does: the share of its
+    /// shock the shield let through runs through the joints (<see cref="PartJoints.Tear"/>), as the ship was when
+    /// it was struck, and no part gives more than the crash may take of it.
     /// </summary>
-    internal static bool Damage(ref HullState state, in FlightParams flight, ref HullBody body, scoped ReadOnlySpan<ulong> touching, int touchCount, float amount, Vector3? shieldPoint = null)
+    internal static bool Damage(ref HullState state, in FlightParams flight, ref HullBody body, scoped ReadOnlySpan<ulong> touching, int touchCount, float amount,
+        Vector3? shieldPoint = null, in Crash crash = default)
     {
         if (state.Jump == JumpPhase.Tunnel) return false;
         body.Damaged = true;
+
+        // Two ships that ram each other touch more than once: the struck one spins and swings its tail into the other.
+        // The recharge delay every hit restarts says how long ago the last one was, and both sides have it. A wreck's
+        // does not run, and a wreck needs no mercy.
+        var rules = body.Design.CollisionRules;
+        var sameRam = !flight.Wreck && state.ShieldCooldown > Math.Max(0f, flight.ShieldDelay - rules.RamSeconds);
         state.ShieldCooldown = flight.ShieldDelay;
         var remaining = amount;
         var cost = flight.CollisionShieldCost;
@@ -1508,6 +1541,10 @@ public static class HullSim
             return false;
         }
 
+        if (!body.Torn.IsEmpty && body.Scratch is { } scratch && body.Design.Joints.Tear(body.Alive, body.Tanks, body.Cargo, body.Ore, body.Contacts,
+            crash.Shock * (remaining / amount), rules.JointBreaks, body.Torn, scratch.Joints) > 0)
+            body.Tears[0] = true;
+
         var share = remaining / touchCount;
         var blocks = body.Design.BlockCount;
         foreach (var b in BlockSet.Each(touching))
@@ -1515,7 +1552,17 @@ public static class HullSim
             // A set handed in from outside may name blocks the design does not have; they touched nothing.
             if (b >= blocks)
                 break;
-            states.Hit(body.State, b, share);
+            var hit = share;
+            if (crash.PartShare > 0)
+            {
+                // The most one ram takes of a part, over all its contacts: what a part has left when it starts under
+                // that is out of reach until the ram is over.
+                var whole = body.Design.BlockHitPoints(b);
+                hit = Math.Min(hit, whole * crash.PartShare);
+                if (sameRam) hit = Math.Min(hit, Math.Max(0f, states.HitPoints(body.State)[b] - whole * (1f - crash.PartShare)));
+            }
+
+            states.Hit(body.State, b, hit);
         }
 
         if (!body.Visual.IsEmpty)

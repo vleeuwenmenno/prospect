@@ -1437,7 +1437,10 @@ public sealed class HullCollisionTests : IDisposable
 
         // A ram that breaks blocks off: the server decides which. The client shows the hull points falling
         // and keeps every block until it is told.
+        // One ram takes no part it finds whole, so the pod is worn before it.
         (pod, vessel) = Start(150);
+        for (var part = 0; part < Content.Starter.BlockCount; part++)
+            _hulls.BlockStates.SetHitPoints(_hulls.Info(pod).BlockState, part, 1f);
         for (var i = 0; i < 10; i++)
         {
             _field.BeginRound();
