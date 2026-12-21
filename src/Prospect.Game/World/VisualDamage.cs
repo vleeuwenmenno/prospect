@@ -157,8 +157,10 @@ public struct VisualDamageState
         else if (strength > Spark.Contact.Strength) Spark.Contact = dent;
         if (!retain || Version == uint.MaxValue) return;
 
+        // Whether the dent is taken is settled before anything is moved, so a blow that is refused changes nothing.
         var at = dent.Point(design);
         var reach = dent.Radius(design);
+        var stays = 0;
         var onPart = 0;
         var lightest = -1;
         var lightestOnPart = -1;
@@ -171,29 +173,23 @@ public struct VisualDamageState
                 continue;
             }
 
+            stays++;
             if (lightest < 0 || other.Strength < Dents[lightest].Strength) lightest = i;
             if (other.Part != part) continue;
             onPart++;
             if (lightestOnPart < 0 || other.Strength < Dents[lightestOnPart].Strength) lightestOnPart = i;
         }
 
-        // It is deeper than every dent it lies on, so those are gone; their room is its own.
+        var full = onPart == PartCapacity ? lightestOnPart : stays == Capacity ? lightest : -1;
+        if (full >= 0 && Dents[full].Strength >= strength) return;
+
+        // It is deeper than every dent it lies on, so those are gone; their room is its own. Past a full set it takes
+        // the place of the lightest.
+        if (full >= 0) Dents[full] = dent;
         var kept = 0;
         for (var i = 0; i < Count; i++)
-        {
-            if (Near(design, Dents[i], at, reach)) continue;
-            if (lightest == i) lightest = kept;
-            if (lightestOnPart == i) lightestOnPart = kept;
-            Dents[kept++] = Dents[i];
-        }
-
-        var full = onPart == PartCapacity ? lightestOnPart : kept == Capacity ? lightest : -1;
-        if (full >= 0)
-        {
-            if (Dents[full].Strength >= strength) return;
-            Dents[full] = dent;
-        }
-        else Dents[kept++] = dent;
+            if (i == full || !Near(design, Dents[i], at, reach)) Dents[kept++] = Dents[i];
+        if (full < 0) Dents[kept++] = dent;
 
         Trim(kept);
         Version++;

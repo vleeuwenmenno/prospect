@@ -67,6 +67,63 @@ public sealed class VisualDamageTests
     }
 
     [Fact]
+    public void ARefusedBlowChangesNothingAndEverySetHoldsByTheLoadRule()
+    {
+        // Cubes 2 m across that touch, so a dent on one lies on dents of its neighbours: blows that land on full sets,
+        // merge with dents of other parts and are refused, in every order.
+        var design = Touching(6);
+        var random = new Random(1234);
+        var refused = 0;
+        for (var run = 0; run < 400; run++)
+        {
+            var state = new VisualDamageState();
+            for (var blow = 0; blow < 60; blow++)
+            {
+                var part = random.Next(design.BlockCount);
+                var point = design.BlockOffsets[part] + new Vector3(random.NextSingle() * 2.4f - 1.2f, random.NextSingle() * 2.4f - 1.2f, random.NextSingle() * 2.4f - 1.2f);
+                var way = new Vector3(random.NextSingle() - 0.5f, random.NextSingle() - 0.5f, random.NextSingle() - 0.5f);
+                var before = state;
+                state.Hit(design, part, design.BlockHitPoints(part) * (0.02f + random.NextSingle() * 0.98f), point, way, blow);
+
+                Assert.True(state.Valid(design));
+                Assert.True(state.Count <= state.Version);
+                for (var i = state.Count; i < VisualDamageState.Capacity; i++) Assert.Equal(default, state.Dents[i]);
+                if (state.Version != before.Version) continue;
+                refused++;
+                Assert.Equal(before.Count, state.Count);
+                Assert.Equal(Words(before), Words(state));
+            }
+        }
+
+        Assert.True(refused > 1000);
+
+        // The case that was found: four hard dents on one part, a lighter one of a part stored before them, and a blow
+        // on the first part that lies on the lighter dent and is softer than the four.
+        var near = Touching(2);
+        var held = new VisualDamageState();
+        held.Hit(near, 1, near.BlockHitPoints(1) * 0.1f, new Vector3(1, 0, 0), Vector3.UnitX, 1);
+        for (var corner = 0; corner < 4; corner++)
+            held.Hit(near, 0, near.BlockHitPoints(0), near.BlockOffsets[0] + new Vector3(-1, (corner & 1) * 2 - 1, (corner & 2) - 1), Vector3.UnitX, 2 + corner);
+        Assert.Equal(5, held.Count);
+        var kept = held;
+        held.Hit(near, 0, near.BlockHitPoints(0) * 0.5f, new Vector3(1, 0, 0), Vector3.UnitX, 9);
+        Assert.Equal(kept.Version, held.Version);
+        Assert.Equal(Words(kept), Words(held));
+        Assert.True(held.Valid(near));
+
+        static HullDesign Touching(int count) =>
+            TestDesigns.Carrier(count, hull: 100).WithSolids(Enumerable.Range(0, count)
+                .Select(i => new HullCollider(i, 0, new Vector3(i * 2, 0, 0), Vector3.One, Quaternion.Identity)).ToArray());
+
+        static ulong[] Words(VisualDamageState state)
+        {
+            var words = new ulong[VisualDamageState.Capacity];
+            state.Write(words);
+            return [state.Count, .. words];
+        }
+    }
+
+    [Fact]
     public void ADentIsWhereTheBlowFellAndNeverPullsMetalOut()
     {
         var design = Sparse(2);
