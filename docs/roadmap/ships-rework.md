@@ -98,6 +98,16 @@ Reference: Star Citizen's components.
 - Damage weakens: a bent or cracked part tears sooner.
 - **Joints are rigid (2026-12-21).** A ship never flexes, sways or wobbles, however long it is. No floppy rockets.
   A joint holds fully or it breaks; there is nothing in between.
+- **Crashes come first (2026-12-21).** They are the main thing that breaks a joint. Weapon hits come second.
+- **Ramming is never the best weapon (2026-12-21).** A giant ship does not kill a small one in one ram at normal flying
+  speeds. It cripples it, and the small ship's pilot keeps a chance to get away.
+
+The rules that hold ramming down. The figures are tuned by a test in which a giant wedge rams small and equal ships:
+
+- The shock runs through both ships, so a long wedge can snap its own spine.
+- A joint's strength comes from its size class only. Heavier parts do not make a stronger ram.
+- Shields take the shock first. A joint feels only what gets through.
+- One crash has a cap on the damage it does. More mass or speed past it adds nothing.
 
 ## Decided: the editor
 
@@ -1844,8 +1854,8 @@ Technical recommendations. Each needs a yes before it is built.
 Not decided. Ask; do not guess and build.
 
 1. The scale rule per role when a part steps a class (thrust, mass, power).
-2. How joints are rated, and which loads count (impact, thrust, turning). That they are rigid is decided.
-   Recommended: a strength by size class, and only impacts and weapon hits count, so flying never tears a ship.
+2. Settled in part (2026-12-21): a joint is rigid, rated by size class, and crashes and weapon hits break it.
+   Still open: whether thrust and turning may ever load a joint. Recommended: never, so flying cannot tear a ship.
 3. The largest thruster count a ship may have (the study proposes 128).
 4. When the computer cannot give both the push and the turn asked: which gives way.
 5. Pitch and yaw with the computer off. Today only the held align button fires the turn groups, toward the view.
