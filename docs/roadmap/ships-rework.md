@@ -1917,7 +1917,7 @@ The old rule: excess speed squared × reduced mass × 0.02, the same to both shi
 
 ### Measured: now
 
-Measured again with the cracks, the spin limit and the energy rule of P12b.
+Measured again with the cracks, the spin limit and the limited push of P12b.
 
 A 968 t wedge rams each ship (`RamBalanceTests`). Each figure is the whole collision: every contact until the ships
 have been apart for 3 seconds. No ship is killed and no part destroyed, at any speed up to 356 m/s (boost), from any of
@@ -1936,7 +1936,7 @@ have been apart for 3 seconds. No ship is killed and no part destroyed, at any s
 | Equal giant: cockpit, middle, tail | snaps, 21, 23 and 32 of 46 | the same | the same | the same |
 
 - **Crumples:** parts down to 40 % at worst, every jet still firing.
-- **Several contacts:** 18 of the 100 collisions from 20 m/s up touch more than once. No ship lost more than
+- **Several contacts:** 17 of the 100 collisions from 20 m/s up touch more than once. No ship lost more than
   3,000 points in one.
 - **The ram's own spine:** glancing on an equal giant, its tip snaps off from 20 m/s (33 of 46 parts left).
   It can lose parts on a Skiff too, from 100 m/s (33 of 46 left).
@@ -2066,16 +2066,17 @@ Top speed falls with the push: a Skiff with every part cracked is rated 137 m/s,
 
 | Seconds | Killed, of 2,482 from every side | Killed, of 4,000 at random |
 | --- | --- | --- |
-| 1 | 11 | 2 |
-| 2 | 6 | 2 |
-| 2.5 | 0 | 1 |
+| 1 | 11 | 0 |
+| 2 | 6 | 0 |
+| 2.5 | 0 | 0 |
 | 3 | 2 | 0 |
 | **3.5** | **0** | **0** |
 | 5 | 0 | 0 |
 
 - At 3.5 another 16,000 random rams killed nobody either.
-- The longest crash of the 2,482 is now 5.4 seconds; before the energy rule it was 52.
-- So 11 of them do outlast one ram. The worst left a part at 39 % where one ram stops at 40.
+- The longest crash of the 2,482 is now 6 seconds; before the limited push was worked out right it was 52.
+- So 12 of them do outlast one ram, and 2 of those go below the 40 % where one ram stops: a part at 39 % and one at 34 %.
+  Of the 20,000 random ones a single ram did, at 31 %.
 
 ### The rule for the drone
 
@@ -2298,6 +2299,11 @@ From P12b: cracks, the spin limit and the drone's wait. Each is built one way; n
 54. A cracked module under a closed bay cover shows no fractures; the Ship window lists it. Recommended: keep it.
 55. A blind jump that goes wrong hurts all parts alike, so it can crack the whole ship at once.
     Recommended: keep it; it is what the risk now means.
+56. Three small hulls in one line can go through each other in one tick at speed. Seen with drones at 100, 0 and
+    -300 m/s, 2.5 and 3.75 m apart. Older than P12b: the end places are the same without it. Two hulls never do.
+    Recommended: leave it until fights with many small hulls are played. It needs contacts in the order they happen.
+57. Several ships that strike one asteroid in the same tick each push it from the velocity it had before, and only the last
+    push counts. Older than P12b. Recommended: leave it; a rock that three ships ram at once is rare.
 
 Working assumptions for stage 3 only
 

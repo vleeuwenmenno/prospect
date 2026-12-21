@@ -1302,7 +1302,10 @@ The client opens a real window on the developer's desktop, and they are usually 
   states; speculative losses must never mutate published blocks or revision acknowledgements.
   See docs/hosting.md for the wire and scheduling limits.
 - A hull knocked back by a hit is not checked against a third hull until the next tick, so the two can overlap
-  for one tick.
+  for one tick. Three small hulls in line at speed can even go through each other in it: contacts are settled in slot
+  order, not in the order they happen (drones at x = -2.5, 0 and 3.75 m going 100, 0 and -300 m/s). Two hulls never do.
+- Hulls that strike one asteroid in the same tick each push it from the velocity it had at the tick's start
+  (`RockImpulses`, applied after the round by `RockField.Set`), so only the last push counts.
 - A player's hulls are removed when they disconnect.
 - Networking is IPv4 only (BRUTAL's RakNet binding), there is no NAT traversal, and game traffic is not
   encrypted: a password protects itself, nothing else.
