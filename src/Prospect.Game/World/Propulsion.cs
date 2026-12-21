@@ -395,11 +395,15 @@ public struct FuelFlow
     /// <summary>What the step burnt, as a rate.</summary>
     public FuelTanks Burn;
 
+    /// <summary>What cracked tanks lost to space in the step, as a rate: with <see cref="Burn"/> all that left the tanks.</summary>
+    public FuelTanks Leak;
+
     /// <summary>Takes the amounts and capacities of <paramref name="sample"/> and moves each burn a share of the way to its, so a readout does not flicker.</summary>
     public void Blend(in FuelFlow sample, float share)
     {
         Amount = sample.Amount;
         Capacity = sample.Capacity;
+        Leak = sample.Leak;
         Burn.Nitrogen += (sample.Burn.Nitrogen - Burn.Nitrogen) * share;
         Burn.Hydrazine += (sample.Burn.Hydrazine - Burn.Hydrazine) * share;
         Burn.Bipropellant += (sample.Burn.Bipropellant - Burn.Bipropellant) * share;

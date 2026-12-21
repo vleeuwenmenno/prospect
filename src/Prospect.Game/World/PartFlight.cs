@@ -33,6 +33,7 @@ internal sealed class PartFlight
     private readonly PartAllocator _allocator;
 
     private readonly ulong[] _alive;
+    private readonly ulong[] _cracked;
     private readonly double[] _kilograms;
 
     internal ReadOnlySpan<ulong> Alive => _alive;
@@ -72,6 +73,7 @@ internal sealed class PartFlight
         _sums = new(drives.Tree);
         _alive = new ulong[BlockSet.WordCount(drives.Tree.Parts.Length)];
         BlockSet.Fill(_alive, drives.Tree.Parts.Length);
+        _cracked = new ulong[_alive.Length];
         _fills = new double[_sums.TankCount];
         _kilograms = new double[_fills.Length];
         for (int i = 0; i < _kilograms.Length; i++) _kilograms[i] = drives.Tanks[i].Capacity;
@@ -85,11 +87,13 @@ internal sealed class PartFlight
     /// <summary>Puts the hull where a tick boundary left it. Every later tick then gives the same bits as on the
     /// hull the state was read from.</summary>
     internal void Restore(in PartMotion motion, ReadOnlySpan<ulong> alive, ReadOnlySpan<double> kilograms, ReadOnlySpan<HoldContainer> cargo = default,
-        ReadOnlySpan<OreBin> ore = default)
+        ReadOnlySpan<OreBin> ore = default, ReadOnlySpan<ulong> cracked = default)
     {
         if (alive.Length != _alive.Length || kilograms.Length != _kilograms.Length)
             throw new ArgumentException("The owner set or tank levels do not match this part tree.");
         alive.CopyTo(_alive);
+        if (cracked.IsEmpty) Array.Clear(_cracked);
+        else cracked.CopyTo(_cracked);
         _payload = _sums.Payload(alive, cargo, ore);
         kilograms.CopyTo(_kilograms);
         (Position, Velocity, Spin, Orientation) = (motion.Position, motion.Velocity, motion.Spin, motion.Orientation);
@@ -102,7 +106,12 @@ internal sealed class PartFlight
     /// once, so a state read before the next tick holds together.</summary>
     internal void Lose(params ReadOnlySpan<int> parts)
     {
-        foreach (int part in parts) BlockSet.Remove(_alive, part);
+        foreach (int part in parts)
+        {
+            BlockSet.Remove(_alive, part);
+            BlockSet.Remove(_cracked, part);
+        }
+
         Refit();
     }
 
@@ -118,6 +127,14 @@ internal sealed class PartFlight
         }
         return _sums.Refresh(_alive, _fills).Merge(_payload);
     }
+
+    /// <summary>
+    /// The share a part gives of what it gives intact: all of it, or <see cref="FlightRules.CrackedOutput"/> while it is
+    /// cracked. The one place the crack of a part becomes a figure: <see cref="PartHull.Figures"/>, the step and the
+    /// allocator all ask it.
+    /// </summary>
+    internal static double Gives(FlightRules rules, ReadOnlySpan<ulong> cracked, int part) =>
+        !cracked.IsEmpty && BlockSet.Has(cracked, part) ? rules.CrackedOutput : 1d;
 
     private static double Peak(Double3 v) => Math.Max(v.X, Math.Max(v.Y, v.Z));
     private static Double3 Local(in PartPose p, Double3 v) => new(Dot(v, p.X), Dot(v, p.Y), Dot(v, p.Z));
@@ -149,9 +166,10 @@ internal sealed class PartFlight
         foreach (var m in _drives.Modules)
         {
             if (!BlockSet.Has(_alive, m.Owner)) continue;
-            generated += m.Generation;
-            storage += m.Storage;
-            gyro += m.Torque;
+            var gives = Gives(_rules, _cracked, m.Owner);
+            generated += m.Generation * gives;
+            storage += m.Storage * gives;
+            gyro += m.Torque * gives;
             gyroPower += m.Power;
         }
         Energy = Math.Min(storage, Energy);
@@ -161,13 +179,13 @@ internal sealed class PartFlight
         var push = new Double3(input.Strafe, input.Vertical, -input.Forward) * (1d / 127);
         var turn = new Double3(input.Pitch, -input.Yaw, -input.Roll) * (1d / 127);
         bool damp = input.Dampeners && !computerOff;
-        _allocator.Prepare(_drives, Mass.Center, _alive, held, gyro, 1);
+        _allocator.Prepare(_drives, Mass.Center, _alive, held, gyro, 1, _cracked, _rules.CrackedOutput);
         var plus = _allocator.Positive;
         var minus = _allocator.Negative;
         var strongest = Mass.Mass == 0 ? 0 : Math.Max(Peak(plus), Peak(minus)) / Mass.Mass;
         var boost = input.Boost && !Locked && Energy > 0 && (Boosting || Energy >= storage * _rules.BoostEnergyFloor)
             && (Asked(push.X, plus.X, minus.X) || Asked(push.Y, plus.Y, minus.Y) || Asked(push.Z, plus.Z, minus.Z));
-        if (boost) _allocator.Prepare(_drives, Mass.Center, _alive, held, gyro, _rules.BoostThrustMultiplier);
+        if (boost) _allocator.Prepare(_drives, Mass.Center, _alive, held, gyro, _rules.BoostThrustMultiplier, _cracked, _rules.CrackedOutput);
         SpeedLimit = _rules.SpeedPerRootAcceleration * Math.Sqrt(strongest) * (boost ? _rules.BoostSpeedMultiplier : 1);
         // Whether the idle loads leave anything for the jets this tick.
         bool powered = Energy + (generated - gyroPower) * Dt > 0;
@@ -194,10 +212,11 @@ internal sealed class PartFlight
         Span<double> burn = stackalloc double[Fuels.Count + 1];
         _allocator.Deliver(_drives, scale, burn, out Force, out Torque);
         Drain(held, burn, boost);
+        var leaked = Leak();
         if (Mass.Mass > 0) Integrate(damp, strongest);
         // The state at a tick boundary belongs to the fuel that is left, as Lose sees to for the parts,
         // so a replay never needs an older centre.
-        if (burn.ContainsAnyExcept(0d)) Refit();
+        if (leaked || burn.ContainsAnyExcept(0d)) Refit();
     }
 
     // A tick of a wreck, which has no working system, as a block wreck has none (FlightParams.MakeWreck): no
@@ -233,6 +252,30 @@ internal sealed class PartFlight
         Fuel = new() { Capacity = TankFuel.Fuel(capacity), Burn = TankFuel.Fuel(burn) };
         for (int i = 1; i < burn.Length; i++) burn[i] *= Dt;
         Fuel.Amount = TankFuel.Drain(_kilograms, _drives.Tanks, held, TankFuel.Fuel(burn));
+    }
+
+    // A cracked tank lets go of its fuel into space, at one rate however much is left, until it is empty. It leaves
+    // with the ship's own velocity, so it pushes nothing. What went is in the books beside the burn. A wreck's tanks
+    // do not leak (Drift), and no step is taken in the tunnel.
+    private bool Leak()
+    {
+        Span<double> lost = stackalloc double[Fuels.Count + 1];
+        lost.Clear();
+        var any = false;
+        for (int i = 0; i < _kilograms.Length; i++)
+        {
+            ref readonly var tank = ref _drives.Tanks[i];
+            if (_kilograms[i] == 0 || !BlockSet.Has(_cracked, tank.Block)) continue;
+            var gone = Math.Min(_kilograms[i], tank.Capacity / (double)_rules.CrackedTankSeconds * Dt);
+            _kilograms[i] -= gone;
+            lost[(int)tank.Kind] += gone / Dt;
+            any = true;
+        }
+
+        if (!any) return false;
+        Fuel.Leak = TankFuel.Fuel(lost);
+        Fuel.Amount = TankFuel.Total(_kilograms, _drives.Tanks);
+        return true;
     }
 
     // Match FlightModel.Drive at rest. Only an uncommanded axis with a powered

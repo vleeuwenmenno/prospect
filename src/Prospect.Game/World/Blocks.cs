@@ -148,6 +148,9 @@ public sealed record FlightRules
     internal const float MaxCrashCap = 1e9f, MaxRamSeconds = 60f, MaxCrashSpin = 100f;
     internal const int MaxJointBreaks = 64;
 
+    /// <summary>The shortest a full tank may take to leak out, in seconds.</summary>
+    internal const float MinLeakSeconds = 60f;
+
     /// <summary>The most damage one crash does to a hull in all, before its shield. More speed or mass adds nothing past it.</summary>
     public float CollisionDamageCap { get; init; } = float.PositiveInfinity;
 
@@ -186,6 +189,25 @@ public sealed record FlightRules
     /// drones as fast as a key repeats were a free shove. A pilot whose ship is lost never waits.
     /// </summary>
     public float EscapeDroneWaitSeconds { get; init; }
+
+    /// <summary>
+    /// The share of its hit points below which a part is cracked, from 0 (none ever is) to under 1. A part is cracked
+    /// exactly while this says so (<see cref="HullDesign.IsCracked"/>): it is worked out from the hit points, which
+    /// both sides hold to the bit, and never sent or saved.
+    /// </summary>
+    public float CrackedBelow { get; init; }
+
+    /// <summary>
+    /// What a cracked part still gives of what it gave: a jet's thrust, a gyro's torque, a reactor's power, what a
+    /// battery holds, how fast an emitter refills its shield and a drive its charge. What it takes, it takes in full.
+    /// </summary>
+    public float CrackedOutput { get; init; } = 1f;
+
+    /// <summary>What a joint still holds of what it held while the part on either side of it is cracked.</summary>
+    public float CrackedJointShare { get; init; } = 1f;
+
+    /// <summary>Seconds in which a cracked tank that was full has leaked out: the leak is the same however much is left.</summary>
+    public float CrackedTankSeconds { get; init; } = float.PositiveInfinity;
 
     /// <summary>Megajoules a jump takes per tonne of hull; the drive charges this much before it fires.</summary>
     public required float FtlEnergyPerTonne { get; init; }
@@ -313,6 +335,10 @@ public sealed class ShipRules
             JointBreaks = r.GetProperty("jointBreaks"u8).GetInt32(),
             CrashSpinLimit = r.GetProperty("crashSpinLimit"u8).GetSingle(),
             EscapeDroneWaitSeconds = r.GetProperty("escapeDroneWaitSeconds"u8).GetSingle(),
+            CrackedBelow = r.GetProperty("crackedBelow"u8).GetSingle(),
+            CrackedOutput = r.GetProperty("crackedOutput"u8).GetSingle(),
+            CrackedJointShare = r.GetProperty("crackedJointShare"u8).GetSingle(),
+            CrackedTankSeconds = r.GetProperty("crackedTankSeconds"u8).GetSingle(),
             FtlEnergyPerTonne = r.GetProperty("ftlEnergyPerTonne"u8).GetSingle(),
             FtlAlignDegrees = r.GetProperty("ftlAlignDegrees"u8).GetSingle(),
             FtlCalculateSeconds = r.GetProperty("ftlCalculateSeconds"u8).GetSingle(),
@@ -344,6 +370,12 @@ public sealed class ShipRules
             throw new InvalidDataException($"{path}: crashSpinLimit is in radians a second, above 0 and at most {FlightRules.MaxCrashSpin}");
         if (!(rules.EscapeDroneWaitSeconds >= 0 && rules.EscapeDroneWaitSeconds <= 60))
             throw new InvalidDataException($"{path}: escapeDroneWaitSeconds is from 0 to 60");
+        if (!(rules.CrackedBelow >= 0 && rules.CrackedBelow < 1))
+            throw new InvalidDataException($"{path}: crackedBelow is a share of a part's hit points, from 0 to under 1");
+        if (!(rules.CrackedOutput > 0 && rules.CrackedOutput <= 1) || !(rules.CrackedJointShare > 0 && rules.CrackedJointShare <= 1))
+            throw new InvalidDataException($"{path}: crackedOutput and crackedJointShare are above 0 and at most 1");
+        if (!(rules.CrackedTankSeconds >= FlightRules.MinLeakSeconds && float.IsFinite(rules.CrackedTankSeconds)))
+            throw new InvalidDataException($"{path}: crackedTankSeconds is {FlightRules.MinLeakSeconds} at least: a leak leaves a pilot minutes");
         if (!(rules.BoostFuelMultiplier >= 1 && rules.BoostFuelMultiplier <= 100))
             throw new InvalidDataException($"{path}: boostFuelMultiplier must be from 1 to 100");
         if (!float.IsFinite(rules.ShieldImpactEnergyFraction) || rules.ShieldImpactEnergyFraction <= 0)
@@ -540,6 +572,9 @@ public sealed class HullDesign
 
     internal FlightRules CollisionRules => _rules;
     private float[] _hitPoints = [];
+
+    // The hit points under which each part is cracked, worked out once, so both sides compare with the same float.
+    private float[] _crackPoints = [];
     private readonly ulong[] _fullSet;
     private readonly ulong[] _coreSet;
 
@@ -834,6 +869,12 @@ public sealed class HullDesign
     /// <summary>The hit points a block of this design has when intact, in the world the design was evaluated for.</summary>
     public float BlockHitPoints(int block) => _hitPoints[block];
 
+    /// <summary>
+    /// Whether a block with so many hit points left is cracked: the one rule, for every part and on both sides. A block
+    /// that is gone (no hit points) is not cracked but lost.
+    /// </summary>
+    public bool IsCracked(int block, float points) => points > 0f && points < _crackPoints[block];
+
     /// <summary>Every block's hit points when intact, in block order, and what they add up to.</summary>
     internal ReadOnlySpan<float> IntactHitPoints => _hitPoints;
     internal double IntactHitTotal { get; private set; }
@@ -859,8 +900,8 @@ public sealed class HullDesign
     /// full tanks. A hull in play asks <see cref="BlockStateStore.Figures"/>, which knows its tanks and loads.
     /// </summary>
     internal void PartFigures(ReadOnlySpan<ulong> alive, ReadOnlySpan<double> kilograms, out FlightParams flight, out HullStats stats,
-        ReadOnlySpan<HoldContainer> cargo = default, ReadOnlySpan<OreBin> ore = default) =>
-        PartHull.Figures(this, _rules, alive, kilograms, out flight, out stats, cargo, ore);
+        ReadOnlySpan<HoldContainer> cargo = default, ReadOnlySpan<OreBin> ore = default, ReadOnlySpan<ulong> cracked = default) =>
+        PartHull.Figures(this, _rules, alive, kilograms, out flight, out stats, cargo, ore, cracked);
 
     private void Apply(FlightRules rules)
     {
@@ -877,6 +918,8 @@ public sealed class HullDesign
         }
 
         _hitPoints = points;
+        _crackPoints = new float[points.Length];
+        for (var i = 0; i < points.Length; i++) _crackPoints[i] = points[i] * rules.CrackedBelow;
         IntactHitTotal = total;
         FlightParams flight;
         HullStats stats;

@@ -1644,6 +1644,9 @@ public sealed partial class ServerHost : ITickHandler, ITransportHandler, IDispo
             var health = _hulls.BlockStates.HitTotal(info.BlockState);
             state.Hull = (float)health;
             if (health < oldHealth) info.DamageTick = _tick;
+
+            // Parts may have cracked: between ticks a hull's figures are those of the parts as they are.
+            _field.ReadPartFigures(index);
         }
         var lost = _field.Lost;
         for (var i = 0; i < lost.Length; i++)

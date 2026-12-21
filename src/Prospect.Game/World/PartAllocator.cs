@@ -57,8 +57,9 @@ internal sealed class PartAllocator(int count)
     internal static Double3 Clip(Double3 a, double limit) => new(Math.Clamp(a.X, -limit, limit),
         Math.Clamp(a.Y, -limit, limit), Math.Clamp(a.Z, -limit, limit));
 
+    // A cracked jet pushes with a share of its thrust and burns and draws what it always did (Deliver).
     internal void Prepare(PartDrives drives, Double3 center, ReadOnlySpan<ulong> alive,
-        ReadOnlySpan<double> held, double gyro, double gain)
+        ReadOnlySpan<double> held, double gyro, double gain, ReadOnlySpan<ulong> cracked = default, double crackedShare = 1)
     {
         _limit = gyro;
         _direct = false;
@@ -75,8 +76,9 @@ internal sealed class PartAllocator(int count)
             if (!BlockSet.Has(alive, jet.Owner) || jet.Fuel != FuelKind.None && held[(int)jet.Fuel] == 0) continue;
             var arm = Cross(jet.Position - center, jet.Push);
             longest = Math.Max(longest, Dot(arm, arm));
-            c.Force = jet.Push * (jet.Thrust * gain);
-            c.Torque = arm * (jet.Thrust * gain);
+            var thrust = jet.Thrust * gain * (!cracked.IsEmpty && BlockSet.Has(cracked, jet.Owner) ? crackedShare : 1);
+            c.Force = jet.Push * thrust;
+            c.Torque = arm * thrust;
             Positive += Plus(c.Force);
             Negative += Plus(c.Force * -1);
             TurnPositive += Plus(c.Torque);

@@ -97,6 +97,7 @@ internal sealed class PartJoints
     /// Breaks the joints one blow is too much for and marks each in <paramref name="torn"/> under the part that hung
     /// on it. Returns how many broke. <paramref name="shock"/> is the impulse in the hull's axes, shared evenly by
     /// <paramref name="contacts"/>. What the hull carries counts: fuel (<paramref name="tanks"/>), hold and bins.
+    /// A joint holds <paramref name="crackedShare"/> of what it held while the part on either side is <paramref name="cracked"/>.
     /// <para>
     /// The most overloaded joint breaks first, the first in the tree among equals. Its far side is then on its own:
     /// it no longer weighs on the rest. The rest is asked again, as each piece that was touched is stopped by the
@@ -105,7 +106,8 @@ internal sealed class PartJoints
     /// </para>
     /// </summary>
     internal int Tear(ReadOnlySpan<ulong> alive, ReadOnlySpan<double> tanks, ReadOnlySpan<HoldContainer> cargo, ReadOnlySpan<OreBin> ore,
-        ReadOnlySpan<VisualContact> contacts, Vector3 shock, int most, Span<ulong> torn, JointScratch scratch)
+        ReadOnlySpan<VisualContact> contacts, Vector3 shock, int most, Span<ulong> torn, JointScratch scratch,
+        ReadOnlySpan<ulong> cracked = default, double crackedShare = 1)
     {
         if (_joints.Length < 2 || contacts.IsEmpty || !(shock.LengthSquared() > 0f) || !float.IsFinite(shock.LengthSquared()))
             return 0;
@@ -113,7 +115,7 @@ internal sealed class PartJoints
         var broken = 0;
         while (broken < most)
         {
-            Load(alive, torn, contacts, new Double3(shock.X, shock.Y, shock.Z), scratch);
+            Load(alive, torn, contacts, new Double3(shock.X, shock.Y, shock.Z), scratch, cracked, crackedShare);
             var worst = -1;
             var load = 1d;
             for (var i = 1; i < _joints.Length; i++)
@@ -130,7 +132,8 @@ internal sealed class PartJoints
     /// What each joint carries of a blow, as a share of what it holds, in <see cref="JointScratch.Loads"/> under the
     /// part that hangs on it; zero where there is no joint to break. <see cref="JointScratch.Factor"/> is filled in.
     /// </summary>
-    internal void Load(ReadOnlySpan<ulong> alive, ReadOnlySpan<ulong> torn, ReadOnlySpan<VisualContact> contacts, Double3 shock, JointScratch scratch)
+    internal void Load(ReadOnlySpan<ulong> alive, ReadOnlySpan<ulong> torn, ReadOnlySpan<VisualContact> contacts, Double3 shock, JointScratch scratch,
+        ReadOnlySpan<ulong> cracked = default, double crackedShare = 1)
     {
         var parts = _tree.Parts;
         var (piece, mass, touches, turn, branch, loads, factor) =
@@ -192,7 +195,9 @@ internal sealed class PartJoints
             var moment = branch[i].Moment - PartPose.Cross(joint.At, impulse);
             var along = impulse.X * joint.Out.X + impulse.Y * joint.Out.Y + impulse.Z * joint.Out.Z;
             if (along > 0) impulse -= joint.Out * (along * (1 - _push));
-            loads[i] = (impulse.Length + moment.Length / joint.Reach) / joint.Holds;
+            var holds = joint.Holds;
+            if (!cracked.IsEmpty && (BlockSet.Has(cracked, i) || BlockSet.Has(cracked, parts[i].Parent))) holds *= crackedShare;
+            loads[i] = (impulse.Length + moment.Length / joint.Reach) / holds;
         }
     }
 }

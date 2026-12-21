@@ -136,12 +136,13 @@ public sealed class SessionSnapshot(GameContent content)
     public int HullCount;
 
     /// <summary>
-    /// The memory behind every <see cref="HullView.Blocks"/> of this snapshot: each viewed hull's block set,
+    /// The memory behind every <see cref="HullView.Blocks"/>, <see cref="HullView.Cracked"/> and
+    /// <see cref="HullView.Leaking"/> of this snapshot: each viewed hull's sets,
     /// copied here when the snapshot is filled, so the render thread reads blocks without reaching into the
-    /// session's stores. Read it through the views. It starts with a word per view and is replaced by a larger
+    /// session's stores. Read it through the views. It starts with a word a set per view and is replaced by a larger
     /// one only when the hulls in view need more.
     /// </summary>
-    internal ulong[] BlockWords = new ulong[ClientWorld.MaxViews];
+    internal ulong[] BlockWords = new ulong[ClientWorld.MaxViews * 3];
 
     /// <summary>
     /// The kilograms of fuel in each tank of the player's own hull: the memory behind that hull's

@@ -716,9 +716,10 @@ public class PartShipLossTests(ITestOutputHelper output)
         var full = design.Tanks[0].Capacity;
         yard.SetLevels(ship, full * 0.625);
 
-        // A thruster shot away and the engine hurt: nothing below either, so no wreck, and the ship needs repair.
+        // A thruster shot away and the engine cracked: nothing below either, so no wreck, and the ship needs repair.
         Hit(rig, PartYard.Index(ship), 18);
-        Assert.False(hulls.BlockStates.Hit(hulls.Info(PartYard.Index(ship)).BlockState, Engine, design.IntactHitPoints[Engine] * 0.4f));
+        Assert.False(hulls.BlockStates.Hit(hulls.Info(PartYard.Index(ship)).BlockState, Engine, design.IntactHitPoints[Engine] * 0.6f));
+        Assert.True(BlockSet.Has(hulls.BlockStates.Cracked(hulls.Info(PartYard.Index(ship)).BlockState), Engine));
         yard.Step(6);
         Assert.Empty(Wrecks(hulls));
 
@@ -751,6 +752,11 @@ public class PartShipLossTests(ITestOutputHelper output)
             Assert.Equal(design.BlockCount, BlockSet.Count(hulls.Blocks(slot)));
             Assert.Equal(design.IntactHitPoints.ToArray(), hulls.BlockHp(slot).ToArray());
             Assert.False(design.NeedsRepair(hulls.Revision(slot), hulls.State(slot).Hull));
+
+            // A repair mends the cracks with the rest: the engine pushes as it did when it was new.
+            Assert.Equal(0, BlockSet.Count(hulls.BlockStates.Cracked(hulls.Info(slot).BlockState)));
+            for (var facing = 0; facing < Facings.Count; facing++)
+                Assert.True(hulls.Flight(slot).Push((BlockFacing)facing) >= design.Flight.Push((BlockFacing)facing));
             output.WriteLine($"repaired: {string.Join(", ", held.Select(kg => kg.ToString("0.000")))} kg before, {string.Join(", ", yard.Levels(next).Select(kg => kg.ToString("0.000")))} kg after");
             return next;
         }

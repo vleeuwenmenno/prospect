@@ -36,9 +36,10 @@ public class PartShipSaveTests(ITestOutputHelper output)
     }
 
     /// <summary>
-    /// Knocks the part ship in a slot about, as a fight would leave it: a thruster shot away, the engine and the
-    /// command part damaged, every tank part empty by a share of its own, and the hull thrown forward, sideways and
-    /// into a tumble at an attitude of its own. The flight computer then works against all of it.
+    /// Knocks the part ship in a slot about, as a fight would leave it: a thruster shot away, the engine cracked, a
+    /// tank cracked and leaking, the command part damaged, every tank part empty by a share of its own, and the hull
+    /// thrown forward, sideways and into a tumble at an attitude of its own. The flight computer then works against
+    /// all of it.
     /// </summary>
     internal static void Knock(SaveRig rig, int slot)
     {
@@ -51,7 +52,10 @@ public class PartShipSaveTests(ITestOutputHelper output)
         var thruster = PartOf(design, "thruster");
         var engine = PartOf(design, "engine");
         Assert.True(states.Hit(handle, thruster, 1e9f));
-        Assert.False(states.Hit(handle, engine, points[engine] * 0.4f));
+        Assert.False(states.Hit(handle, engine, points[engine] * 0.55f));
+        var tank = design.Tanks[0].Block;
+        Assert.False(states.Hit(handle, tank, points[tank] * 0.7f));
+        Assert.Equal(2, BlockSet.Count(states.Cracked(handle)));
         Assert.False(states.Hit(handle, 0, points[0] * 0.15f));
 
         var levels = states.TankLevels(handle);

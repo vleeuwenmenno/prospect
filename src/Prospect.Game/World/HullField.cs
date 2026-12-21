@@ -119,7 +119,7 @@ public sealed class HullField
     // there can be, so a catalogue that grows takes no memory for the table.
     private PartFlight?[] _partFlights = new PartFlight?[byte.MaxValue + 1];
 
-    // The figures last worked out for a ship, and the design, wreck flag, alive bits and tank kilograms
+    // The figures last worked out for a ship, and the design, wreck flag, alive bits, cracked parts and tank kilograms
     // they were worked out from, one entry for each slot modulo FigureEntries. The figures are a function of those
     // alone, so where they are what the entry holds to the bit the entry's figures are the very ones the work would
     // give, and a ship at rest, or read again with nothing changed since the end of its last step, takes a copy.
@@ -133,6 +133,7 @@ public sealed class HullField
     private bool[] _figureWrecks = [];
     private FlightParams[] _figures = [];
     private ulong[] _figureAlive = [];
+    private ulong[] _figureCracks = [];
     private double[] _figureTanks = [];
     private int _figureWords;
     private int _figureTankRoom;
@@ -208,6 +209,7 @@ public sealed class HullField
         _figureWrecks = new bool[FigureEntries];
         _figures = new FlightParams[FigureEntries];
         _figureAlive = new ulong[FigureEntries * words];
+        _figureCracks = new ulong[FigureEntries * words];
         _figureTanks = new double[FigureEntries * tanks];
     }
 
@@ -411,6 +413,9 @@ public sealed class HullField
             if (HullSim.Damage(ref state, _hulls.Flight(impulse.Hull), ref struck, touching, BlockSet.Count(touching), impulse.Damage, impulse.ShieldPoint, impulse.Crash))
                 _lost[_lostCount++] = impulse.Hull;
             Refit(impulse.Hull);
+
+            // A part that cracked gives less from now on, and the hull may have flown this tick already.
+            ReadFigures(impulse.Hull, ref struckInfo);
         }
 
         return destroyed;
@@ -558,7 +563,7 @@ public sealed class HullField
     }
 
     // Reads a ship of parts' figures off its block state as it is, with nothing that a change of them brings about.
-    // Where the design, the wreck flag, the alive bits and the tank kilograms are to the bit those the slot's entry
+    // Where the design, the wreck flag, the alive bits, the cracked parts and the tanks are to the bit those the entry
     // was worked out from, the entry's figures are copied: the same function of the same values. Otherwise they are
     // worked out and kept. A ship at rest is never worked out again, a burning one once a tick (its tanks change in
     // the step), though Step and AgeParts read the figures before and after it. Only a hull with an empty hold and
@@ -578,8 +583,10 @@ public sealed class HullField
         var entry = index & (FigureEntries - 1);
         var kept = _hulls.BlockStates.Cargo(info.BlockState).IsEmpty && !_hulls.BlockStates.HoldsOre(info.BlockState) && _figureDesigns is not null && alive.Length <= _figureWords && tanks.Length <= _figureTankRoom;
         var keptAlive = kept ? _figureAlive.AsSpan(entry * _figureWords, alive.Length) : default;
+        var cracked = _hulls.BlockStates.Cracked(info.BlockState);
+        var keptCracks = kept ? _figureCracks.AsSpan(entry * _figureWords, alive.Length) : default;
         var keptTanks = kept ? _figureTanks.AsSpan(entry * _figureTankRoom, tanks.Length) : default;
-        if (kept && ReferenceEquals(_figureDesigns![entry], design) && _figureWrecks[entry] == info.Wreck && alive.SequenceEqual(keptAlive)
+        if (kept && ReferenceEquals(_figureDesigns![entry], design) && _figureWrecks[entry] == info.Wreck && alive.SequenceEqual(keptAlive) && cracked.SequenceEqual(keptCracks)
             && System.Runtime.InteropServices.MemoryMarshal.AsBytes(tanks).SequenceEqual(System.Runtime.InteropServices.MemoryMarshal.AsBytes(keptTanks)))
         {
             flight = _figures[entry];
@@ -600,6 +607,7 @@ public sealed class HullField
         _figureWrecks[entry] = info.Wreck;
         _figures[entry] = flight;
         alive.CopyTo(keptAlive);
+        cracked.CopyTo(keptCracks);
         tanks.CopyTo(keptTanks);
     }
 
@@ -619,6 +627,7 @@ public sealed class HullField
             State = info.BlockState,
             Scratch = _scratch,
             Torn = _hulls.BlockStates.Torn(info.BlockState),
+            Cracked = _hulls.BlockStates.Cracked(info.BlockState),
             Tears = System.Runtime.InteropServices.MemoryMarshal.CreateSpan(ref info.Tears, 1),
             Rams = System.Runtime.InteropServices.MemoryMarshal.CreateSpan(ref info.Rams, 1),
             RamShares = _hulls.BlockStates.RamShares(info.BlockState),

@@ -23,6 +23,18 @@ public struct HullView
     public ReadOnlyMemory<ulong> Blocks;
 
     /// <summary>
+    /// The parts of the hull that are cracked (<see cref="HullDesign.IsCracked"/>), as <see cref="Blocks"/> has them:
+    /// worked out from the hit points the server sends of every hull, so all players see the same.
+    /// </summary>
+    public ReadOnlyMemory<ulong> Cracked;
+
+    /// <summary>
+    /// The cracked tanks among them that still hold fuel and lose it to space. None of a wreck, whose tanks do not
+    /// leak, and none of another player's ship whose tanks the client was not told.
+    /// </summary>
+    public ReadOnlyMemory<ulong> Leaking;
+
+    /// <summary>
     /// How many blocks the hull has lost. It only grows, so with the hull's id it names the block set: a reader
     /// that kept something worked out from <see cref="Blocks"/> needs to work it out again only when this moves.
     /// </summary>
@@ -759,6 +771,8 @@ internal sealed partial class ClientWorld : IDisposable
                 needed += _blocks.Alive(_remotes[r].Blocks).Length;
         }
 
+        // A set of the blocks, one of the cracked and one of the leaking.
+        needed *= 3;
         if (blockWords.Length < needed)
             blockWords = new ulong[Math.Max(needed, blockWords.Length * 2)];
         var used = 0;
@@ -776,7 +790,9 @@ internal sealed partial class ClientWorld : IDisposable
                 Environment = _ownEnvironment,
                 Owner = _playerId,
                 Design = _ownDesign,
-                Blocks = Publish(_ownBlocks, blockWords, ref used),
+                Blocks = Publish(_blocks.Alive(_ownBlocks), blockWords, ref used),
+                Cracked = Publish(_blocks.Cracked(_ownBlocks), blockWords, ref used),
+                Leaking = PublishLeaks(_ownBlocks, levels, wreck: false, blockWords, ref used),
                 Revision = _blocks.Revision(_ownBlocks),
                 Stats = _stats,
                 IsOwn = true,
@@ -795,7 +811,7 @@ internal sealed partial class ClientWorld : IDisposable
                 Energy = _predicted.Energy,
                 EnergyRate = _energyRate,
                 Power = _power,
-                Fuel = new FuelFlow { Amount = _predicted.Fuel, Capacity = _flight.FuelCapacity, Burn = _fuel.Burn },
+                Fuel = new FuelFlow { Amount = _predicted.Fuel, Capacity = _flight.FuelCapacity, Burn = _fuel.Burn, Leak = _fuel.Leak },
                 Tanks = new ReadOnlyMemory<float>(ownTanks, 0, levels.Length),
                 Thrust = _predicted.Thrust,
                 Shield = _predicted.Shield,
@@ -821,7 +837,9 @@ internal sealed partial class ClientWorld : IDisposable
             }
 
             views[count] = Interpolate(r, ref remote, renderTick);
-            views[count].Blocks = Publish(remote.Blocks, blockWords, ref used);
+            views[count].Blocks = Publish(_blocks.Alive(remote.Blocks), blockWords, ref used);
+            views[count].Cracked = Publish(_blocks.Cracked(remote.Blocks), blockWords, ref used);
+            views[count].Leaking = PublishLeaks(remote.Blocks, _blocks.Tanks(remote.Blocks), wreck: remote.Owner == 0, blockWords, ref used);
             views[count].Stats = remote.Stats;
             views[count++].Revision = _blocks.Revision(remote.Blocks);
         }
@@ -850,13 +868,27 @@ internal sealed partial class ClientWorld : IDisposable
         return count;
     }
 
-    /// <summary>Copies a hull's blocks into a publication's memory and returns where they are.</summary>
-    private ReadOnlyMemory<ulong> Publish(BlockStateHandle state, ulong[] blockWords, ref int used)
+    /// <summary>Copies a set of a hull's blocks into a publication's memory and returns where it is.</summary>
+    private static ReadOnlyMemory<ulong> Publish(ReadOnlySpan<ulong> set, ulong[] blockWords, ref int used)
     {
-        var alive = _blocks.Alive(state);
-        var published = new Memory<ulong>(blockWords, used, alive.Length);
-        alive.CopyTo(published.Span);
-        used += alive.Length;
+        var published = new Memory<ulong>(blockWords, used, set.Length);
+        set.CopyTo(published.Span);
+        used += set.Length;
+        return published;
+    }
+
+    /// <summary>Writes the cracked tanks of a hull that still hold fuel, from the kilograms in each.</summary>
+    private ReadOnlyMemory<ulong> PublishLeaks(BlockStateHandle state, ReadOnlySpan<double> levels, bool wreck, ulong[] blockWords, ref int used)
+    {
+        var cracked = _blocks.Cracked(state);
+        var published = new Memory<ulong>(blockWords, used, cracked.Length);
+        used += cracked.Length;
+        var leaking = published.Span;
+        leaking.Clear();
+        if (wreck) return published;
+        var tanks = _blocks.Design(state).Tanks;
+        for (var i = 0; i < tanks.Length && i < levels.Length; i++)
+            if (levels[i] > 0 && BlockSet.Has(cracked, tanks[i].Block)) BlockSet.Add(leaking, tanks[i].Block);
         return published;
     }
 
@@ -870,10 +902,14 @@ internal sealed partial class ClientWorld : IDisposable
         return state;
     }
 
-    private void ReadHealth(BlockStateHandle state, in HullRecord record)
+    /// <summary>Takes over the hit points a record tells. Returns true if that cracked a part or a crack is gone: the hull's figures are others then.</summary>
+    private bool ReadHealth(BlockStateHandle state, in HullRecord record)
     {
-        if (!record.HasHealth) return;
+        if (!record.HasHealth) return false;
         var intact = _blocks.Design(state).IntactHitPoints;
+        var cracked = _blocks.Cracked(state);
+        Span<ulong> before = stackalloc ulong[cracked.Length];
+        cracked.CopyTo(before);
         var next = 0;
         foreach (var block in BlockSet.Each(_blocks.Alive(state)))
         {
@@ -882,6 +918,8 @@ internal sealed partial class ClientWorld : IDisposable
                 points = record.RemainingHealth[next++];
             _blocks.SetHitPoints(state, block, points);
         }
+
+        return !cracked.SequenceEqual(before);
     }
 
     /// <summary>
@@ -1173,14 +1211,15 @@ internal sealed partial class ClientWorld : IDisposable
         }
         else if (ApplyLosses(remote.Blocks, _replica.Losses(record.Id)))
         {
-            _blocks.Figures(_content.Designs[design], remote.Blocks, out remote.Flight, out remote.Stats, loads: false);
             ReadHealth(remote.Blocks, record);
+            _blocks.Figures(_content.Designs[design], remote.Blocks, out remote.Flight, out remote.Stats, loads: false);
             RefitNear(remote.Blocks, record, serverTick);
             remote.Count = 0;
         }
 
         remote.HasHealth = record.HasHealth;
-        ReadHealth(remote.Blocks, record);
+        if (ReadHealth(remote.Blocks, record))
+            _blocks.Figures(_content.Designs[design], remote.Blocks, out remote.Flight, out remote.Stats, loads: false);
         remote.Owner = record.Owner;
         Inert(ref remote);
         remote.Newest = (remote.Newest + 1) % SamplesPerHull;

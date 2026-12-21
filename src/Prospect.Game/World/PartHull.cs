@@ -110,7 +110,7 @@ internal static class PartHull
     /// from the same hull, every tick. <paramref name="kilograms"/> may be empty, for full tanks.
     /// </summary>
     internal static void Figures(HullDesign design, FlightRules rules, ReadOnlySpan<ulong> alive, ReadOnlySpan<double> kilograms, out FlightParams flight, out HullStats stats, ReadOnlySpan<HoldContainer> cargo = default,
-        ReadOnlySpan<OreBin> ore = default)
+        ReadOnlySpan<OreBin> ore = default, ReadOnlySpan<ulong> cracked = default)
     {
         var drives = design.Drives!;
         var tanks = drives.Tanks;
@@ -140,12 +140,15 @@ internal static class PartHull
         foreach (ref readonly var module in drives.Modules.AsSpan())
         {
             if (!BlockSet.Has(alive, module.Owner)) continue;
-            generated += module.Generation;
-            storage += module.Storage;
-            gyro += module.Torque;
+            // A cracked part gives a share of what it gave and takes what it took. An emitter's shield is as large as
+            // ever: it comes back slower.
+            var gives = PartFlight.Gives(rules, cracked, module.Owner);
+            generated += module.Generation * gives;
+            storage += module.Storage * gives;
+            gyro += module.Torque * gives;
             idle += module.Power;
             shield += module.Shield;
-            recharge += module.Recharge;
+            recharge += module.Recharge * gives;
             draw += module.ShieldPower;
         }
 
@@ -157,7 +160,7 @@ internal static class PartHull
         {
             if (!BlockSet.Has(alive, drive.Owner)) continue;
             if (jump == FtlKind.None) (jump, jumpSectors) = (drive.Kind, drive.Sectors);
-            jumpPower += drive.Power;
+            jumpPower += drive.Power * PartFlight.Gives(rules, cracked, drive.Owner);
         }
 
         // The same sums the allocator starts a tick from, with every fuel counted as held: a rating does not fall
@@ -173,11 +176,12 @@ internal static class PartHull
         {
             if (!BlockSet.Has(alive, jet.Owner)) continue;
             var kind = jet.Fuel == FuelKind.None ? Fuels.Count : (int)jet.Fuel - 1;
-            Along(push, burnt, kind, 0, jet.Push.X, jet);
-            Along(push, burnt, kind, 1, jet.Push.Y, jet);
-            Along(push, burnt, kind, 2, jet.Push.Z, jet);
+            var strength = jet.Thrust * PartFlight.Gives(rules, cracked, jet.Owner);
+            Along(push, burnt, kind, 0, jet.Push.X, strength, jet.Burn);
+            Along(push, burnt, kind, 1, jet.Push.Y, strength, jet.Burn);
+            Along(push, burnt, kind, 2, jet.Push.Z, strength, jet.Burn);
             power[(int)jet.Fuel] += jet.Power;
-            var arm = PartPose.Cross(jet.Position - mass.Center, jet.Push) * jet.Thrust;
+            var arm = PartPose.Cross(jet.Position - mass.Center, jet.Push) * strength;
             turnPlus += new Double3(Math.Max(0, arm.X), Math.Max(0, arm.Y), Math.Max(0, arm.Z));
             turnMinus += new Double3(Math.Max(0, -arm.X), Math.Max(0, -arm.Y), Math.Max(0, -arm.Z));
         }
@@ -334,12 +338,12 @@ internal static class PartHull
     }
 
     // What one nozzle adds along one axis: its thrust and burn in the direction its push has a share in.
-    private static void Along(Span<double> push, Span<double> burnt, int kind, int axis, double share, in PartDrives.Jet jet)
+    private static void Along(Span<double> push, Span<double> burnt, int kind, int axis, double share, double thrust, double burn)
     {
         if (share == 0) return;
         var at = (2 * axis + (share > 0 ? 0 : 1)) * ThrustTable.Kinds + kind;
-        push[at] += Math.Abs(share) * jet.Thrust;
-        burnt[at] += Math.Abs(share) * jet.Burn;
+        push[at] += Math.Abs(share) * thrust;
+        burnt[at] += Math.Abs(share) * burn;
     }
 
     /// <summary>
@@ -362,7 +366,7 @@ internal static class PartHull
     /// </remarks>
     internal static void Step(PartFlight ship, ref HullState state, in FlightInput input, ReadOnlySpan<ulong> alive, Span<double> tanks,
         ref FlightParams flight, out PowerFlow power, out FuelFlow fuel, ReadOnlySpan<HoldContainer> cargo = default,
-        ReadOnlySpan<OreBin> ore = default)
+        ReadOnlySpan<OreBin> ore = default, ReadOnlySpan<ulong> cracked = default)
     {
         var drives = ship.Drives;
         for (var i = 0; i < tanks.Length; i++)
@@ -370,7 +374,7 @@ internal static class PartHull
         state.Orientation = Settle(state.Orientation);
         var before = Pose(state.Orientation);
         ship.Restore(new PartMotion(state.Position, Double(state.Velocity), Double(state.AngularVelocity), before,
-            state.Energy, state.Heat, state.Boosting, state.BoostLocked), alive, tanks, cargo, ore);
+            state.Energy, state.Heat, state.Boosting, state.BoostLocked), alive, tanks, cargo, ore, cracked);
         ship.Step(input, input.ComputerOff && drives.Switch, cold: flight.Cold, wreck: flight.Wreck);
 
         state.Position = ship.Position;

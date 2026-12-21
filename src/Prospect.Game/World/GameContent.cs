@@ -512,6 +512,9 @@ public ref struct HullBody
     internal Span<ulong> Torn;
     internal Span<bool> Tears;
 
+    /// <summary>The hull's cracked parts (<see cref="BlockStateStore.Cracked"/>). Empty for a body that has none to know of.</summary>
+    internal ReadOnlySpan<ulong> Cracked;
+
     /// <summary>
     /// The rams the hull is in and what each took of each part, and the ship it is to those it strikes. Empty for a
     /// body with nobody to keep them, for which every contact is a crash of its own.
@@ -586,7 +589,7 @@ public static class HullSim
         }
 
         var ftl = (energyBefore - state.Energy) / Dt;
-        PartHull.Step(body.Parts, ref state, input, body.Alive, body.Tanks, ref body.Figures[0], out var flow, out var fuel, body.Cargo, body.Ore);
+        PartHull.Step(body.Parts, ref state, input, body.Alive, body.Tanks, ref body.Figures[0], out var flow, out var fuel, body.Cargo, body.Ore, body.Cracked);
         flow.Ftl = ftl;
         body.Power = flow;
         body.Fuel = fuel;
@@ -1611,7 +1614,7 @@ public static class HullSim
         }
 
         if (!body.Torn.IsEmpty && body.Scratch is { } scratch && body.Design.Joints.Tear(body.Alive, body.Tanks, body.Cargo, body.Ore, body.Contacts,
-            shock * through, breaks, body.Torn, scratch.Joints) is > 0 and var broken)
+            shock * through, breaks, body.Torn, scratch.Joints, body.Cracked, rules.CrackedJointShare) is > 0 and var broken)
         {
             body.Tears[0] = true;
             if (ram >= 0)

@@ -118,9 +118,48 @@ public sealed class RamBalanceTests(ITestOutputHelper output)
                         // Up to 50 m/s it flies away on its own jets. A ship that snaps leaves its reactor or its tanks
                         // behind, and its pilot has the escape drone (Open 36 in the rework page).
                         if (speed <= 50 || r.Victim.Torn == 0) Assert.True(r.Victim.Flies, $"{victim.Name} {name} {speed}: {r.Victim}");
+                        if (speed <= 50) LimpsHome(r.Victim, $"{victim.Name} {name} {speed}");
                         if (speed >= 100 && !shield) Assert.True(r.Victim.Torn > 0 || r.Victim.Weakest < 0.45f, $"{victim.Name} {name} {speed} is hardly hurt: {r.Victim}");
                     }
                 }
+    }
+
+    /// <summary>
+    /// What cracks may cost a small ship that is still whole: more than half its push is left, nearly all its fuel, and
+    /// a leak that takes minutes.
+    /// </summary>
+    private static void LimpsHome(Hurt hurt, string what)
+    {
+        Assert.True(hurt.Flies && hurt.Push > 0.55f, $"{what}, push: {hurt}");
+        Assert.True(hurt.Fuel > 0.95f && hurt.Dry > 5 * 60, $"{what}, fuel: {hurt}");
+    }
+
+    /// <summary>
+    /// A cracked part's joints hold less, and that alone snaps next to no ship that would have held: a crash decides
+    /// which joints break before its blow cracks anything, so only its later contacts find them weaker.
+    /// </summary>
+    [Fact]
+    public void WeakerJointsSnapNoShipThatWouldHaveHeld()
+    {
+        foreach (var file in new[] { "starter", "skiff" })
+        {
+            var weak = TestShips.Example(Content, file);
+            var firm = TestShips.Example(Content, file, Content.Rules with { CrackedJointShare = 1 });
+            foreach (var speed in new[] { 50f, 100f })
+            {
+                var ways = new List<Vector3>();
+                for (var n = 0; n < 125; n++)
+                    if (new Vector3(n % 5 - 2, n / 5 % 5 - 2, n / 25 - 2) is var way && way.LengthSquared() >= 4) ways.Add(Vector3.Normalize(way));
+                var snapped = new int[2];
+                Spread(ways.Count * 2, i =>
+                {
+                    var victim = i % 2 == 0 ? weak : firm;
+                    if (Ram(Giant, victim, ways[i / 2], victim.BlockOffsets[0], default, speed, false).Victim.Torn > 0) Interlocked.Increment(ref snapped[i % 2]);
+                });
+                output.WriteLine($"{file} at {speed} m/s, {ways.Count} ways: {snapped[0]} snapped, {snapped[1]} with joints that never weaken");
+                Assert.True(snapped[0] <= snapped[1] + ways.Count / 50, $"{file} {speed}: {snapped[0]} against {snapped[1]}");
+            }
+        }
     }
 
     /// <summary>
@@ -146,6 +185,13 @@ public sealed class RamBalanceTests(ITestOutputHelper output)
         Spread(jobs.Count, i => results[i] = Ram(Giant, jobs[i].Victim, Vector3.Normalize(jobs[i].Way), jobs[i].Aim, default, jobs[i].Speed, false));
         for (var i = 0; i < jobs.Count; i++)
             Assert.True(results[i].Victim is { Alive: true, Destroyed: 0 }, $"{jobs[i].Victim.Name} along {jobs[i].Way} at {jobs[i].Speed}, {results[i].Contacts} contacts over {results[i].Lasted} ticks: {results[i].Victim}");
+        for (var i = 0; i < jobs.Count; i++)
+        {
+            // Bare of its shield and struck at 50 m/s from a corner no pilot chose, a Skiff may snap; one in one piece flies.
+            if (jobs[i].Speed > 50 || (jobs[i].Speed == 50 && results[i].Victim.Torn > 0)) continue;
+            LimpsHome(results[i].Victim, $"{jobs[i].Victim.Name} along {jobs[i].Way} at {jobs[i].Speed}");
+        }
+
         output.WriteLine($"{jobs.Count} rams, the longest {results.Max(r => r.Lasted) / 60f:0.0} s, {results.Count(r => r.Victim.Torn > 0)} snapped the ship");
     }
 
@@ -325,11 +371,14 @@ public sealed class RamBalanceTests(ITestOutputHelper output)
         yield return ("glancing", Vector3.Normalize(new Vector3(0.5f, 0, 1)), victim.BlockOffsets[0], new Vector3(1.5f + victim.BlockHalfExtents[0].X, 0, 0));
     }
 
-    /// <summary>What a crash left of one ship.</summary>
-    internal sealed record Hurt(bool Alive, float Cockpit, float Weakest, double HitPoints, double Taken, int Destroyed, int Torn, int Left, int Jets, float Spin, float Peak, float Recovers, bool Flies)
+    /// <summary>
+    /// What a crash left of one ship. <c>Push</c> is what is left of its strongest push and <c>Fuel</c> of its full
+    /// tanks as the crash ends; <c>Dry</c> is the seconds its leaks leave it if it burns nothing.
+    /// </summary>
+    internal sealed record Hurt(bool Alive, float Cockpit, float Weakest, double HitPoints, double Taken, int Destroyed, int Torn, int Left, int Jets, float Spin, float Peak, float Recovers, bool Flies, int Cracked, float Push, float Fuel, float Dry)
     {
         public override string ToString() =>
-            $"{(Alive ? "alive" : "KILLED"),-6} cockpit {Cockpit,4:0} hp, weakest part {Weakest,4:P0}, taken {Taken,5:0}, destroyed {Destroyed,2}, joints torn {Torn,2}, parts left {Left,2}, jets {Jets,2} {(Flies ? "that fire" : "dead     ")}, spin {Peak,5:0.0} at most, {Recovers,4:0.0} s to stop";
+            $"{(Alive ? "alive" : "KILLED"),-6} cockpit {Cockpit,4:0} hp, weakest part {Weakest,4:P0}, taken {Taken,5:0}, destroyed {Destroyed,2}, joints torn {Torn,2}, parts left {Left,2}, jets {Jets,2} {(Flies ? "that fire" : "dead     ")}, spin {Peak,5:0.0} at most, {Recovers,4:0.0} s to stop, {Cracked} cracked, push {Push:P0}, fuel {Fuel:P0}{(float.IsFinite(Dry) ? $", dry in {Dry / 60:0.0} min" : "")}";
     }
 
     internal sealed record Outcome(Hurt Victim, Hurt Ram, int Contacts, int Lasted);
@@ -409,7 +458,46 @@ public sealed class RamBalanceTests(ITestOutputHelper output)
             var weakest = 1f;
             foreach (var part in BlockSet.Each(alive)) weakest = Math.Min(weakest, points[part] / design.IntactHitPoints[part]);
             return new Hurt(!gone[at], points[0], weakest, health[at], taken[at], destroyed[at], torn[at], BlockSet.Count(alive), jets,
-                hulls.State(both[at]).AngularVelocity.Length(), peak[at], 0, false);
+                hulls.State(both[at]).AngularVelocity.Length(), peak[at], 0, false, BlockSet.Count(hulls.BlockStates.Cracked(hulls.Info(both[at]).BlockState)),
+                Strongest(hulls.Flight(both[at])) / Strongest(design.Flight), Held(both[at], design) / Full(design), Dry(both[at], design));
+        }
+
+        static float Strongest(in FlightParams flight)
+        {
+            var most = 0f;
+            for (var facing = 0; facing < Facings.Count; facing++) most = Math.Max(most, flight.Push((BlockFacing)facing));
+            return most * flight.Mass;
+        }
+
+        static float Full(HullDesign design)
+        {
+            var kilograms = 0f;
+            foreach (var tank in design.Tanks) kilograms += tank.Capacity;
+            return Math.Max(kilograms, 1);
+        }
+
+        float Held(int slot, HullDesign design)
+        {
+            var kilograms = 0d;
+            foreach (var level in hulls.BlockStates.Tanks(hulls.Info(slot).BlockState)) kilograms += level;
+            return (float)kilograms;
+        }
+
+        // The last of the leaking tanks to empty, and never while one is whole.
+        float Dry(int slot, HullDesign design)
+        {
+            var state = hulls.Info(slot).BlockState;
+            var levels = hulls.BlockStates.Tanks(state);
+            var last = float.PositiveInfinity;
+            for (var i = 0; i < levels.Length; i++)
+            {
+                if (levels[i] == 0) continue;
+                if (!BlockSet.Has(hulls.BlockStates.Cracked(state), design.Tanks[i].Block)) return float.PositiveInfinity;
+                var seconds = (float)(levels[i] / design.Tanks[i].Capacity) * design.CollisionRules.CrackedTankSeconds;
+                last = float.IsFinite(last) ? Math.Max(last, seconds) : seconds;
+            }
+
+            return last;
         }
 
         // How long the pilot takes to stop the turn with what is left of the ship, hands off and the computer on.

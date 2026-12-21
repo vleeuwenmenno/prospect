@@ -50,13 +50,21 @@ internal static class ConsoleFuel
         return burn > 0f && float.IsFinite(burn) ? burn : 0f;
     }
 
+    /// <summary>What cracked tanks lose to space in kilograms a second, never negative.</summary>
+    public static float Leak(in FuelFlow fuel, FuelKind kind)
+    {
+        var leak = fuel.Leak[kind];
+        return leak > 0f && float.IsFinite(leak) ? leak : 0f;
+    }
+
     /// <summary>
-    /// The net change a second: the negative of the burn while it is above the steady figure, zero otherwise.
+    /// The net change a second: the negative of what the jets burn and the leaks lose together while that is above the
+    /// steady figure, zero otherwise.
     /// </summary>
     public static float Flow(in FuelFlow fuel, FuelKind kind)
     {
-        var burn = Burn(fuel, kind);
-        return burn >= PowerReadout.Current.FuelSteadyKgPerSecond ? -burn : 0f;
+        var gone = Burn(fuel, kind) + Leak(fuel, kind);
+        return gone >= PowerReadout.Current.FuelSteadyKgPerSecond ? -gone : 0f;
     }
 
     /// <summary>How many fuels the hull has a tank for.</summary>
@@ -167,7 +175,7 @@ internal static class ConsoleFuel
         return worst;
     }
 
-    /// <summary>Minutes the tank lasts at the current burn; not a number at rest or when empty.</summary>
+    /// <summary>Minutes the tank lasts at the current burn and leak; not a number at rest or when empty.</summary>
     public static float MinutesLeft(in FuelFlow fuel, FuelKind kind)
     {
         var flow = Flow(fuel, kind);

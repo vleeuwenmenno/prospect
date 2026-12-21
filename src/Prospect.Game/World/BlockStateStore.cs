@@ -127,7 +127,7 @@ public sealed unsafe partial class BlockStateStore : IDisposable
         sizeof(Header) + (long)BlockSet.WordCount(design.BlockCount) * sizeof(ulong) + (hitPoints ? (long)design.BlockCount * sizeof(float) : 0) + (long)design.BlockCount * sizeof(int) + (long)design.Collision.IntactCounts.Length * sizeof(int)
         + TankPadding(design.BlockCount, design.Collision.NodeCount, hitPoints) + (long)design.Tanks.Length * sizeof(double)
         + (long)CargoCapacityFor(design) * sizeof(HoldContainer) + (long)design.Bins.Length * sizeof(OreBin)
-        + (long)BlockSet.WordCount(design.BlockCount) * sizeof(ulong) + (long)design.BlockCount * sizeof(uint);
+        + 2L * BlockSet.WordCount(design.BlockCount) * sizeof(ulong) + (long)design.BlockCount * sizeof(uint);
 
     // Before the tanks come four bytes for each block's hit points, if kept, four for each loss and four for each
     // of the collision counts; everything before those is a multiple of eight.
@@ -183,6 +183,7 @@ public sealed unsafe partial class BlockStateStore : IDisposable
             levels[i] = tanks[i].Capacity;
         BinsOf(header).Fill(OreBin.Empty);
         TornOf(header).Clear();
+        CrackedOf(header).Clear();
         RamSharesOf(header).Clear();
         return new BlockStateHandle(index, slot.Generation);
     }
@@ -264,6 +265,7 @@ public sealed unsafe partial class BlockStateStore : IDisposable
             }
 
             kept[block] = points;
+            Crack(header, design, block);
             sum += points;
         }
 
@@ -372,8 +374,9 @@ public sealed unsafe partial class BlockStateStore : IDisposable
             points = 0f;
         }
 
-        // Nothing is left of it for a ram to take.
+        // Nothing is left of it for a ram to take, and what is gone is not cracked.
         RamSharesOf(header)[block] = 0;
+        BlockSet.Remove(CrackedOf(header), block);
 
         // A tank that is lost loses what it held.
         if (header->Tanks != 0 && design.TankOf(block) is >= 0 and var tank)
@@ -417,6 +420,7 @@ public sealed unsafe partial class BlockStateStore : IDisposable
             if (parts[i].Piece == piece)
             {
                 health[i] = parts[i].Health;
+                Crack(header, design, i);
                 rams[i] = parts[i].RamShare;
                 if (design.TankOf(i) is >= 0 and var tank) levels[tank] = parts[i].Fuel;
                 design.Collision.Add(counts, i);
@@ -518,7 +522,7 @@ public sealed unsafe partial class BlockStateStore : IDisposable
     public void Figures(HullDesign design, BlockStateHandle handle, out FlightParams flight, out HullStats stats, bool loads = true)
     {
         var header = Find(handle);
-        design.PartFigures(AliveOf(header), TanksOf(header), out flight, out stats, loads ? Cargo(handle) : default, loads ? Bins(handle) : default);
+        design.PartFigures(AliveOf(header), TanksOf(header), out flight, out stats, loads ? Cargo(handle) : default, loads ? Bins(handle) : default, CrackedOf(header));
     }
 
     /// <summary>
@@ -537,6 +541,7 @@ public sealed unsafe partial class BlockStateStore : IDisposable
         points = Math.Max(0f, before - amount);
         header->HitTotal = Math.Max(0.0, header->HitTotal - ((double)before - points));
         if (before > 0 && points <= 0) CargoEjection?.Invoke(handle, block);
+        Crack(header, _slots[handle.Index].Design!, block);
         return points <= 0 && Lose(handle, block);
     }
 
@@ -555,7 +560,23 @@ public sealed unsafe partial class BlockStateStore : IDisposable
         ref var kept = ref HitPointsOf(header)[block];
         header->HitTotal = Math.Max(0.0, header->HitTotal + ((double)points - kept));
         kept = points;
+        Crack(header, _slots[handle.Index].Design!, block);
     }
+
+    // Whether a part is cracked follows from its hit points: asked again wherever those are written, so the set is
+    // always what the rule says of them and nothing has to look at every part to know it.
+    private static void Crack(Header* header, HullDesign design, int block)
+    {
+        if (design.IsCracked(block, HitPointsOf(header)[block])) BlockSet.Add(CrackedOf(header), block);
+        else BlockSet.Remove(CrackedOf(header), block);
+    }
+
+    /// <summary>
+    /// The cracked parts of the hull (<see cref="HullDesign.IsCracked"/>), as a <see cref="BlockSet"/>: worked out from
+    /// the hit points and kept beside them, never sent or saved. None for a state without hit points. The span stays
+    /// good until the state is released.
+    /// </summary>
+    public ReadOnlySpan<ulong> Cracked(BlockStateHandle handle) => CrackedOf(Find(handle));
 
     /// <summary>Block ids in the order they were lost, indexed by the revision before each loss.</summary>
     public ReadOnlySpan<int> Losses(BlockStateHandle handle)
@@ -584,7 +605,8 @@ public sealed unsafe partial class BlockStateStore : IDisposable
     private static Span<float> HitPointsOf(Header* header) =>
         new((byte*)(header + 1) + BlockSet.WordCount(header->Blocks) * sizeof(ulong), header->Blocks);
 
-    // The torn joints and the rams' shares end the memory: words first, as what comes before is a multiple of eight.
+    // The torn joints, the cracked parts and the rams' shares end the memory: words first, as what comes before is a
+    // multiple of eight.
     private static Span<ulong> TornOf(Header* header)
     {
         var bins = BinsOf(header);
@@ -592,10 +614,16 @@ public sealed unsafe partial class BlockStateStore : IDisposable
             BlockSet.WordCount(header->Blocks));
     }
 
-    private static Span<uint> RamSharesOf(Header* header)
+    private static Span<ulong> CrackedOf(Header* header)
     {
         var torn = TornOf(header);
-        return new Span<uint>((byte*)System.Runtime.CompilerServices.Unsafe.AsPointer(ref MemoryMarshal.GetReference(torn)) + (nint)torn.Length * sizeof(ulong), header->Blocks);
+        return new Span<ulong>((ulong*)System.Runtime.CompilerServices.Unsafe.AsPointer(ref MemoryMarshal.GetReference(torn)) + torn.Length, torn.Length);
+    }
+
+    private static Span<uint> RamSharesOf(Header* header)
+    {
+        var cracked = CrackedOf(header);
+        return new Span<uint>((ulong*)System.Runtime.CompilerServices.Unsafe.AsPointer(ref MemoryMarshal.GetReference(cracked)) + cracked.Length, header->Blocks);
     }
 
     /// <summary>
