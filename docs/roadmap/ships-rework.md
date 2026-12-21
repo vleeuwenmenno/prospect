@@ -765,7 +765,8 @@ What they change, and their risks:
   The game is unreleased.
 - P11: the two drones become part designs first. Then block ships, the block editor, their messages and their
   design encoding are deleted: protocol, save codec and evaluator all move, and every older world is refused.
-- P12: protocol and save codec gain a crack stage and dents a part. Needs Open 1. P12a needed neither.
+- P12: protocol and save codec gain a crack stage and dents a part. Needs Open 1.
+  P12a moved both for its record of each ram.
 - After P12: research and the sleek family.
 
 ## P1 as built
@@ -1865,11 +1866,28 @@ Which joints break in one crash:
 ### What holds ramming down
 
 - **A cap on damage** (`collisionDamageCap`, 3,000 points) and **on shock** (`collisionShockCap`, 6,000 t·m/s).
-- **A ram never takes more than 60 % of a part** (`ramPartShare`), however often the two touch in `ramSeconds` (2).
-  So one ram destroys no part it found whole. A second ram can.
+- **A ram never takes more than 60 % of a part** (`ramPartShare`). So one ram destroys no part it found whole.
+  A second ram can.
+- **The caps hold for the whole ram**, however often the two ships touch in it. See the next section.
 - **The shield goes first.** Joints feel the share of the shock that got through.
-- A rock is not a ram: the 60 % does not hold for one, and flying into one nose first at 100 m/s still kills.
 - The world setting `collisionDamage` scales both, so at 0 nothing breaks.
+
+### One ram, one record
+
+Each ship keeps a record of every ram it is in: at most 4, one a ship on the other side.
+
+- **Opens** at the first contact between two ships over the safe speed. **Ends** `ramSeconds` (2) later.
+  No contact renews it: whoever still pushes after that starts a second ram.
+- **Holds** what is left of the damage, the shock and the breaks, and how much of its 60 % each part has given.
+- **Another ship is another ram**, with a whole budget of its own. A scrape along one ship spares nobody from the next.
+- **A rock opens none** and has no 60 %. Flying into one nose first at 100 m/s still kills.
+- **What broke off a ship is still that ship.** Its pieces share one record with the other side, and a ship that is
+  hit by its own tail is still in the ram that tore it off.
+
+A fifth ship at the same moment replaces the record with the **most damage left**, and starts with a whole budget.
+
+- So light touches cannot fill the table to protect a ship.
+- A ship that has spent its budget gets a new one only after four others have each spent as much on the same ship.
 
 Strength by class, in `parts/industrial.json` (`jointStrength`, t·m/s): XS 150, S 2,400, M 9,600, L 38,400.
 
@@ -1885,8 +1903,9 @@ The old rule: excess speed squared × reduced mass × 0.02, the same to both shi
 
 ### Measured: now
 
-A 968 t wedge rams each ship (`RamBalanceTests`). No ship is killed and no part destroyed, at any speed up to 356 m/s
-(boost), from any of 26 directions at the cockpit, with or without a shield. "Snaps" is parts left of all parts.
+A 968 t wedge rams each ship (`RamBalanceTests`). Each figure is the whole collision: every contact until the ships
+have been apart for 3 seconds. No ship is killed and no part destroyed, at any speed up to 356 m/s (boost), from any of
+26 directions at the cockpit, with or without a shield. "Snaps" is parts left of all parts.
 
 | Struck | 20 and 50 m/s | 100 m/s | 178 m/s (rated) | 356 m/s (boost) |
 | --- | --- | --- | --- | --- |
@@ -1895,27 +1914,39 @@ A 968 t wedge rams each ship (`RamBalanceTests`). No ship is killed and no part 
 | Skiff, nose on | crumples | crumples | crumples | crumples |
 | Skiff, from the side | crumples | snaps, 6 of 21 | snaps, 6 of 21 | snaps, 6 of 21 |
 | Skiff, glancing | crumples | snaps, 2 of 21 | snaps, 2 of 21 | snaps, 2 of 21 |
-| Skiff with shield, middle or glancing | crumples | crumples | crumples | crumples |
-| Equal giant, from the side | snaps, 23 of 46 | the same | the same | the same |
+| Skiff with shield: nose, middle, glancing | crumples | crumples | crumples | crumples |
+| Skiff with shield, at the cockpit | crumples | crumples | snaps, 6 of 21 | snaps, 6 of 21 |
+| Skiff with shield, at the tail | crumples | snaps, 6 of 21 | crumples | crumples |
+| Equal giant: cockpit, middle, tail | snaps, 21, 23 and 32 of 46 | the same | the same | the same |
 
 - **Crumples:** parts down to 40 % at worst, every jet still firing.
+- **Several contacts:** 24 of the 100 collisions from 20 m/s up touch two to thirteen times. No ship lost more than
+  3,000 points in one.
 - **The ram's own spine:** glancing on an equal giant, its tip snaps off from 20 m/s (33 of 46 parts left).
-- **A shield does not always save it.** Struck by the tail the Skiff snaps from 100 m/s, by the cockpit from 178.
+  It can lose parts on a Skiff too, from 50 m/s (42 of 46 left) and more from 100 (33 of 46).
+- **A shield does not always save it.** At the cockpit the Skiff snaps from 178 m/s. At the tail it snaps at 100 and
+  not at 178 or 356: at 100 it is the second contact that does it, after the first took the shield down.
 - **Ships of one size:** Skiff on Skiff crumples at 50 m/s and snaps from the side at about 100.
 - **Rocks:** 4 m/s does nothing. Nose first at 100 m/s kills the Starter and the Skiff, as before.
 
 ### One tick, both sides
 
 - A torn joint lives only inside a tick. The split that a lost part uses takes the ship apart in the same tick.
-- So a tick never ends with a ship in two pieces, and nothing new is sent or saved.
+- So a tick never ends with a ship in two pieces, and a torn joint is never sent or saved.
+- **No tick ends in the tunnel without a drive.** A ship in pieces does not fire its drive in that tick. It jumps a tick
+  later if what is left of it has one. A ship that lost its drive while turning or charging drops the jump.
 - A client breaks the joints of its own ship by the same code and sheds the branch in the same tick.
   It makes no wreck and ends no ship.
-- "The same ram" is read from the shield's cooldown, which every ship has and which is sent and saved already.
+- A client is told the rams of its own ship in the snapshot header and predicts later contacts with the same budget.
+- A save keeps every ship's rams, so a world closed in the middle of one plays on to the bit.
+- **A loaded rammer** can fool a client: it does not know another player's cargo and ore, so it may predict other
+  breaks. The server's word replaces them within a few snapshots, with nothing left over.
 
 ### Versions
 
-- Evaluator 33: a crash is worked out differently from the same files.
-- Protocol 87 and save codec 25 stay. `ships.json` and `industrial.json` changed, so older worlds and clients are refused.
+- Evaluator 34: a crash is worked out differently from the same files.
+- Protocol 88: the own ship's rams in the snapshot header. Save codec 26: every ship's rams.
+- `ships.json` and `industrial.json` changed too. Older worlds and clients are refused, with no migration.
 
 ### Tested
 
@@ -1924,7 +1955,11 @@ A 968 t wedge rams each ship (`RamBalanceTests`). No ship is killed and no part 
 - `JointSessionTests`: a client that predicts sheds the same parts for the same tick and is corrected by nothing
   afterwards; fuel, ore and cargo kept to the last kilogram; a world saved in the tick of the break flies on to the bit;
   no memory.
-- `RamBalanceTests`: the table above, and the owner's rules at every speed in it.
+- `CrashRecordTests`: the record's rules (nothing renews it, rocks open none, a full table, pieces of one ship), joints
+  in hull slots past 255, and no tick that ends in transit without a drive.
+- `RamSessionTests`: a client that joins in the middle of a ram agrees, a save in the middle of one plays on to the bit,
+  hostile bytes and saves are refused, a drive lost as it fires, and a loaded rammer.
+- `RamBalanceTests`: the table above over whole collisions, and the owner's rules at every speed in it.
 - Capture: `--open part-fly --ram-ship 150` (a copy of the ship strikes yours from the right).
 
 ### What is not there
@@ -2044,8 +2079,8 @@ From P12a: joints and ramming. Each is built one way so the stage works; none wa
 36. A small ship that snaps is dead in the water: the pilot's half has no power or no fuel, and the pilot leaves in
     the escape drone. Built: so. Recommended: keep it if the drone counts as "a chance to get away". If not, give
     cockpits a small battery and jets of their own; raising the strengths instead makes snapping rare for every ship.
-37. A ram takes at most 60 % of a part, and touches within 2 seconds of a damaging hit are one ram. Any damaging
-    hit opens that window, not only a ram. Recommended: keep it; a clock of its own costs a field on the wire and in saves.
+37. A ram lasts 2 seconds from its first contact, and a ship keeps 4 at once; a fifth replaces the one with the most
+    damage left. So five ships at once can take five budgets off one ship. Recommended: keep it; ganging up should work.
 38. Rocks are outside that limit, so a rock kills where a ship cannot. Recommended: keep it; a rock is nobody's weapon.
 39. Joints pressed together count a tenth, so ships hold nose on and snap from the side. Recommended: keep it.
 40. A module never breaks out of its bay. Recommended: keep it; crack stages can hurt modules later.
@@ -2153,6 +2188,8 @@ Placement and figures:
 - Should the Skiff carry cargo by default? Keep the Freighter separate to preserve the Skiff's mass and handling.
 - Should a longer rack gain more room at the ends? Keep the fixed flange clearance so every added metre is usable.
 - Should other pilots be sent a part ship's load? Built: no. It would be a section beside the tanks' and a new protocol.
+  - Without it a client flies another player's loaded ship too light. When that ship rams yours, your client may break
+    other joints than the server for a few snapshots (measured: 7 parts left against 3). Accepted for now.
 
 ### Open mining choices
 

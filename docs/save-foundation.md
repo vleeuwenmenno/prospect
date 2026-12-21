@@ -164,9 +164,9 @@ Bounds at `SaveLimits.Default`:
 
 | What | Bound |
 | --- | --- |
-| One database file, live or copy | 121.4 MB (twice the format ceiling, plus 1 MiB) |
-| All files named as recovery copies, the one being made included | 485.7 MB |
-| The log: never written past it, and refused as damaged beyond it | 485.7 MB |
+| One database file, live or copy | 144.5 MB (twice the format ceiling, plus 1 MiB) |
+| All files named as recovery copies, the one being made included | 577.9 MB |
+| The log: never written past it, and refused as damaged beyond it | 577.9 MB |
 
 Earlier pre-cargo measurement on the development machine (Linux, NVMe, Debug build), 10.7 MB encoded:
 commit 38 to 51 ms, recovery copy 63 to 67 ms, open and decode 50 ms, 4.6 KiB of managed memory a commit.
@@ -194,8 +194,8 @@ Engineering defaults in `SaveLimits.Default`, not host tuning.
 | Pushed asteroids | 16,384 |
 | Sectors with a pushed asteroid | 256 |
 
-- Capture arrays are reserved before ticking. The decoded-memory ceiling, including bounded validation scratch, is about 120.1 MB.
-- Encoded saves are bounded to about 60.2 MB, including charts, module observations and cargo; the catalogue is at most 1 MiB.
+- Capture arrays are reserved before ticking. The decoded-memory ceiling, including bounded validation scratch, is about 135.6 MB.
+- Encoded saves are bounded to about 71.7 MB, including charts, module observations and cargo; the catalogue is at most 1 MiB.
 - Cargo reserves 255 records per hull: at the hull limit, about 39.8 MiB in memory and 23.9 MiB encoded. Fuel reserves another 8 MiB in each.
 - A world refuses growth before exceeding these bounds (`ServerHost.HasRoom`, `RockField.CanMove`); refusals increment `SaveStatus.RefusedGrowth`.
 - One drone per owner is held back. Ordinary growth drops no saved data; cargo-only retuning uses the explicit logged drop rule below.
@@ -674,12 +674,19 @@ Ships of blocks are gone (P11 in [ships rework](roadmap/ships-rework.md)). Every
 - "Blocks" in this page's older sections and in the code's names (`SaveLimits` blocks, `BlockStateStore`) mean
   parts: a part keeps one stand-in block, so a part's index is its block index.
 
-## Joints that break in a crash (codec 25, unchanged)
+## Joints that break in a crash (codec 26)
 
 - A save never holds a broken joint. The tick that breaks one takes the ship apart before it ends, so the load rule
   (`PartBranches.Whole`) holds.
-- Two touches are one ram while the shield's cooldown says so. That cooldown is saved already.
-- Evaluator 33 and the two content files change the save identity: older worlds are refused, with no migration.
+- **Each hull saves the rams it is in**, so a world closed in the middle of one plays on to the bit
+  (`RamSessionTests`): nine bytes for a hull in none.
+  - The ship it broke off, if it is a wreck (a durable hull number, else zero), and a byte for which places hold a ram.
+  - Then, only if it is in one: 19 bytes a ram (the other ship's number, damage, shock, ticks and breaks left), and
+    four bytes a part for what each ram took of it.
+- **Load rule:** what is left of each ram is within what one starts with under this content, no ship is there twice, both
+  numbers were given out by this world, only a wreck came off another ship, and nothing is taken of a lost part or
+  by a ram that is over. Anything else refuses the world.
+- Codec 26, evaluator 34 and the two content files refuse older worlds, with no migration.
 
 ## Tractor acquisition (codec 15)
 

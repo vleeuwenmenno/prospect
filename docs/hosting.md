@@ -1417,8 +1417,9 @@ Where a section above for an older protocol says otherwise, this one holds.
 
 - **Design bytes.** Every design is a ship of parts. Its bytes start with the int32 -2 (`DesignBytes.Version`), then
   the name, class, colour and the tree (`PartBytes`). Block encodings, and the old part mark -1, are refused.
-- **Snapshot header.** The own tanks are always doubles, at most `TankFuel.MaxTanks` (127): the header is 1,179 bytes
-  at most. The part-ship bit of the flags byte (bit 2, `OwnTanksExact`) is gone; a flags byte above 3 is refused.
+- **Snapshot header.** The own tanks are always doubles, at most `TankFuel.MaxTanks` (127): the header was 1,179 bytes
+  at most (1,272 since protocol 88). The part-ship bit of the flags byte (bit 2, `OwnTanksExact`) is gone; a
+  flags byte above 3 is refused.
 - **Limits** that were block figures in `rules/ships.json` (`maxTanks`, `maxBins`, `maxHoppers`, the ore density and
   the hopper) are gone: tanks, bins and hoppers are held by `PartAdmission` and the part data.
 - **Sensors.** A hull's radius is its parts' (`HullDesign.SensorRadius`), never under the proximity radius.
@@ -1429,11 +1430,29 @@ Where a section above for an older protocol says otherwise, this one holds.
 - **Older peers and worlds** are refused: by `ProtocolInfo.Version`, and a saved world by codec 25
   ([save-foundation](save-foundation.md), "No ships of blocks (codec 25)").
 
-### Joints that break in a crash (P12a, protocol 87)
+### Joints that break in a crash (P12a, protocol 88)
 
-- **Nothing new is sent.** A broken joint lives inside one tick. What clients see is the split of protocol 84: the ship
+- **A broken joint is not sent.** It lives inside one tick. What clients see is the split of protocol 84: the ship
   has lost the parts, and a wreck has them.
 - **Prediction.** A client breaks its own ship's joints with the same code, in the same tick. Only the server makes
   the wreck and ends a ship.
 - **Content identity.** `rules/ships.json` gained six figures, `parts/industrial.json` one a size class.
-- **Evaluator 33.** A crash is worked out differently from the same files.
+- **Evaluator 34.** A crash is worked out differently from the same files.
+
+The snapshot header ends with the rams of the receiving player's own hull (`RamWire`). No other hull's are sent.
+
+- **One byte** says which of its 4 places hold a ram. Zero, for a hull in none, is the whole section.
+- **Each ram:** ticks left (uint16), damage left and shock left (floats), breaks left (byte): 11 bytes.
+- **Links:** a count (at most 8), then a hull id and a place for each hull the next contact could be with. The server
+  names only hulls this client sees. It never says which ship a wreck came from.
+- **Parts:** a count (at most 64), then a part (uint16) and four bytes, what each place's ram took of it, parts rising.
+- **Refused:** a ram with no ticks, a figure that is no number or below zero, a link or a share of a place with no
+  ram, a part out of order, a count over its limit.
+
+The header is 1,272 bytes at most, so 255 hulls still fit one snapshot.
+
+- The rams have the 93 bytes the most tanks and lasers leave: every ram and link, and one part.
+- A ship with fewer tanks has room for more parts. A part left out is predicted as unhurt by the ram.
+
+A near copy of another player's loaded ship flies without its cargo and ore, which are not on the wire. So a client may
+predict other breaks when such a ship rams it. The next snapshots replace them (`RamSessionTests`).

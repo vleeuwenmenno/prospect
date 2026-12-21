@@ -216,7 +216,7 @@ scenario run with `Run`, `Start` and `Stop`. `TEST_ENV` in the Makefile keeps co
     the record's `HullEnvironment.InColdCloud`. Never read a cloud from the render side for this.
   - Wire: protocol 72. The snapshot header carries the flown hull's laser heat after its tanks
     (`SnapshotHeader.SetLasers` / `Lasers`: count, 16 bits a laser, a lock bit each; 137 bytes at most, the header
-    1,179). `ClientWorld` starts prediction from it (`_ownLasers`, `BuildNear`), takes the lasers that fire from its
+    1,272 with the rams). `ClientWorld` starts prediction from it (`_ownLasers`, `BuildNear`), takes the lasers that fire from its
     own beams (`OwnLaserDemand`) and publishes `SessionSnapshot.LaserHeat` / `LaserHeatHull`. Nothing is sent for cold.
   - Not saved: a loaded world's lasers are cool. `ReplaceHull` calls `LaserHeat.Carry`: a repair keeps each laser's
     heat, an edit starts every laser at the old hull's hottest. `ContentIdentity.EvaluatorVersion` is 21 for this.
@@ -829,7 +829,7 @@ scenario run with `Run`, `Start` and `Stop`. `TEST_ENV` in the Makefile keeps co
     `HullState.Thrust` (`ThrustState`: which way the hull is pushed and which kinds of part fire), which every hull
     record carries, so effects read it for any hull and never work thrust out a second way.
   - Only the own hull's tanks are sent, in the snapshot header (`SnapshotHeader.OwnTanks`: a count and a double a
-    tank; the header with the own lasers' heat is 1,179 bytes at most): 255 records and that header fit a snapshot
+    tank; the header with the own lasers' heat and rams is 1,272 bytes at most): 255 records and that header fit a snapshot
     (`ProtocolTests`). Other part ships' tanks follow the records ("Other part ships' tanks (protocol 82)").
   - An ion jet names no fuel, burns none and pushes on power alone: `ThrustTable`'s ion column (`IonIndex`), its draw
     kept per push direction (`FlightParams.IonPower`), cut with all thrust when the battery is flat. Never give it a
@@ -1816,21 +1816,38 @@ measured table: the rework page, "P12a as built".
 - **One rule.** `PartJoints.Tear` (`World/PartJoints.cs`, compiled once a design as `HullDesign.Joints`) is the only
   way a joint breaks. A weapon will call it through `HullSim.Damage` with a `Crash`. Flying and turning never do:
   whether they may is not decided.
-- **Contacts.** `GameContent.cs`: `ImpactDamage` and `Shock` hold the caps, the rock contact passes a shock, and
-  hull against hull adds `PartShare`. `HullSim.Damage` takes the shield first, then tears, then takes hit points.
-  Never add a second place that decides what a crash does.
-- **A torn joint lives inside one tick.** `HullField` keeps the set a slot (`Torn`, `Mend`, `HullBody.Torn`).
-  `BeginRound` clears it, `Branches` reads it, and `ShedBranches` and `SplitWreckage` mend it. Never send or save it.
+- **Contacts.** `GameContent.cs`: the rock contact passes a shock, and hull against hull adds `Crash.Partner`
+  (`HullField.Family` of the other hull; zero is no ram). `HullSim.Damage` draws on the ram's budget, takes the shield
+  first, then tears, then takes hit points. Never add a second place that decides what a crash does.
+- **A torn joint lives inside one tick.** The set is with the hull's block state (`BlockStateStore.Torn`), so every
+  admitted slot has one; `HullInfo.Tears` says it is not empty. `BeginRound` clears it, `Branches` reads it, and
+  `ShedBranches` and `SplitWreckage` mend it. Never send or save it.
   - Whoever steps a round must shed after it, or the joint is whole again: a test that steps `HullField` by hand
     calls `ShedBranches`.
-- **The same ram** is read from `HullState.ShieldCooldown` against `ramSeconds`, also on a ship with no shield. A
-  test that sets the cooldown to the full delay says "struck just now" and gets the 60 % limit.
+- **One ram is one `RamRecord`** (`World/Rams.cs`): a `RamTable` of 4 a hull (`HullInfo.Rams`) and a byte a ram a part
+  (`BlockStateStore.RamShares`: how much of the 60 % it took, in 255ths, rounded up).
+  - `RamTable.Open` finds or opens it, `Take` draws a part's share, `Age` counts it down once a round (`BeginRound`).
+    A contact never renews one and a rock never opens one. Never read the shield's cooldown for this.
+  - A full table gives up the ram with the most damage left. Change that only with `CrashRecordTests`: the fewest
+    ticks, or the least damage, lets a ship be spared or a budget be reset cheaply.
+  - A wreck keeps its ship's rams, shares and `HullInfo.Family`, so all pieces of a ship are one partner.
+  - The client has its own hull's: `SnapshotHeader.OwnRams` (`RamWire`), put into the near field by
+    `ClientWorld.StartRams`, where a partner is the ram's place plus one (`ClientWorld.Family`), never the server's number.
+  - `RamWire.Room` is what the largest header leaves the rams. 255 bare records and the header must fit a snapshot:
+    `PartShipTankWireTests` holds it. `Tell` the parts last, with the room that is left.
+  - A save has every hull's (`WorldSnapshotCodec.Rams.cs`); the load rule is `RamTable.Valid`.
+- **No tick ends in transit without a drive.** `HullField.Step` holds the drive of a hull that is in pieces
+  (`HullBody.ComingApart`), and `HullField.Refit` ends the transit of one with no drive. Keep both: without the first the
+  hull still moves a tick's worth of transit.
 - **Figures.** `rules/ships.json`: `collisionDamageCap`, `collisionShockCap`, `ramPartShare`, `ramSeconds`,
   `jointPushShare`, `jointBreaks`. `parts/industrial.json`: `jointStrength` a size class. All required and checked at
   load. Retune only with `RamBalanceTests`: it prints the whole table (`-showliveoutput`) and holds the owner's rules.
-- Plain doubles in tree order, no memory: server and client must break the same joints. Evaluator 33. Protocol 87 and
-  codec 25 did not move.
-- **Tests:** `PartJointTests`, `JointSessionTests`, `RamBalanceTests`.
+- Plain doubles in tree order, no memory: server and client must break the same joints. Evaluator 34,
+  protocol 88, codec 26.
+- **A loaded rammer:** the client flies another player's ship without its load and may predict other breaks. Accepted;
+  `RamSessionTests` holds that nothing of it stays. Open in the rework page, "Open cargo choices".
+- **Tests:** `PartJointTests`, `CrashRecordTests`, `JointSessionTests`, `RamSessionTests`, `RamBalanceTests` (whole
+  collisions, never the first contact alone).
 - **Capture:** `--ram-ship <m/s>` (1 to 400; scripted runs only, unsaved private local game): a wreck of the flown ship's
   design strikes its right side from 4 s on. The Skiff snaps with
   `--open part-fly --sector -5,0,0 --break-shield 3 --ram-ship 150 --look 30 --look-height 6 --zoom 1.6
