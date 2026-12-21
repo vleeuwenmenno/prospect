@@ -1881,13 +1881,21 @@ Each ship keeps a record of every ram it is in: at most 4, one a ship on the oth
 - **Holds** what is left of the damage, the shock and the breaks, and how much of its 60 % each part has given.
 - **Another ship is another ram**, with a whole budget of its own. A scrape along one ship spares nobody from the next.
 - **A rock opens none** and has no 60 %. Flying into one nose first at 100 m/s still kills.
-- **What broke off a ship is still that ship.** Its pieces share one record with the other side, and a ship that is
-  hit by its own tail is still in the ram that tore it off.
 
-A fifth ship at the same moment replaces the record with the **most damage left**, and starts with a whole budget.
+**What comes off a ship is still that ship** to whoever it rams, so none of it brings a budget of its own:
 
-- So light touches cannot fill the table to protect a ship.
-- A ship that has spent its budget gets a new one only after four others have each spent as much on the same ship.
+- the pieces that broke off it, however often they break again;
+- its escape drone, launched or got out in after a loss, every tick if the pilot likes;
+- its work drones.
+
+**Pieces of one ship** that strike each other are still in the ram that broke them apart, until that ram is over.
+A light touch by a third ship in between changes nothing.
+
+**A fifth ship** at the same moment gets no record. Its contact draws on the one with the most damage left.
+
+- So nothing makes a spent ram whole before its two seconds are over: not a light touch, not twenty.
+- Light touches cannot protect a ship either: what they left unspent is there for the next.
+- A ship is never hurt by more than four whole rams at once. Only with all four spent does a fifth ship do nothing.
 
 Strength by class, in `parts/industrial.json` (`jointStrength`, t·m/s): XS 150, S 2,400, M 9,600, L 38,400.
 
@@ -1944,8 +1952,9 @@ have been apart for 3 seconds. No ship is killed and no part destroyed, at any s
 
 ### Versions
 
-- Evaluator 34: a crash is worked out differently from the same files.
-- Protocol 88: the own ship's rams in the snapshot header. Save codec 26: every ship's rams.
+- Evaluator 35: a crash is worked out differently from the same files.
+- Protocol 88: the own ship's rams in the snapshot header.
+- Save codec 27: every ship's rams, the ship a hull came off and what broke it off.
 - `ships.json` and `industrial.json` changed too. Older worlds and clients are refused, with no migration.
 
 ### Tested
@@ -1957,6 +1966,8 @@ have been apart for 3 seconds. No ship is killed and no part destroyed, at any s
   no memory.
 - `CrashRecordTests`: the record's rules (nothing renews it, rocks open none, a full table, pieces of one ship), joints
   in hull slots past 255, and no tick that ends in transit without a drive.
+- `RamBudgetTests`: a drone launched every tick at 250 m/s, every hull that comes off a ship, a ship's own tail after a
+  light touch, and wrecks made in the middle of a jump that every client can read.
 - `RamSessionTests`: a client that joins in the middle of a ram agrees, a save in the middle of one plays on to the bit,
   hostile bytes and saves are refused, a drive lost as it fires, and a loaded rammer.
 - `RamBalanceTests`: the table above over whole collisions, and the owner's rules at every speed in it.
@@ -2079,14 +2090,20 @@ From P12a: joints and ramming. Each is built one way so the stage works; none wa
 36. A small ship that snaps is dead in the water: the pilot's half has no power or no fuel, and the pilot leaves in
     the escape drone. Built: so. Recommended: keep it if the drone counts as "a chance to get away". If not, give
     cockpits a small battery and jets of their own; raising the strengths instead makes snapping rare for every ship.
-37. A ram lasts 2 seconds from its first contact, and a ship keeps 4 at once; a fifth replaces the one with the most
-    damage left. So five ships at once can take five budgets off one ship. Recommended: keep it; ganging up should work.
+37. A ram lasts 2 seconds from its first contact, and a ship keeps 4 at once; a fifth ship shares one of those. So four
+    ships at once can take four budgets off one ship. Recommended: keep it; ganging up should work.
 38. Rocks are outside that limit, so a rock kills where a ship cannot. Recommended: keep it; a rock is nobody's weapon.
 39. Joints pressed together count a tenth, so ships hold nose on and snap from the side. Recommended: keep it.
 40. A module never breaks out of its bay. Recommended: keep it; crack stages can hurt modules later.
 41. A hard glancing hit spins a light ship very fast: the Starter up to 219 rad/s. It did before P12a too.
     Recommended: cap the spin one crash can give. It is a flight figure, so it was left alone.
 42. A loose container that strikes a ship loads no joint. Recommended: keep it.
+43. A player's ships are each a rammer of their own, 16 at most. Handing control between them gives none a new budget,
+    but two that ram together bring two. Recommended: keep it; each risks a ship.
+44. A ship shoved into a rock is hurt by the rock without the ram's limits, so a shove can kill where the ram cannot.
+    Recommended: keep it with 38, and look at it again when ramming has been played.
+45. The escape drone can still be launched and taken back every tick. It does no more damage than one ram, but each
+    launch is a free shove. Recommended: a wait of a second or two between launches, never after losing a ship.
 
 Working assumptions for stage 3 only
 

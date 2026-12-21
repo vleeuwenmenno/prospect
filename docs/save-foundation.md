@@ -674,19 +674,24 @@ Ships of blocks are gone (P11 in [ships rework](roadmap/ships-rework.md)). Every
 - "Blocks" in this page's older sections and in the code's names (`SaveLimits` blocks, `BlockStateStore`) mean
   parts: a part keeps one stand-in block, so a part's index is its block index.
 
-## Joints that break in a crash (codec 26)
+## Joints that break in a crash (codec 27)
 
 - A save never holds a broken joint. The tick that breaks one takes the ship apart before it ends, so the load rule
   (`PartBranches.Whole`) holds.
 - **Each hull saves the rams it is in**, so a world closed in the middle of one plays on to the bit
-  (`RamSessionTests`): nine bytes for a hull in none.
-  - The ship it broke off, if it is a wreck (a durable hull number, else zero), and a byte for which places hold a ram.
+  (`RamSessionTests`): seventeen bytes for a hull in none.
+  - The ship it came off, for a wreck or an escape drone (a durable hull number, else zero).
+  - What broke it off, for a wreck a ram made (the number of the ship on the other side, else zero).
+  - A byte for which places hold a ram.
   - Then, only if it is in one: 19 bytes a ram (the other ship's number, damage, shock, ticks and breaks left), and
     four bytes a part for what each ram took of it.
-- **Load rule:** what is left of each ram is within what one starts with under this content, no ship is there twice, both
-  numbers were given out by this world, only a wreck came off another ship, and nothing is taken of a lost part or
-  by a ram that is over. Anything else refuses the world.
-- Codec 26, evaluator 34 and the two content files refuse older worlds, with no migration.
+- **Load rule.** Anything else refuses the world:
+  - What is left of each ram is within what one starts with under this content, and no ship is there twice.
+  - Nothing is taken of a lost part or by a ram that is over.
+  - Only a wreck or an escape drone came off another ship, and that ship's number is lower than its own.
+  - Only a wreck that came off a ship was broken off by one. That number and each ram's were given out by this world.
+  - None of those ships need still exist: what is left of a ship long gone loads.
+- Codec 27, evaluator 35 and the two content files refuse older worlds, with no migration.
 
 ## Tractor acquisition (codec 15)
 

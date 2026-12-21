@@ -1828,25 +1828,35 @@ measured table: the rework page, "P12a as built".
   (`BlockStateStore.RamShares`: how much of the 60 % it took, in 255ths, rounded up).
   - `RamTable.Open` finds or opens it, `Take` draws a part's share, `Age` counts it down once a round (`BeginRound`).
     A contact never renews one and a rock never opens one. Never read the shield's cooldown for this.
-  - A full table gives up the ram with the most damage left. Change that only with `CrashRecordTests`: the fewest
-    ticks, or the least damage, lets a ship be spared or a budget be reset cheaply.
-  - A wreck keeps its ship's rams, shares and `HullInfo.Family`, so all pieces of a ship are one partner.
+  - A full table opens nothing: a fifth ship draws on the ram with the most damage left. Never evict a ram or reset one
+    before it is over, or a light touch buys a fresh budget (`CrashRecordTests`).
+  - A hull that comes off a ship is that ship to whoever it rams: `HullInfo.Family`, set for a wreck, the escape drone
+    (`TakeControl`, `LoseHull`) and a work drone (`LaunchOne`). A new way for a ship to put out a hull must set it.
+  - A wreck keeps its ship's rams and shares, and `HullInfo.BrokenBy`: the partner of the ram that broke it off
+    (`HullField.TakeBreaker`). Contacts between pieces of one ship count to that ram. Ask `HullField.RamOf`, never
+    `RamTable.Find` with a family alone.
   - The client has its own hull's: `SnapshotHeader.OwnRams` (`RamWire`), put into the near field by
     `ClientWorld.StartRams`, where a partner is the ram's place plus one (`ClientWorld.Family`), never the server's number.
-  - `RamWire.Room` is what the largest header leaves the rams. 255 bare records and the header must fit a snapshot:
-    `PartShipTankWireTests` holds it. `Tell` the parts last, with the room that is left.
-  - A save has every hull's (`WorldSnapshotCodec.Rams.cs`); the load rule is `RamTable.Valid`.
+  - `RamWire.Room` is what the largest header leaves the rams. `Tell` the parts last, with the room that is left.
+  - **A snapshot has four bytes to spare:** the largest header (1,272) and 255 bare records (252 each) are 65,532 of
+    `SnapshotHeader.MaxSnapshotBytes`. A byte more in a hull record costs 255. Before adding a field to either, take the
+    room from `RamWire.Room` or use a message of its own. `PartShipTankWireTests` fails and says by how much.
+  - The reader refuses rams no content allows and a header over its bound; the client asks `RamWire.Fits` for its world's rules.
+  - A save has every hull's (`WorldSnapshotCodec.Rams.cs`); the load rule is `RamTable.Valid` and, for the ship a hull
+    came off, a number lower than its own.
 - **No tick ends in transit without a drive.** `HullField.Step` holds the drive of a hull that is in pieces
   (`HullBody.ComingApart`), and `HullField.Refit` ends the transit of one with no drive. Keep both: without the first the
   hull still moves a tick's worth of transit.
 - **Figures.** `rules/ships.json`: `collisionDamageCap`, `collisionShockCap`, `ramPartShare`, `ramSeconds`,
   `jointPushShare`, `jointBreaks`. `parts/industrial.json`: `jointStrength` a size class. All required and checked at
   load. Retune only with `RamBalanceTests`: it prints the whole table (`-showliveoutput`) and holds the owner's rules.
-- Plain doubles in tree order, no memory: server and client must break the same joints. Evaluator 34,
-  protocol 88, codec 26.
+- Plain doubles in tree order, no memory: server and client must break the same joints. Evaluator 35,
+  protocol 88, codec 27.
 - **A loaded rammer:** the client flies another player's ship without its load and may predict other breaks. Accepted;
   `RamSessionTests` holds that nothing of it stays. Open in the rework page, "Open cargo choices".
-- **Tests:** `PartJointTests`, `CrashRecordTests`, `JointSessionTests`, `RamSessionTests`, `RamBalanceTests` (whole
+- **A wreck is in no jump:** `StartWreck` clears every jump clock. One left over makes a record no client reads, and
+  the rest of the snapshot is lost with it.
+- **Tests:** `PartJointTests`, `CrashRecordTests`, `RamBudgetTests`, `JointSessionTests`, `RamSessionTests`, `RamBalanceTests` (whole
   collisions, never the first contact alone).
 - **Capture:** `--ram-ship <m/s>` (1 to 400; scripted runs only, unsaved private local game): a wreck of the flown ship's
   design strikes its right side from 4 s on. The Skiff snaps with

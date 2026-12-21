@@ -1437,19 +1437,24 @@ Where a section above for an older protocol says otherwise, this one holds.
 - **Prediction.** A client breaks its own ship's joints with the same code, in the same tick. Only the server makes
   the wreck and ends a ship.
 - **Content identity.** `rules/ships.json` gained six figures, `parts/industrial.json` one a size class.
-- **Evaluator 34.** A crash is worked out differently from the same files.
+- **Evaluator 35.** A crash is worked out differently from the same files.
 
 The snapshot header ends with the rams of the receiving player's own hull (`RamWire`). No other hull's are sent.
 
 - **One byte** says which of its 4 places hold a ram. Zero, for a hull in none, is the whole section.
 - **Each ram:** ticks left (uint16), damage left and shock left (floats), breaks left (byte): 11 bytes.
 - **Links:** a count (at most 8), then a hull id and a place for each hull the next contact could be with. The server
-  names only hulls this client sees. It never says which ship a wreck came from.
+  names only hulls this client sees. It never says which ship a wreck or a drone came from.
 - **Parts:** a count (at most 64), then a part (uint16) and four bytes, what each place's ram took of it, parts rising.
-- **Refused:** a ram with no ticks, a figure that is no number or below zero, a link or a share of a place with no
-  ram, a part out of order, a count over its limit.
+- **Refused by the reader:**
+  - a ram with no ticks, more than 3,600 (60 s) or more than 64 breaks: past what any content allows;
+  - a figure that is no number, below zero or past a million million;
+  - a link or a share of a place with no ram, a hull linked twice, a part out of order, a count over its limit;
+  - a header over 1,272 bytes in all, though each count is within its own limit.
+- **Refused by the client,** which knows the world's rules (`RamWire.Fits`): more ticks, breaks, damage or shock than a
+  ram starts with there. The whole snapshot is dropped.
 
-The header is 1,272 bytes at most, so 255 hulls still fit one snapshot.
+The header is 1,272 bytes at most, so 255 hulls still fit one snapshot: 65,532 of 65,536 bytes, four to spare.
 
 - The rams have the 93 bytes the most tanks and lasers leave: every ram and link, and one part.
 - A ship with fewer tanks has room for more parts. A part left out is predicted as unhurt by the ram.
