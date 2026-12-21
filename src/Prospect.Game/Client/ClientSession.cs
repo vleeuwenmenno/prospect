@@ -139,10 +139,10 @@ public sealed class SessionSnapshot(GameContent content)
     /// The memory behind every <see cref="HullView.Blocks"/>, <see cref="HullView.Cracked"/> and
     /// <see cref="HullView.Leaking"/> of this snapshot: each viewed hull's sets,
     /// copied here when the snapshot is filled, so the render thread reads blocks without reaching into the
-    /// session's stores. Read it through the views. It starts with a word a set per view and is replaced by a larger
-    /// one only when the hulls in view need more.
+    /// session's stores. Read it through the views. It has room for the most the views can take
+    /// (<see cref="ClientWorld.ViewWords"/>), so no snapshot ever grows it.
     /// </summary>
-    internal ulong[] BlockWords = new ulong[ClientWorld.MaxViews * 3];
+    internal readonly ulong[] BlockWords = new ulong[ClientWorld.ViewWords];
 
     /// <summary>
     /// The kilograms of fuel in each tank of the player's own hull: the memory behind that hull's
@@ -502,7 +502,7 @@ public sealed class ClientSession : ITickHandler, ITransportHandler, IDisposable
         snapshot.RockEdits = _state == SessionState.Active ? _world.RockEditLog : null;
         snapshot.Galaxy = _galaxy;
         snapshot.Content = _content;
-        snapshot.HullCount = _state == SessionState.Active ? _world.BuildViews(snapshot.Hulls, ref snapshot.BlockWords, snapshot.OwnTanks, serverTick, tick, out snapshot.OwnHull) : 0;
+        snapshot.HullCount = _state == SessionState.Active ? _world.BuildViews(snapshot.Hulls, snapshot.BlockWords, snapshot.OwnTanks, serverTick, tick, out snapshot.OwnHull) : 0;
         if (snapshot.HullCount == 0)
             snapshot.OwnHull = -1;
         _world.PublishCargo(snapshot);

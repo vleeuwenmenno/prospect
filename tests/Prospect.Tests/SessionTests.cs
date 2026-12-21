@@ -421,7 +421,7 @@ public sealed class ClientPredictionTests : IDisposable
     private readonly LoopbackLink _link = new();
     private readonly PlayerInputBridge _input = new();
     private readonly HullView[] _views = new HullView[ClientWorld.MaxViews];
-    private ulong[] _blockWords = [];
+    private readonly ulong[] _blockWords = new ulong[ClientWorld.ViewWords];
     private readonly float[] _ownTanks = new float[TankFuel.MaxTanks];
     private readonly byte[] _buffer = new byte[1024];
     private long _serverTick = 100;
@@ -501,7 +501,7 @@ public sealed class ClientPredictionTests : IDisposable
     /// <summary>The player's hull as the client now predicts it.</summary>
     private HullView Own()
     {
-        _world.BuildViews(_views, ref _blockWords, _ownTanks, _serverTick, _serverTick, out var own);
+        _world.BuildViews(_views, _blockWords, _ownTanks, _serverTick, _serverTick, out var own);
         return _views[own];
     }
 
@@ -813,7 +813,7 @@ public sealed class ClientPredictionTests : IDisposable
             if (i > 60)
                 allocation.Start();
             Snapshot(_serverTick, (uint)i, hulls);
-            var count = _world.BuildViews(_views, ref _blockWords, _ownTanks, _serverTick, _serverTick, out _);
+            var count = _world.BuildViews(_views, _blockWords, _ownTanks, _serverTick, _serverTick, out _);
             if (i > 60)
                 allocation.Stop();
             Assert.Equal(3, count);
@@ -823,7 +823,7 @@ public sealed class ClientPredictionTests : IDisposable
         Assert.Equal(3, _world.BlockStates.Count);
 
         // What was published without taking memory is each hull's data sheet for the blocks it has left.
-        _world.BuildViews(_views, ref _blockWords, _ownTanks, _serverTick, _serverTick, out _);
+        _world.BuildViews(_views, _blockWords, _ownTanks, _serverTick, _serverTick, out _);
         foreach (var hull in hulls)
         {
             var view = _views.First(v => v.Id == hull.Id);
@@ -842,7 +842,7 @@ public sealed class ClientPredictionTests : IDisposable
 
         HullView View(uint id)
         {
-            var count = _world.BuildViews(_views, ref _blockWords, _ownTanks, _serverTick, _serverTick, out _);
+            var count = _world.BuildViews(_views, _blockWords, _ownTanks, _serverTick, _serverTick, out _);
             return _views.Take(count).First(v => v.Id == id);
         }
 

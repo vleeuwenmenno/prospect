@@ -239,8 +239,8 @@ public sealed class PartShipTankWireTests(ITestOutputHelper output)
             reader = new NetReader(payload.AsSpan(1));
             client.OnSnapshot(ref reader, header.ServerTick);
             var views = new HullView[64];
-            var words = new ulong[64 * BlockSet.WordCount(64)];
-            Assert.Equal(hulls, client.BuildViews(views, ref words, new float[TankFuel.MaxTanks], header.ServerTick, header.ServerTick, out _));
+            var words = new ulong[ClientWorld.ViewWords];
+            Assert.Equal(hulls, client.BuildViews(views, words, new float[TankFuel.MaxTanks], header.ServerTick, header.ServerTick, out _));
         }
 
         Take(good, 4);

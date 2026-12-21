@@ -165,6 +165,13 @@ public struct HullView
 internal sealed partial class ClientWorld : IDisposable
 {
     public const int MaxViews = 64;
+
+    /// <summary>
+    /// The words every set of every view can take: for the most hulls in view, each of the most parts a design may
+    /// have, the parts it has left, the cracked and the leaking. A publication's memory holds them all from the start,
+    /// so a fleet that comes into view takes none in the middle of a tick.
+    /// </summary>
+    public const int ViewWords = MaxViews * 3 * ((PartAdmission.MaxParts + 63) >> 6);
     private const int PendingCapacity = 256;
 
     /// <summary>
@@ -754,27 +761,13 @@ internal sealed partial class ClientWorld : IDisposable
     /// <summary>
     /// Writes this tick's hull views. Returns how many were written and which one is the player's. Each view's
     /// blocks are copied into <paramref name="blockWords"/>, the publication's own memory for them, so the
-    /// reader of the views never looks into the world's store. That memory is replaced by a larger one only
-    /// when the hulls in view need more words than it has. The own hull's tank levels are copied into
+    /// reader of the views never looks into the world's store. It holds <see cref="ViewWords"/>. The own hull's tank levels are copied into
     /// <paramref name="ownTanks"/>, which has room for the most tanks a design may have.
     /// </summary>
-    public int BuildViews(HullView[] views, ref ulong[] blockWords, float[] ownTanks, double serverTick, long clientTick, out int ownIndex)
+    public int BuildViews(HullView[] views, ulong[] blockWords, float[] ownTanks, double serverTick, long clientTick, out int ownIndex)
     {
         var count = 0;
         ownIndex = -1;
-
-        // The most words the views can take, known before any is written: a view keeps the memory it was given.
-        var needed = _hasOwnState ? _blocks.Alive(_ownBlocks).Length : 0;
-        for (var r = 0; r < _remotes.Length; r++)
-        {
-            if (_remotes[r].Used)
-                needed += _blocks.Alive(_remotes[r].Blocks).Length;
-        }
-
-        // A set of the blocks, one of the cracked and one of the leaking.
-        needed *= 3;
-        if (blockWords.Length < needed)
-            blockWords = new ulong[Math.Max(needed, blockWords.Length * 2)];
         var used = 0;
 
         if (_hasOwnState)

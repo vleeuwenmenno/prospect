@@ -72,7 +72,7 @@ public sealed class SnapshotFairnessTests
             packets++;
         };
         var views = new HullView[64];
-        var words = new ulong[50 * BlockSet.WordCount(design.BlockCount)];
+        var words = new ulong[ClientWorld.ViewWords];
         for (var i = 0; i < 160; i++)
         {
             if (contactAndRefusal)
@@ -80,7 +80,7 @@ public sealed class SnapshotFairnessTests
             if (contactAndRefusal && i == 20) rig.Net.SnapshotsToRefuse = 1;
             rig.Tick();
             var tick = rig.Server.Status.Tick - 1;
-            var count = world.BuildViews(views, ref words, new float[TankFuel.MaxTanks], tick, tick, out var own);
+            var count = world.BuildViews(views, words, new float[TankFuel.MaxTanks], tick, tick, out var own);
             if (i < 8) continue;
             Assert.Equal(50, count);
             Assert.Equal(ids[0], views[own].Id);
