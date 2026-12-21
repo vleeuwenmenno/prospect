@@ -1808,6 +1808,35 @@ player sees and every figure: the rework page, "P4 as built". Wire: `docs/hostin
   - Repair: `--open part-build-edit --cut-part 6,6 --capture-after 45`. The cut ends the scripted edit, and the
     script asks again every 3 s until the 30 s of `quietSeconds` are over: the workshop on the damaged ship, Repair lit.
 
+### Joints and ramming (P12a)
+
+A crash breaks joints, and the branch behind a broken joint leaves by the split of P4. The rule, the figures and the
+measured table: the rework page, "P12a as built".
+
+- **One rule.** `PartJoints.Tear` (`World/PartJoints.cs`, compiled once a design as `HullDesign.Joints`) is the only
+  way a joint breaks. A weapon will call it through `HullSim.Damage` with a `Crash`. Flying and turning never do:
+  whether they may is not decided.
+- **Contacts.** `GameContent.cs`: `ImpactDamage` and `Shock` hold the caps, the rock contact passes a shock, and
+  hull against hull adds `PartShare`. `HullSim.Damage` takes the shield first, then tears, then takes hit points.
+  Never add a second place that decides what a crash does.
+- **A torn joint lives inside one tick.** `HullField` keeps the set a slot (`Torn`, `Mend`, `HullBody.Torn`).
+  `BeginRound` clears it, `Branches` reads it, and `ShedBranches` and `SplitWreckage` mend it. Never send or save it.
+  - Whoever steps a round must shed after it, or the joint is whole again: a test that steps `HullField` by hand
+    calls `ShedBranches`.
+- **The same ram** is read from `HullState.ShieldCooldown` against `ramSeconds`, also on a ship with no shield. A
+  test that sets the cooldown to the full delay says "struck just now" and gets the 60 % limit.
+- **Figures.** `rules/ships.json`: `collisionDamageCap`, `collisionShockCap`, `ramPartShare`, `ramSeconds`,
+  `jointPushShare`, `jointBreaks`. `parts/industrial.json`: `jointStrength` a size class. All required and checked at
+  load. Retune only with `RamBalanceTests`: it prints the whole table (`-showliveoutput`) and holds the owner's rules.
+- Plain doubles in tree order, no memory: server and client must break the same joints. Evaluator 33. Protocol 87 and
+  codec 25 did not move.
+- **Tests:** `PartJointTests`, `JointSessionTests`, `RamBalanceTests`.
+- **Capture:** `--ram-ship <m/s>` (1 to 400; scripted runs only, unsaved private local game): a wreck of the flown ship's
+  design strikes its right side from 4 s on. The Skiff snaps with
+  `--open part-fly --sector -5,0,0 --break-shield 3 --ram-ship 150 --look 30 --look-height 6 --zoom 1.6
+  --capture-after 4 --capture-count 8 --capture-every 0.3`. Each capture prints the ship's live parts and the wrecks.
+  `--ram 100` against a rock, belly first, costs the Skiff modules and breaks no joint.
+
 ### Sensors and FTL (P6)
 
 A part ship senses, charts its sector and jumps. What the player sees and every

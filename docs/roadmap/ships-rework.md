@@ -676,7 +676,7 @@ Sensing and building:
 ## Into play: stages
 
 How a part ship becomes a hull the server owns. Twelve stages, in the order agreed above.
-Each is seen working before the next starts. P1 to P11 are built; the rest is the plan.
+Each is seen working before the next starts. P1 to P11 and the first slice of P12 are built; the rest is the plan.
 
 What every stage stands on:
 
@@ -752,6 +752,7 @@ What they change, and their risks:
 1. **P10. The starting ship is a part ship. Built.** See: a new game starts in the Starter. Role views fly an example ship.
 2. **P11. The workshop replaces the block editor. Built.** See: the editor key opens the workshop; no block is left.
 3. **P12. Damage in full.** See: a hit cracks a part, a joint tears, every player sees the same dent.
+   **P12a, built:** joints tear in a crash and ramming is held down. Still to come: crack stages and dents.
 
 What they change, and their risks:
 
@@ -764,7 +765,7 @@ What they change, and their risks:
   The game is unreleased.
 - P11: the two drones become part designs first. Then block ships, the block editor, their messages and their
   design encoding are deleted: protocol, save codec and evaluator all move, and every older world is refused.
-- P12: protocol and save codec gain a crack stage and dents a part. Needs Open 1 and 2.
+- P12: protocol and save codec gain a crack stage and dents a part. Needs Open 1. P12a needed neither.
 - After P12: research and the sleek family.
 
 ## P1 as built
@@ -1042,7 +1043,7 @@ Editor reason `PartDamaged` (30) is gone. That and the shared shedding rule are 
 
 ### What is not there
 
-1. Joints do not tear. A part is lost only when its hit points are gone (P12).
+1. Settled by P12a: a crash tears joints. See "P12a as built".
 2. The workshop does not mark which parts are lost. It shows the whole design and a Repair button.
 3. Repair is free and at once, wherever the ship is. A part comes back inside its own drifting wreck. See Open 22.
 4. No salvage: a wreck cannot be joined to a ship again.
@@ -1831,6 +1832,108 @@ part ships (Skiff, Miner, Surveyor) for tests that need several owned hulls and 
 - Dents are replicated but not drawn: a ship of parts has no dented model (P12).
 - Fuel kinds other than bipropellant have no part.
 
+## P12a as built
+
+A hard crash breaks joints: what hung on a broken joint leaves as one wreck. Ramming is held down by caps.
+How to work on it: `AGENTS.md`, "Joints and ramming (P12a)".
+
+### What the player sees
+
+- A ship struck hard from the side snaps in two. A straight nose hit crumples it and leaves it in one piece.
+- Both ships feel the shock: a long wedge that strikes at an angle snaps its own tip off.
+- A giant's ram never kills a small ship. Past about 100 m/s it can leave the pilot with half a ship.
+- That half has no power or no fuel in every case measured. The way out is then the escape drone (Open 36).
+- Flying, turning and docking never break anything.
+
+### The rule
+
+- **The ship is one rigid body.** So what a joint carries is arithmetic: what the parts behind it gain in the
+  blow, less what the blow gave them itself. That is an impulse and a moment about the joint.
+- **Load** = (impulse + moment / half the class width) / what the size class holds. Over 1, it breaks.
+- **Pressed together counts for a tenth** (`jointPushShare`). A pull, a push sideways and a bend count in full.
+- **Strength** is the smaller size class of the two parts, never their weight.
+- Fuel, cargo and ore count in the weights.
+
+Which joints break in one crash:
+
+- The most overloaded breaks first. Of equals, the first in the tree.
+- Its far side is then on its own. The rest is asked again, as each piece that was touched takes only its own share
+  of the blow. So a break eases the others.
+- At most `jointBreaks` (3) a crash: a ship leaves in a few large pieces.
+- A module never breaks out of its bay. It leaves with the bay.
+
+### What holds ramming down
+
+- **A cap on damage** (`collisionDamageCap`, 3,000 points) and **on shock** (`collisionShockCap`, 6,000 t·m/s).
+- **A ram never takes more than 60 % of a part** (`ramPartShare`), however often the two touch in `ramSeconds` (2).
+  So one ram destroys no part it found whole. A second ram can.
+- **The shield goes first.** Joints feel the share of the shock that got through.
+- A rock is not a ram: the 60 % does not hold for one, and flying into one nose first at 100 m/s still kills.
+- The world setting `collisionDamage` scales both, so at 0 nothing breaks.
+
+Strength by class, in `parts/industrial.json` (`jointStrength`, t·m/s): XS 150, S 2,400, M 9,600, L 38,400.
+
+### Measured: before
+
+The old rule: excess speed squared × reduced mass × 0.02, the same to both ships, split over the touched parts.
+
+- What went over a part's hit points was lost. The ship's total never mattered.
+- So a small ship died of its **cockpit's own hit points**: 100 on the Starter, 320 on the Skiff.
+- The giant killed the Starter from 50 m/s, nose on and glancing, and the Skiff from 50 m/s, from the cockpit's side too.
+- A shield of 1,500 hardly changed it.
+- An equal giant died nose on from 20 m/s.
+
+### Measured: now
+
+A 968 t wedge rams each ship (`RamBalanceTests`). No ship is killed and no part destroyed, at any speed up to 356 m/s
+(boost), from any of 26 directions at the cockpit, with or without a shield. "Snaps" is parts left of all parts.
+
+| Struck | 20 and 50 m/s | 100 m/s | 178 m/s (rated) | 356 m/s (boost) |
+| --- | --- | --- | --- | --- |
+| Starter, nose on | crumples | crumples | crumples | snaps, 4 of 9 |
+| Starter, from the side or glancing | crumples | crumples | snaps, 4 of 9 | snaps, 4 of 9 |
+| Skiff, nose on | crumples | crumples | crumples | crumples |
+| Skiff, from the side | crumples | snaps, 6 of 21 | snaps, 6 of 21 | snaps, 6 of 21 |
+| Skiff, glancing | crumples | snaps, 2 of 21 | snaps, 2 of 21 | snaps, 2 of 21 |
+| Skiff with shield, middle or glancing | crumples | crumples | crumples | crumples |
+| Equal giant, from the side | snaps, 23 of 46 | the same | the same | the same |
+
+- **Crumples:** parts down to 40 % at worst, every jet still firing.
+- **The ram's own spine:** glancing on an equal giant, its tip snaps off from 20 m/s (33 of 46 parts left).
+- **A shield does not always save it.** Struck by the tail the Skiff snaps from 100 m/s, by the cockpit from 178.
+- **Ships of one size:** Skiff on Skiff crumples at 50 m/s and snaps from the side at about 100.
+- **Rocks:** 4 m/s does nothing. Nose first at 100 m/s kills the Starter and the Skiff, as before.
+
+### One tick, both sides
+
+- A torn joint lives only inside a tick. The split that a lost part uses takes the ship apart in the same tick.
+- So a tick never ends with a ship in two pieces, and nothing new is sent or saved.
+- A client breaks the joints of its own ship by the same code and sheds the branch in the same tick.
+  It makes no wreck and ends no ship.
+- "The same ram" is read from the shield's cooldown, which every ship has and which is sent and saved already.
+
+### Versions
+
+- Evaluator 33: a crash is worked out differently from the same files.
+- Protocol 87 and save codec 25 stay. `ships.json` and `industrial.json` changed, so older worlds and clients are refused.
+
+### Tested
+
+- `PartJointTests`: the load against a second copy written the long way, a dumbbell, a chain struck on the nose, an arm
+  struck side on, class-only strength, the order and number of breaks, the shield, a second ram, bad content, no memory.
+- `JointSessionTests`: a client that predicts sheds the same parts for the same tick and is corrected by nothing
+  afterwards; fuel, ore and cargo kept to the last kilogram; a world saved in the tick of the break flies on to the bit;
+  no memory.
+- `RamBalanceTests`: the table above, and the owner's rules at every speed in it.
+- Capture: `--open part-fly --ram-ship 150` (a copy of the ship strikes yours from the right).
+
+### What is not there
+
+1. Weapons do not break joints: there are none. `PartJoints.Tear` is the one call a hit will use.
+2. The workshop does not show what a joint holds.
+3. No crack stages and no drawn dents: the next slice of P12.
+4. Nothing is seen or heard at the break itself: no sparks, no sound.
+
 ## Decided: the gap
 
 - Block ships stay playable beside part ships until cargo, scanners, drone bays and mining exist as parts.
@@ -1854,7 +1957,7 @@ Technical recommendations. Each needs a yes before it is built.
 Not decided. Ask; do not guess and build.
 
 1. The scale rule per role when a part steps a class (thrust, mass, power).
-2. Settled in part (2026-12-21): a joint is rigid, rated by size class, and crashes and weapon hits break it.
+2. Settled in part (2026-12-21): a joint is rigid, rated by size class, and crashes and weapon hits break it. Crashes are built: "P12a as built".
    Still open: whether thrust and turning may ever load a joint. Recommended: never, so flying cannot tear a ship.
 3. The largest thruster count a ship may have (the study proposes 128).
 4. When the computer cannot give both the push and the turn asked: which gives way.
@@ -1933,6 +2036,22 @@ From P11a.
 32. Settled by P11: the pod is deleted with the block editor.
 33. The drones' ship files are in no identity, as other ship files; `industrial.json` is. Recommended: keep it so.
 34. Settled by P11: the workshop's warnings read a craft's own push and generation.
+
+From P12a: joints and ramming. Each is built one way so the stage works; none was decided by the owner.
+
+35. The figures: strengths 150, 2,400, 9,600 and 38,400; caps 3,000 and 6,000; 3 breaks a crash.
+    Recommended: keep them until ramming has been played, then tune with `RamBalanceTests`.
+36. A small ship that snaps is dead in the water: the pilot's half has no power or no fuel, and the pilot leaves in
+    the escape drone. Built: so. Recommended: keep it if the drone counts as "a chance to get away". If not, give
+    cockpits a small battery and jets of their own; raising the strengths instead makes snapping rare for every ship.
+37. A ram takes at most 60 % of a part, and touches within 2 seconds of a damaging hit are one ram. Any damaging
+    hit opens that window, not only a ram. Recommended: keep it; a clock of its own costs a field on the wire and in saves.
+38. Rocks are outside that limit, so a rock kills where a ship cannot. Recommended: keep it; a rock is nobody's weapon.
+39. Joints pressed together count a tenth, so ships hold nose on and snap from the side. Recommended: keep it.
+40. A module never breaks out of its bay. Recommended: keep it; crack stages can hurt modules later.
+41. A hard glancing hit spins a light ship very fast: the Starter up to 219 rad/s. It did before P12a too.
+    Recommended: cap the spin one crash can give. It is a flight figure, so it was left alone.
+42. A loose container that strikes a ship loads no joint. Recommended: keep it.
 
 Working assumptions for stage 3 only
 

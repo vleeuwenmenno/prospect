@@ -1428,3 +1428,12 @@ Where a section above for an older protocol says otherwise, this one holds.
   the arithmetic that turns parts into figures did not move.
 - **Older peers and worlds** are refused: by `ProtocolInfo.Version`, and a saved world by codec 25
   ([save-foundation](save-foundation.md), "No ships of blocks (codec 25)").
+
+### Joints that break in a crash (P12a, protocol 87)
+
+- **Nothing new is sent.** A broken joint lives inside one tick. What clients see is the split of protocol 84: the ship
+  has lost the parts, and a wreck has them.
+- **Prediction.** A client breaks its own ship's joints with the same code, in the same tick. Only the server makes
+  the wreck and ends a ship.
+- **Content identity.** `rules/ships.json` gained six figures, `parts/industrial.json` one a size class.
+- **Evaluator 33.** A crash is worked out differently from the same files.

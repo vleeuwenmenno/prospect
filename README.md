@@ -82,6 +82,11 @@ and a hyperspace drive; 21 parts, 66.8 t full). A part ship is a hull the server
 - It strikes rocks and other ships and takes damage part by part. A part at zero is gone, and what hung on it
   breaks off: each branch drifts away as one unowned wreck with its hit points and fuel. The ship flies on with
   what is left. A wreck that loses a part splits again.
+- A hard crash also breaks the joints between parts: struck from the side at about 100 m/s, the Skiff snaps in two and
+  the far half drifts away as a wreck. A straight nose hit crumples it instead. A bigger size class holds more, and a
+  shield takes its share first. Flying, turning and docking never break a joint.
+- A ram has limits. It never destroys a part it found whole, so even a giant cripples a small ship and does not kill it.
+  A half that snapped off with your cockpit usually has no power or fuel: leave it in the escape drone. A rock still kills.
 - Losing the cockpit the ship was built from ends the ship: all of it is wreckage and you are in the escape drone.
 - Other players are sent its design and see it. You can step out into the escape drone, order it to a point and step
   back in.
@@ -120,7 +125,8 @@ The scripted view `--fly-parts --open drones` flies the Surveyor (`content/parts
   `content/parts/industrial.json`): they fly, jump and carry as they did, with the same push. The escape drone turns
   faster than before (about 90 to 155 degrees a second), has no lit glow, and is lost whole when its one part is.
   The workshop opens on it and warns of no engine or reactor it does not need. Older saved worlds are refused.
-  A part is lost only when its hit points are gone: joints do not tear, and a wreck cannot be joined on again.
+  A wreck cannot be joined on again.
+- Not built: parts that crack in stages, dents you can see, weapons, and a display of what a joint holds.
 - Not built: keys for pitch and yaw with the computer off. Plumes show only where the ship is pushed along its own
   axes, so jets that only turn it show none.
 - A world saved before the Starter gains it when opened: its players keep the ships they had.
@@ -414,7 +420,7 @@ Milestone 1 (skeleton) is complete. On top of it, the first slice of the world i
   thin quiet border and a small tick in the colour of their state. Nothing glows.
 - **Collisions and damage.** Hulls collide part by part (each part's boxes, turned with it) against each asteroid's
   real surface, and with each other. An impact bounces and turns the hull; damage grows with the square of the speed
-  over a safe limit and lands on the parts that touched, after the shield. A part at zero is gone with what hung on
+  over a safe limit, up to a cap, and lands on the parts that touched, after the shield. A hard one breaks joints too. A part at zero is gone with what hung on
   it, and the hull flies on what is left. Losing the cockpit at the tree's root ends the ship; its pilot gets out in
   a drone.
 - **Shields break and restart.** A shield that pays out everything it had breaks and goes offline. Offline it

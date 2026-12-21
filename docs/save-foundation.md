@@ -674,6 +674,13 @@ Ships of blocks are gone (P11 in [ships rework](roadmap/ships-rework.md)). Every
 - "Blocks" in this page's older sections and in the code's names (`SaveLimits` blocks, `BlockStateStore`) mean
   parts: a part keeps one stand-in block, so a part's index is its block index.
 
+## Joints that break in a crash (codec 25, unchanged)
+
+- A save never holds a broken joint. The tick that breaks one takes the ship apart before it ends, so the load rule
+  (`PartBranches.Whole`) holds.
+- Two touches are one ram while the shield's cooldown says so. That cooldown is saved already.
+- Evaluator 33 and the two content files change the save identity: older worlds are refused, with no migration.
+
 ## Tractor acquisition (codec 15)
 
 - Free-body position, velocity, orientation and payload are part of the 110-byte saved record.
