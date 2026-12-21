@@ -12,6 +12,9 @@ internal sealed class BlockSender
     private readonly BlockTransferRules _rules;
     private readonly bool[] _designQueued = new bool[256];
     private long _nextRequest;
+    // Dents keep a spacing of their own: a set is one small message, and one that waited its turn behind a ship's
+    // blocks would show half a second after the crash that made it.
+    private long _nextVisual;
     private int _replace;
 
     internal BlockSender(BlockTransferRules rules)
@@ -73,7 +76,7 @@ internal sealed class BlockSender
                 if (slot < 0) { slot = _replace++ % _ids.Length; _replace %= _ids.Length; _ids[slot] = id; _revisions[slot] = 0; }
                 _revisions[slot] = Math.Max(_revisions[slot], revision);
                 var loss = (request & 1) != 0;
-                if (request == 0 || loss != (pass == 0) || tick < _nextRequest) continue;
+                if (request == 0 || loss != (pass == 0) || tick < (loss ? _nextRequest : _nextVisual)) continue;
                 var active = false;
                 foreach (var transfer in _transfers)
                     if (transfer.Hull == id && (!transfer.Visual || !loss)) active = true;
@@ -88,19 +91,16 @@ internal sealed class BlockSender
                 if ((request & 1) == 0 && (request & 2) != 0)
                 {
                     ref var visual = ref hulls.Info(index).Visual;
-                    if (visualRevision >= visual.Version || available.Words.Length < 21) continue;
-                    var bytes = System.Runtime.InteropServices.MemoryMarshal.AsBytes(available.Words.AsSpan(0, 21));
-                    bytes.Clear();
-                    var writer = new NetWriter(bytes);
-                    visual.Write(ref writer);
+                    if (visualRevision >= visual.Version) continue;
+                    visual.Write(available.Words);
                     available.Visual = true;
                     available.Hull = id;
                     available.Design = hulls.Info(index).Design;
                     available.Revision = visual.Version;
-                    available.Count = 21;
+                    available.Count = VisualDamageState.Capacity;
                     available.Offset = 0;
                     available.Deadline = tick + _rules.TransferTicks;
-                    _nextRequest = tick + _rules.RequestTicks;
+                    _nextVisual = tick + _rules.VisualTicks;
                     continue;
                 }
                 var words = hulls.Blocks(index);

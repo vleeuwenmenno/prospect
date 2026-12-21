@@ -104,7 +104,7 @@ public sealed class PartShipTankWireTests(ITestOutputHelper output)
     {
         // The budget itself: 255 records with no health beside the largest header, which is what every hull may
         // take at least. Tanks ride in what the records leave, so they are not in this sum and cannot break it.
-        Assert.Equal(252, HullRecord.BareSize);
+        Assert.Equal(250, HullRecord.BareSize);
         Assert.Equal(1272, SnapshotHeader.MaxWireSize);
 
         using var world = new TankWorld(Skiffs, ships: 254, output);
@@ -163,7 +163,7 @@ public sealed class PartShipTankWireTests(ITestOutputHelper output)
         // The large ship's content allows its parts; the small ship is read under it and goes in last.
         var large = DamagedPods(largeFiles.Load(), blocks: 26).WithPartShip();
         var content = large.WithDesign(DesignBytes.Decode(smallBytes, SHA256.HashData(smallBytes), large));
-        using var world = new TankWorld(content, ships: 100, output, damaged: 150, mixed: 3);
+        using var world = new TankWorld(content, ships: 100, output, damaged: 152, mixed: 3);
         Assert.Equal(2, world.TanksOfDesign);
         world.Run(ticks: 240);
         var round = (66 + world.Fewest - 1) / world.Fewest;

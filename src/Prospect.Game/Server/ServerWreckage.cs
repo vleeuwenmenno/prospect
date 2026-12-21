@@ -114,6 +114,7 @@ public sealed partial class ServerHost
             var family = _field.Family(index);
             var brokenBy = _field.TakeBreaker(index) is not 0 and var breaker ? breaker : _hulls.Info(index).BrokenBy;
             var shares = states.RamShares(source);
+            var bent = _hulls.Info(index).Visual.Torn();
             for (var piece = 0; piece < branches.Count; piece++)
             {
                 if (piece == kept || !MakeRoomForWreck(index, design.BlockCount)) continue;
@@ -140,6 +141,9 @@ public sealed partial class ServerHost
                 info.Rams = rams;
                 info.Family = family;
                 info.BrokenBy = brokenBy;
+
+                // The metal stays as it was bent; which dents reach this piece is asked once its parts are known.
+                info.Visual = bent;
                 ClearActionGroups(slot);
                 _reservations[slot] = new Reservation(start, piece, losses.Length, states.HitTotal(source), parentCenter, cargoStart, _cargoUsed - cargoStart,
                     oreStart, _oreUsed - oreStart);
@@ -158,6 +162,7 @@ public sealed partial class ServerHost
 
         _field.Mend(index);
         _field.TakeBreaker(index);
+        _hulls.Info(index).Visual.Prune(design, _hulls.Blocks(index));
         _hulls.State(index).Hull = (float)_hulls.BlockStates.HitTotal(source);
         _hulls.Info(index).ConnectivityRevision = _hulls.Revision(index);
     }
@@ -193,6 +198,7 @@ public sealed partial class ServerHost
         _hulls.BlockStates.SetBranch(info.BlockState, _splitParts.AsSpan(reservation.Start, design.BlockCount),
             reservation.Piece, reservation.Losses, reservation.Total, _splitCargo.AsSpan(reservation.CargoStart, reservation.CargoCount),
             _splitOre.AsSpan(reservation.OreStart, reservation.OreCount));
+        info.Visual.Prune(design, _hulls.Blocks(slot));
         StartWreck(slot, _hulls.State(slot), reservation.Center);
     }
 

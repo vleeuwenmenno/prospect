@@ -488,6 +488,12 @@ public sealed partial class ServerHost
             info.Order = saved.Order;
             info.Visual = saved.Visual;
 
+            // A dent stands only while it bends a part the hull still has. A centimetre either way is let through: this
+            // machine need not round as the one that saved the world did.
+            for (var d = 0; d < saved.Visual.Count; d++)
+                if (!saved.Visual.Dents[d].ReachesAny(design, _hulls.Blocks(handle.Index), slack: 0.01f))
+                    throw new InvalidDataException($"Saved hull {i}: a dent lies on no part it has.");
+
             // Which hull is flown follows from the owner: one fact, kept in one place.
             info.Piloted = owner >= 0 && _owners[owner].Controlled == saved.Entity;
         }
@@ -577,15 +583,8 @@ public sealed partial class ServerHost
             return "its transit has no destination or valid clock";
         if (hull.DamageTick > nextTick || hull.Visual.Spark.Tick > nextTick && hull.Visual.Spark.Sequence != 0)
             return "it was damaged in an interval the world has not reached";
-        if (hull.Visual.Count > VisualDamageState.Capacity || hull.Visual.Spark.Sequence != 0 && !hull.Visual.Spark.Contact.Valid(design))
+        if (!hull.Visual.Valid(design) || hull.Visual.Count > hull.Visual.Version || hull.Visual.Spark.Sequence != 0 && !hull.Visual.Spark.Contact.Valid(design))
             return "its dents do not hold together";
-        for (var i = 0; i < hull.Visual.Count; i++)
-        {
-            if (!hull.Visual.Dents[i].Valid(design))
-                return "its dents do not hold together";
-            for (var j = 0; j < i; j++)
-                if (hull.Visual.Dents[j].Block == hull.Visual.Dents[i].Block) return "its dents do not hold together";
-        }
 
         return null;
     }

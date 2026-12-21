@@ -103,7 +103,7 @@ internal sealed class BlockReplica : IDisposable
         if (entry.Design != record.Design) return false;
         entry.Seen = tick;
         entry.WantedVisual = Math.Max(entry.WantedVisual, record.VisualVersion);
-        if (record.Spark.Sequence > entry.SparkBaseline && (record.Spark.Sequence > entry.Spark.Sequence || (record.Spark.Sequence == entry.Spark.Sequence && record.Spark.Tick == entry.Spark.Tick && record.Spark.Contact.Depth > entry.Spark.Contact.Depth))
+        if (record.Spark.Sequence > entry.SparkBaseline && (record.Spark.Sequence > entry.Spark.Sequence || (record.Spark.Sequence == entry.Spark.Sequence && record.Spark.Tick == entry.Spark.Tick && record.Spark.Contact.Strength > entry.Spark.Contact.Strength))
             && record.Spark.Contact.Valid(design) && record.Spark.Tick >= 0)
             entry.Spark = record.Spark;
         for (var h = 0; h < record.HealthCount; h++)
@@ -155,7 +155,7 @@ internal sealed class BlockReplica : IDisposable
         var slot = Find(id);
         if (!reader.IsValid || reader.Remaining != count * 8 || slot < 0 || design != _entries[slot].Design) return;
         var blocks = _content.Designs[design].BlockCount;
-        if ((!visual && (revision > blocks || total != BlockSet.WordCount(blocks))) || (visual && (total != 21 || revision == 0)) || total > _content.BlockTransfers.MaxBytes / 8
+        if ((!visual && (revision > blocks || total != BlockSet.WordCount(blocks))) || (visual && (total != VisualDamageState.Capacity || revision == 0)) || total > _content.BlockTransfers.MaxBytes / 8
             || offset < 0 || offset >= total || count == 0 || count > total - offset) return;
         if (visual && (revision <= _entries[slot].Visual.Version || revision > _entries[slot].WantedVisual)) return;
         BlockTransfer? transfer = null;
@@ -175,24 +175,16 @@ internal sealed class BlockReplica : IDisposable
             transfer.Deadline = tick + _content.BlockTransfers.TransferTicks;
         }
         if (transfer is null || transfer.Design != design || transfer.Count != total || transfer.Revision != revision || transfer.Offset != offset) return;
-        if (visual) reader.ReadBytes(count * 8).CopyTo(System.Runtime.InteropServices.MemoryMarshal.AsBytes(transfer.Words.AsSpan(offset, count)));
-        else for (var i = 0; i < count; i++) transfer.Words[offset + i] = reader.ReadUInt64();
+        for (var i = 0; i < count; i++) transfer.Words[offset + i] = reader.ReadUInt64();
         if (!reader.IsValid) { transfer.Clear(); return; }
         transfer.Offset += count;
         if (transfer.Offset != total) return;
         if (visual)
         {
             ref var e = ref _entries[slot];
-            var bytes = System.Runtime.InteropServices.MemoryMarshal.AsBytes(transfer.Words.AsSpan(0, total));
-            var visualReader = new NetReader(bytes);
             if (revision > e.Visual.Version && revision <= e.WantedVisual
-                && VisualDamageState.Read(ref visualReader, _content.Designs[design], revision, out var state))
-            {
-                var length = 1 + state.Count * 10;
-                var valid = true;
-                for (var i = length; i < bytes.Length; i++) if (bytes[i] != 0) valid = false;
-                if (valid) e.Visual = state;
-            }
+                && VisualDamageState.Read(transfer.Words.AsSpan(0, total), _content.Designs[design], revision, out var state))
+                e.Visual = state;
             transfer.Clear();
             return;
         }

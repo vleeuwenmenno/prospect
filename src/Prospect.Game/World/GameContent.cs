@@ -1661,10 +1661,9 @@ public static class HullSim
         if (!body.Visual.IsEmpty)
         {
             ref var visual = ref body.Visual[0];
-            visual.Prune(states.Alive(body.State));
             foreach (var contact in body.Contacts)
                 if ((uint)contact.Block < blocks)
-                    visual.Hit(body.Design, contact.Block, share, contact.Point, contact.Normal, body.ContactTick, BlockSet.Has(states.Alive(body.State), contact.Block));
+                    visual.Hit(body.Design, contact.Block, share, contact.Point, -contact.Normal, body.ContactTick, BlockSet.Has(states.Alive(body.State), contact.Block));
         }
         state.Hull = (float)states.HitTotal(body.State);
 

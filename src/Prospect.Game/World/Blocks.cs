@@ -128,13 +128,15 @@ public sealed record FlightRules
     public int CollisionTreeVisits { get; init; } = 8192;
     /// <summary>Maximum narrow-phase tests per query.</summary>
     public int CollisionBoxTests { get; init; } = 2048;
+    /// <summary>The least blow that leaves a dent, as damage over the part's intact hit points.</summary>
+    public required float DentThreshold { get; init; }
+    /// <summary>The blow that leaves the deepest dent, as damage over the part's intact hit points.</summary>
+    public required float DentFullDamage { get; init; }
+    /// <summary>The depth of the deepest dent, as a share of the struck part's class width.</summary>
+    public required float DentMaxDepth { get; init; }
+    /// <summary>How far the widest dent reaches across the blow, as a share of the struck part's class width.</summary>
+    public required float DentReach { get; init; }
     /// <summary>Maximum touching pairs retained per query.</summary>
-    /// <summary>Minimum fraction of original block HP for a visual dent.</summary>
-    public float DentThreshold { get; init; } = 0.02f;
-    /// <summary>Damage fraction producing the maximum visual depth.</summary>
-    public float DentFullDamage { get; init; } = 0.5f;
-    /// <summary>Maximum inward dent as a fraction of the distance to the solid centroid.</summary>
-    public float DentMaxDepth { get; init; } = 0.2f;
     public int CollisionContacts { get; init; } = 256;
     /// <summary>Storage ceiling for a query's retained contact pairs.</summary>
     public const int MaxCollisionContacts = 4096;
@@ -323,6 +325,7 @@ public sealed class ShipRules
             DentThreshold = r.GetProperty("dentThreshold"u8).GetSingle(),
             DentFullDamage = r.GetProperty("dentFullDamage"u8).GetSingle(),
             DentMaxDepth = r.GetProperty("dentMaxDepth"u8).GetSingle(),
+            DentReach = r.GetProperty("dentReach"u8).GetSingle(),
             CollisionContacts = r.GetProperty("collisionContacts"u8).GetInt32(),
             CollisionStrides = r.GetProperty("collisionStrides"u8).GetInt32(),
             CollisionSafeSpeed = r.GetProperty("collisionSafeSpeed"u8).GetSingle(),
@@ -355,8 +358,8 @@ public sealed class ShipRules
         if (!(rules.LaserResumeBattery >= 0f && rules.LaserResumeBattery <= 1f))
             throw new InvalidDataException($"{path}: laserResumeBattery is a share of the battery, 0 to 1.");
         if (!float.IsFinite(rules.DentThreshold) || rules.DentThreshold <= 0 || !float.IsFinite(rules.DentFullDamage) || rules.DentFullDamage < rules.DentThreshold
-            || !float.IsFinite(rules.DentMaxDepth) || rules.DentMaxDepth <= 0 || rules.DentMaxDepth > 0.5f)
-            throw new InvalidDataException("Invalid visual dent limits.");
+            || !(rules.DentReach > 0f && rules.DentReach <= 2f) || !(rules.DentMaxDepth > 0f && rules.DentMaxDepth <= rules.DentReach * 0.5f))
+            throw new InvalidDataException($"{path}: dentThreshold is above 0 and at most dentFullDamage, dentReach at most 2 class widths, dentMaxDepth at most half of dentReach: a deeper dent would fold the metal through itself.");
         if (rules.CollisionTreeVisits is < 1 or > 1000000 || rules.CollisionBoxTests is < 1 or > 1000000 || rules.CollisionContacts is < 1 or > FlightRules.MaxCollisionContacts || rules.CollisionStrides is < 1 or > 1024)
             throw new InvalidDataException($"{path}: invalid collision budgets");
         if (!(rules.CollisionDamageCap > 0 && rules.CollisionDamageCap <= FlightRules.MaxCrashCap) || !(rules.CollisionShockCap > 0 && rules.CollisionShockCap <= FlightRules.MaxCrashCap))
@@ -594,6 +597,9 @@ public sealed class HullDesign
         BlockOffsets = new Vector3[types.Length];
         BlockHalfExtents = new Vector3[types.Length];
         PartHull.Bounds(Collision.Boxes, BlockOffsets, BlockHalfExtents);
+        PartWidths = new float[types.Length];
+        for (var i = 0; i < types.Length; i++)
+            PartWidths[i] = parts.Catalog.Sizes[parts.Resolved[i].Definition.Size].WidthMm / 1000f;
         _fullSet = new ulong[BlockSet.WordCount(types.Length)];
         _coreSet = new ulong[_fullSet.Length];
         BlockSet.Fill(_fullSet, types.Length);
@@ -824,6 +830,9 @@ public sealed class HullDesign
 
     /// <summary>Half of the width, height and length of the box each part's solids lie in, in metres.</summary>
     public Vector3[] BlockHalfExtents { get; }
+
+    /// <summary>The class width of each part in metres: what the size of a dent in it goes by.</summary>
+    public float[] PartWidths { get; }
 
     /// <summary>The <see cref="BlockSet"/> of the intact hull: every block of the design. Never changes.</summary>
     public ReadOnlySpan<ulong> FullSet => _fullSet;

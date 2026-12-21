@@ -28,17 +28,17 @@ namespace Prospect.Game.Persistence;
 public static partial class WorldSnapshotCodec
 {
     /// <summary>
-    /// The layout's version. A save with any other is refused; there are no migrations yet. Version 27 is the first
-    /// to keep the rams each hull is in, the ship it came off and what broke it off.
+    /// The layout's version. A save with any other is refused; there are no migrations yet. Version 28 is the first
+    /// to keep a dent as the eight bytes it is sent in (<see cref="Dent"/>).
     /// </summary>
-    public const int Version = 27;
+    public const int Version = 28;
     internal const int ChartBytes = 4 + 12 + 8;
 
     /// <summary>"PWS1": tells a save from any other bytes before its version is believed.</summary>
     private const uint Magic = 0x31535750;
 
     internal const int OwnerBytes = 4 + 1 + 8 + 16 + 1 + SavedAccount.MaxAuthorityBytes;
-    internal const int DentBytes = 4 + 1 + 1 + 2 + 2;
+    internal const int DentBytes = Dent.WireBytes;
     internal const int RockBytes = 12 + 4 + 12 + 12 + 8;
 
     /// <summary>The bits of a hull's flags byte: it is its owner's escape drone; the last look found it in a cold cloud.</summary>
@@ -215,10 +215,10 @@ public static partial class WorldSnapshotCodec
             writer.WriteUInt32(hull.Visual.Version);
             writer.WriteByte(hull.Visual.Count);
             for (var d = 0; d < hull.Visual.Count; d++)
-                Write(ref writer, hull.Visual.Dents[d]);
+                writer.WriteUInt64(hull.Visual.Dents[d].Word);
             writer.WriteUInt32(hull.Visual.Spark.Sequence);
             writer.WriteInt64(hull.Visual.Spark.Tick);
-            Write(ref writer, hull.Visual.Spark.Contact);
+            writer.WriteUInt64(hull.Visual.Spark.Contact.Word);
             writer.WriteInt32(hull.Blocks);
             writer.WriteInt32(hull.LossCount);
             writer.WriteDouble(hull.HitTotal);
@@ -555,10 +555,10 @@ public static partial class WorldSnapshotCodec
             }
 
             for (var d = 0; d < hull.Visual.Count; d++)
-                hull.Visual.Dents[d] = ReadDent(ref reader);
+                hull.Visual.Dents[d] = new Dent(reader.ReadUInt64());
             hull.Visual.Spark.Sequence = reader.ReadUInt32();
             hull.Visual.Spark.Tick = reader.ReadInt64();
-            hull.Visual.Spark.Contact = ReadDent(ref reader);
+            hull.Visual.Spark.Contact = new Dent(reader.ReadUInt64());
             hull.Blocks = reader.ReadInt32();
             hull.LossCount = reader.ReadInt32();
             hull.HitTotal = reader.ReadDouble();
@@ -806,25 +806,6 @@ public static partial class WorldSnapshotCodec
         state.JumpTunnelElapsed = reader.ReadDouble();
         return flags <= 7 && jump <= (byte)JumpPhase.Arrive && state.Thrust.IsValid;
     }
-
-    private static void Write(ref NetWriter writer, in DentProfile dent)
-    {
-        writer.WriteInt32(dent.Block);
-        writer.WriteByte(dent.Face);
-        writer.WriteByte(dent.Depth);
-        writer.WriteUInt16(dent.U);
-        writer.WriteUInt16(dent.V);
-    }
-
-    private static DentProfile ReadDent(ref NetReader reader) =>
-        new()
-        {
-            Block = reader.ReadInt32(),
-            Face = reader.ReadByte(),
-            Depth = reader.ReadByte(),
-            U = reader.ReadUInt16(),
-            V = reader.ReadUInt16(),
-        };
 
     private static void Write(ref NetWriter writer, SectorCoord sector)
     {

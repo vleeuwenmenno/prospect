@@ -5,6 +5,7 @@
   "transfers": 2,
   "heldBytes": 65536,
   "requestTicks": 30,
+  "visualTicks": 6,
   "timeoutTicks": 600,
   "bytesPerTick": 1024
 }

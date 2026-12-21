@@ -1628,7 +1628,7 @@ public sealed class SaveLifecycleTests
                     world.StartingFleet = [1, 99];
                     break;
                 case "dent":
-                    damaged.Visual.Dents[0].Block = damaged.Blocks + 4;
+                    damaged.Visual.Dents[0] = new Dent((damaged.Visual.Dents[0].Word & ~1023ul) + (uint)damaged.Blocks + 4);
                     break;
                 case "clock":
                     world.NextWorldTick = -1;

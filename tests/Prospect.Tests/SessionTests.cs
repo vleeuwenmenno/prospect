@@ -130,8 +130,8 @@ public sealed class ProtocolTests
         }
         Assert.Equal(HullRecord.MaxWireSize, record.WireBound);
         record.Write(ref writer);
-        Assert.Equal(252, HullRecord.BareSize);
-        Assert.Equal(5712, HullRecord.MaxWireSize);
+        Assert.Equal(250, HullRecord.BareSize);
+        Assert.Equal(5710, HullRecord.MaxWireSize);
         Assert.Equal(HullRecord.MaxWireSize, writer.Length);
         var reader = new NetReader(writer.Written);
         Assert.Equal(valid, HullRecord.TryRead(ref reader, out var copy));

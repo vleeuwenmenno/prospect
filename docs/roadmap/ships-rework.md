@@ -2155,6 +2155,22 @@ the ship's strongest push and "fuel" of its full tanks when the crash ends.
 3. The workshop does not mark cracked parts on a damaged ship.
 4. The target panel does not say which parts of another ship are cracked. The model shows it.
 
+## P12c as built
+
+A hard crash crumples a ship where it was struck, and every player sees the same dents.
+How to work on it: `AGENTS.md`, "Dents (P12c)".
+
+### The design
+
+- **A dent is a mark on the ship, eight bytes:** the part struck, the place on it, the way of the blow and how hard it was.
+- **Only the server makes one,** from the contacts it already works out. Nothing that flies, collides or hurts reads one.
+- **Whatever is near is bent by it, not the struck part alone.** The same bend is worked out for every part in reach, so
+  two parts that meet at a joint move as one: no gap opens, and a module stays under its bay's cover.
+- **Known from the version number every hull record already carries.** A player who sees a ship with a newer number asks
+  for its set: one reliable message of 128 bytes. So a late arrival needs no rule of its own.
+- **The old dents were reused.** Sending, recovery and saving were built for ships of blocks and drawn by nothing. The record
+  is new: one a block, on the face of a box, could not say where on a part or which way.
+
 ## Decided: the gap
 
 - Block ships stay playable beside part ships until cargo, scanners, drone bays and mining exist as parts.

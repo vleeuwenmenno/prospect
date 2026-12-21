@@ -46,8 +46,7 @@ internal sealed class BlockTransfer
         writer.WriteInt32(Count);
         writer.WriteInt32(Offset);
         writer.WriteUInt16((ushort)count);
-        if (Visual) writer.WriteBytes(System.Runtime.InteropServices.MemoryMarshal.AsBytes(Words.AsSpan(Offset, count)));
-        else for (var i = 0; i < count; i++) writer.WriteUInt64(Words[Offset + i]);
+        for (var i = 0; i < count; i++) writer.WriteUInt64(Words[Offset + i]);
         budget -= writer.Length;
         if (!transport.Send(peer, NetChannel.Bulk, writer.Written)) return false;
         Offset += count;

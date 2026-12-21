@@ -214,7 +214,7 @@ public struct HullRecord
     public const int MaxHealth = GeometryAdmission.MaxBlocks;
 
     /// <summary>A record with no health entry, at its largest: what every hull's record may take at least.</summary>
-    public const int BareSize = 1 + 26 + 3 + 4 + 4 + 1 + 4 + 4 + 1 + 4 * MaxLosses + 24 + 12 + 16 + 12 + 4 + 1 + 4 + 4 + 4 + 8 + 16 + 6 + 1 + ThrustBytes + 24;
+    public const int BareSize = 1 + 24 + 3 + 4 + 4 + 1 + 4 + 4 + 1 + 4 * MaxLosses + 24 + 12 + 16 + 12 + 4 + 1 + 4 + 4 + 4 + 8 + 16 + 6 + 1 + ThrustBytes + 24;
     public const int MaxWireSize = BareSize + MaxHealth * 6;
 
     private const byte HealthBit = 1;
@@ -415,7 +415,7 @@ public struct SnapshotHeader
 {
     /// <summary>
     /// The most bytes one snapshot takes, header and records together. The largest header and a record of each of 255
-    /// hulls must fit it, or a full world leaves a ship out of every snapshot; there are four bytes to spare.
+    /// hulls must fit it, or a full world leaves a ship out of every snapshot; there are 514 bytes to spare.
     /// </summary>
     public const int MaxSnapshotBytes = 64 * 1024;
 

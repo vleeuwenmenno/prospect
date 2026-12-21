@@ -23,32 +23,100 @@ public sealed class VisualDamageTests
         TestDesigns.Carrier(count, hull: 100).WithSolids(Enumerable.Range(0, count)
             .Select(i => new HullCollider(i, 0, new Vector3(i * 3, 0, 0), Vector3.One, Quaternion.Identity)).ToArray(), kind);
 
+    /// <summary>Parts far enough apart that no dent in one reaches the next.</summary>
+    private static HullDesign Sparse(int count) =>
+        TestDesigns.Carrier(count, hull: 100).WithSolids(Enumerable.Range(0, count)
+            .Select(i => new HullCollider(i, 0, new Vector3(i * 40, 0, 0), new Vector3(5), Quaternion.Identity)).ToArray());
+
+    private static Vector3 Corner(int i) => new((i & 1) == 0 ? -5 : 5, (i & 2) == 0 ? -5 : 5, (i & 4) == 0 ? -5 : 5);
+
     [Fact]
-    public void StrongestCapPruningAndAllFacesAreBounded()
+    public void AHullKeepsItsDeepestDentsAndAPartItsShareOfThem()
     {
-        var design = Design(20);
+        var design = Sparse(20);
+        void Hit(ref VisualDamageState state, int part, int corner, float share) =>
+            state.Hit(design, part, design.BlockHitPoints(part) * share, design.BlockOffsets[part] + Corner(corner), -Corner(corner), 1);
+
+        // Corners ten metres apart are dents of their own, four a part at most, and a deeper one takes the lightest's place.
+        var one = new VisualDamageState();
+        for (var corner = 0; corner < 4; corner++) Hit(ref one, 0, corner, 0.2f + corner * 0.1f);
+        Assert.Equal(VisualDamageState.PartCapacity, one.Count);
+        var version = one.Version;
+        Hit(ref one, 0, 5, 0.1f);
+        Assert.Equal(version, one.Version);
+        Hit(ref one, 0, 5, 0.9f);
+        Assert.Equal(VisualDamageState.PartCapacity, one.Count);
+        Assert.DoesNotContain(one.Dents[..one.Count].ToArray(), dent => dent.Strength == (int)(0.2f * 255));
+        Assert.Contains(one.Dents[..one.Count].ToArray(), dent => dent.Strength == (int)(0.9f * 255));
+
+        // Sixteen a hull, by the same rule.
         var state = new VisualDamageState();
-        for (var b = 0; b < 20; b++) state.Hit(design, b, design.BlockHitPoints(b) * 0.1f, design.BlockOffsets[b], Vector3.UnitX, 1);
-        Assert.Equal(16, state.Count);
-        Assert.Equal(16u, state.Version);
-        var first = state.Dents[0];
-        state.Hit(design, 0, 1, Vector3.Zero, Vector3.UnitY, 2);
-        Assert.Equal(first, state.Dents[0]);
-        state.Hit(design, 0, design.BlockHitPoints(0) * 0.4f, Vector3.Zero, Vector3.UnitY, 3);
-        Assert.True(state.Dents[0].Depth > first.Depth);
-        var alive = design.FullSet.ToArray(); BlockSet.Remove(alive, 2); state.Prune(alive);
-        state.Hit(design, 19, design.BlockHitPoints(19) * 0.1f, design.BlockOffsets[19], Vector3.UnitX, 4);
-        Assert.Equal(16, state.Count); Assert.Equal(19, state.Dents[15].Block);
-        // A part's dent lies on the box that stands for it, whichever face is struck.
-        var single = Design();
+        for (var part = 0; part < 20; part++) Hit(ref state, part, 0, 0.1f + part * 0.01f);
+        Assert.Equal(VisualDamageState.Capacity, state.Count);
+        Assert.Equal(20u, state.Version);
+        Assert.Equal(Enumerable.Range(4, 16), state.Dents[..].ToArray().Select(dent => dent.Part).Order());
+        Assert.True(state.Valid(design));
+
+        // The same place struck again: the deeper stands, and a lighter blow changes nothing.
+        Hit(ref state, 19, 0, 0.1f);
+        Assert.Equal(20u, state.Version);
+        Hit(ref state, 19, 0, 0.7f);
+        Assert.Equal(21u, state.Version);
+        Assert.Equal(VisualDamageState.Capacity, state.Count);
+        Assert.Single(state.Dents[..].ToArray(), dent => dent.Part == 19);
+    }
+
+    [Fact]
+    public void ADentIsWhereTheBlowFellAndNeverPullsMetalOut()
+    {
+        var design = Sparse(2);
         for (var side = 0; side < 6; side++)
         {
             var normal = BoxShape.FaceNormal(side);
-            var p = DentProfile.At(single, 0, new Vector3(100, -50, 20), normal, 255);
-            Assert.True(p.Valid(single));
-            var local = p.Point(single) - single.BlockOffsets[0];
-            Assert.True(Vector3.Distance(local, BoxShape.Closest(single.BlockHalfExtents[0], local)) < 0.001f);
+            var at = design.BlockOffsets[1] + normal * 5f + new Vector3(1.234f, -2.345f, 3.456f) * (Vector3.One - Vector3.Abs(normal));
+            var dent = Dent.At(design, 1, at, -normal, 200);
+            Assert.True(dent.Valid(design));
+            Assert.Equal(1, dent.Part);
+            Assert.True(Vector3.Distance(at, dent.Point(design)) < 0.01f);
+            Assert.True(Vector3.Dot(dent.Direction, -normal) > 0.9999f);
+
+            // A blow along the skin, and one that would lift it, both turn inward.
+            foreach (var way in new[] { new Vector3(normal.Y, normal.Z, normal.X), normal })
+                Assert.True(Vector3.Dot(Dent.At(design, 1, design.BlockOffsets[1] + normal * 5f, way, 200).Direction, -normal) > 0.25f);
         }
+
+        // Any way at all is kept to within a degree.
+        var random = new Random(4);
+        for (var i = 0; i < 10_000; i++)
+        {
+            var way = Vector3.Normalize(new Vector3((float)random.NextDouble() - 0.5f, (float)random.NextDouble() - 0.5f, (float)random.NextDouble() - 0.5f));
+            Assert.True(Vector3.Dot(Dent.At(design, 0, design.BlockOffsets[0] - way * 4f, way, 1).Direction, way) > 0.9998f);
+        }
+
+        Assert.True(PartAdmission.MaxParts <= 1024, "a dent names its part in ten bits");
+        Assert.Equal(new Dent(0), default);
+        Assert.False(default(Dent).Valid(design));
+    }
+
+    [Fact]
+    public void ADentStandsWhileItBendsAPartThatIsLeft()
+    {
+        // Three parts in a row, touching: the middle one is struck beside its neighbour.
+        var design = TestDesigns.Carrier(3, hull: 100).WithSolids(Enumerable.Range(0, 3)
+            .Select(i => new HullCollider(i, 0, new Vector3(i * 10, 0, 0), new Vector3(5), Quaternion.Identity)).ToArray());
+        var state = new VisualDamageState();
+        state.Hit(design, 1, design.BlockHitPoints(1), new Vector3(5.2f, 5, 0), -Vector3.UnitY, 1);
+        Assert.True(state.Dents[0].Reaches(design, 0));
+        Assert.False(state.Dents[0].Reaches(design, 2));
+
+        var alive = design.FullSet.ToArray();
+        BlockSet.Remove(alive, 1);
+        state.Prune(design, alive);
+        Assert.Equal((1, 1u), (state.Count, state.Version));
+        BlockSet.Remove(alive, 0);
+        state.Prune(design, alive);
+        Assert.Equal((0, 2u), (state.Count, state.Version));
+        Assert.Equal(default, state.Dents[0]);
     }
 
     [Theory]
@@ -68,7 +136,7 @@ public sealed class VisualDamageTests
         foreach (var index in new[] { a.Index, b.Index })
         {
             var v = hulls.Info(index).Visual;
-            Assert.Equal(dent ? 1 : 0, v.Count);
+            Assert.Equal(dent, v.Count > 0);
             if (dent) { Assert.Equal(17, v.Spark.Tick); Assert.Equal(1u, v.Spark.Sequence); Assert.True(v.Dents[0].Valid(design)); }
         }
     }
@@ -135,23 +203,23 @@ public sealed class VisualDamageTests
         var record = new HullRecord { Id = 65536, Design = (byte)content.StarterDesign, VisualVersion = 2 };
         Assert.True(replica.Accept(record, 0));
         var state = new VisualDamageState(); state.Hit(design, 0, design.BlockHitPoints(0) * 0.2f, design.BlockOffsets[0], Vector3.UnitX, 1);
-        var data = new byte[168]; var w = new NetWriter(data); state.Write(ref w);
+        var data = new ulong[VisualDamageState.Capacity]; state.Write(data);
         void Chunk(int offset, int count, uint version = 1, uint id = 65536, bool malformed = false)
         {
             var buffer = new byte[256]; var writer = new NetWriter(buffer);
             writer.WriteUInt32(id); writer.WriteByte(record.Design); writer.WriteUInt32(version);
-            writer.WriteInt32(21); writer.WriteInt32(offset); writer.WriteUInt16((ushort)count);
-            writer.WriteBytes(data.AsSpan(offset * 8, count * 8));
+            writer.WriteInt32(VisualDamageState.Capacity); writer.WriteInt32(offset); writer.WriteUInt16((ushort)count);
+            for (var i = 0; i < count; i++) writer.WriteUInt64(data[offset + i]);
             var reader = new NetReader(writer.Written[..(writer.Length - (malformed ? 1 : 0))]);
             replica.Receive(ref reader, 1, true);
         }
-        Chunk(10, 11); Assert.Equal(0u, replica.Visual(record.Id).Version);
-        Chunk(0, 10); Chunk(10, 11, malformed: true); Assert.Equal(0u, replica.Visual(record.Id).Version);
-        Chunk(10, 11); Assert.Equal(1u, replica.Visual(record.Id).Version);
+        Chunk(10, 6); Assert.Equal(0u, replica.Visual(record.Id).Version);
+        Chunk(0, 10); Chunk(10, 6, malformed: true); Assert.Equal(0u, replica.Visual(record.Id).Version);
+        Chunk(10, 6); Assert.Equal(1u, replica.Visual(record.Id).Version);
         var owned = replica.Visual(record.Id);
-        data[0] = 17; Chunk(0, 21, 2); Assert.Equal(1u, replica.Visual(record.Id).Version);
-        data[0] = 1; Chunk(0, 21, 2, 0); Assert.Equal(1u, replica.Visual(record.Id).Version);
-        Chunk(0, 21, 2); Chunk(0, 21, 1); Assert.Equal(2u, replica.Visual(record.Id).Version);
+        data[2] = data[0]; Chunk(0, 16, 2); Assert.Equal(1u, replica.Visual(record.Id).Version);
+        data[2] = 0; Chunk(0, 16, 2, 0); Assert.Equal(1u, replica.Visual(record.Id).Version);
+        Chunk(0, 16, 2); Chunk(0, 16, 1); Assert.Equal(2u, replica.Visual(record.Id).Version);
         Assert.Equal(1u, owned.Version); Assert.Equal(0u, replica.Visual(record.Id).Spark.Sequence);
         Assert.False(replica.Accept(new HullRecord { Id = record.Id, Design = (byte)content.DroneDesign }, 2));
     }
@@ -230,11 +298,7 @@ public sealed class VisualDamageTests
         }
         Request(true, Content.BlockTransfers.RequestTicks);
         sender.Send(wire, 0, buffer, Content.BlockTransfers.RequestTicks, new ulong[] { ulong.MaxValue });
-        if (lossRecovery)
-        {
-            Assert.Equal(b.Packed, wire.LastBlockHull);
-            Assert.Equal(activeCosmetic ? 1 : 0, wire.Attempts);
-        }
+        if (lossRecovery) Assert.Equal(b.Packed, wire.LastBlockHull);
         else Assert.Contains(b.Packed, wire.VisualAttempts);
     }
 
@@ -321,19 +385,26 @@ public sealed class VisualDamageTests
         state.Hit(design, 0, float.NaN, Vector3.Zero, Vector3.UnitX, 0);
         state.Hit(design, 0, 100, new Vector3(float.PositiveInfinity), Vector3.UnitX, 0);
         Assert.Equal(0u, state.Version); Assert.Equal(0u, state.Spark.Sequence);
-        var valid = DentProfile.At(design, 0, Vector3.UnitX, Vector3.UnitX, 1);
-        var bytes = new byte[161];
-        for (var variation = 0; variation < 4; variation++)
+        var valid = Dent.At(design, 0, Vector3.UnitX, -Vector3.UnitX, 1);
+        var words = new ulong[VisualDamageState.Capacity];
+        void Refused(params ulong[] sent)
         {
-            var malformed = valid;
-            if (variation == 0) malformed.Block = design.BlockCount;
-            if (variation == 1) malformed.Face = 6;
-            if (variation == 2) malformed.Depth = 0;
-            var writer = new NetWriter(bytes); writer.WriteByte(variation == 3 ? (byte)2 : (byte)1);
-            malformed.Write(ref writer); if (variation == 3) malformed.Write(ref writer);
-            var reader = new NetReader(writer.Written);
-            Assert.False(VisualDamageState.Read(ref reader, design, 2, out _));
+            Array.Clear(words);
+            sent.CopyTo(words, 0);
+            Assert.False(VisualDamageState.Read(words, design, 2, out _));
         }
+
+        words[0] = valid.Word;
+        Assert.True(VisualDamageState.Read(words, design, 2, out var read));
+        Assert.Equal((1, 2u, valid), (read.Count, read.Version, read.Dents[0]));
+        Refused(valid.Word + (ulong)design.BlockCount);
+        Refused(valid.Word | 255ul << 40);
+        Refused(valid.Word | 255ul << 48);
+        Refused(valid.Word & ~(255ul << 56));
+        Refused(valid.Word, valid.Word);
+        Refused(0, valid.Word);
+        Refused(valid.Word, valid.Word + (1 << 10), valid.Word + (2 << 10), valid.Word + (3 << 10), valid.Word + (4 << 10));
+        Assert.False(VisualDamageState.Read(words.AsSpan(0, 15), design, 2, out _));
     }
 
     [Fact]
@@ -341,7 +412,7 @@ public sealed class VisualDamageTests
     {
         using var copy = new ContentCopy(); copy.Replace("rules/ships.json", "\"dentThreshold\": 0.02", "\"dentThreshold\": 0.03");
         Assert.NotEqual(Content.Identity, copy.Load().Identity);
-        Assert.Equal(12, Marshal.SizeOf<DentProfile>());
-        Assert.InRange(Marshal.SizeOf<VisualDamageState>(), 220, 240);
+        Assert.Equal(Dent.WireBytes, Marshal.SizeOf<Dent>());
+        Assert.Equal(160, Marshal.SizeOf<VisualDamageState>());
     }
 }
