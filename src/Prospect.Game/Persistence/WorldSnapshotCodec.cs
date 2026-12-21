@@ -28,10 +28,10 @@ namespace Prospect.Game.Persistence;
 public static partial class WorldSnapshotCodec
 {
     /// <summary>
-    /// The layout's version. A save with any other is refused; there are no migrations yet. Version 26 is the first
-    /// to keep the rams each hull is in.
+    /// The layout's version. A save with any other is refused; there are no migrations yet. Version 27 is the first
+    /// to keep the rams each hull is in, the ship it came off and what broke it off.
     /// </summary>
-    public const int Version = 26;
+    public const int Version = 27;
     internal const int ChartBytes = 4 + 12 + 8;
 
     /// <summary>"PWS1": tells a save from any other bytes before its version is believed.</summary>
@@ -63,7 +63,7 @@ public static partial class WorldSnapshotCodec
         + 4 + 4 // tanks and cargo
         + 4 + 1 // drone bays, auto pickup
         + 1 + 4 // ore pickup, ore bins
-        + 8 + 1; // the ship a wreck broke off, which places hold a ram
+        + 8 + 8 + 1; // the ship it came off, what broke it off, which places hold a ram
 
     /// <summary>Everything before the catalogue's designs, at its longest.</summary>
     internal const int HeaderBound =

@@ -623,7 +623,7 @@ internal sealed partial class ClientWorld : IDisposable
     /// <summary>Applies a world snapshot from the server.</summary>
     public void OnSnapshot(ref NetReader reader, long clientTick)
     {
-        if (!SnapshotHeader.TryRead(ref reader, out var header))
+        if (!SnapshotHeader.TryRead(ref reader, out var header) || !header.OwnRams.Fits(_content.Rules))
             return;
 
         var own = default(HullRecord);

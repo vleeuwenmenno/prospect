@@ -443,12 +443,38 @@ public sealed class HullField
 
     /// <summary>
     /// The ship a hull is or was part of, as those it strikes know it (<see cref="RamRecord.Partner"/>): the ship a
-    /// wreck broke off (<see cref="HullInfo.Family"/>), else its durable number, else its handle in this store. Never zero.
+    /// wreck broke off or a drone came out of (<see cref="HullInfo.Family"/>), else its durable number, else its handle in this store. Never zero.
     /// </summary>
     internal ulong Family(int index)
     {
         ref var info = ref _hulls.Info(index);
         return info.Family != 0 ? info.Family : info.Entity != 0 ? info.Entity : 1UL << 63 | _hulls.HandleAt(index).Packed;
+    }
+
+    /// <summary>
+    /// What broke two hulls of one ship apart, for a contact between them: the partner of the ram that made a wreck of
+    /// the striking one, else of the struck one. Zero when neither was broken off by a ram, as a drone was not.
+    /// </summary>
+    internal ulong BrokenBy(int striking, int struck) =>
+        _hulls.Info(striking).BrokenBy is not 0 and var by ? by : _hulls.Info(struck).BrokenBy;
+
+    /// <summary>The place of the ram a contact of the hull in one slot with the hull in another would count to, or -1 for one that would open its own.</summary>
+    internal int RamOf(int struck, int striking) =>
+        RamTable.Find(_hulls.Info(struck).Rams, Family(struck), Family(striking), BrokenBy(striking, struck));
+
+    /// <summary>
+    /// The partner of the ram that broke pieces off a hull in the round that just ended, for the wrecks made of them, and
+    /// forgets it; zero if no ram did. Where several rams broke something in one tick it is the one with the least damage
+    /// left, so a piece never counts to a ram that did next to nothing.
+    /// </summary>
+    internal ulong TakeBreaker(int index)
+    {
+        ref var info = ref _hulls.Info(index);
+        var at = -1;
+        for (var i = 0; i < RamTable.Places; i++)
+            if ((info.Broke & 1 << i) != 0 && info.Rams[i].Ticks > 0 && (at < 0 || info.Rams[i].Damage < info.Rams[at].Damage)) at = i;
+        info.Broke = 0;
+        return at < 0 ? 0 : info.Rams[at].Partner;
     }
 
     /// <summary>
@@ -597,6 +623,7 @@ public sealed class HullField
             Rams = System.Runtime.InteropServices.MemoryMarshal.CreateSpan(ref info.Rams, 1),
             RamShares = _hulls.BlockStates.RamShares(info.BlockState),
             Family = Family(index),
+            Broke = System.Runtime.InteropServices.MemoryMarshal.CreateSpan(ref info.Broke, 1),
             Tanks = _hulls.BlockStates.TankLevels(info.BlockState),
             CollisionCounts = _hulls.BlockStates.CollisionCounts(info.BlockState),
         };

@@ -414,15 +414,18 @@ public sealed partial class ServerHost
                 throw new InvalidDataException($"Saved hull {i}: invalid cargo range.");
 
             // What is left of the rams it is in is within what a ram of this content starts with, each is with a ship
-            // there has been, and none took anything of a part that is gone. Only a wreck was part of another ship.
+            // there has been, and none took anything of a part that is gone. Only a wreck or an escape drone came off another ship, one
+            // that was there before it; a ram broke off only a wreck. None of those ships need still be there.
             var shares = world.RamShares.AsSpan(blocks, saved.Blocks);
-            var known = saved.Family == 0 || (saved.Owner == 0 && saved.Family < world.NextEntityId);
+            var known = (saved.Family == 0 || ((saved.Owner == 0 || saved.EscapeDrone) && saved.Family < saved.Entity))
+                && (saved.BrokenBy == 0 || (saved.Owner == 0 && saved.Family != 0 && saved.BrokenBy < world.NextEntityId));
             for (var r = 0; r < RamTable.Places; r++) known &= saved.Rams[r].Partner < world.NextEntityId;
             if (!known || !RamTable.Valid(saved.Rams, shares, _hulls.Blocks(handle.Index), _content.Rules))
                 throw new InvalidDataException($"Saved hull {i}: the rams it is in do not hold together.");
             shares.CopyTo(_hulls.BlockStates.RamShares(info.BlockState));
             info.Rams = saved.Rams;
             info.Family = saved.Family;
+            info.BrokenBy = saved.BrokenBy;
             var cargo = world.Cargo.AsSpan(cargoCount, saved.CargoCount);
             if (!world.CargoRules.ValidHold(design, _hulls.Blocks(handle.Index), Galaxy.Resources.Length, cargo))
                 throw new InvalidDataException($"Saved hull {i}: invalid cargo records.");
@@ -684,6 +687,7 @@ public sealed partial class ServerHost
             // A world closed in the middle of a ram plays on with what is left of it.
             saved.Rams = info.Rams;
             saved.Family = info.Family;
+            saved.BrokenBy = info.BrokenBy;
             _hulls.BlockStates.RamShares(info.BlockState).CopyTo(buffer.RamShares.AsSpan(buffer.BlockCount));
             lost.CopyTo(buffer.Losses.AsSpan(buffer.LossCount));
             buffer.BlockCount += points.Length;

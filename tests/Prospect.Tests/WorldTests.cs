@@ -1511,6 +1511,9 @@ public sealed class JumpTests
         state.JumpTunnelSeconds = 5;
         var target = new Double3(120000, 0, -160000);
         var order = new HullOrder { Kind = OrderKind.Jump, Target = target };
+
+        // The body the step is given is made at its first use, megabytes of it: not the transit's.
+        TestFlight.Figures(Content.Starter);
         var probe = new AllocationProbe();
         var crossed = false;
         var ticks = 0;

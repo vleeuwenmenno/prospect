@@ -614,7 +614,7 @@ public sealed class DroneFetchTests
         }
 
         var saved = folder.Decode();
-        Assert.Equal(26, WorldSnapshotCodec.Version);
+        Assert.Equal(27, WorldSnapshotCodec.Version);
         var flagged = 0;
         for (var i = 0; i < saved.HullCount; i++)
             if (saved.Hulls[i].AutoPickup) { flagged++; Assert.True(saved.Hulls[i].Bays > 0); }

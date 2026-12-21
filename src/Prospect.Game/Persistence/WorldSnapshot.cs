@@ -210,11 +210,13 @@ public struct SavedHull
     public int BinStart, Bins;
 
     /// <summary>
-    /// The rams the hull is in and, for a wreck, the ship it broke off. What the rams took of each part is in
+    /// The rams the hull is in, the ship a wreck or an escape drone came off and the partner of the ram that broke a
+    /// wreck off it. What the rams took of each part is in
     /// <see cref="WorldSnapshot.RamShares"/>, one figure a block beside the hit points.
     /// </summary>
     public RamTable Rams;
     public ulong Family;
+    public ulong BrokenBy;
 }
 
 /// <summary>

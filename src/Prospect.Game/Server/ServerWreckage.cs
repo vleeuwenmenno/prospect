@@ -112,6 +112,7 @@ public sealed partial class ServerHost
             var tanks = states.Tanks(source);
             var rams = _hulls.Info(index).Rams;
             var family = _field.Family(index);
+            var brokenBy = _field.TakeBreaker(index) is not 0 and var breaker ? breaker : _hulls.Info(index).BrokenBy;
             var shares = states.RamShares(source);
             for (var piece = 0; piece < branches.Count; piece++)
             {
@@ -138,6 +139,7 @@ public sealed partial class ServerHost
                 // It is still in the crash that broke it off, and still that ship to whoever that ship is ramming.
                 info.Rams = rams;
                 info.Family = family;
+                info.BrokenBy = brokenBy;
                 ClearActionGroups(slot);
                 _reservations[slot] = new Reservation(start, piece, losses.Length, states.HitTotal(source), parentCenter, cargoStart, _cargoUsed - cargoStart,
                     oreStart, _oreUsed - oreStart);
@@ -155,6 +157,7 @@ public sealed partial class ServerHost
         }
 
         _field.Mend(index);
+        _field.TakeBreaker(index);
         _hulls.State(index).Hull = (float)_hulls.BlockStates.HitTotal(source);
         _hulls.Info(index).ConnectivityRevision = _hulls.Revision(index);
     }
@@ -200,7 +203,12 @@ public sealed partial class ServerHost
         _hulls.State(slot) = parent;
         _hulls.State(slot).Energy = 0;
         _hulls.State(slot).Shield = 0;
+
+        // It is in no jump, and none of a jump's clocks run on: a record that says it is in none and that so much of
+        // the tunnel is behind it is one no client takes (HullRecord.TryRead), and the rest of the snapshot with it.
         _hulls.State(slot).Jump = JumpPhase.None;
+        _hulls.State(slot).JumpTimer = _hulls.State(slot).JumpCalculation = _hulls.State(slot).JumpTunnelSeconds = 0;
+        _hulls.State(slot).JumpTunnelElapsed = 0;
         _hulls.State(slot).Thrust = default;
 
         // Nothing of a wreck works: a branch that left a ship under boost is not boosting.

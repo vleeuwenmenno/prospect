@@ -1298,7 +1298,7 @@ public sealed class DroneScanTests
         var (folder, content, owner, saved) = SavedWithScans();
         var snapshot = folder.Decode();
         Assert.Equal(2, snapshot.DroneScanCount);
-        Assert.Equal(26, WorldSnapshotCodec.Version);
+        Assert.Equal(27, WorldSnapshotCodec.Version);
         var first = folder.Bytes!;
 
         using (var rig = new SaveRig(folder, content))

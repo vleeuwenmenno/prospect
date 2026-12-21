@@ -717,6 +717,7 @@ public sealed partial class ServerHost
         // An edited drone is still the pilot's escape drone (docs/hosting.md, protocol 42), by the one rule the load
         // asks too.
         info.EscapeDrone = oldInfo.EscapeDrone && DroneKind(_content.Designs[design], _content.Designs[_content.DroneDesign]);
+        if (info.EscapeDrone) info.Family = oldInfo.Family;
         // Heat, a wait for power and the cold a hull is in go with it.
         CarryLaserHeat(oldInfo, ref info);
         CarryBays(old, next);

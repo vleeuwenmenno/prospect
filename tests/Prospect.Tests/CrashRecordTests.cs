@@ -204,14 +204,14 @@ public class CrashRecordTests(ITestOutputHelper output)
     }
 
     /// <summary>One blow on a part of a hull of the field, as a contact of a ram with a ship gives it.</summary>
-    private static float Strike(HullField field, HullStore hulls, int slot, ulong partner, float amount, int part = 0, Vector3 shock = default)
+    private static float Strike(HullField field, HullStore hulls, int slot, ulong partner, float amount, int part = 0, Vector3 shock = default, ulong brokenBy = 0)
     {
         var before = hulls.BlockHp(slot)[part];
         var body = field.Body(slot);
         body.Contacts = new[] { new VisualContact { Block = (ushort)part, Point = body.Design.BlockOffsets[part] } };
         Span<ulong> touching = stackalloc ulong[body.Alive.Length];
         BlockSet.Add(touching, part);
-        HullSim.Damage(ref hulls.State(slot), hulls.Flight(slot), ref body, touching, 1, amount, null, new Crash { Partner = partner, Shock = shock });
+        HullSim.Damage(ref hulls.State(slot), hulls.Flight(slot), ref body, touching, 1, amount, null, new Crash { Partner = partner, Shock = shock, BrokenBy = brokenBy });
         return before - hulls.BlockHp(slot)[part];
     }
 
@@ -265,7 +265,7 @@ public class CrashRecordTests(ITestOutputHelper output)
 
     /// <summary>
     /// More ships than a hull keeps rams for. Light touches that fill the table spare the ship nothing of the next ram,
-    /// and a ship whose ram is spent does not get a new one for as long as any other in the table has spent less.
+    /// and no number of them makes a ram whole again that is spent.
     /// </summary>
     [Fact]
     public void AFullTableNeitherSparesAShipNorGivesARammerANewBudget()
@@ -275,23 +275,44 @@ public class CrashRecordTests(ITestOutputHelper output)
         var slot = hulls.Create(1, 0, Giant, default).Index;
         ref var info = ref hulls.Info(slot);
         for (var touch = 1ul; touch <= 20; touch++) Strike(field, hulls, slot, touch, 0.01f);
-        Assert.Equal(Giant.IntactHitPoints[0] * 0.6f, Strike(field, hulls, slot, 100, 3000), 0.1f);
+        var most = Giant.IntactHitPoints[0] * Content.Rules.RamPartShare;
+        // All but the step or two of it that light touches are rounded up to.
+        Assert.InRange(Strike(field, hulls, slot, 100, 3000), most * 0.97f, most);
 
-        // Twenty more light touches: the spent ram is still there, and still spent.
-        for (var touch = 21ul; touch <= 40; touch++)
+        // It drew on one of the rams that were there, and that one is spent for all of them.
+        Assert.Equal([1ul, 2, 3, 4], Partners(info));
+        for (var touch = 21ul; touch <= 40; touch++) Strike(field, hulls, slot, touch, 0.01f, part: 1);
+        Assert.Equal([1ul, 2, 3, 4], Partners(info));
+        Assert.Equal(1, Enumerable.Range(0, RamTable.Places).Count(i => hulls.Info(slot).Rams[i].Damage < 1500));
+        Assert.True(RamTable.Valid(info.Rams, hulls.BlockStates.RamShares(info.BlockState), hulls.Blocks(slot), Content.Rules));
+    }
+
+    private static ulong[] Partners(HullInfo info) => [.. Enumerable.Range(0, RamTable.Places).Select(i => info.Rams[i].Partner)];
+
+    /// <summary>
+    /// A light touch by a fifth ship while four rams are open, all or all but one of them spent. No spent ram is
+    /// forgotten, so none of the four strikes again as if it were new.
+    /// </summary>
+    [Theory]
+    [InlineData(4)]
+    [InlineData(3)]
+    public void ALightTouchNeverMakesASpentRamWhole(int spent)
+    {
+        using var hulls = new HullStore(1);
+        var field = new HullField(hulls, [Giant]);
+        var slot = hulls.Create(1, 0, Giant, default).Index;
+        for (var ram = 1; ram <= 4; ram++) Strike(field, hulls, slot, (ulong)ram, ram <= spent ? 3000 : 0.01f, part: ram);
+        for (var touch = 5ul; touch < 30; touch++)
         {
-            Strike(field, hulls, slot, touch, 0.01f, part: 1);
-            Assert.True(RamTable.Find(info.Rams, 1, 100) >= 0, $"after {touch}");
-            Assert.Equal(0, Strike(field, hulls, slot, 100, 3000));
-            Assert.Equal(0, Strike(field, hulls, slot, 100, 3000, part: 2));
+            Strike(field, hulls, slot, touch, 0.01f, part: 7);
+            Assert.Equal([1ul, 2, 3, 4], Partners(hulls.Info(slot)));
+            for (var ram = 1; ram <= spent; ram++) Assert.Equal(0, Strike(field, hulls, slot, (ulong)ram, 3000, part: 5 + (int)touch % 2));
         }
 
-        // The one that gives way took the least, and its mark on the parts goes with it.
-        var shares = hulls.BlockStates.RamShares(info.BlockState);
-        var open = 0u;
-        for (var i = 0; i < RamTable.Places; i++) open |= info.Rams[i].Ticks > 0 ? 0xFFu << i * 8 : 0;
-        Assert.Equal(uint.MaxValue, open);
-        Assert.True(RamTable.Valid(info.Rams, shares, hulls.Blocks(slot), Content.Rules));
+        // The ship is spared nothing by it either: once one of them is over a further ship has a ram of its own.
+        Pass(field, hulls, (int)(Content.Rules.RamSeconds * 60));
+        Assert.False(RamTable.Any(hulls.Info(slot).Rams));
+        Assert.True(Strike(field, hulls, slot, 50, 3000, part: 7) > 0);
     }
 
     /// <summary>What a rammer breaks into is that rammer still, and a ship struck by its own tail is still in the crash that broke it off.</summary>
@@ -305,11 +326,40 @@ public class CrashRecordTests(ITestOutputHelper output)
         hulls.Info(2).Family = 11;
         hulls.Info(3).Family = 10;
         Assert.Equal([10ul, 11, 11, 10], Enumerable.Range(0, 4).Select(field.Family));
+        hulls.Info(3).BrokenBy = 11;
         Assert.True(Strike(field, hulls, 0, field.Family(1), 3000) > 0);
         Assert.Equal(0, Strike(field, hulls, 0, field.Family(2), 3000));
-        Assert.Equal(0, Strike(field, hulls, 0, field.Family(3), 3000));
+        Assert.Equal(0, Strike(field, hulls, 0, field.Family(3), 3000, brokenBy: field.BrokenBy(3, 0)));
         Assert.True(Strike(field, hulls, 1, field.Family(3), 3000) > 0, "to another ship it is a ship like any other");
         Assert.True(Strike(field, hulls, 3, field.Family(0), 3000) > 0, "with no crash open a hull can be struck by its own piece");
+    }
+
+    /// <summary>
+    /// A ship struck by its own piece with several rams open: it counts to the ram that broke the piece off, whichever
+    /// ram is newer and whichever has done less, from either side. With that ram over it is a ram of its own.
+    /// </summary>
+    [Fact]
+    public void APieceCountsToTheRamThatBrokeItOff()
+    {
+        using var hulls = new HullStore(2);
+        var field = new HullField(hulls, [Giant]);
+        for (var i = 0; i < 2; i++) hulls.Create(1, 0, Giant, new Double3(0, i * 500, 0));
+        (hulls.Info(0).Entity, hulls.Info(1).Entity, hulls.Info(1).Family, hulls.Info(1).BrokenBy) = (10, 11, 10, 501);
+        foreach (var slot in new[] { 0, 1 })
+        {
+            Strike(field, hulls, slot, 500, 0.01f, part: 1);
+            Strike(field, hulls, slot, 501, 3000);
+            Pass(field, hulls, 10);
+            Strike(field, hulls, slot, 502, 0.01f, part: 1);
+            Assert.Equal(1, field.RamOf(slot, 1 - slot));
+            Assert.Equal(0, Strike(field, hulls, slot, 10, 3000, brokenBy: field.BrokenBy(1 - slot, slot)));
+            Assert.Equal([500ul, 501, 502, 0], Partners(hulls.Info(slot)));
+        }
+
+        Pass(field, hulls, (int)(Content.Rules.RamSeconds * 60) - 10);
+        Assert.Equal(-1, field.RamOf(0, 1));
+        Strike(field, hulls, 0, 10, 1, brokenBy: 501);
+        Assert.Contains(10ul, Partners(hulls.Info(0)));
     }
 
     /// <summary>The shock and the breaks are one budget too, drawn on by every contact.</summary>

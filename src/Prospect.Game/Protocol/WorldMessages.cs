@@ -414,6 +414,12 @@ public struct HullRecord
 public struct SnapshotHeader
 {
     /// <summary>
+    /// The most bytes one snapshot takes, header and records together. The largest header and a record of each of 255
+    /// hulls must fit it, or a full world leaves a ship out of every snapshot; there are four bytes to spare.
+    /// </summary>
+    public const int MaxSnapshotBytes = 64 * 1024;
+
+    /// <summary>
     /// The fixed fields, the count of the own hull's tanks and eight bytes for each of them, then the count of its
     /// lasers, two bytes of heat for each and a bit for each that is shut down, and last the rams it is in.
     /// </summary>
@@ -565,7 +571,10 @@ public struct SnapshotHeader
             header.OwnLasersLocked |= (ulong)reader.ReadByte() << i * 8;
         var lasers = (header.OwnLaserCount == LaserHeat.MaxLasers || header.OwnLasersLocked >> header.OwnLaserCount == 0)
             && (header.OwnLaserCount > 0 || !header.OwnLasersAwaitingPower);
-        if (!RamWire.TryRead(ref reader, out header.OwnRams)) return false;
+
+        // Each count is within its own bound, but together they may not take more than a server ever sends: the room of
+        // the hull records behind them hangs on it.
+        if (!RamWire.TryRead(ref reader, out header.OwnRams) || header.WireSize > MaxWireSize) return false;
 
         return reader.IsValid && flags <= (DroneBit | AwaitingPowerBit) && header.ServerTick >= 0 && header.ServerTick <= long.MaxValue - 256 && tanks && lasers;
     }

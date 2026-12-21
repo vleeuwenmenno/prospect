@@ -38,7 +38,7 @@ public struct RamTable
 {
     /// <summary>
     /// How many rams a hull keeps at once: one byte of a part's four in <see cref="BlockStateStore.RamShares"/> each. A
-    /// further ship replaces one; see <see cref="Open"/>.
+    /// further ship shares one; see <see cref="Open"/>.
     /// </summary>
     public const int Places = 4;
 
@@ -59,43 +59,55 @@ public struct RamTable
     }
 
     /// <summary>
-    /// The place of the ram a contact with <paramref name="partner"/> belongs to, or -1 for one that would open a new
-    /// one. A hull struck by what broke off itself (<paramref name="own"/>) is still in the crash that broke it off: that
-    /// contact counts to its newest ram, so a ship is not hit by its own tail as by a second attacker.
+    /// The place of the ram a contact with <paramref name="partner"/> belongs to, or -1 for one that has none yet. A
+    /// hull struck by what broke off itself, or by the ship it broke off (<paramref name="own"/>), is still in the ram
+    /// that broke the two apart (<paramref name="brokenBy"/>), for as long as that lasts. No other ram has a say in it:
+    /// a light touch by a third ship does not make a ship's own tail a new attacker.
     /// </summary>
-    internal static int Find(in RamTable rams, ulong own, ulong partner)
+    internal static int Find(in RamTable rams, ulong own, ulong partner, ulong brokenBy = 0)
     {
+        var place = -1;
         for (var i = 0; i < Places; i++)
-            if (rams[i].Ticks > 0 && rams[i].Partner == partner) return i;
-        if (partner != own) return -1;
-        var newest = -1;
-        for (var i = 0; i < Places; i++)
-            if (rams[i].Ticks > 0 && (newest < 0 || rams[i].Ticks > rams[newest].Ticks)) newest = i;
-        return newest;
+        {
+            if (rams[i].Ticks == 0) continue;
+            if (partner == own && brokenBy != 0 && rams[i].Partner == brokenBy) return i;
+            if (rams[i].Partner == partner) place = i;
+        }
+
+        return place;
     }
 
     /// <summary>
-    /// The place of the ram a contact belongs to, opened with a whole budget if there is none. With every place taken it
-    /// replaces the ram with the most damage left, the one nearest its end among equals. Nobody gains by filling the table:
-    /// a ship cannot be spared that way, since a further ram always has its own whole budget, and one that has spent
-    /// its budget starts anew only once four other ships have each spent as much on the same hull in the same moment.
+    /// The place of the ram a contact belongs to, opened with a whole budget if there is none. With every place taken a
+    /// further ship opens none: its contact draws on the ram with the most damage left, the one that lasts longest among
+    /// equals. So no ram in the table is ever forgotten or made whole again before it is over, however many others
+    /// touch the hull and however lightly, and the hull is never hurt by more than its places' budgets at once. Nobody is
+    /// spared by it either, unless every one of them has done all a ram may do.
     /// </summary>
-    internal static int Open(ref RamTable rams, ulong own, ulong partner, FlightRules rules, Span<uint> shares)
+    internal static int Open(ref RamTable rams, ulong own, ulong partner, ulong brokenBy, FlightRules rules, Span<uint> shares)
     {
-        var at = Find(rams, own, partner);
+        var at = Find(rams, own, partner, brokenBy);
         if (at >= 0) return at;
-        at = 0;
-        for (var i = 1; i < Places && rams[at].Ticks > 0; i++)
-            if (rams[i].Ticks == 0 || rams[i].Damage > rams[at].Damage || (rams[i].Damage == rams[at].Damage && rams[i].Ticks < rams[at].Ticks)) at = i;
-        Clear(shares, at);
-        rams[at] = new RamRecord
+        for (var i = 0; i < Places; i++)
         {
-            Partner = partner,
-            Damage = rules.CollisionDamageCap,
-            Shock = rules.CollisionShockCap * rules.CollisionShockScale,
-            Ticks = Lasts(rules),
-            Breaks = (byte)rules.JointBreaks,
-        };
+            if (rams[i].Ticks > 0)
+            {
+                if (at < 0 || rams[i].Damage > rams[at].Damage || (rams[i].Damage == rams[at].Damage && rams[i].Ticks > rams[at].Ticks)) at = i;
+                continue;
+            }
+
+            Clear(shares, i);
+            rams[i] = new RamRecord
+            {
+                Partner = partner,
+                Damage = rules.CollisionDamageCap,
+                Shock = rules.CollisionShockCap * rules.CollisionShockScale,
+                Ticks = Lasts(rules),
+                Breaks = (byte)rules.JointBreaks,
+            };
+            return i;
+        }
+
         return at;
     }
 

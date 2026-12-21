@@ -4,7 +4,7 @@ using Prospect.Game.World;
 
 namespace Prospect.Game.Persistence;
 
-/// <summary>The rams a saved hull is in: nine bytes for a hull in none, and what each took of every part for one that is.</summary>
+/// <summary>The rams a saved hull is in: seventeen bytes for a hull in none, and what each took of every part for one that is.</summary>
 public static partial class WorldSnapshotCodec
 {
     private static int OpenRams(in RamTable rams)
@@ -25,6 +25,7 @@ public static partial class WorldSnapshotCodec
     private static void WriteRams(ref NetWriter writer, WorldSnapshot snapshot, in SavedHull hull)
     {
         writer.WriteUInt64(hull.Family);
+        writer.WriteUInt64(hull.BrokenBy);
         var open = OpenRams(hull.Rams);
         writer.WriteByte((byte)open);
         if (open == 0) return;
@@ -46,6 +47,7 @@ public static partial class WorldSnapshotCodec
     private static bool TryReadRams(ref NetReader reader, WorldSnapshot result, ref SavedHull hull)
     {
         hull.Family = reader.ReadUInt64();
+        hull.BrokenBy = reader.ReadUInt64();
         var open = reader.ReadByte();
         if (open >= 1 << RamTable.Places) return false;
         if (open == 0) return true;

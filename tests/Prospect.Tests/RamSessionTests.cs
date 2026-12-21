@@ -114,6 +114,13 @@ public class RamSessionTests(ITestOutputHelper output)
     [InlineData("a share of nothing")]
     [InlineData("a part twice")]
     [InlineData("a place too many")]
+    [InlineData("a hull linked twice")]
+    [InlineData("longer than any ram")]
+    [InlineData("as long as a number goes")]
+    [InlineData("more breaks than any ram")]
+    [InlineData("all the breaks of a byte")]
+    [InlineData("all the damage there is")]
+    [InlineData("all the shock there is")]
     public void RamsNoHullCanBeInAreRefused(string what)
     {
         var wire = Wire((0, Some), (3, Some));
@@ -144,11 +151,116 @@ public class RamSessionTests(ITestOutputHelper output)
             case "a share of a closed place": wire.Parts[0] = new(1, 0x100); break;
             case "a share of nothing": wire.Parts[0] = new(1, 0); break;
             case "a part twice": wire.Parts[1] = wire.Parts[0]; break;
+            case "a hull linked twice": wire.Link(5, 3); break;
+            case "longer than any ram": wire.Rams[0].Ticks = 3601; break;
+            case "as long as a number goes": wire.Rams[0].Ticks = ushort.MaxValue; break;
+            case "more breaks than any ram": wire.Rams[0].Breaks = 65; break;
+            case "all the breaks of a byte": wire.Rams[0].Breaks = byte.MaxValue; break;
+            case "all the damage there is": wire.Rams[0].Damage = float.MaxValue; break;
+            case "all the shock there is": wire.Rams[0].Shock = float.MaxValue; break;
         }
 
         var spoiled = Bytes(wire);
         if (what == "a place too many") spoiled[0] |= 1 << RamTable.Places;
         Assert.False(Reads(spoiled));
+    }
+
+    /// <summary>
+    /// Every count within its own bound and yet more than any server sends: 1,650 bytes where the header's bound is
+    /// 1,272. It is refused, as the room of the hull records hangs on that bound.
+    /// </summary>
+    [Fact]
+    public void AHeaderLongerThanTheLongestIsRefused()
+    {
+        var header = new SnapshotHeader { ServerTick = 4, OwnHull = 3 };
+        header.SetTanks(new double[TankFuel.MaxTanks]);
+        header.SetLasers(default, LaserHeat.MaxLasers);
+        for (var i = 0; i < RamTable.Places; i++) header.OwnRams.Rams[i] = Some;
+        for (var i = 0u; i < RamWire.MaxLinks; i++) header.OwnRams.Link(i + 1, 1);
+        header.OwnRams.Tell(Enumerable.Repeat(1u, RamWire.MaxParts).ToArray(), 1000);
+        bool Reads()
+        {
+            var bytes = new byte[2000];
+            var writer = new NetWriter(bytes);
+            header.Write(ref writer);
+            Assert.Equal(header.WireSize, writer.Length);
+            var reader = new NetReader(writer.Written[1..]);
+            return SnapshotHeader.TryRead(ref reader, out _);
+        }
+
+        Assert.Equal(1650, header.WireSize);
+        Assert.False(Reads());
+        header.OwnRams.PartCount = 2;
+        Assert.Equal(SnapshotHeader.MaxWireSize + 6, header.WireSize);
+        Assert.False(Reads());
+        header.OwnRams.PartCount = 1;
+        Assert.True(Reads());
+    }
+
+    /// <summary>What the reader lets through is what some content allows; a client holds it to the rules of its own world, to the last of each.</summary>
+    [Fact]
+    public void RamsPastTheWorldsOwnRulesAreRefusedByWhoeverKnowsThem()
+    {
+        var rules = Giants.Rules;
+        RamRecord whole = new() { Damage = rules.CollisionDamageCap, Shock = rules.CollisionShockCap * rules.CollisionShockScale, Ticks = RamTable.Lasts(rules), Breaks = (byte)rules.JointBreaks };
+        Assert.True(Wire((0, whole), (2, whole)).Fits(rules));
+        Assert.True(default(RamWire).Fits(rules));
+        Assert.False(Wire((0, whole), (2, whole with { Damage = MathF.BitIncrement(whole.Damage) })).Fits(rules));
+        Assert.False(Wire((0, whole), (2, whole with { Shock = MathF.BitIncrement(whole.Shock) })).Fits(rules));
+        Assert.False(Wire((0, whole), (2, whole with { Ticks = (ushort)(whole.Ticks + 1) })).Fits(rules));
+        Assert.False(Wire((0, whole), (2, whole with { Breaks = (byte)(whole.Breaks + 1) })).Fits(rules));
+
+        // And the client asks: a snapshot with such a ram moves nothing it shows.
+        using var rig = new PartShipRig(configure: OpenSpace, content: Giants);
+        var tick = rig.Snap().ServerTick;
+        rig.Info.Rams[0] = whole with { Partner = 500, Ticks = 100 };
+        rig.Step(6);
+        Assert.True(rig.Snap().ServerTick > tick);
+        var corrections = rig.Snapshots;
+        rig.Info.Rams[0].Ticks = 3000;
+        rig.Step(6);
+        Assert.Equal(corrections, rig.Snapshots);
+    }
+
+    /// <summary>
+    /// A world closed with a pilot out in the drone and wrecks about, one of them of a ship long gone. Each is loaded as
+    /// a part of the ship it came off, broken off by what broke it off: a load gives nobody a new ram.
+    /// </summary>
+    [Fact]
+    public void WhatCameOffAShipIsStillThatShipAfterALoad()
+    {
+        var folder = SaveRig.NewWorld(Giants);
+        ulong ship, lost, drone, wreck;
+        using (var rig = new SaveRig(folder, Giants))
+        {
+            rig.Join();
+            var slot = PartShipSaveTests.Flown(rig);
+            ship = rig.Hulls.Info(slot).Entity;
+            var at = rig.Hulls.State(slot).Position;
+            var design = rig.Hulls.Info(slot).Design;
+            var gone = Create(rig.Server, 0, design, at + new Double3(0, 9000, 0));
+            lost = rig.Hulls.Info(gone.Index).Entity;
+            var other = Create(rig.Server, 0, design, at + new Double3(0, 5000, 0)).Index;
+            rig.Hulls.Info(other).Wreck = true;
+            rig.Field.ReadFigures(other);
+            rig.Hulls.State(other).Energy = rig.Hulls.State(other).Shield = 0;
+            (rig.Hulls.Info(other).Family, rig.Hulls.Info(other).BrokenBy) = (lost, ship);
+            wreck = rig.Hulls.Info(other).Entity;
+            rig.Hulls.Destroy(gone);
+            rig.Tick(5);
+            var connection = ((System.Collections.IEnumerable)rig.Get<object>("_connections")).Cast<object>().First();
+            typeof(ServerHost).GetMethod("TakeControl", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(rig.Server, [connection, 0u]);
+            var flown = Enumerable.Range(0, rig.Hulls.Slots).Single(i => rig.Hulls.IsAliveAt(i) && rig.Hulls.Info(i).EscapeDrone);
+            drone = rig.Hulls.Info(flown).Entity;
+            Assert.Equal(ship, rig.Field.Family(flown));
+            Assert.True(rig.Close().Clean);
+        }
+
+        using var second = new SaveRig(folder, Giants);
+        int Slot(ulong entity) => Enumerable.Range(0, second.Hulls.Slots).Single(i => second.Hulls.IsAliveAt(i) && second.Hulls.Info(i).Entity == entity);
+        Assert.Equal(ship, second.Field.Family(Slot(drone)));
+        Assert.Equal((lost, ship), (second.Hulls.Info(Slot(wreck)).Family, second.Hulls.Info(Slot(wreck)).BrokenBy));
+        Assert.DoesNotContain(Enumerable.Range(0, second.Hulls.Slots), i => second.Hulls.IsAliveAt(i) && second.Hulls.Info(i).Entity == lost);
     }
 
     /// <summary>
@@ -263,7 +375,9 @@ public class RamSessionTests(ITestOutputHelper output)
                 Assert.True(rig.Near.State(0).Jump != JumpPhase.Tunnel || rig.Near.Flight(0).Ftl != FtlKind.None, $"client, {early}, tick {n}");
             }
 
+            // A ship that kept its drive has gone: struck or not, it is in the tunnel, on both sides.
             var drive = hulls.Flight(rig.Slot).Ftl != FtlKind.None;
+            if (drive) Assert.Equal((JumpPhase.Tunnel, JumpPhase.Tunnel), (rig.State.Jump, rig.Near.State(0).Jump));
             output.WriteLine($"charge over {early} ticks from the blow: {BlockSet.Count(hulls.Blocks(rig.Slot))} of {whole} parts, drive {drive}, {rig.State.Jump}, client {rig.Near.State(0).Jump}");
             if (drive) went++; else lost++;
             Assert.Equal(rig.State.Jump, rig.Near.State(0).Jump);
@@ -348,6 +462,11 @@ public class RamSessionTests(ITestOutputHelper output)
     [InlineData("a share of a lost part")]
     [InlineData("a ship that broke off another")]
     [InlineData("a wreck of a ship there never was")]
+    [InlineData("a wreck of itself")]
+    [InlineData("a wreck of a later ship")]
+    [InlineData("a ship that a ram broke off")]
+    [InlineData("a wreck broken off by a ship there never was")]
+    [InlineData("a wreck broken off nothing")]
     public void SavedRamsThatNoWorldCouldHoldAreRefused(string what)
     {
         var folder = SaveRig.NewWorld(Giants);
@@ -399,6 +518,11 @@ public class RamSessionTests(ITestOutputHelper output)
                     break;
                 case "a ship that broke off another": hull.Family = 1; break;
                 case "a wreck of a ship there never was": hull.Family = world.NextEntityId; break;
+                case "a wreck of itself": hull.Family = hull.Entity; break;
+                case "a wreck of a later ship": hull.Family = hull.Entity + 1; world.NextEntityId += 5; break;
+                case "a ship that a ram broke off": hull.BrokenBy = 1; break;
+                case "a wreck broken off by a ship there never was": hull.BrokenBy = world.NextEntityId; break;
+                case "a wreck broken off nothing": (hull.Family, hull.BrokenBy) = (0, 1); break;
                 default: throw new InvalidOperationException(what);
             }
 

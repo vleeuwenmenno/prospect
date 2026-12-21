@@ -144,6 +144,10 @@ public sealed record FlightRules
     public required float CollisionDamagePerTonneSpeedSquared { get; init; }
     public required float CollisionBounce { get; init; }
 
+    /// <summary>The most each of the figures of a crash may be: what bounds what a server can say of a ram.</summary>
+    internal const float MaxCrashCap = 1e9f, MaxRamSeconds = 60f;
+    internal const int MaxJointBreaks = 64;
+
     /// <summary>The most damage one crash does to a hull in all, before its shield. More speed or mass adds nothing past it.</summary>
     public float CollisionDamageCap { get; init; } = float.PositiveInfinity;
 
@@ -313,13 +317,13 @@ public sealed class ShipRules
             throw new InvalidDataException("Invalid visual dent limits.");
         if (rules.CollisionTreeVisits is < 1 or > 1000000 || rules.CollisionBoxTests is < 1 or > 1000000 || rules.CollisionContacts is < 1 or > FlightRules.MaxCollisionContacts || rules.CollisionStrides is < 1 or > 1024)
             throw new InvalidDataException($"{path}: invalid collision budgets");
-        if (!(rules.CollisionDamageCap > 0 && rules.CollisionDamageCap <= 1e9f) || !(rules.CollisionShockCap > 0 && rules.CollisionShockCap <= 1e9f))
+        if (!(rules.CollisionDamageCap > 0 && rules.CollisionDamageCap <= FlightRules.MaxCrashCap) || !(rules.CollisionShockCap > 0 && rules.CollisionShockCap <= FlightRules.MaxCrashCap))
             throw new InvalidDataException($"{path}: collisionDamageCap and collisionShockCap must be above 0 and at most a thousand million");
         if (!(rules.RamPartShare > 0 && rules.RamPartShare < 1))
             throw new InvalidDataException($"{path}: ramPartShare is a share of a part's hit points, above 0 and under 1");
-        if (!(rules.RamSeconds >= 0 && rules.RamSeconds <= 60))
+        if (!(rules.RamSeconds >= 0 && rules.RamSeconds <= FlightRules.MaxRamSeconds))
             throw new InvalidDataException($"{path}: ramSeconds is from 0 to 60");
-        if (!(rules.JointPushShare >= 0 && rules.JointPushShare <= 1) || rules.JointBreaks is < 0 or > 64)
+        if (!(rules.JointPushShare >= 0 && rules.JointPushShare <= 1) || rules.JointBreaks is < 0 or > FlightRules.MaxJointBreaks)
             throw new InvalidDataException($"{path}: jointPushShare is from 0 to 1 and jointBreaks from 0 to 64");
         if (!(rules.BoostFuelMultiplier >= 1 && rules.BoostFuelMultiplier <= 100))
             throw new InvalidDataException($"{path}: boostFuelMultiplier must be from 1 to 100");

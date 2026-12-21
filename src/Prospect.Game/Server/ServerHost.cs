@@ -527,7 +527,7 @@ public sealed partial class ServerHost : ITickHandler, ITransportHandler, IDispo
     private readonly Connection[] _connections;
     private readonly TickLoop _loop;
     private readonly DesignCatalogue _catalogue;
-    private readonly byte[] _sendBuffer = new byte[64 * 1024];
+    private readonly byte[] _sendBuffer = new byte[SnapshotHeader.MaxSnapshotBytes];
 
     // The slot of each record of the snapshot being written, in the order written.
     private readonly ushort[] _snapshotSlots = new ushort[byte.MaxValue];
@@ -1476,6 +1476,7 @@ public sealed partial class ServerHost : ITickHandler, ITransportHandler, IDispo
                 return;
 
             var from = _hulls.State(current.Index);
+            var family = _field.Family(current.Index);
             var clearance = _content.Designs[currentInfo.Design].Flight.Radius + _content.Designs[drone].Flight.Radius + 4f;
             var above = from.Position + System.Numerics.Vector3.Transform(System.Numerics.Vector3.UnitY, from.Orientation) * clearance;
             next = CreateHull(connection.PlayerId, drone, above, fullTanks: true);
@@ -1489,6 +1490,9 @@ public sealed partial class ServerHost : ITickHandler, ITransportHandler, IDispo
             // Stepping out does not leave the damage behind: the drone has been as quiet as the hull it left.
             _hulls.Info(next.Index).DamageTick = currentInfo.DamageTick;
             _hulls.Info(next.Index).EscapeDrone = true;
+
+            // To whoever it rams the drone is the ship it came out of, so getting out again and again is one ram.
+            _hulls.Info(next.Index).Family = family;
         }
         else
         {
@@ -1653,6 +1657,7 @@ public sealed partial class ServerHost : ITickHandler, ITransportHandler, IDispo
         var wasDrone = _hulls.Info(lost.Index).EscapeDrone;
         var state = _hulls.State(lost.Index);
         var design = _content.Designs[_hulls.Info(lost.Index).Design];
+        var family = _field.Family(lost.Index);
 
         // Leave at the cockpit and drift with it, clear of any surviving wreck. A collision can end the
         // ship before the wreckage pass, so both ways out must use the same point and velocity here.
@@ -1670,6 +1675,7 @@ public sealed partial class ServerHost : ITickHandler, ITransportHandler, IDispo
         SetHull(connection, CreateHull(connection.PlayerId, drone, wasDrone ? SpawnPoint : state.Position, fullTanks: true));
         ref var info = ref _hulls.Info(connection.Hull.Index);
         info.EscapeDrone = true;
+        info.Family = family;
         info.Piloted = true;
         info.OrderId = connection.OrderId;
 
@@ -1762,10 +1768,9 @@ public sealed partial class ServerHost : ITickHandler, ITransportHandler, IDispo
             if (RamTable.Any(ownInfo.Rams))
             {
                 header.OwnRams.Rams = ownInfo.Rams;
-                var family = _field.Family(connection.Hull.Index);
                 for (var i = 0; i < _hulls.Slots; i++)
                     if (i != connection.Hull.Index && _hulls.IsAliveAt(i) && BlockSet.Has(connection.Visible, i)
-                        && RamTable.Find(ownInfo.Rams, family, _field.Family(i)) is >= 0 and var place)
+                        && _field.RamOf(connection.Hull.Index, i) is >= 0 and var place)
                         header.OwnRams.Link(_hulls.HandleAt(i).Packed, place);
                 header.OwnRams.Tell(_hulls.BlockStates.RamShares(ownInfo.BlockState), SnapshotHeader.MaxWireSize - header.WireSize);
             }

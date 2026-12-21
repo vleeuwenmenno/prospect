@@ -544,6 +544,9 @@ public sealed partial class ServerHost
         state.Velocity = velocity;
         ref var info = ref _hulls.Info(handle.Index);
         info.WorkDrone = true;
+
+        // To whoever it rams it is the ship it was launched from: a ship's drones are no further attackers.
+        info.Family = _field.Family(hull.Index);
         info.DamageTick = _tick;
 
         ref var page = ref _bayPages[index];

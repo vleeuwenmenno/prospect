@@ -33,6 +33,13 @@ public struct RamWire
     /// </summary>
     public const int Room = 1 + RamTable.Places * RecordSize + 1 + MaxLinks * LinkSize + 1 + PartSize;
 
+    /// <summary>
+    /// The most a ram of any content can say it has left. A budget is a cap of the content times the world's collision
+    /// damage, which is a small number: a thousand is far past it.
+    /// </summary>
+    internal const float MaxBudget = FlightRules.MaxCrashCap * 1000f;
+    internal const int MaxTicks = (int)(FlightRules.MaxRamSeconds * Prospect.Engine.Time.TickLoop.SimulationHz);
+
     /// <summary>What is left of each ram. <see cref="RamRecord.Partner"/> does not travel: <see cref="Links"/> name the hulls.</summary>
     public RamTable Rams;
 
@@ -122,7 +129,22 @@ public struct RamWire
         }
     }
 
-    /// <summary>False for rams no hull can be in: what fits the hull's own design is for whoever knows it.</summary>
+    /// <summary>
+    /// Whether a ram under these rules can have this much left. The reader holds it to what any content allows; whoever
+    /// knows the world's rules asks this before it believes them.
+    /// </summary>
+    internal readonly bool Fits(FlightRules rules)
+    {
+        for (var i = 0; i < RamTable.Places; i++)
+            if (Rams[i].Ticks > 0 && (Rams[i].Ticks > RamTable.Lasts(rules) || Rams[i].Breaks > rules.JointBreaks
+                || Rams[i].Damage > rules.CollisionDamageCap || Rams[i].Shock > rules.CollisionShockCap * rules.CollisionShockScale)) return false;
+        return true;
+    }
+
+    /// <summary>
+    /// False for rams no hull can be in: longer or stronger than any content makes one, a hull on the other side of two,
+    /// a link or a share of a ram that is not there. What fits the hull's own design is for whoever knows it.
+    /// </summary>
     internal static bool TryRead(ref NetReader reader, out RamWire wire)
     {
         wire = default;
@@ -140,7 +162,10 @@ public struct RamWire
             ram.Damage = reader.ReadSingle();
             ram.Shock = reader.ReadSingle();
             ram.Breaks = reader.ReadByte();
-            ok &= ram.Ticks > 0 && float.IsFinite(ram.Damage) && ram.Damage >= 0 && float.IsFinite(ram.Shock) && ram.Shock >= 0;
+
+            // Written so that a value that is no number fails it.
+            ok &= ram.Ticks is > 0 and <= MaxTicks && ram.Breaks <= FlightRules.MaxJointBreaks
+                && ram.Damage >= 0 && ram.Damage <= MaxBudget && ram.Shock >= 0 && ram.Shock <= MaxBudget;
         }
 
         wire.LinkCount = reader.ReadByte();
@@ -149,6 +174,7 @@ public struct RamWire
         {
             wire.Links[i] = new HullLink(reader.ReadUInt32(), reader.ReadByte());
             ok &= wire.Links[i].Hull != 0 && wire.Links[i].Place < RamTable.Places && (open & 1 << wire.Links[i].Place) != 0;
+            for (var j = 0; j < i; j++) ok &= wire.Links[j].Hull != wire.Links[i].Hull;
         }
 
         wire.PartCount = reader.ReadByte();

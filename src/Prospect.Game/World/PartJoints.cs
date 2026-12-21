@@ -13,6 +13,9 @@ internal readonly record struct Crash
 
     /// <summary>The ship it was with (<see cref="HullField.Family"/>), whose ram it counts to; zero for a rock or anything else.</summary>
     public ulong Partner { get; init; }
+
+    /// <summary>For two hulls of one ship, what broke them apart (<see cref="HullField.BrokenBy"/>), whose ram the contact counts to; else unused.</summary>
+    public ulong BrokenBy { get; init; }
 }
 
 /// <summary>Working memory of <see cref="PartJoints.Tear"/> for ships of up to so many parts, taken once.</summary>

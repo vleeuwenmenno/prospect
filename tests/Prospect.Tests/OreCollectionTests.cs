@@ -820,7 +820,7 @@ public sealed class OreCollectionTests
         }
 
         var saved = folder.Decode();
-        Assert.Equal(26, WorldSnapshotCodec.Version);
+        Assert.Equal(27, WorldSnapshotCodec.Version);
         var pod = -1;
         for (var i = 0; i < saved.HullCount; i++)
             if (saved.Hulls[i].PickUpOres) pod = i;

@@ -520,6 +520,9 @@ public ref struct HullBody
     internal Span<uint> RamShares;
     internal ulong Family;
 
+    /// <summary>The places of the rams that broke a joint or a part since the hull was last taken apart, a bit each (<see cref="HullInfo.Broke"/>).</summary>
+    internal Span<byte> Broke;
+
     /// <summary>
     /// The hull is in pieces and will be taken apart when the round is over (<see cref="HullField.ShedBranches"/>). Its
     /// drive waits for that: the ship enters the tunnel with what is left of it, if that has a drive, or not at all.
@@ -1225,7 +1228,7 @@ public static class HullSim
                     ContactMass = involved,
                     ShieldPoint = touch.ShieldTheirsSum / touch.Weight,
                     Damage = harmless ? 0f : ImpactDamage(closing, involved, otherFlight, otherDesign.CollisionRules),
-                    Crash = new Crash { Shock = localNormal * -shock, Partner = body.Family },
+                    Crash = new Crash { Shock = localNormal * -shock, Partner = body.Family, BrokenBy = field.BrokenBy(field.Self, j) },
                 },
                 touchTheirs
             );
@@ -1234,7 +1237,7 @@ public static class HullSim
             var shieldPoint = touch.ShieldMineSum / touch.Weight;
             ShieldContact(ref state, flight, body.Design, touchMine, closing, shieldPoint, involved);
             var damage = harmless ? 0f : ImpactDamage(closing, involved, flight, design.CollisionRules);
-            var crash = new Crash { Shock = ownNormal * shock, Partner = field.Family(j) };
+            var crash = new Crash { Shock = ownNormal * shock, Partner = field.Family(j), BrokenBy = field.BrokenBy(j, field.Self) };
             if (damage > 0 && Damage(ref state, flight, ref body, touchMine, BlockSet.Count(touchMine), damage, shieldPoint, crash))
             {
                 state.Position += pushed;
@@ -1521,7 +1524,7 @@ public static class HullSim
         var ram = -1;
         if (crash.Partner != 0 && !body.Rams.IsEmpty)
         {
-            ram = RamTable.Open(ref body.Rams[0], body.Family, crash.Partner, rules, body.RamShares);
+            ram = RamTable.Open(ref body.Rams[0], body.Family, crash.Partner, crash.BrokenBy, rules, body.RamShares);
             ref var record = ref body.Rams[0][ram];
             amount = Math.Min(amount, record.Damage);
             record.Damage -= amount;
@@ -1579,7 +1582,11 @@ public static class HullSim
             shock * through, breaks, body.Torn, scratch.Joints) is > 0 and var broken)
         {
             body.Tears[0] = true;
-            if (ram >= 0) body.Rams[0][ram].Breaks -= (byte)broken;
+            if (ram >= 0)
+            {
+                body.Rams[0][ram].Breaks -= (byte)broken;
+                body.Broke[0] |= (byte)(1 << ram);
+            }
         }
 
         if (remaining <= 0)
@@ -1601,6 +1608,7 @@ public static class HullSim
             }
 
             states.Hit(body.State, b, hit);
+            if (ram >= 0 && !BlockSet.Has(body.Alive, b)) body.Broke[0] |= (byte)(1 << ram);
         }
 
         if (!body.Visual.IsEmpty)

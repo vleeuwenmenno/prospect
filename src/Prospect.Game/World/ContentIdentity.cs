@@ -31,9 +31,10 @@ public readonly struct ContentIdentity : IEquatable<ContentIdentity>
     /// and pays its tractor beams after shields. 31: a part ship counts what its ore bins hold in mass and
     /// moments and pays its mining lasers after its tractor beams. 32: a part ship's scanner parts are its module
     /// equipment and draw their idle power, and its drone bays are bays. 33: a crash loads the joints between parts
-    /// (<see cref="PartJoints"/>), and what it does is capped.
+    /// (<see cref="PartJoints"/>), and what it does is capped. 34: it is one ram over all its contacts. 35: a ship past
+    /// the rams a hull keeps draws on one of those (<see cref="RamTable.Open"/>).
     /// </summary>
-    public const uint EvaluatorVersion = 34;
+    public const uint EvaluatorVersion = 35;
 
     private readonly ulong _low;
     private readonly ulong _high;

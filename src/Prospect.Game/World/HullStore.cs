@@ -98,11 +98,24 @@ public struct HullInfo
     public RamTable Rams;
 
     /// <summary>
-    /// The <see cref="Entity"/> of the ship a wreck broke off, however often it broke since; zero for a hull that is
-    /// no wreck of another. What is left of a ship is that ship to whoever it rams: a ram that comes apart does not
-    /// strike as two. A client puts numbers of its own here (<see cref="Client.ClientWorld"/>). Saved.
+    /// The <see cref="Entity"/> of the ship this hull came off, or zero: the ship a wreck broke off, however often it
+    /// broke since, and the ship a drone was launched from or escaped. Whatever comes off a ship is that ship to
+    /// whoever it rams: a ram that comes apart does not strike as two, and a pilot who gets out in a new drone every
+    /// tick strikes once. A client puts numbers of its own here (<see cref="Client.ClientWorld"/>). Saved.
     /// </summary>
     public ulong Family;
+
+    /// <summary>
+    /// For a wreck a ram broke off its ship, the <see cref="RamRecord.Partner"/> of that ram; else zero. Until that ram
+    /// is over, what the pieces do to each other counts to it (<see cref="RamTable.Find"/>). Saved.
+    /// </summary>
+    public ulong BrokenBy;
+
+    /// <summary>
+    /// The places of the rams that broke a joint or a part of the hull and that it has not been taken apart for yet, a
+    /// bit each. Read by <see cref="HullField.TakeBreaker"/> in the tick it was set; never sent or saved.
+    /// </summary>
+    internal byte Broke;
 
     /// <summary>
     /// How the hull moved before this round's step, kept by <see cref="TractorSimulation.Plan"/>: what its beams hold

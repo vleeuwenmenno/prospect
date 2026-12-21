@@ -82,6 +82,23 @@ public sealed class PartShipTankWireTests(ITestOutputHelper output)
             Assert.False(Read(whole[..length], 3, told));
     }
 
+    /// <summary>
+    /// The room of a snapshot. Whoever adds a field to the header or to a hull's record meets this first: it says how
+    /// much there is and what it costs to go past it.
+    /// </summary>
+    [Fact]
+    public void TheLargestHeaderAndARecordOfEveryHullFitOneSnapshot()
+    {
+        const int hulls = byte.MaxValue;
+        var taken = SnapshotHeader.MaxWireSize + hulls * HullRecord.BareSize;
+        var left = SnapshotHeader.MaxSnapshotBytes - taken;
+        Assert.True(left >= 0,
+            $"The largest snapshot header ({SnapshotHeader.MaxWireSize} bytes) and {hulls} hull records with nothing optional in them ({HullRecord.BareSize} bytes each) take {taken} bytes, "
+            + $"{-left} more than the {SnapshotHeader.MaxSnapshotBytes} of one snapshot: a full world would leave a ship out. A byte in a record costs {hulls}, a byte in the header one. "
+            + "Take the room from RamWire.Room (hurt parts told of), or put the field after the records or in a message of its own.");
+        output.WriteLine($"{taken} of {SnapshotHeader.MaxSnapshotBytes} bytes, {left} to spare");
+    }
+
     [Fact]
     public void AWorldFullOfPartShipsSendsEveryHullInOneSnapshotAndTellsEveryShipsTanksInIt()
     {
@@ -89,7 +106,6 @@ public sealed class PartShipTankWireTests(ITestOutputHelper output)
         // take at least. Tanks ride in what the records leave, so they are not in this sum and cannot break it.
         Assert.Equal(252, HullRecord.BareSize);
         Assert.Equal(1272, SnapshotHeader.MaxWireSize);
-        Assert.True(SnapshotHeader.MaxWireSize + byte.MaxValue * HullRecord.BareSize <= 65536);
 
         using var world = new TankWorld(Skiffs, ships: 254, output);
         Assert.Equal(255, world.Alive);
