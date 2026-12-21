@@ -704,6 +704,85 @@ public class PartShipLossTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void DentsAreSeenAlikeByEveryPlayerKeptByTheBranchTheyBendAndMendedByARepair()
+    {
+        using var yard = new PartYard(clients: 2);
+        var rig = yard.Rig;
+        var hulls = rig.Hulls;
+        var ship = yard.Own(0);
+        var slot = PartYard.Index(ship);
+        var design = yard.DesignOf(ship);
+
+        // Two blows: one on the tank, at the far end of the last bay's branch, one on the cockpit. Neither destroys a
+        // part; both leave a dent, through the one way a dent is made.
+        void Dent(int at, int part, float share)
+        {
+            var point = design.BlockOffsets[part] + design.BlockHalfExtents[part] * new Vector3(1f, 0.2f, 0.1f);
+            hulls.Info(at).Visual.Hit(design, part, share * design.BlockHitPoints(part), point, -Vector3.UnitX, rig.Tick);
+        }
+
+        Dent(slot, Tank, 0.6f);
+        Dent(slot, Cockpit, 0.9f);
+        Assert.Equal(2, hulls.Info(slot).Visual.Count);
+        yard.Step(40);
+
+        // The pilot and the other player hold the very same set.
+        void SeenAlike(int at)
+        {
+            var server = hulls.Info(at).Visual;
+            var id = hulls.HandleAt(at).Packed;
+            for (var client = 0; client < 2; client++)
+            {
+                var seen = rig.Seen(id, client);
+                Assert.True(seen is not null, $"client {client} should see hull {id}");
+                var visual = seen!.Value.Visual;
+                Assert.Equal(server.Version, visual.Version);
+                Assert.Equal(server.Count, visual.Count);
+                for (var i = 0; i < server.Count; i++)
+                    Assert.Equal(server.Dents[i], visual.Dents[i]);
+            }
+        }
+
+        SeenAlike(slot);
+
+        // The last bay is lost: its branch (the tank and the engine) leaves as a wreck with the tank's dent, and the
+        // ship keeps only the dents that still bend a part it has. Every dent stands somewhere: none is made or lost
+        // that bends a part of either.
+        var tankDent = hulls.Info(slot).Visual.Dents[0];
+        var cockpitDent = hulls.Info(slot).Visual.Dents[1];
+        Hit(rig, slot, LastBay);
+        yard.Step(6);
+        var wreck = Wrecks(hulls).Single(w => Parts(hulls, w).Contains(Tank));
+        Assert.Equal([Tank, Engine], Parts(hulls, wreck));
+        var kept = hulls.Info(wreck).Visual;
+        Assert.Contains(tankDent, Enumerable.Range(0, kept.Count).Select(i => kept.Dents[i]));
+        for (var i = 0; i < kept.Count; i++)
+            Assert.True(Parts(hulls, wreck).Any(p => kept.Dents[i].Reaches(design, p)), "a wreck keeps only dents that bend it");
+        var left = hulls.Info(slot).Visual;
+        Assert.Contains(cockpitDent, Enumerable.Range(0, left.Count).Select(i => left.Dents[i]));
+        for (var i = 0; i < left.Count; i++)
+            Assert.True(Parts(hulls, slot).Any(p => left.Dents[i].Reaches(design, p)), "a ship keeps only dents that bend it");
+        Assert.DoesNotContain(tankDent, Enumerable.Range(0, left.Count).Select(i => left.Dents[i]));
+        yard.Step(60);
+        SeenAlike(slot);
+        SeenAlike(wreck);
+
+        // A repair is a new hull of the same design: it has no dent, and both players see it whole.
+        yard.Step(90);
+        Assert.Equal((EditorPhase.Open, EditorReason.None), (yard.Open(0).Phase, yard.Editor(0).Reason));
+        var serial = yard.Editor(0).Serial;
+        rig.Clients[0].Input.RepairEdit(yard.Editor(0).Token);
+        Assert.True(yard.Until(() => yard.Editor(0).Serial != serial && yard.Editor(0).Phase is EditorPhase.Applied or EditorPhase.Closed), "the server should decide a repair");
+        Assert.Equal(EditorPhase.Applied, yard.Editor(0).Phase);
+        var repaired = yard.Editor(0).Hull;
+        Assert.True(yard.Until(() => rig.Seen(repaired) is not null && rig.Seen(repaired, 1) is not null), "both players should see the repaired ship");
+        Assert.Equal(0, hulls.Info(PartYard.Index(repaired)).Visual.Count);
+        yard.Step(40);
+        SeenAlike(PartYard.Index(repaired));
+        Assert.Equal(0, rig.Seen(repaired, 1)!.Value.Visual.Count);
+    }
+
+    [Fact]
     public void ADamagedPartShipIsRepairedFirstByItsOwnDesignWithItsFuelKeptAndLostTanksEmpty()
     {
         using var yard = new PartYard();

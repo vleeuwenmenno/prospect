@@ -431,6 +431,7 @@ public class PartShipSaveTests(ITestOutputHelper output)
     [InlineData("a part lost above live parts", "do not hang together")]
     [InlineData("the command part lost", "lost its command part")]
     [InlineData("a wreck in pieces", "do not hang together")]
+    [InlineData("a dent that bends nothing", "a dent lies on no part it has")]
     public void ASavedPartShipThatDoesNotFitItsDesignIsRefusedWholeAndItsStoreReleased(string what, string? because = null)
     {
         var folder = SaveRig.NewWorld(Shipped);
@@ -557,6 +558,13 @@ public class PartShipSaveTests(ITestOutputHelper output)
                 case "the command part lost":
                     // What is left hangs together, and it is nobody's ship: a ship without its command part has ended.
                     LosePart(world, ref hull, 0);
+                    break;
+                case "a dent that bends nothing":
+                    // The engine is shot away and the lightest dent is left at its far end, out of reach of the tank it
+                    // hung on: a server lets go of a dent once it bends nothing the hull has.
+                    LosePart(world, ref hull, 7);
+                    hull.Visual = new VisualDamageState { Version = 1, Count = 1 };
+                    hull.Visual.Dents[0] = new Dent(7ul | 511ul << 10 | 511ul << 20 | 1023ul << 30 | 127ul << 40 | 127ul << 48 | 1ul << 56);
                     break;
                 case "a wreck in pieces":
                     // With no owner the same hull may lack its command part, but not be in two pieces.
