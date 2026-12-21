@@ -1866,7 +1866,7 @@ measured table: the rework page, "P12a as built".
 
 ### Cracked parts, crash spin and the drone's wait (P12b)
 
-What the player sees and every figure: the rework page, "P12b as built". Evaluator 39, protocol 89, codec 27.
+What the player sees and every figure: the rework page, "P12b as built". Evaluator 40, protocol 89, codec 27.
 
 - **One rule.** `HullDesign.IsCracked(part, hitPoints)`: under `crackedBelow` of its intact points and not gone. It is
   worked out from the hit points, which records and saves carry as the same floats. Never send, save or guess a stage.
@@ -1891,6 +1891,9 @@ What the player sees and every figure: the rework page, "P12b as built". Evaluat
     snapped a Skiff at 35 m/s.
   - A contact the limit does not touch goes the plain way, bit for bit.
   - A hull struck before its own step meets the one that struck it only in the rest of the tick (`HullField.Unmet`).
+    Only its own flight is cut to that rest. The striker stopped where it struck, so it counts with what moved it since
+    (`HullInfo.StruckFlown`): cut short as well, the two went through each other. `HullCollisionTests` holds pairs of
+    hulls at up to 400 m/s, in both slot orders.
   - Retune with `RamBalanceTests`; `ramSeconds` hangs on it: 3.5 is the shortest at which one ram kills no small ship.
 - **The drone's wait.** `TakeControl` holds `Connection.NextEscapeDrone` (`escapeDroneWaitSeconds`). `LoseHull` never asks it.
   A refusal goes through `RefuseControl` (`ControlRefusedMessage`, 53) and is read as `WorldView.ControlRefused`. A new

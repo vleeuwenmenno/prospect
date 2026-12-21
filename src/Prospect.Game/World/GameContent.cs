@@ -1108,10 +1108,11 @@ public static class HullSim
 
         // Both flew during the tick, so the path to search is the one between them: two hulls that keep
         // station have none, however fast they go. In a further step of the same round the other has
-        // had its tick and stands where it ended.
-        // Where the other struck this one before its step, only the rest of the tick is left to search between them.
-        var unmet = field.Unmet(j);
-        var path = (field.IsFirstStep ? travel - otherTravel : travel) * unmet;
+        // had its tick and stands where it ended. Where the other struck this one before its step, the two have met
+        // up to there and only the rest of the tick is searched: the rest of this hull's flight, and of the other's
+        // no more than it was moved since, as a hull stops where it strikes.
+        var unmet = field.Unmet(j, ref otherTravel);
+        var path = field.IsFirstStep ? travel * unmet - otherTravel : travel;
         var pathLength = path.Length();
 
         // Broad phase: the two spheres, with room for the distance flown this tick. Written so that a
@@ -1203,8 +1204,7 @@ public static class HullSim
                 continue;
 
             // It struck here: the rest of this tick's flight is lost.
-            remaining *= unmet;
-            var lost = travel * remaining;
+            var lost = travel * (unmet * remaining);
             pushed -= lost;
             travel -= lost;
 

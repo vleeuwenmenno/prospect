@@ -290,14 +290,17 @@ public sealed class HullField
 
     /// <summary>
     /// The share of the tick in which the stepping hull may still run into the hull in a slot: all of it, or what was
-    /// left when that hull struck it in this round. Its place was set back then by a flight it never made, so that its
-    /// step ends where it should; searched for contacts, that flight led a light hull thrown back at speed through the
-    /// ship that threw it, and out on the far side.
+    /// left when that hull struck it in this round, and then <paramref name="otherTravel"/> becomes how far that hull
+    /// has been moved since. The struck hull's place was set back then by a flight it never made, so that its step ends
+    /// where it should; searched for contacts, that flight led a light hull thrown back at speed through the ship that
+    /// threw it, and out on the far side.
     /// </summary>
-    internal float Unmet(int index)
+    internal float Unmet(int index, ref Vector3 otherTravel)
     {
         ref var info = ref _hulls.Info(Self);
-        return IsFirstStep && info.StruckRound == _round && info.StruckBy == index ? 1f - info.StruckAt : 1f;
+        if (!IsFirstStep || info.StruckRound != _round || info.StruckBy != index) return 1f;
+        otherTravel -= info.StruckFlown;
+        return 1f - info.StruckAt;
     }
 
     /// <summary>
@@ -412,7 +415,7 @@ public sealed class HullField
             struckInfo.ContactTick = (long)tick;
             ContactObserved?.Invoke(index, impulse.Hull, (long)tick);
             Moved(ref struckInfo, impulse.Shift);
-            if (impulse.At > 0) (struckInfo.StruckBy, struckInfo.StruckAt, struckInfo.StruckRound) = (index, impulse.At, _round);
+            if (impulse.At > 0) (struckInfo.StruckBy, struckInfo.StruckAt, struckInfo.StruckFlown, struckInfo.StruckRound) = (index, impulse.At, info.Flown, _round);
             state.Position += impulse.Shift;
             state.Velocity += impulse.Velocity;
             state.AngularVelocity += impulse.AngularVelocity;

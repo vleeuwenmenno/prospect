@@ -1232,6 +1232,98 @@ public sealed class HullCollisionTests : IDisposable
         Assert.True(_hulls.State(pod).Velocity.X < -10f);
     }
 
+    /// <summary>
+    /// A hull struck before its own step starts from where it was struck, and the one that struck it stopped there. Its
+    /// own step searches what is left of the tick between the two, and no more and no less: searched too far the drone
+    /// was thrown back through the pod above, and with the flight of the one that stopped cut short as well these two
+    /// drones went through each other.
+    /// </summary>
+    [Theory]
+    [InlineData(-150, -200, 1.0)]
+    [InlineData(-150, -200, 0.76)]
+    [InlineData(-350, -400, 0.76)]
+    [InlineData(-100, -150, 0.8)]
+    [InlineData(-100, -200, 1.0)]
+    public void ADroneRunDownFromBehindStaysOnItsSideWhicheverStepsFirst(float slow, float fast, double apart)
+    {
+        WithoutDamage();
+        foreach (var fastFirst in new[] { false, true })
+        {
+            var ahead = fastFirst ? -1 : Add(Content.DroneDesign, new Double3(-apart, 0, 0), new Vector3(slow, 0, 0));
+            var behind = Add(Content.DroneDesign, Double3.Zero, new Vector3(fast, 0, 0));
+            if (fastFirst) ahead = Add(Content.DroneDesign, new Double3(-apart, 0, 0), new Vector3(slow, 0, 0));
+            Tick(new FlightInput { ComputerOff = true });
+            var between = _hulls.State(behind).Position.X - _hulls.State(ahead).Position.X;
+            Assert.True(between > 0.749, $"the drones are {between} m apart, the fast one first: {fastFirst}");
+            Assert.True(_hulls.State(ahead).Velocity.X < _hulls.State(behind).Velocity.X, "the drones still close");
+            _hulls.Destroy(_hulls.HandleAt(ahead));
+            _hulls.Destroy(_hulls.HandleAt(behind));
+        }
+    }
+
+    /// <summary>
+    /// Two hulls in line, at up to 400 m/s each and in either slot order: neither ends a tick on the other's far side.
+    /// Drones and ships of parts, nose to tail or turned any way, along any line through space.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void NoPairEndsATickOnTheWrongSideOfEachOther(bool turned)
+    {
+        HullDesign[] designs = [Content.Designs[Content.DroneDesign], TestShips.Example(Content, "starter"), TestShips.Example(Content, "skiff"), TestShips.Example(Content, "freighter")];
+        var random = new Random(37);
+        using var hulls = new HullStore(2);
+        var field = new HullField(hulls, designs);
+        var (met, struck) = (0, false);
+        field.ContactObserved = (_, _, _) => struck = true;
+        for (var n = 0; n < 16_000; n++)
+        {
+            // Half of the pairs are of the two smallest, which a tick at speed carries past each other most easily.
+            var (a, b) = n % 2 == 0 ? (random.Next(2), random.Next(2)) : (random.Next(4), random.Next(4));
+            var line = Turn();
+            var (ownTurn, otherTurn) = turned ? (Turn(), Turn()) : (line, line);
+            var way = Vector3.Transform(Vector3.UnitZ, line);
+            var (front, back) = (Reach(designs[a], ownTurn, way), Reach(designs[b], otherTurn, -way));
+            var along = front + back + random.NextSingle() * 13;
+            var (own, other) = n % 4 < 2 ? (0, 1) : (1, 0);
+            for (var slot = 0; slot < 2; slot++)
+            {
+                var first = slot == own;
+                var index = hulls.Create(1, (byte)(first ? a : b), designs[first ? a : b], first ? Double3.Zero : new Double3(way.X, way.Y, way.Z) * along).Index;
+                hulls.State(index).Orientation = PartHull.Settle(first ? ownTurn : otherTurn);
+                hulls.State(index).Velocity = way * ((random.NextSingle() * 2 - 1) * 400);
+            }
+
+            struck = false;
+            field.BeginRound();
+            field.Step(0, new FlightInput { ComputerOff = true });
+            field.Step(1, new FlightInput { ComputerOff = true });
+            if (struck) met++;
+            var from = hulls.State(other).Position.RelativeTo(hulls.State(own).Position);
+            var between = Vector3.Dot(from, way);
+
+            // In line they stay a hull's length apart, less what the blow turned them by. Turned any way one may be thrown
+            // off sideways and end beside the other; even two drones, three quarters of a metre wide, only fit there with
+            // their middles that far from the line, so one nearer to it went through.
+            var kept = turned ? between > 0 || (from - way * between).Length() > 0.75f : between > front + back - 0.3f;
+            Assert.True(kept, $"pair {n}: designs {a} and {b}, {along - front - back} m between them, end {between} m apart where {front + back} m touches");
+            hulls.Destroy(hulls.HandleAt(0));
+            hulls.Destroy(hulls.HandleAt(1));
+        }
+
+        Assert.True(met > 1_500, $"{met} pairs met");
+
+        Quaternion Turn() => Quaternion.Normalize(new Quaternion(random.NextSingle() - 0.5f, random.NextSingle() - 0.5f, random.NextSingle() - 0.5f, random.NextSingle() - 0.5f));
+
+        static float Reach(HullDesign design, Quaternion turn, Vector3 way)
+        {
+            var most = float.MinValue;
+            var local = Vector3.Transform(way, Quaternion.Conjugate(turn));
+            foreach (ref readonly var box in design.Collision.Boxes.AsSpan()) most = Math.Max(most, Vector3.Dot(box.Center, local) + box.Support(local));
+            return most;
+        }
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

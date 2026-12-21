@@ -2045,7 +2045,7 @@ Top speed falls with the push: a Skiff with every part cracked is rated 137 m/s,
 - **Joints and parts feel the blow the crash alone would give.** The limit is a rule of the game, so it spares no joint
   and breaks none.
 - **A struck ship flies only the rest of its tick.** A light hull thrown back at 400 m/s could come out on the far side of
-  the ship that threw it.
+  the ship that threw it. The ship that struck stands still for that rest, so two hulls never pass through each other.
 
 ### How long a ram lasts
 
@@ -2114,7 +2114,8 @@ the ship's strongest push and "fuel" of its full tanks when the crash ends.
 
 ### Versions
 
-- Evaluator 39: 36 is the spin limit, 37 the cracks, 38 the spilled charge, 39 the energy rule.
+- Evaluator 40: 36 is the spin limit, 37 the cracks, 38 the spilled charge, 39 the energy rule, 40 the rest of a struck
+  ship's tick.
 - Protocol 89: the refusal of a drone (message 53).
 - Save codec 27: unchanged.
 - `ships.json` gained six figures. Older worlds and clients are refused, with no migration.
@@ -2126,7 +2127,8 @@ the ship's strongest push and "fuel" of its full tanks when the crash ends.
 - `PartCrackViewTests`: which parts are drawn cracked, the vent's place on every shipped ship, the words, one notice a crash.
 - `CrashTurnTests`: a million random contacts, ship on rock and ship on ship: no energy made, momentum kept, the spin
   limit held, and the same bits where the limit does not bite.
-- `RamBalanceTests`: the owner's rules, now with thrust and fuel left. `HullCollisionTests`: no two hulls inside each other.
+- `RamBalanceTests`: the owner's rules, now with thrust and fuel left. `HullCollisionTests`: no two hulls inside
+  each other, and no pair at up to 400 m/s on the wrong side of each other after a tick.
 - `PartCrackSaveTests`: worlds saved in every tick of a crash and of a blind jump all load.
 - `PredictionCorrectionTests`: a client that stalls and catches up is compared at the same tick.
 - `FleetInViewTests`: 64 of the largest ships come into view and the client's tick takes no memory.

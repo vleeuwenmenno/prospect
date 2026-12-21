@@ -182,13 +182,16 @@ public struct HullInfo
     public long FlownRound;
 
     /// <summary>
-    /// The slot of the hull that last struck this one before its own step, how much of the tick was gone by then, and
-    /// the round of the <see cref="HullField"/> it was in: the two have met up to there.
+    /// The slot of the hull that last struck this one before its own step, how much of the tick was gone by then, how
+    /// far that hull had flown in it, and the round of the <see cref="HullField"/> it was in: the two have met up to there.
     /// </summary>
     public int StruckBy;
 
     /// <inheritdoc cref="StruckBy" />
     public float StruckAt;
+
+    /// <inheritdoc cref="StruckBy" />
+    public Vector3 StruckFlown;
 
     /// <inheritdoc cref="StruckBy" />
     public long StruckRound;

@@ -1477,5 +1477,6 @@ predict other breaks when such a ship rams it. The next snapshots replace them (
   - A pilot who lost the ship is never refused: that drone does not go through a request.
 - **Content identity.** `rules/ships.json` gained `crashSpinLimit`, `escapeDroneWaitSeconds`, `crackedBelow`, `crackedOutput`,
   `crackedJointShare` and `crackedTankSeconds`.
-- **Evaluator 39.** 36: a crash spins a hull only up to a limit. 37: cracks. 38: charge that no longer fits is spilled in the
+- **Evaluator 40.** 36: a crash spins a hull only up to a limit. 37: cracks. 38: charge that no longer fits is spilled in the
   tick its battery cracks. 39: a limited push is worked out with the spin it really gives.
+  40: a hull that strikes another stands still for the rest of the tick.

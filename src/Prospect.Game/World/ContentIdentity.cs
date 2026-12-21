@@ -37,8 +37,9 @@ public readonly struct ContentIdentity : IEquatable<ContentIdentity>
     /// (<see cref="HullDesign.IsCracked"/>). 38: what a hull holds over its figures is gone in the tick they shrink.
     /// 39: a push whose spin is limited is worked out with that spin (<see cref="CrashTurn"/>),
     /// and a hull struck before its step meets the one that struck it only in the rest of the tick.
+    /// 40: and in that rest the one that struck stands still.
     /// </summary>
-    public const uint EvaluatorVersion = 39;
+    public const uint EvaluatorVersion = 40;
 
     private readonly ulong _low;
     private readonly ulong _high;
