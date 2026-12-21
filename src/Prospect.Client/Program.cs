@@ -153,6 +153,15 @@ internal static class Program
           --crack-part <parts>,<sec>
                                   Scripted unsaved private local game: these parts of the flown ship, joined by + (or
                                   all), are hit until they crack that many seconds in (0 is the command part)
+          --dent-part <parts>,<strength>,<sec>
+                                  Scripted unsaved private local game: these parts of every ship of the player, joined
+                                  by + (or all), take a dent of that strength (1 to 255) on their right side that many
+                                  seconds in, and no damage
+          --dent-camera <m>,<yaw>,<pitch>
+                                  With --capture or --bench: the command camera held on the flown hull's deepest dent
+                                  (its middle while it has none), angles in degrees in the hull's frame
+          --escorts <n>           Scripted unsaved private local game: this many copies of the flown ship (0 to 120;
+                                  past four, rows of ten ahead of it)
           --hurt-fleet <sec>      With --capture or --bench: hurt the other owned hulls that many seconds in;
                                   --hurt-kind damaged, broken, or tank (the flown hull loses its last fuel tank)
           --fill-bins <sec>       With --capture or --bench: fill the flown hull's ore bins that many seconds in, so the
@@ -481,6 +490,23 @@ internal static class Program
                     break;
                 case "--drone-scan-camera" when hasValue && TryParseScanCamera(args[i + 1], out var scanCamera):
                     options.DroneScanCamera = scanCamera;
+                    i++;
+                    break;
+                case "--escorts" when hasValue && int.TryParse(args[i + 1], out var escorts) && escorts is >= 0 and <= Prospect.Game.Server.ServerConfig.MaxScriptedEscorts:
+                    options.Escorts = escorts;
+                    i++;
+                    break;
+                case "--dent-camera" when hasValue && TryParseScanCamera(args[i + 1], out var dentCamera, 0.5f, 80f):
+                    options.DentCamera = dentCamera;
+                    i++;
+                    break;
+                case "--dent-part" when hasValue && args[i + 1].Split(',') is { Length: 3 } dent
+                    && (dent[0] == "all" || dent[0].Split('+').All(p => int.TryParse(p, out var n) && n is >= 0 and < 1024))
+                    && int.TryParse(dent[1], out var dentStrength) && dentStrength is >= 1 and <= 255
+                    && float.TryParse(dent[2], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var dentAt) && dentAt is >= 0f and <= 600f:
+                    options.HurtFleetSeconds = dentAt;
+                    options.DentParts = dent[0] == "all" ? [] : [.. dent[0].Split('+').Select(int.Parse)];
+                    options.DentStrength = dentStrength;
                     i++;
                     break;
                 case "--drone-camera" when hasValue && TryParseScanCamera(args[i + 1], out var droneCamera, 0.5f, 80f):

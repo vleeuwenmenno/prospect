@@ -1,5 +1,6 @@
 #version 450
 #include "frame.glsl"
+#include "dents.glsl"
 
 layout(location = 0) in vec3 position;
 layout(location = 1) in vec3 normal;
@@ -26,11 +27,18 @@ layout(location = 5) out float metal;
 layout(location = 6) flat out vec3 paint;
 // Loose ore chunk (material 0.03 to 0.12, grade in it): rockMarks carries its look figures instead of rock marks
 // (vein scale, vein cover at grade 0 and at grade 1, glint). A cracked part of a ship carries its fractures' figures
-// there (metres between fractures, their width in metres, how dark they are, a seed), all zero while it is whole.
+// there (metres between fractures, their width in metres, how dark they are, a seed), all zero while it is whole; the
+// whole number above the darkness, which is under one, is the first of its dents (dents.glsl), zero for none.
 // crystal is 1 on an ore crystal's facets, whose normals
 // have a length of 1.25 (OreChunkModels).
 layout(location = 8) flat out vec4 oreFigures;
 layout(location = 9) flat out float crystal;
+// What a dent did to the metal here (dentAt's struck); exactly 0 wherever nothing is bent.
+layout(location = 10) out vec2 struck;
+
+// On only for the parts of ships that are dented, drawn by a pipeline of their own: every other mesh is drawn by
+// the shader as it was before dents, and pays nothing for them.
+layout(constant_id = 3) const bool Dented = false;
 
 void main()
 {
@@ -40,6 +48,13 @@ void main()
     markMask = ore || hull ? uvec4(0u) : uvec4(rockMarks);
     oreFigures = ore || hull ? rockMarks : vec4(0.0);
     vec4 p = vec4(position, 1.0);
+    struck = vec2(0.0);
+    int dent = Dented ? int(rockMarks.z) : 0;
+    if (Dented && dent > 0)
+    {
+        oreFigures.z -= float(dent);
+        p.xyz += dentAt(dent, position, struck);
+    }
     worldPosition = vec3(dot(row0, p), dot(row1, p), dot(row2, p));
     // Models are scaled per axis and hulls drawn out along their length, so a normal is turned by the cofactor
     // matrix (the inverse transpose times the determinant): the model's columns crossed in pairs. The fragment
@@ -48,6 +63,7 @@ void main()
     vec3 cy = vec3(row0.y, row1.y, row2.y);
     vec3 cz = vec3(row0.z, row1.z, row2.z);
     worldNormal = cross(cy, cz) * normal.x + cross(cz, cx) * normal.y + cross(cx, cy) * normal.z;
+    // Unbent: panel lines and fractures lie on the metal and bend with it.
     localPosition = position;
     float tag = length(normal);
     metal = tag > 1.5 && tag < 3.25 ? tag - 2.0 : (tag >= 4.5 ? -2.0 : -1.0);

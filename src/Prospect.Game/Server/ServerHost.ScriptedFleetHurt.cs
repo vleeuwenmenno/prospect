@@ -1,3 +1,5 @@
+using System.Numerics;
+
 namespace Prospect.Game.Server;
 
 public sealed partial class ServerHost
@@ -6,7 +8,8 @@ public sealed partial class ServerHost
     private bool _scriptedFleetHurtBroken;
     private bool _scriptedFleetHurtTank, _scriptedFleetHurtCargo;
     private int _scriptedCutPart = -1;
-    private int[]? _scriptedCrackParts;
+    private int[]? _scriptedCrackParts, _scriptedDentParts;
+    private int _scriptedDentStrength;
 
     /// <summary>
     /// The scripted capture's fleet damage: once, at the configured tick, the player's hulls other than the one flown
@@ -26,6 +29,13 @@ public sealed partial class ServerHost
             if (connection.State != ConnectionState.Active)
                 continue;
             var own = connection.Hull.Index;
+            if (_scriptedDentParts is { } dents)
+            {
+                for (var i = 0; i < _hulls.Slots; i++)
+                    if (_hulls.IsAliveAt(i) && _hulls.Info(i).Owner == _hulls.Info(own).Owner)
+                        DentRightSide(i, dents);
+                continue;
+            }
             if (_scriptedCrackParts is { } cracks)
             {
                 var info = _hulls.Info(own);
@@ -99,6 +109,19 @@ public sealed partial class ServerHost
 
                 hurt++;
             }
+        }
+    }
+
+    // Through the one way a dent is made, a little off the middle of each part's right face and never quite square to it.
+    private void DentRightSide(int index, int[] parts)
+    {
+        ref var info = ref _hulls.Info(index);
+        var design = _content.Designs[info.Design];
+        for (var b = 0; b < design.BlockCount; b++)
+        {
+            if (parts.Length != 0 && Array.IndexOf(parts, b) < 0) continue;
+            var at = design.BlockOffsets[b] + design.BlockHalfExtents[b] * new Vector3(1f, 0.15f, 0.1f);
+            info.Visual.Hit(design, b, _scriptedDentStrength / 255f * _content.Rules.DentFullDamage * design.BlockHitPoints(b), at, new Vector3(-1f, -0.2f, 0.15f), _tick);
         }
     }
 

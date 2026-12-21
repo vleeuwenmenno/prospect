@@ -1499,7 +1499,7 @@ internal sealed partial class WorldView
             Dust = new float4(Wrap(camera.X, DustCell), Wrap(camera.Y, DustCell), Wrap(camera.Z, DustCell), time),
             Drift = new float4(velocity.X, velocity.Y, velocity.Z, velocity.Length()),
             Grid = new float4(Wrap(camera.X, 1000), Wrap(camera.Z, 1000), Wrap(camera.X, sectorSize), Wrap(camera.Z, sectorSize)),
-            GridPlane = new float4((float)(_commandFocus.Y - camera.Y), (float)sectorSize, !CaptureFixture && _scrapeScriptPasses == 0 && !_laserCapture ? _commandBlend : 0, Exposure),
+            GridPlane = new float4((float)(_commandFocus.Y - camera.Y), (float)sectorSize, !CaptureFixture && _scrapeScriptPasses == 0 && !_closeCapture ? _commandBlend : 0, Exposure),
             Openings = openings,
             Clips = clips,
         };

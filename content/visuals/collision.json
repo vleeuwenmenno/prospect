@@ -3,7 +3,6 @@
   "far": 800,
   "minPixels": 8,
   "fullPixels": 16,
-  "meshVertices": 40000,
   "frameVertices": 2000000,
   "sparkCapacity": 128,
   "streaks": 6,

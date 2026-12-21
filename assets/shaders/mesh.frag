@@ -1,6 +1,7 @@
 #version 450
 #include "frame.glsl"
 #include "hull_clip.glsl"
+#include "dents.glsl"
 
 layout(location = 0) in vec3 worldNormal;
 layout(location = 1) in vec3 worldPosition;
@@ -13,6 +14,7 @@ layout(location = 0) out vec4 outColor;
 layout(location = 7) flat in uvec4 markMask;
 layout(location = 8) flat in vec4 oreFigures;
 layout(location = 9) flat in float crystal;
+layout(location = 10) in vec2 struck;
 // centerRadius: where the mark is and how far it reaches. normalScorch: the way the surface faces there, and how much
 // soot it has. glow: the light it gives off, and the plume's shimmer clock (-1 for none). cut: a mining laser's mark,
 // x the fractures' strength, y a line's width, z how far they reach, w a seed, all zero for every other mark.
@@ -23,6 +25,9 @@ layout(std430, set = 0, binding = 3) readonly buffer RockMarks { RockMark marks[
 // is stored, so the scene, its depth and the lenses that read them never see the part that is gone. Off for
 // asteroids, which keep their early depth test.
 layout(constant_id = 0) const bool CutHulls = false;
+
+// On for the dented parts of ships alone (mesh.vert).
+layout(constant_id = 3) const bool Dented = false;
 
 float hash(vec3 p)
 {
@@ -257,6 +262,23 @@ void main()
         vec2 broken = fractures(localPosition, facet / max(length(facet), 1e-12), pixelSize);
         albedo = mix(albedo, albedo * 1.35 + 0.04, broken.y * 0.6);
         albedo *= 1.0 - broken.x * oreFigures.z;
+    }
+
+    // Dented: the metal's own bent facets take the light, folds are dark, and paint is rubbed off the creases that
+    // stand out. The facet is found outside the branch: a derivative needs its neighbours to come along.
+    vec3 facet = Dented ? cross(dFdx(worldPosition), dFdy(worldPosition)) : vec3(0.0);
+    if (Dented && struck.x > 0.0)
+    {
+        facet = normalize(facet);
+        n = normalize(mix(n, dot(facet, n) < 0.0 ? -facet : facet, smoothstep(0.0, 0.06, struck.x)));
+        float crease = struck.y / struck.x;
+        // Scores: long and thin along one slanted way of the part, so they cross a panel instead of speckling it.
+        vec3 along = vec3(dot(localPosition, vec3(0.36, 0.48, 0.8)), dot(localPosition, vec3(0.8, -0.6, 0.0)), dot(localPosition, vec3(0.48, 0.64, -0.6)));
+        float score = noise(along * vec3(2.2, 34.0, 34.0)) * 0.65 + noise(along * vec3(5.0, 90.0, 90.0)) * 0.35;
+        float hit = smoothstep(0.03, 0.4, struck.x);
+        float bare = max(smoothstep(0.69, 0.76, score + 0.25 * (hit - 1.0)) * hit, smoothstep(0.9, 0.98, crease) * hit * 0.6);
+        float fold = (0.25 + 0.75 * (1.0 - smoothstep(0.05, 0.6, crease))) * smoothstep(0.0, 0.35, struck.x);
+        albedo = mix(albedo * (1.0 - 0.8 * fold), vec3(0.3, 0.29, 0.28), bare * dents.records[0].place.z);
     }
 
     vec3 sun = frame.sunDirection.xyz;

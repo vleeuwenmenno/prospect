@@ -17,6 +17,7 @@
   "ghostGap": 1.15,
 
   "cracks": { "spacing": 0.5, "width": 0.014, "depth": 0.92, "vent": "vent", "ventRadius": 0.035 },
+  "dents": { "crumple": 0.8, "crease": 0.35, "scrape": 0.75, "fineness": 0.045, "triangles": 16000, "pixels": 1, "finePixels": 3 },
 
   "chamfer": 0.38,
   "flange": 0.075,

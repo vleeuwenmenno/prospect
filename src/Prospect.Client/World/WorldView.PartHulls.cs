@@ -24,6 +24,9 @@ internal sealed partial class WorldView
     /// <inheritdoc cref="DrawnPartHulls" />
     public int DrawnParts { get; private set; }
 
+    /// <summary>Dents drawn in the last frame, one for each part each of them bent.</summary>
+    public int DrawnDents => _scene.ShipParts?.Bent ?? 0;
+
     /// <summary>Whether every part of every part ship drawn in the last frame had its model built.</summary>
     public bool PartHullsBuilt { get; private set; }
 
@@ -115,9 +118,64 @@ internal sealed partial class WorldView
             || _partTrees[hull.Design] is not { } tree)
             return;
         var left = PartsLeft(parts, tree, hull.Blocks.Span, _partsLeft, hull.Cracked.Span);
+        if (hull.Visual.Count > 0)
+            BendParts(renderer, hull, origin.RelativeTo(camera), orientation, _partsLeft.AsSpan(0, left));
 
         PartHullsBuilt &= renderer.Draw(_partsLeft.AsSpan(0, left), origin, orientation, camera, material: material, stretch: stretch);
         DrawnPartHulls++;
         DrawnParts += left;
+    }
+
+    // Hands the parts the dents that reach them. A dent too shallow to see at this distance is left out, so the parts
+    // of a ship far off are drawn from their ordinary models; it comes in over the next doubling of its size, never at
+    // once. That is level of detail alone: where a dent is and what it looks like is the server's record and nothing else.
+    private void BendParts(ShipPartRenderer renderer, in HullView hull, Vector3 position, Quaternion orientation, Span<ShipPartDraw> parts)
+    {
+        var design = _designs[hull.Design];
+        var visual = hull.Visual;
+        Span<DentShape> dents = stackalloc DentShape[VisualDamageState.Capacity];
+        var count = 0;
+        for (var i = 0; i < visual.Count; i++)
+        {
+            var dent = visual.Dents[i];
+            var away = (position + Vector3.Transform(dent.Point(design), orientation)).Length();
+            var pixels = dent.Depth(design) * 0.5f * _viewport.Y / (Math.Max(away, 0.1f) * _tanHalfFov);
+            var share = Math.Clamp(pixels / renderer.DentLook.Pixels - 1f, 0f, 1f);
+            if (share > 0f)
+                dents[count++] = DentShape.Of(design, dent, share);
+        }
+
+        if (count == 0)
+            return;
+        var pixelsPerMetre = 0.5f * _viewport.Y / (Math.Max(position.Length(), 0.1f) * _tanHalfFov);
+        foreach (ref var part in parts)
+            part = renderer.Bend(part, design, dents[..count], pixelsPerMetre);
+    }
+
+    /// <summary>
+    /// Muted capture harness hook (<c>--dent-camera</c>): holds the command camera on the flown hull's deepest dent, or on
+    /// its middle while it has none, <paramref name="distance"/> metres off; angles are radians in the hull's frame, as
+    /// <see cref="SetLaserCapturePose"/> takes them. Never called from ordinary input.
+    /// </summary>
+    internal bool SetDentCapturePose(float distance, float yaw, float pitch)
+    {
+        if (!_devices.Muted || _snapshot is not { OwnHull: >= 0 } snapshot || snapshot.OwnHull >= _visuals.Hulls.Length)
+            return false;
+        ref readonly var hull = ref snapshot.Hulls[snapshot.OwnHull];
+        if (hull.Design >= InstalledDesigns || hull.Design >= _designs.Length)
+            return false;
+        var design = _designs[hull.Design];
+        var dents = hull.Visual;
+        var deepest = 0;
+        for (var i = 1; i < dents.Count; i++)
+            if (dents.Dents[i].Strength > dents.Dents[deepest].Strength) deepest = i;
+        var at = dents.Count > 0 ? dents.Dents[deepest].Point(design) : design.Flight.CenterOfMass;
+        ref readonly var visual = ref _visuals.Hulls[snapshot.OwnHull];
+        var away = HullRotation.Rotate(Vector3.Transform(Vector3.UnitZ, Quaternion.CreateFromYawPitchRoll(yaw, pitch, 0f)), visual.Orientation);
+        SetCommandCapturePose(DrawnPosition(visual) + HullRotation.Rotate(at, visual.Orientation), distance, MathF.Atan2(away.X, away.Z), 0f);
+        _commandDistance = distance;
+        _commandPitch = -MathF.Asin(Math.Clamp(away.Y, -1f, 1f));
+        _closeCapture = true;
+        return true;
     }
 }

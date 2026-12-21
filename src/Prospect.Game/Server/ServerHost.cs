@@ -58,12 +58,15 @@ public sealed class ServerConfig
     public int ScriptedExhaustShield { get; init; }
 
     /// <summary>
-    /// Scripted captures only: this many more copies of the first ship (0 to 4) are given to each new player beside the
+    /// Scripted captures only: this many more copies of the first ship (0 to <see cref="MaxScriptedEscorts"/>) are given to each new player beside the
     /// starting fleet, for fixtures that need other owned hulls (fleet jumps, the exhaust-on-shield pair, the hurt
-    /// fleet, the target panel). The shipped content gives a player one ship and no fleet. Only in an unsaved private
+    /// fleet, the target panel; past four, a block of them ahead of the ship, to measure drawing many ships). The shipped content gives a player one ship and no fleet. Only in an unsaved private
     /// in-process game; no wire command can enable it.
     /// </summary>
     public int ScriptedEscorts { get; init; }
+
+    /// <summary>The most escorts a scripted run may ask for.</summary>
+    public const int MaxScriptedEscorts = 120;
 
     /// <summary>
     /// Scripted captures only (<c>--hurt-fleet</c>): seconds into the run at which the player's other hulls are hurt, one
@@ -94,6 +97,16 @@ public sealed class ServerConfig
     /// hold. Empty for every part, null for none.
     /// </summary>
     public int[]? ScriptedCrackParts { get; init; }
+
+    /// <summary>
+    /// With <see cref="ScriptedFleetHurtSeconds"/>: instead of hurting the other hulls, these parts of every ship of the
+    /// player take a dent of <see cref="ScriptedDentStrength"/> on their right side, and no damage. Empty for every
+    /// part, null for none.
+    /// </summary>
+    public int[]? ScriptedDentParts { get; init; }
+
+    /// <summary>How hard the blows of <see cref="ScriptedDentParts"/> are, 1 to 255 (<see cref="Dent.Strength"/>).</summary>
+    public int ScriptedDentStrength { get; init; } = 255;
 
     /// <summary>
     /// Debug: whether the ship editor's Fill tank button works (<see cref="EditorRequestKind.FillTank"/>): it fills the
@@ -597,8 +610,8 @@ public sealed partial class ServerHost : ITickHandler, ITransportHandler, IDispo
             }
             if (config.ScriptedEscorts != 0)
             {
-                if (config.ScriptedEscorts is < 0 or > 4 || config.Visibility != ServerVisibility.Private || world is not null || transports.Any(t => !t.IsInProcess))
-                    throw new InvalidDataException("Scripted escorts need an unsaved private in-process server and a count of 0 to 4.");
+                if (config.ScriptedEscorts is < 0 or > ServerConfig.MaxScriptedEscorts || config.Visibility != ServerVisibility.Private || world is not null || transports.Any(t => !t.IsInProcess))
+                    throw new InvalidDataException("Scripted escorts need an unsaved private in-process server and a count of 0 to 120.");
                 _scriptedEscorts = config.ScriptedEscorts;
             }
             if (config.ScriptedRockScrapeRadius is { } scrapeRadius)
@@ -656,6 +669,8 @@ public sealed partial class ServerHost : ITickHandler, ITransportHandler, IDispo
                 _scriptedFleetHurtCargo = config.ScriptedFleetHurtCargo;
                 _scriptedCutPart = config.ScriptedCutPart;
                 _scriptedCrackParts = config.ScriptedCrackParts;
+                _scriptedDentParts = config.ScriptedDentParts;
+                _scriptedDentStrength = config.ScriptedDentStrength;
                 _scriptedFleetHurtTick = (long)MathF.Ceiling(hurtAt / HullSim.Dt);
             }
             _maxPlayers = config.MaxPlayers;
@@ -2154,7 +2169,9 @@ public sealed partial class ServerHost : ITickHandler, ITransportHandler, IDispo
         for (var i = 0; i < count; i++)
         {
             var side = (i / 2 + 1) * 45.0 * (i % 2 == 0 ? 1 : -1);
-            var position = origin + new Double3(side, 0, 40.0 + 20.0 * (i / 2));
+            // Past four, rows of ten ahead of the first ship, 40 m apart.
+            var position = count <= 4 ? origin + new Double3(side, 0, 40.0 + 20.0 * (i / 2))
+                : origin + new Double3((i % 10 - 4.5) * 40.0, (i / 10 % 2) * 20.0, -90.0 - 40.0 * (i / 10));
             var design = i < _content.StartingFleet.Length ? _content.StartingFleet[i] : FirstShip;
             CreateHull(connection.PlayerId, (byte)design, position, fullTanks: true);
         }

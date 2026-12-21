@@ -436,6 +436,21 @@ internal sealed class AppOptions
     /// <summary>Scripted private capture (<c>--crack-part 4+6,seconds</c>): these parts of the flown ship crack; empty for all, null for none.</summary>
     public int[]? CrackParts { get; set; }
 
+    /// <summary>Scripted private capture (<c>--dent-part 4+6,strength,seconds</c>): these parts of the player's ships are dented; empty for all, null for none.</summary>
+    public int[]? DentParts { get; set; }
+
+    /// <summary>Scripted private runs (<c>--escorts n</c>): this many copies of the flown ship, in place of the view's own.</summary>
+    public int? Escorts { get; set; }
+
+    /// <inheritdoc cref="DentParts" />
+    public int DentStrength { get; set; } = 255;
+
+    /// <summary>
+    /// Scripted runs only (<c>--dent-camera</c>): the command camera's distance in metres, yaw and pitch in degrees in the
+    /// hull's frame, held on the flown hull's deepest dent, or its middle while it has none; null leaves the camera alone.
+    /// </summary>
+    public System.Numerics.Vector3? DentCamera { get; set; }
+
     /// <summary>Target the asteroid nearest the ship once its sector has loaded; for captures of the target panel.</summary>
     public bool TargetRock { get; set; }
 
@@ -511,7 +526,7 @@ internal sealed class App : IDisposable
     private static int ScriptedEscorts(AppOptions options) =>
         options.OpenView is "jump-fleet" or "jump-fleet-ahead" or "map-ftl" or "command-fog-pair" or "command-fog-far"
             or "command-menu-fleet" or "exhaust-shield" or "exhaust-shield-cold"
-        || options.HurtFleetSeconds is not null && !options.HurtFleetTank && !options.HurtFleetCargo && options.CutPart < 0 && options.CrackParts is null
+        || options.HurtFleetSeconds is not null && !options.HurtFleetTank && !options.HurtFleetCargo && options.CutPart < 0 && options.CrackParts is null && options.DentParts is null
         || options.TargetNearest ? 2 : 0;
 
     public const string VersionLabel = "PROSPECT 0.1.0";
@@ -962,7 +977,7 @@ internal sealed class App : IDisposable
                 ScriptedRockScrapeStandoff = _options.RockScrapeStandoff,
                 ScriptedRockScrapeRest = Devices.Muted && _options.OpenView == "rock-scrape" ? _options.RockScrapeRest : null,
                 ScriptedExhaustShield = Devices.Muted ? _options.OpenView switch { "exhaust-shield" => 1, "exhaust-shield-cold" => 2, _ => 0 } : 0,
-                ScriptedEscorts = Devices.Muted && !hosted ? ScriptedEscorts(_options) : 0,
+                ScriptedEscorts = Devices.Muted && !hosted ? _options.Escorts ?? ScriptedEscorts(_options) : 0,
                 // A game gives the starting ship; a scripted run may ask for an example ship. Its escorts are copies
                 // of whatever it flies, so a fleet order is seen on ships of the same design.
                 FirstShip = hosted ? FirstShipChoice.Starter : ScriptedFirstShip,
@@ -974,6 +989,8 @@ internal sealed class App : IDisposable
                 ScriptedFleetHurtCargo = _options.HurtFleetCargo,
                 ScriptedCutPart = _options.CutPart,
                 ScriptedCrackParts = _options.CrackParts,
+                ScriptedDentParts = _options.DentParts,
+                ScriptedDentStrength = _options.DentStrength,
                 SpawnSector = spawn,
                 ChartedRadius = _options.ChartedRadius,
                 Visibility = hosting.Visibility,
@@ -2071,6 +2088,8 @@ internal sealed class App : IDisposable
             // A work drone seen close, wherever it flies.
             if (_options.DroneCamera is { } droneCamera && _viewOpened)
                 World.SetDroneCapturePose(droneCamera.X, droneCamera.Y * (MathF.PI / 180f), droneCamera.Z * (MathF.PI / 180f));
+            if (_options.DentCamera is { } dentCamera && (_viewOpened || _options.OpenView is null))
+                World.SetDentCapturePose(dentCamera.X, dentCamera.Y * (MathF.PI / 180f), dentCamera.Z * (MathF.PI / 180f));
             // A mining laser's turret seen close; a run that fires aims in the pilot view first, so the beam keeps that aim.
             _laserCameraOn |= fireGroup is null || snapshot is { LaserBeamCount: > 0 };
             if (_options.LaserCamera is { } laserCamera && (_viewOpened || _options.OpenView is null) && _sinceSplash > 1f && _laserCameraOn)
@@ -2119,6 +2138,7 @@ internal sealed class App : IDisposable
 
                 if (_options.CrackParts is not null && snapshot is { OwnHull: >= 0 })
                     Console.WriteLine($"capture {_capturesTaken:D2} cracks at {_sinceSplash:F1}s: {BlockSet.Count(World.Own.Cracked.Span)} parts cracked, {BlockSet.Count(World.Own.Leaking.Span)} tanks leaking {World.Own.Fuel.Leak.Bipropellant:F2} kg/s, burning {World.Own.Fuel.Burn.Bipropellant:F2} kg/s, {World.Own.Fuel.Amount.Bipropellant:F0} kg left");
+                Console.WriteLine($"capture {_capturesTaken:D2} dents at {_sinceSplash:F1}s: {World.Own.Visual.Count} on the own ship (version {World.Own.Visual.Version}), {World.DrawnDents} records drawn, one a part each bends");
                 Console.WriteLine($"capture {_capturesTaken:D2} part ship at {_sinceSplash:F1}s: shield {World.Own.Shield:F1}/{World.Own.Stats.ShieldCapacity:F0}, offline {World.Own.ShieldOffline}, {World.Shields.Draws.Length} shells, grid {snapshot?.Content.Designs[World.Own.Design].ShellStep:F3} m; {World.DrawnParts} parts of {World.DrawnPartHulls} hulls drawn, models built {World.PartHullsBuilt}; speed {World.Own.Velocity.Length():F1} m/s, hull {World.Own.Hull:F0} of {World.Own.Stats.HullPoints:F0}, fuel {World.Own.Fuel.Amount.Bipropellant:F0} kg; at {World.OwnPosition.X:F2} {World.OwnPosition.Y:F2} {World.OwnPosition.Z:F2}, attitude {World.Own.Orientation.X:F4} {World.Own.Orientation.Y:F4} {World.Own.Orientation.Z:F4} {World.Own.Orientation.W:F4}; computer {(snapshot is { ComputerOff: true } ? "off" : "on")}");
                 if (_options.Thrust is not null)
                 {

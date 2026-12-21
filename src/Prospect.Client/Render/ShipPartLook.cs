@@ -214,6 +214,9 @@ internal sealed class ShipPartLook
     /// <summary>The fractures of a cracked part and the vent of a leaking tank.</summary>
     public CrackLook Cracks { get; set; } = new();
 
+    /// <summary>The dents of a part that was struck.</summary>
+    public DentLook Dents { get; set; } = new();
+
     /// <summary>The shipped file, read once.</summary>
     public static ShipPartLook Current => _current ??= Load(AppPaths.Content("visuals", "ship_parts.json"));
 
@@ -281,7 +284,10 @@ internal sealed class ShipPartLook
             && Within(cover.Band, 0.02f, 0.2f) && cover.Stripes is >= 3 and <= 12 && Within(cover.Hinge, 0.005f, cover.Margin)
             && Within(cover.Latch, 2f * Seam, 0.2f)))
             throw new InvalidDataException("ship_parts.json: a bayCover figure is out of range (the cover stands outside the bay's walls and over its lifting rails, inside the class's width).");
-        if (Cracks is not { } cracks || !(Within(cracks.Spacing, 0.1f, 1f) && Within(cracks.Width, 0.002f, 0.1f) && Within(cracks.Depth, 0f, 1f)
+        if (Dents is not { } dents || !(Within(dents.Crumple, 0f, 1f) && Within(dents.Crease, 0.1f, 2f) && Within(dents.Scrape, 0f, 1f)
+            && Within(dents.Fineness, 0.02f, 1f) && Within(dents.Pixels, 0.25f, 64f) && Within(dents.FinePixels, 0.5f, 64f)) || dents.Triangles is < 1000 or > 100000)
+            throw new InvalidDataException("ship_parts.json: a dents figure is out of range.");
+        if (Cracks is not { } cracks || !(Within(cracks.Spacing, 0.1f, 1f) && Within(cracks.Width, 0.002f, 0.1f) && Within(cracks.Depth, 0f, 0.99f)
             && Within(cracks.VentRadius, 0.005f, 0.2f)) || string.IsNullOrWhiteSpace(cracks.Vent))
             throw new InvalidDataException("ship_parts.json: a cracks figure is out of range, or vent names no plume.");
         var sleek = Sleek;
@@ -321,6 +327,34 @@ internal sealed class CrackLook
     /// width of its fractures in metres, how dark they are, and their seed (<see cref="ShipPartDraw.CrackSeed"/>).
     /// </summary>
     internal float4 Figures(float half, float seed) => new(Spacing * half, Width * half, Depth, seed);
+}
+
+/// <summary>
+/// How a dent looks, the <c>dents</c> entry of <c>ship_parts.json</c>. Where it is, how wide and how deep is the
+/// server's (<see cref="Prospect.Game.World.Dent"/>); this is only how the metal took it.
+/// </summary>
+internal sealed class DentLook
+{
+    /// <summary>The share of a dent's depth its creases stand out by, 0 (a smooth bowl) to 1.</summary>
+    public float Crumple { get; set; } = 0.5f;
+
+    /// <summary>How far apart the creases lie, as a share of the dent's reach.</summary>
+    public float Crease { get; set; } = 0.35f;
+
+    /// <summary>How much paint a dent has lost at its middle, 0 to 1.</summary>
+    public float Scrape { get; set; } = 0.6f;
+
+    /// <summary>The longest edge of a dented part's model, as a share of its class width: a panel bends no finer than this.</summary>
+    public float Fineness { get; set; } = 0.06f;
+
+    /// <summary>The most triangles of a dented part's model; one that would take more is cut less fine.</summary>
+    public int Triangles { get; set; } = 24000;
+
+    /// <summary>A dent less deep than this many pixels is not drawn; it is whole at twice that.</summary>
+    public float Pixels { get; set; } = 1f;
+
+    /// <summary>How long on screen, in pixels, a finer model's edges must be for a dented part to be drawn from it rather than its ordinary model.</summary>
+    public float FinePixels { get; set; } = 3f;
 }
 
 /// <summary>

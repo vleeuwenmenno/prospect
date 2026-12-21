@@ -395,6 +395,9 @@ public sealed class ShipPartModelTests
                 // A cover narrower than the bay it lies over, one that stands past the detail margin, one that reaches
                 // the bulkheads' joint planes, and stripes too few to read.
                 ("\"halfWidth\": 0.94", "\"halfWidth\": 0.7"), ("\"top\": 0.95", "\"top\": 1.2"), ("\"endGap\": 0.03", "\"endGap\": 0"), ("\"stripes\": 9", "\"stripes\": 1"),
+                // Fractures as dark as black or darker, which would carry over into the dent the instance names; creases
+                // deeper than the dent; a finer model with no triangles to spare.
+                ("\"depth\": 0.92", "\"depth\": 1"), ("\"crumple\": 0.8", "\"crumple\": 1.5"), ("\"triangles\": 16000", "\"triangles\": 10"),
                 ("{", "[") })
             {
                 Assert.Contains(from, text);

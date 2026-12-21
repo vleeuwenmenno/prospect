@@ -31,7 +31,7 @@
     "collisionBoxTests": 2048,
     "dentThreshold": 0.02,
     "dentFullDamage": 1,
-    "dentMaxDepth": 0.2,
+    "dentMaxDepth": 0.3,
     "dentReach": 0.7,
     "collisionContacts": 256,
     "collisionStrides": 32,

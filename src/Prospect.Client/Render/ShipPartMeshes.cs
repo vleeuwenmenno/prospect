@@ -9,9 +9,11 @@ namespace Prospect.Client.Render;
 /// A resolved catalogue key and a rigid pose in the ship's frame, in metres. <paramref name="Covered"/> says the part
 /// sits under a closed bay's cover (<see cref="PartCovers"/>): it keeps its place in the list, so indices still name
 /// the tree's parts, and is not drawn. <paramref name="Crack"/> is zero for a whole part, else the seed of the
-/// fractures it is drawn with (<see cref="CrackSeed"/>).
+/// fractures it is drawn with (<see cref="CrackSeed"/>). <paramref name="Index"/> is its place in the tree, and
+/// <paramref name="Dents"/> where its dents start in the frame's records (<see cref="DentRecord"/>), zero for none,
+/// below zero for a part drawn bent from its ordinary model rather than its finer one.
 /// </summary>
-internal readonly record struct ShipPartDraw(ResolvedPart Part, Vector3 Position, Quaternion Rotation, bool Covered = false, float Crack = 0f)
+internal readonly record struct ShipPartDraw(ResolvedPart Part, Vector3 Position, Quaternion Rotation, bool Covered = false, float Crack = 0f, int Index = 0, int Dents = 0)
 {
     /// <summary>
     /// The seed of a cracked part's fractures, above 0 and at most 1: from its place in the tree alone, so every player
@@ -21,7 +23,7 @@ internal readonly record struct ShipPartDraw(ResolvedPart Part, Vector3 Position
 
     /// <summary>Use the tree's canonical order for selection and hover indices.</summary>
     internal static ShipPartDraw From(PartTree tree, int index)
-        => From(tree.Resolved[index], tree.Poses[index]) with { Covered = PartCovers.Over(tree, index) >= 0 };
+        => From(tree.Resolved[index], tree.Poses[index]) with { Covered = PartCovers.Over(tree, index) >= 0, Index = index };
 
     internal static ShipPartDraw From(ResolvedPart part, in PartPose p)
     {
@@ -36,11 +38,19 @@ internal readonly record struct ShipPartDraw(ResolvedPart Part, Vector3 Position
 /// One catalogue and look revision per cache. Within it, definition identity includes id and size; a model is that
 /// of a definition at a length with the choices that show on it (<see cref="ResolvedPart.Look"/>: a bay with its
 /// cover closed is another model than the same bay open, a laser in another action group is not). Poses, including symmetry copies, are rigid transforms in this format. A slot is pinned until
-/// every frame that drew it has retired.
+/// every frame that drew it has retired. A dented part is drawn from a finer copy of its model
+/// (<see cref="PartMeshRefiner"/>), built when it is first needed and kept in slots of its own, so that no number of
+/// dented ships takes a whole part's model away.
 /// </summary>
-internal sealed class ShipPartMeshes(JobSystem jobs, PartCatalog catalog, ShipPartLook look, Action<int, MeshData> upload, int capacity = ShipPartMeshes.Capacity)
+internal sealed class ShipPartMeshes(JobSystem jobs, PartCatalog catalog, ShipPartLook look, Action<int, MeshData> upload, int capacity = ShipPartMeshes.Capacity, int fine = ShipPartMeshes.FineCapacity)
 {
     internal const int Capacity = 128;
+
+    /// <summary>Fine models kept beside the ordinary ones; past them a dented part bends its ordinary model.</summary>
+    internal const int FineCapacity = 64;
+
+    // Fine models built at once: each is a few hundred kilobytes to hand over in the one frame that takes them.
+    private const int FineAtOnce = 4;
     private struct Entry
     {
         internal ResolvedPart Part;
@@ -49,7 +59,7 @@ internal sealed class ShipPartMeshes(JobSystem jobs, PartCatalog catalog, ShipPa
         internal bool Pending, Ready;
     }
 
-    private readonly Entry[] _entries = new Entry[capacity];
+    private readonly Entry[] _entries = new Entry[capacity + fine];
     private readonly Build _build = new(catalog, look);
     private JobHandle _handle;
     private bool _busy;
@@ -74,13 +84,14 @@ internal sealed class ShipPartMeshes(JobSystem jobs, PartCatalog catalog, ShipPa
             if (entry.Ready) upload(slot, mesh);
             _build.Results[i] = null;
         }
-        _build.Count = 0;
+        _build.Count = _build.Fines = 0;
     }
 
-    internal int Find(in ResolvedPart part)
+    /// <summary>The slot of a part's model, or of its finer copy; -1 while it is still being built.</summary>
+    internal int Find(in ResolvedPart part, bool fine = false)
     {
         int free = -1;
-        for (int i = 0; i < _entries.Length; i++)
+        for (int i = fine ? capacity : 0; i < (fine ? _entries.Length : capacity); i++)
         {
             ref var entry = ref _entries[i];
             if (ReferenceEquals(entry.Part.Definition, part.Definition) && entry.Part.Steps == part.Steps && entry.Part.Look == part.Look)
@@ -94,8 +105,10 @@ internal sealed class ShipPartMeshes(JobSystem jobs, PartCatalog catalog, ShipPa
             // (ShipPartRenderer.Want) was otherwise the least recently used and the first to go.
             if (!entry.Pending && entry.Frames == 0 && (free < 0 || Age(in entry) < Age(in _entries[free]))) free = i;
         }
-        if (free >= 0 && !_busy && _build.Count < _build.Slots.Length)
+        if (free >= 0 && !_busy && _build.Count < _build.Slots.Length && (!fine || _build.Fines < FineAtOnce))
         {
+            if (fine) _build.Fines++;
+            _build.Fine[_build.Count] = fine;
             _entries[free] = new Entry { Last = _time, Part = part, Pending = true };
             _build.Slots[_build.Count] = free;
             _build.Parts[_build.Count++] = part;
@@ -115,7 +128,7 @@ internal sealed class ShipPartMeshes(JobSystem jobs, PartCatalog catalog, ShipPa
     {
         int best = -1;
         long least = long.MaxValue;
-        for (int i = 0; i < _entries.Length; i++)
+        for (int i = 0; i < capacity; i++)
         {
             ref readonly var entry = ref _entries[i];
             if (!entry.Ready || !ReferenceEquals(entry.Part.Definition, part.Definition)) continue;
@@ -139,8 +152,10 @@ internal sealed class ShipPartMeshes(JobSystem jobs, PartCatalog catalog, ShipPa
 
     private sealed class Build(PartCatalog catalog, ShipPartLook look) : IJob
     {
-        internal int Count;
+        private readonly PartMeshRefiner _refiner = new();
+        internal int Count, Fines;
         internal readonly int[] Slots = new int[16];
+        internal readonly bool[] Fine = new bool[16];
         internal readonly ResolvedPart[] Parts = new ResolvedPart[16];
         internal readonly MeshData?[] Results = new MeshData?[16];
 
@@ -150,6 +165,8 @@ internal sealed class ShipPartMeshes(JobSystem jobs, PartCatalog catalog, ShipPa
             {
                 var mesh = Results[i] = new MeshData();
                 PropulsionModels.BuildShipPart(Parts[i], catalog.Sizes, look, mesh.Vertices, mesh.Indices);
+                if (Fine[i])
+                    _refiner.Refine(mesh, look.Dents.Fineness * catalog.Sizes[Parts[i].Definition.Size].WidthMm / 1000f, look.Dents.Triangles);
             }
         }
     }

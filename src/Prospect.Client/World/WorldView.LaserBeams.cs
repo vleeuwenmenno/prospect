@@ -57,7 +57,7 @@ internal sealed partial class WorldView
     }
 
     // A laser capture leaves the command plane's mark out: it would cross the turret it looks at.
-    private bool _laserCapture;
+    private bool _closeCapture;
 
     /// <summary>
     /// Muted capture harness hook (<c>--laser-camera</c>): holds the command camera on the flown hull's first mining
@@ -80,7 +80,7 @@ internal sealed partial class WorldView
         SetCommandCapturePose(DrawnPosition(visual) + HullRotation.Rotate(at, visual.Orientation), distance, MathF.Atan2(away.X, away.Z), 0f);
         _commandDistance = distance;
         _commandPitch = -MathF.Asin(Math.Clamp(away.Y, -1f, 1f));
-        _laserCapture = true;
+        _closeCapture = true;
         return true;
     }
 }

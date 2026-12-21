@@ -377,6 +377,7 @@ internal sealed unsafe class SceneRenderer : IDisposable
     private readonly VkPipeline _dustPipeline;
     private readonly VkPipeline _meshPipeline;
     private readonly VkPipeline _hullPipeline;
+    private readonly VkPipeline _dentedPipeline;
     private readonly VkPipeline _gridPipeline;
     private readonly VkPipeline _tonemapPipeline;
     private readonly VkPipeline _ftlMarkPipeline;
@@ -384,6 +385,7 @@ internal sealed unsafe class SceneRenderer : IDisposable
     private readonly VkPipeline _rockEffectPipeline;
     private readonly GpuBuffer[] _rockEffectBuffers = new GpuBuffer[FrameRenderer.FramesInFlight];
     private int _rockEffectCount;
+    private readonly GpuBuffer[] _dentBuffers = new GpuBuffer[FrameRenderer.FramesInFlight];
     private readonly VkPipeline _plumePipeline;
     private readonly GpuBuffer[] _exhaustBuffers = new GpuBuffer[FrameRenderer.FramesInFlight];
     private const int ExhaustVectors = ShieldVisuals.MaxShields * ShieldExhaust.VectorsPerShield;
@@ -556,6 +558,7 @@ internal sealed unsafe class SceneRenderer : IDisposable
                 _ftlBuffers[i] = GpuBuffer.CreateMapped(gpu, VkBufferUsageFlags.VertexBufferBit, sizeof(FtlMark) * MaxFtlMarks);
                 _exhaustBuffers[i] = GpuBuffer.CreateMapped(gpu, VkBufferUsageFlags.StorageBufferBit, sizeof(float4) * ExhaustVectors);
                 _rockMarkBuffers[i] = GpuBuffer.CreateMapped(gpu, VkBufferUsageFlags.StorageBufferBit, sizeof(RockMarkData) * RockExhaust.Marks);
+                _dentBuffers[i] = GpuBuffer.CreateMapped(gpu, VkBufferUsageFlags.StorageBufferBit, sizeof(DentRecord) * DentRecord.Limit);
                 _rockEffectBuffers[i] = GpuBuffer.CreateMapped(gpu, VkBufferUsageFlags.VertexBufferBit, sizeof(RockEffectInstance) * RockExhaust.Capacity);
                 _plumeBuffers[i] = GpuBuffer.CreateMapped(gpu, VkBufferUsageFlags.VertexBufferBit, sizeof(PlumeInstance) * PropulsionLook.PlumeCapacity);
                 _tractorBuffers[i] = GpuBuffer.CreateMapped(gpu, VkBufferUsageFlags.VertexBufferBit, sizeof(TractorInstance) * FreeContainers.Capacity);
@@ -579,7 +582,7 @@ internal sealed unsafe class SceneRenderer : IDisposable
         // scene before anything solid and before any hull was drawn, the scene's depth and the depth before hulls.
         Span<VkDescriptorPoolSize> poolSizes =
         [
-            new VkDescriptorPoolSize { Type = VkDescriptorType.StorageBuffer, DescriptorCount = 2 * FrameRenderer.FramesInFlight },
+            new VkDescriptorPoolSize { Type = VkDescriptorType.StorageBuffer, DescriptorCount = 3 * FrameRenderer.FramesInFlight },
             new VkDescriptorPoolSize { Type = VkDescriptorType.UniformBuffer, DescriptorCount = 2 * FrameRenderer.FramesInFlight },
             new VkDescriptorPoolSize { Type = VkDescriptorType.CombinedImageSampler, DescriptorCount = 10 + 4 + 4 + SkyCubes.Count + FrameRenderer.FramesInFlight },
         ];
@@ -606,6 +609,7 @@ internal sealed unsafe class SceneRenderer : IDisposable
             },
             new VkDescriptorSetLayoutBinding { Binding = 2, DescriptorType = VkDescriptorType.StorageBuffer, DescriptorCount = 1, StageFlags = VkShaderStageFlags.FragmentBit },
             new VkDescriptorSetLayoutBinding { Binding = 3, DescriptorType = VkDescriptorType.StorageBuffer, DescriptorCount = 1, StageFlags = VkShaderStageFlags.FragmentBit },
+            new VkDescriptorSetLayoutBinding { Binding = 4, DescriptorType = VkDescriptorType.StorageBuffer, DescriptorCount = 1, StageFlags = VkShaderStageFlags.VertexBit | VkShaderStageFlags.FragmentBit },
         ];
         _frameLayout = device.CreateDescriptorSetLayout(new DescriptorSetLayoutEx.CreateInfo { Bindings = frameBindings }, null);
 
@@ -771,6 +775,8 @@ internal sealed unsafe class SceneRenderer : IDisposable
             _frameSets[i] = device.AllocateDescriptorSet(_descriptorPool, _frameLayout);
             var rockInfo = new VkDescriptorBufferInfo { Buffer = _rockMarkBuffers[i].Buffer, Range = new ByteSize64((ulong)(sizeof(RockMarkData) * RockExhaust.Marks)) };
             device.UpdateDescriptorSets([new VkWriteDescriptorSet { DstSet = _frameSets[i], DstBinding = 3, DescriptorCount = 1, DescriptorType = VkDescriptorType.StorageBuffer, BufferInfo = &rockInfo }], []);
+            var dentInfo = new VkDescriptorBufferInfo { Buffer = _dentBuffers[i].Buffer, Range = new ByteSize64((ulong)(sizeof(DentRecord) * DentRecord.Limit)) };
+            device.UpdateDescriptorSets([new VkWriteDescriptorSet { DstSet = _frameSets[i], DstBinding = 4, DescriptorCount = 1, DescriptorType = VkDescriptorType.StorageBuffer, BufferInfo = &dentInfo }], []);
             var exhaustInfo = new VkDescriptorBufferInfo { Buffer = _exhaustBuffers[i].Buffer, Offset = new ByteSize64(0), Range = new ByteSize64((ulong)(sizeof(float4) * ExhaustVectors)) };
             device.UpdateDescriptorSets([new VkWriteDescriptorSet { DstSet = _frameSets[i], DstBinding = 2, DescriptorCount = 1, DescriptorType = VkDescriptorType.StorageBuffer, BufferInfo = &exhaustInfo }], []);
             var bufferInfo = new VkDescriptorBufferInfo
@@ -872,6 +878,17 @@ internal sealed unsafe class SceneRenderer : IDisposable
         var cutEntry = new VkSpecializationMapEntry { ConstantID = 0, Offset = (ByteSize32)0, Size = new ByteSize64(sizeof(uint)) };
         var cutInfo = new VkSpecializationInfo { MapEntryCount = 1, MapEntries = &cutEntry, DataSize = new ByteSize64(sizeof(uint)), Data = &cutHulls };
         _hullPipeline = ScenePipeline(Module(shaders, "mesh.vert"), Module(shaders, "mesh.frag"), meshInput, &cullBack, &depthWrite, Presets.BlendState.BlendNone, &cutInfo);
+        // The dented parts of ships: the hull pipeline with the dents compiled in (constant 3), so nothing else pays for them.
+        var dentedFlags = stackalloc uint[] { 1u, 1u };
+        var dentedEntries = stackalloc VkSpecializationMapEntry[]
+        {
+            new VkSpecializationMapEntry { ConstantID = 0, Offset = (ByteSize32)0, Size = new ByteSize64(sizeof(uint)) },
+            new VkSpecializationMapEntry { ConstantID = 3, Offset = (ByteSize32)sizeof(uint), Size = new ByteSize64(sizeof(uint)) },
+        };
+        var dentedFragment = new VkSpecializationInfo { MapEntryCount = 2, MapEntries = dentedEntries, DataSize = new ByteSize64(2 * sizeof(uint)), Data = dentedFlags };
+        var dentedVertex = new VkSpecializationInfo { MapEntryCount = 1, MapEntries = dentedEntries + 1, DataSize = new ByteSize64(2 * sizeof(uint)), Data = dentedFlags };
+        _dentedPipeline = Pipeline(Module(shaders, "mesh.vert"), Module(shaders, "mesh.frag"), meshInput, &cullBack, &depthWrite, Presets.BlendState.BlendNone,
+            _scenePipelineLayout, VkRenderPass.NullHandle, &dentedFragment, vertexConstants: &dentedVertex);
         _gridPipeline = ScenePipeline(Module(shaders, "grid.vert"), Module(shaders, "grid.frag"), noInput, Presets.Rasterization.Fill.CullNone, &depthRead, &translucent);
         // The gas fixtures run a second copy of composition; only a muted --gas-fixture run compiles them in, which
         // halves the work the driver does on the tone mapper the first time a build starts.
@@ -1302,7 +1319,7 @@ internal sealed unsafe class SceneRenderer : IDisposable
         DrawRockPatches(commands, frameIndex);
         if (lensing)
             KeepScene(commands, _rocksImage, true, ref color, ref depth);
-        ShipParts?.Record(commands, _hullPipeline);
+        ShipParts?.Record(commands, _hullPipeline, _dentedPipeline);
         if (_dynamicCount > 0)
         {
             Span<VkBuffer> dynamicBuffers = [_dynamicVertices[frameIndex].Buffer, _dynamicInstances[frameIndex].Buffer];
@@ -1412,7 +1429,7 @@ internal sealed unsafe class SceneRenderer : IDisposable
             _gpu.Device.WaitIdle();
             previous.Dispose();
         }
-        ShipParts = new ShipPartRenderer(_gpu, jobs, catalog, look);
+        ShipParts = new ShipPartRenderer(_gpu, jobs, catalog, look, _dentBuffers);
     }
 
     /// <summary>Models drawn from uploaded triangles this frame.</summary>
@@ -1969,7 +1986,7 @@ internal sealed unsafe class SceneRenderer : IDisposable
         DestroyTargets();
         device.DestroySampler(_sampler, null);
         device.DestroySampler(_pointSampler, null);
-        foreach (var pipeline in (ReadOnlySpan<VkPipeline>)[_backgroundPipeline, _starPipeline, _dustPipeline, _meshPipeline, _hullPipeline, _gridPipeline, _tonemapPipeline, _ftlMarkPipeline, _plumePipeline, _rockEffectPipeline])
+        foreach (var pipeline in (ReadOnlySpan<VkPipeline>)[_backgroundPipeline, _starPipeline, _dustPipeline, _meshPipeline, _hullPipeline, _dentedPipeline, _gridPipeline, _tonemapPipeline, _ftlMarkPipeline, _plumePipeline, _rockEffectPipeline])
             device.DestroyPipeline(pipeline, null);
         device.DestroyPipeline(_gasPipeline, null);
         device.DestroyPipeline(_gasSkyPipeline, null);
@@ -2015,6 +2032,7 @@ internal sealed unsafe class SceneRenderer : IDisposable
             _laserBuffers[i].Destroy(_gpu);
             _rockEffectBuffers[i].Destroy(_gpu);
             _rockMarkBuffers[i].Destroy(_gpu);
+            _dentBuffers[i].Destroy(_gpu);
             if (i == 0) _rockPatchVertices.Destroy(_gpu);
             if (i == 0) _shieldVertexBuffer.Destroy(_gpu);
             if (i == 0) _shieldIndexBuffer.Destroy(_gpu);
@@ -2053,13 +2071,16 @@ internal sealed unsafe class SceneRenderer : IDisposable
         VkRenderPass renderPass,
         VkSpecializationInfo* fragmentConstants = null,
         bool depthAttachment = true,
-        int colorAttachments = 1
+        int colorAttachments = 1,
+        VkSpecializationInfo* vertexConstants = null
     )
     {
         // The stages object owns both modules and destroys them once the pipeline exists.
         var fragmentStage = Presets.ShaderStage.Fragment(fragment);
         fragmentStage.SpecializationInfo = fragmentConstants;
-        using var stages = new ShaderStages(_gpu.Device, [Presets.ShaderStage.Vertex(vertex), fragmentStage], null);
+        var vertexStage = Presets.ShaderStage.Vertex(vertex);
+        vertexStage.SpecializationInfo = vertexConstants;
+        using var stages = new ShaderStages(_gpu.Device, [vertexStage, fragmentStage], null);
 
         var viewportState = new VkPipelineViewportStateCreateInfo { ViewportCount = 1, ScissorCount = 1 };
         var dynamicStates = stackalloc VkDynamicState[] { VkDynamicState.Viewport, VkDynamicState.Scissor };
