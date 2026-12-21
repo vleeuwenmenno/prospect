@@ -1887,6 +1887,8 @@ What the player sees and every figure: the rework page, "P12b as built". Evaluat
   hull and wreck alike. It bounds the spin at the larger of `crashSpinLimit` and what the hull had, so it keeps no budget.
   - Where the limit bites, the push is solved with the spin each body really takes. Never bound a spin and keep the push: that
     makes energy. Never clamp a spin after the fact: that brakes a pilot. `CrashTurnTests` holds the energy and the momentum.
+    That is by the diagonal inertia a contact uses (`FlightParams.Inertia`), an older approximation that stays. By the full
+    tensor a part ship flies with, any contact may gain a few hundredths: the same tests hold 3 % limited, 5 % plain.
   - Joints and hit points are asked with `blow`, the push the contact would make with no limit. The limited push is larger and
     snapped a Skiff at 35 m/s.
   - A contact the limit does not touch goes the plain way, bit for bit.

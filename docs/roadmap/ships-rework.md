@@ -2038,8 +2038,17 @@ Top speed falls with the push: a Skiff with every part cracked is rated 137 m/s,
 - **A ship that already turned faster keeps its spin.** The limit brakes nothing.
 - **It cannot steer.** It only takes away from what the blow would have added.
 - It needs no budget a ram: it asks the spin there is, so many contacts cannot stack past it.
-- **A crash never makes energy.** Where the limit takes spin away, the push is worked out with the spin that is left.
-  Before, the push stayed whole: a spinning Skiff came off a rock with 352 kJ more than it had.
+- **The limit makes no energy, by the moments a contact uses.** Where it takes spin away, the push is worked out with
+  the spin that is left. Before, the push stayed whole: a spinning Skiff came off a rock with 352 kJ more than it had.
+- **A small gain is left, and is older than the limit.** A contact knows a ship's inertia about its three own axes only.
+  A ship flies by the full tensor, and measured by that a crash can add a little:
+
+| Measured by the full tensor, shipped ships | Most energy gained |
+| --- | --- |
+| A contact the limit changes | 1.7 % of what the ship had (the Starter, empty) |
+| Any other contact, as before this slice | 3.2 % (the same ship) |
+| The Skiff | 1.1 % |
+
 - **What one ship gains the other gives.** Each has its own limit, and the push on the two stays equal and opposite.
 - **Under the limit nothing changed,** to the last bit.
 - **Joints and parts feel the blow the crash alone would give.** The limit is a rule of the game, so it spares no joint
@@ -2114,7 +2123,7 @@ the ship's strongest push and "fuel" of its full tanks when the crash ends.
 
 ### Versions
 
-- Evaluator 40: 36 is the spin limit, 37 the cracks, 38 the spilled charge, 39 the energy rule, 40 the rest of a struck
+- Evaluator 40: 36 is the spin limit, 37 the cracks, 38 the spilled charge, 39 the limited push, 40 the rest of a struck
   ship's tick.
 - Protocol 89: the refusal of a drone (message 53).
 - Save codec 27: unchanged.
@@ -2125,8 +2134,9 @@ the ship's strongest push and "fuel" of its full tanks when the crash ends.
 - `PartCrackTests`: the rule, each share, the leak's books to the kilogram, wrecks, joints, a leaking ship no snapshot
   corrects, another player's cracked ship, no memory.
 - `PartCrackViewTests`: which parts are drawn cracked, the vent's place on every shipped ship, the words, one notice a crash.
-- `CrashTurnTests`: a million random contacts, ship on rock and ship on ship: no energy made, momentum kept, the spin
-  limit held, and the same bits where the limit does not bite.
+- `CrashTurnTests`: a million random contacts, ship on rock and ship on ship: momentum kept, the spin limit held, the
+  same bits where the limit does not bite, and no energy made by the moments a contact uses. By the full tensor of the
+  shipped ships, at most 3 % where the limit bites and 5 % elsewhere.
 - `RamBalanceTests`: the owner's rules, now with thrust and fuel left. `HullCollisionTests`: no two hulls inside
   each other, and no pair at up to 400 m/s on the wrong side of each other after a tick.
 - `PartCrackSaveTests`: worlds saved in every tick of a crash and of a blind jump all load.

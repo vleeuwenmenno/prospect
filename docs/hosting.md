@@ -553,7 +553,8 @@ Transmitted targets never change.
 
 Reconciliation restores authoritative T and replays every interval through the prediction horizon.
 Where T is past the horizon (a client that stalled), the old prediction is first flown on to T, so only the same tick
-is ever compared.
+is ever compared. That is done for at most 12 intervals after the last snapshot. Past them authoritative T is taken
+as it is, with no correction.
 Assignment stops at the 32-slot window; silence for 256 client ticks requires a fresh usable pose.
 Phase drift beyond eight intervals triggers bounded gap/wait correction.
 Render-time estimation is separate from physics interval ticks; session clocks can be injected in tests.

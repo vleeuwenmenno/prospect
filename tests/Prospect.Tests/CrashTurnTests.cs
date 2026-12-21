@@ -6,7 +6,7 @@ namespace Prospect.Tests;
 
 /// <summary>
 /// The limit on the spin a crash gives (<see cref="CrashTurn"/>), as laws every contact keeps: two bodies never part with
-/// more energy than they met with, what one is pushed the other is pushed back, no spin passes the limit or the spin
+/// more energy than they met with, by the moments of inertia about its own axes a contact knows a hull by, what one is pushed the other is pushed back, no spin passes the limit or the spin
 /// there was, the two do part, and a contact the limit has no business with is the plain one to the last bit.
 /// </summary>
 public sealed class CrashTurnTests(ITestOutputHelper output)
@@ -117,6 +117,67 @@ public sealed class CrashTurnTests(ITestOutputHelper output)
         }
 
         Assert.True(struck > 5);
+    }
+
+    /// <summary>
+    /// A contact knows a ship's inertia about its own three axes and the ship flies by the full tensor, so by that one a
+    /// contact may make a little energy. The plain one did before there was a limit; this holds how little, for the shipped
+    /// ships with full and with empty tanks, struck at every corner of every part.
+    /// </summary>
+    [Theory]
+    [InlineData("starter")]
+    [InlineData("outrigger")]
+    [InlineData("miner")]
+    [InlineData("skiff")]
+    [InlineData("freighter")]
+    [InlineData("surveyor")]
+    public void ByItsFullTensorAShippedShipGainsAFewHundredthsAtMost(string ship)
+    {
+        var content = GameContent.Load();
+        var design = TestShips.Example(content, ship);
+        using var hulls = new HullStore(1);
+        var parts = hulls.Blocks(hulls.Create(1, 0, design, Double3.Zero).Index);
+        var random = new Random(829);
+        var (plain, limited, limits) = (0.0, 0.0, 0);
+        foreach (var fill in new[] { 0.0, 1.0 })
+        {
+            var tanks = Enumerable.Range(0, design.Tanks.Length).Select(tank => fill * design.Tanks[tank].Capacity).ToArray();
+            PartHull.Figures(design, content.Rules, parts, tanks, out var flight, out _);
+            var mass = design.PartSums.Evaluate(parts, tanks.Select(_ => fill).ToArray());
+            for (var n = 0; n < 100_000; n++)
+            {
+                // Every other blow is a soft one along an axis on a ship that spins at the limit: what the spin holds is
+                // then nearly all there is, and the limit turns it from one axis to another.
+                var soft = n % 2 == 0;
+                var normal = soft ? new[] { Vector3.UnitX, Vector3.UnitY, Vector3.UnitZ }[random.Next(3)] * (random.Next(2) * 2 - 1) : Way(random);
+                var part = random.Next(design.BlockCount);
+                var corner = new Vector3(random.Next(2) * 2 - 1, random.Next(2) * 2 - 1, random.Next(2) * 2 - 1);
+                var at = design.BlockOffsets[part] + design.BlockHalfExtents[part] * (soft ? -normal : corner);
+                var state = new HullState
+                {
+                    Orientation = Quaternion.Identity,
+                    Velocity = soft ? -normal * (random.NextSingle() * 12) : Way(random) * Size(random, n % 4 == 1 ? 12 : 300),
+                    AngularVelocity = Way(random) * (soft ? Limit * 0.9999f : random.NextSingle() * 9),
+                };
+                var had = Full(state);
+                var push = HullSim.Bounce(ref state, flight, at, normal, StruckBody.Solid(Vector3.Zero, 0), 0, Limit, out _, out var blow, out _);
+                if (push <= 0) continue;
+                var gain = Full(state) / had - 1;
+                if (push == blow) plain = Math.Max(plain, gain);
+                else (limited, limits) = (Math.Max(limited, gain), limits + 1);
+            }
+
+            double Full(in HullState state)
+            {
+                var spin = new Double3(state.AngularVelocity.X, state.AngularVelocity.Y, state.AngularVelocity.Z);
+                var momentum = mass.Inertia.Times(spin);
+                return Linear(mass.Mass, state.Velocity) + 0.5 * (spin.X * momentum.X + spin.Y * momentum.Y + spin.Z * momentum.Z);
+            }
+        }
+
+        output.WriteLine($"{ship}: by the full tensor at most {plain:0.0000} gained in a plain contact, {limited:0.0000} in one of {limits} limited");
+        Assert.True(limits > 10_000);
+        Assert.True(plain < 0.05 && limited < 0.03, $"{ship} gained {plain:0.0000} of its energy in a plain contact, {limited:0.0000} in a limited one");
     }
 
     /// <summary>

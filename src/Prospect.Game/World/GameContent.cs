@@ -1454,7 +1454,13 @@ public static class HullSim
     /// <remarks>
     /// None spins either past <paramref name="spinLimit"/> or the spin it has. A contact that would is worked out again
     /// with the spins both are left with (<see cref="CrashTurn"/>), so the two part as fast as they should and never with
-    /// more energy than they met with. Every other contact is the plain one, to the bit.
+    /// more energy than they met with, by the moments of inertia a contact uses. Every other contact is the plain one, to
+    /// the bit.
+    /// <para>
+    /// A contact knows a hull's moments about its own three axes (<see cref="FlightParams.Inertia"/>) and no more. A ship
+    /// of parts flies by its full tensor, and by that one a contact, limited or not, may leave a little more energy than
+    /// there was: at most a few hundredths of it on the shipped ships (<c>CrashTurnTests</c> holds the bound).
+    /// </para>
     /// <para>
     /// <paramref name="blow"/> is the impulse the contact would have without the limit, and what the joints feel
     /// (<see cref="Shock"/>). A ship that may not turn away is pushed harder instead, by a rule of the game and not by

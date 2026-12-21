@@ -49,7 +49,9 @@ internal readonly struct StruckBody
 /// <remarks>
 /// A push turns the hull as it would a free body, and a turn past the limit is braked while the push lasts, by a torque
 /// against the spin the hull ends with. So of all spins within the limit the hull ends with the one nearest to the free
-/// one, nearness measured by the energy of the difference. Three things follow, for any moments of inertia:
+/// one, nearness measured by the energy of the difference. Three things follow, for any moments of inertia about the
+/// hull's own three axes, which are all a contact knows of a hull. A ship of parts flies by its full tensor, and by that
+/// one the first holds only nearly: see <see cref="HullSim.Bounce"/>.
 /// <list type="bullet">
 /// <item>The brake only ever takes energy: with the closing speed <c>c</c> before and <c>c'</c> after a push <c>J</c>, the
 /// two hulls gain <c>-J (c + c') / 2</c> less the brake's work, and neither term is above zero while the bounce gives
