@@ -60,9 +60,10 @@ public sealed class GasLevelsTests
         Assert.Equal(all.Take(5), few);
         Assert.Equal(0, GasCloudQuery.Collect(Galaxy.WithModules(Galaxy.AsteroidFields!), default, 2, all));
 
-        var before = GC.GetAllocatedBytesForCurrentThread();
-        GasCloudQuery.Collect(Galaxy, new(4, -1, 9), 7, all);
-        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        var probe = new AllocationProbe();
+        while (probe.Measuring())
+            GasCloudQuery.Collect(Galaxy, new(4, -1, 9), 7, all);
+        Assert.Equal(0, probe.Bytes);
     }
 
     [Fact]
