@@ -524,7 +524,7 @@ public sealed partial class ServerHost
             ref readonly var rock = ref world.Rocks[i];
 
             // Against the list this seed and this generator actually make: an index means nothing against another.
-            if (!IsFinite(rock.Offset) || !IsFinite(rock.Velocity) || rock.StartTick > world.NextWorldTick
+            if (!IsFinite(rock.Offset) || !Moves(rock.Velocity) || rock.StartTick > world.NextWorldTick
                 || (uint)rock.Rock.Index >= (uint)_rocks.Sector(rock.Rock.Sector).AsteroidCount
                 || _rocks.MovedIn(rock.Rock.Sector) is { } moved && moved.EntryOf(rock.Rock.Index) > 0
                 || !_rocks.Set(rock))
@@ -549,8 +549,8 @@ public sealed partial class ServerHost
         ref readonly var state = ref hull.State;
         var orientation = state.Orientation.LengthSquared();
         if (!double.IsFinite(state.Position.X) || !double.IsFinite(state.Position.Y) || !double.IsFinite(state.Position.Z)
-            || !IsFinite(state.Velocity) || !IsFinite(state.AngularVelocity) || !(MathF.Abs(orientation - 1f) < 1e-3f))
-            return "its place or motion is not a number";
+            || !Moves(state.Velocity) || !Moves(state.AngularVelocity) || !(MathF.Abs(orientation - 1f) < 1e-3f))
+            return "its place or motion is not one a hull can have";
         if (!(state.Heat >= 0f && state.Heat <= 1f) || !(state.Energy >= 0f && state.Energy <= flight.EnergyStorage)
             || !(state.Shield >= 0f && state.Shield <= flight.ShieldCapacity) || !(state.ShieldCooldown >= 0f) || !float.IsFinite(state.ShieldCooldown))
             return "its charge is outside what the hull holds";
@@ -589,6 +589,9 @@ public sealed partial class ServerHost
 
         return null;
     }
+
+    // Written so that what is not a number fails it.
+    private static bool Moves(Vector3 value) => value.Length() <= SaveLimits.MaxMotion;
 
     private static bool IsFinite(Vector3 value) => float.IsFinite(value.X) && float.IsFinite(value.Y) && float.IsFinite(value.Z);
 

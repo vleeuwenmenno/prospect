@@ -45,6 +45,13 @@ public sealed record SaveLimits
     /// <summary>Designs in a catalogue: a design's number is one byte, and 255 names the manifest.</summary>
     public const int MaxDesigns = byte.MaxValue;
 
+    /// <summary>
+    /// The fastest a saved hull may go or a saved asteroid drift (metres a second) and a hull spin (radians a second).
+    /// No flight comes near: with the flight computer off and a turn key held for four hours a small ship spins at some
+    /// 260. Far past it the squares a contact works with stop being numbers.
+    /// </summary>
+    public const float MaxMotion = 1e9f;
+
     /// <summary>The canonical bytes of every design in a catalogue together, as <see cref="BlockTransferRules"/> caps them.</summary>
     public const int MaxCatalogueBytes = 1 << 20;
 

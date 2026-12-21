@@ -699,6 +699,8 @@ Ships of blocks are gone (P11 in [ships rework](roadmap/ships-rework.md)). Every
 - A world closed in the middle of a leak plays on to the bit: the tanks are saved as doubles (`PartShipSaveTests`).
 - The wait for the next escape drone is not saved: it is a second or two, and a loaded world starts with none.
 - A hull holds no more charge than its battery has room for at the end of any tick, a crash's included. The load rule stays strict.
+- **A motion no flight can reach is refused:** a hull or an asteroid faster than 1e9 m/s, or a hull that spins faster than
+  1e9 rad/s (`SaveLimits.MaxMotion`). The largest float passed before, and the next contact made it no number.
 - Evaluator 40 and the six new figures of `rules/ships.json` refuse older worlds, with no migration.
 
 ## Tractor acquisition (codec 15)

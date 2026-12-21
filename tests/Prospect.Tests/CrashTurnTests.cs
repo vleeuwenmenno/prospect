@@ -1,4 +1,5 @@
 using System.Numerics;
+using Prospect.Game.Persistence;
 using Prospect.Game.World;
 using Xunit;
 
@@ -178,6 +179,37 @@ public sealed class CrashTurnTests(ITestOutputHelper output)
         output.WriteLine($"{ship}: by the full tensor at most {plain:0.0000} gained in a plain contact, {limited:0.0000} in one of {limits} limited");
         Assert.True(limits > 10_000);
         Assert.True(plain < 0.05 && limited < 0.03, $"{ship} gained {plain:0.0000} of its energy in a plain contact, {limited:0.0000} in a limited one");
+    }
+
+    /// <summary>
+    /// The fastest spin and the highest speed a saved world may give a hull (<see cref="SaveLimits.MaxMotion"/>) still
+    /// come out of a contact as numbers, for the lightest and the heaviest shipped ship. A spin of the largest float did not.
+    /// </summary>
+    [Theory]
+    [InlineData("starter")]
+    [InlineData("surveyor")]
+    public void TheMostMotionASaveMayHoldComesOutOfAContactAsNumbers(string ship)
+    {
+        var design = TestShips.Example(GameContent.Load(), ship);
+        var random = new Random(5);
+        var met = 0;
+        for (var n = 0; n < 20_000; n++)
+        {
+            var state = new HullState
+            {
+                Orientation = Turn(random),
+                Velocity = Way(random) * (n % 2 == 0 ? SaveLimits.MaxMotion : 10),
+                AngularVelocity = Way(random) * (n % 3 != 0 ? SaveLimits.MaxMotion : 1),
+            };
+            var other = random.Next(2) == 0
+                ? StruckBody.Solid(Vector3.Zero, 0)
+                : StruckBody.Hull(Way(random) * SaveLimits.MaxMotion, design.Flight, Way(random) * SaveLimits.MaxMotion, Way(random) * 10);
+            var push = HullSim.Bounce(ref state, design.Flight, Way(random) * 15, Way(random), other, 0, Limit, out _, out var blow, out var turned);
+            if (push > 0) met++;
+            Assert.True(float.IsFinite(push + blow + state.Velocity.LengthSquared() + state.AngularVelocity.LengthSquared() + turned.LengthSquared()), $"case {n}: pushed by {push}, going {state.Velocity}, turning {state.AngularVelocity}");
+        }
+
+        Assert.True(met > 5_000);
     }
 
     /// <summary>

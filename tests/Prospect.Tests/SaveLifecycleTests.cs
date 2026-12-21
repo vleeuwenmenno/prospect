@@ -1473,7 +1473,10 @@ public sealed class SaveLifecycleTests
     [InlineData("rock twice")]
     [InlineData("rock from the future")]
     [InlineData("rock that is no number")]
+    [InlineData("rock faster than anything")]
     [InlineData("position")]
+    [InlineData("spin")]
+    [InlineData("speed")]
     [InlineData("orientation")]
     [InlineData("shield")]
     [InlineData("fuel above the tanks")]
@@ -1561,6 +1564,15 @@ public sealed class SaveLifecycleTests
                     break;
                 case "rock that is no number":
                     world.Rocks[0].Velocity = new Vector3(float.PositiveInfinity, 0, 0);
+                    break;
+                case "rock faster than anything":
+                    world.Rocks[0].Velocity = new Vector3(0, SaveLimits.MaxMotion * 1.001f, 0);
+                    break;
+                case "spin":
+                    world.Hulls[0].State.AngularVelocity = new Vector3(0, float.MaxValue, 0);
+                    break;
+                case "speed":
+                    world.Hulls[0].State.Velocity = new Vector3(float.MinValue, 0, 0);
                     break;
                 case "position":
                     world.Hulls[0].State.Position = new Double3(double.NaN, 0, 0);
