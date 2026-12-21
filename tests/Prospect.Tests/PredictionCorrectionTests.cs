@@ -292,6 +292,29 @@ public sealed class PredictionCorrectionTests
         rig.AssertNeverCorrected("flying with drones holding station");
     }
 
+    /// <summary>A battery that cracks holds less for the pilot's client too, from the first snapshot that tells it so.</summary>
+    [Fact]
+    public void AClientNeverShowsMoreChargeThanItsCrackedBatteryHolds()
+    {
+        using var rig = new Rig();
+        var design = rig.Snap().Content.Starter;
+        var full = rig.Snap().Hulls[rig.Snap().OwnHull].Energy;
+        for (var part = 0; part < design.BlockCount; part++)
+            rig.Hulls.BlockStates.Hit(rig.Info.BlockState, part, design.IntactHitPoints[part] * 0.6f);
+        rig.State.Hull = (float)rig.Hulls.BlockStates.HitTotal(rig.Info.BlockState);
+        MiningFixtures.Field<HullField>(rig.Server, "_field").ReadPartFigures(rig.Slot);
+        var least = full;
+        for (var n = 0; n < 120; n++)
+        {
+            rig.Step();
+            var own = rig.Snap().Hulls[rig.Snap().OwnHull];
+            Assert.True(own.Energy <= own.Stats.EnergyStorage, $"tick {n}: {own.Energy} of {own.Stats.EnergyStorage} MJ");
+            least = Math.Min(least, own.Stats.EnergyStorage);
+        }
+
+        Assert.True(least < full);
+    }
+
     /// <summary>
     /// A client that is held up finds snapshots ahead of what it predicted. The ticks it missed are flown before the two
     /// are held against each other, so a stall is no correction: not at full thrust, not in a turn, and not in the

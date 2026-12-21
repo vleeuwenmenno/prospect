@@ -34,9 +34,9 @@ public readonly struct ContentIdentity : IEquatable<ContentIdentity>
     /// (<see cref="PartJoints"/>), and what it does is capped. 34: it is one ram over all its contacts. 35: a ship past
     /// the rams a hull keeps draws on one of those (<see cref="RamTable.Open"/>). 36: a crash spins a hull only
     /// up to a limit (<see cref="HullSim.Tumble"/>). 37: a cracked part gives less, its joints hold less and its tank leaks
-    /// (<see cref="HullDesign.IsCracked"/>).
+    /// (<see cref="HullDesign.IsCracked"/>). 38: what a hull holds over its figures is gone in the tick they shrink.
     /// </summary>
-    public const uint EvaluatorVersion = 37;
+    public const uint EvaluatorVersion = 38;
 
     private readonly ulong _low;
     private readonly ulong _high;

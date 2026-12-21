@@ -36,6 +36,9 @@ public sealed partial class ServerHost
                 _hulls.Info(own).DamageTick = _tick;
                 _hulls.State(own).Hull = (float)_hulls.BlockStates.HitTotal(info.BlockState);
                 _field.Refit(own);
+
+                // Nothing was lost, so it is not a refit that finds the cracks.
+                _field.ReadPartFigures(own);
                 continue;
             }
             if (_scriptedCutPart >= 0)

@@ -562,19 +562,34 @@ public sealed class HullField
         ReadFigures(index, ref info);
     }
 
-    // Reads a ship of parts' figures off its block state as it is, with nothing that a change of them brings about.
-    // Where the design, the wreck flag, the alive bits, the cracked parts and the tanks are to the bit those the entry
-    // was worked out from, the entry's figures are copied: the same function of the same values. Otherwise they are
-    // worked out and kept. A ship at rest is never worked out again, a burning one once a tick (its tanks change in
-    // the step), though Step and AgeParts read the figures before and after it. Only a hull with an empty hold and
-    // empty bins keeps an entry: what it carries is part of what it weighs, and nothing the entry is found by says so.
     /// <summary>
     /// Reads a stored ship's figures again from the parts and tanks it holds now, as every tick ends: for a caller that
     /// changed its tanks or parts between ticks (a test or a scripted fixture).
     /// </summary>
     internal void ReadFigures(int index) => ReadFigures(index, ref _hulls.Info(index));
 
+    /// <summary>
+    /// The one place a stored ship's figures become the hull's after a change of its parts or tanks, so also where what
+    /// it holds is kept within them: a battery that cracked holds less, and its charge goes with it in that very tick,
+    /// whatever cracked it. A state over its figures is one a saved world refuses. <see cref="Refit"/> does the same
+    /// for a lost part, and <see cref="RestoreFigures"/> must not: it reads the figures a save is judged by.
+    /// </summary>
     private void ReadFigures(int index, ref HullInfo info)
+    {
+        LookUpFigures(index, ref info);
+        ref var state = ref _hulls.State(index);
+        ref var flight = ref _hulls.Flight(index);
+        state.Energy = Math.Min(state.Energy, flight.EnergyStorage);
+        state.Shield = Math.Min(state.Shield, flight.ShieldCapacity);
+    }
+
+    // Reads a ship of parts' figures off its block state as it is, with nothing that a change of them brings about.
+    // Where the design, the wreck flag, the alive bits, the cracked parts and the tanks are to the bit those the entry
+    // was worked out from, the entry's figures are copied: the same function of the same values. Otherwise they are
+    // worked out and kept. A ship at rest is never worked out again, a burning one once a tick (its tanks change in
+    // the step), though Step and AgeParts read the figures before and after it. Only a hull with an empty hold and
+    // empty bins keeps an entry: what it carries is part of what it weighs, and nothing the entry is found by says so.
+    private void LookUpFigures(int index, ref HullInfo info)
     {
         var design = _designs[info.Design];
         ref var flight = ref _hulls.Flight(index);
