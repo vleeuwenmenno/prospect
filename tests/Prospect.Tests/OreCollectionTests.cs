@@ -453,7 +453,7 @@ public sealed class OreCollectionTests
         flag[1 + 4 + 8 + 4 + 4] = 2;
         reader = new NetReader(flag.AsSpan(1));
         Assert.False(BayMessage.TryRead(ref reader, out _));
-        Assert.Equal(89u, ProtocolInfo.Version);
+        Assert.Equal(90u, ProtocolInfo.Version);
     }
 
     // From here on: a real server, its host on an in-process link.
@@ -820,7 +820,7 @@ public sealed class OreCollectionTests
         }
 
         var saved = folder.Decode();
-        Assert.Equal(27, WorldSnapshotCodec.Version);
+        Assert.Equal(28, WorldSnapshotCodec.Version);
         var pod = -1;
         for (var i = 0; i < saved.HullCount; i++)
             if (saved.Hulls[i].PickUpOres) pod = i;

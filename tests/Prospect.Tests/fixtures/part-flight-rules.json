@@ -24,6 +24,7 @@
     "dentThreshold": 0.02,
     "dentFullDamage": 0.5,
     "dentMaxDepth": 0.2,
+    "dentReach": 0.7,
     "collisionContacts": 256,
     "collisionStrides": 32,
     "collisionSafeSpeed": 5,

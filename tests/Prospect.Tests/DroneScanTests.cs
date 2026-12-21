@@ -723,7 +723,7 @@ public sealed class DroneScanTests
         var badRock = Scanning(DroneScanPhase.Moving); badRock.ScanRock = new RockRef(rock.Sector, -1);
         Assert.False(Round(badRock, out _));
 
-        Assert.Equal(89u, ProtocolInfo.Version);
+        Assert.Equal(90u, ProtocolInfo.Version);
         Assert.Equal(49, (int)MessageId.DroneScan);
         Assert.Equal(50, (int)MessageId.DroneScanResult);
         Assert.True(BayMessage.MaxWireSize >= BayMessage.HeaderBytes + DroneBayRules.MaxBays * BayMessage.RecordBytes);
@@ -1298,7 +1298,7 @@ public sealed class DroneScanTests
         var (folder, content, owner, saved) = SavedWithScans();
         var snapshot = folder.Decode();
         Assert.Equal(2, snapshot.DroneScanCount);
-        Assert.Equal(27, WorldSnapshotCodec.Version);
+        Assert.Equal(28, WorldSnapshotCodec.Version);
         var first = folder.Bytes!;
 
         using (var rig = new SaveRig(folder, content))
