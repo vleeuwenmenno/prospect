@@ -1948,7 +1948,9 @@ A crash dents the parts it strikes; every player sees the same. Rules, bounds, f
     lengths) is built on a worker into `ShipPartMeshes`' 64 fine slots, 4 at once. `Dents` negative on a
     `ShipPartDraw` bends the ordinary model. `Bend` writes all of a part's records or none.
   - A dent depends on the record and the drawn pose. Only the choice of model and the fade use the camera.
-  - `localPosition` stays unbent, so cracks and paint keep their place on the bent metal.
+  - `localPosition` stays unbent, so cracks and paint keep their place on the bent metal. The dented fragment shader
+    works out how hard each pixel was struck from it (`dentAt`). Never pass that as a new interpolated value from
+    `mesh.vert`: one `vec2` more cost every mesh, rocks too, a millisecond in `make bench`'s laser run.
 - **Not bent:** nozzles and plumes, racked containers, drone lights, the shield shell, the workshop.
 - **Tests:** `VisualDamageTests`, `PartDentDrawTests`, `PartShipLossTests` (two players, a branch, repair),
   `PartShipSaveTests` (the load rule), `SaveLifecycleTests`, `PartShipTankWireTests` (the snapshot budget).

@@ -33,9 +33,6 @@ layout(location = 6) flat out vec3 paint;
 // have a length of 1.25 (OreChunkModels).
 layout(location = 8) flat out vec4 oreFigures;
 layout(location = 9) flat out float crystal;
-// What a dent did to the metal here (dentAt's struck); exactly 0 wherever nothing is bent.
-layout(location = 10) out vec2 struck;
-
 // On only for the parts of ships that are dented, drawn by a pipeline of their own: every other mesh is drawn by
 // the shader as it was before dents, and pays nothing for them.
 layout(constant_id = 3) const bool Dented = false;
@@ -48,11 +45,12 @@ void main()
     markMask = ore || hull ? uvec4(0u) : uvec4(rockMarks);
     oreFigures = ore || hull ? rockMarks : vec4(0.0);
     vec4 p = vec4(position, 1.0);
-    struck = vec2(0.0);
+    // The fragment shader works out how hard each pixel was struck from the unbent place: an interpolated value
+    // here would cost every mesh, rocks included, whether or not anything is dented.
     int dent = Dented ? int(rockMarks.z) : 0;
     if (Dented && dent > 0)
     {
-        oreFigures.z -= float(dent);
+        vec2 struck;
         p.xyz += dentAt(dent, position, struck);
     }
     worldPosition = vec3(dot(row0, p), dot(row1, p), dot(row2, p));

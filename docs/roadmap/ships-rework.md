@@ -2220,6 +2220,8 @@ On this laptop, Release, 15 s at the pilot camera, 100 Skiffs in view (`--escort
 
 - One undamaged ship: 2.70 ms before P12c, 2.50 to 3.11 ms after. The same, within noise.
 - The part sheet drawn by both builds differs in 57 pixels, all in a drifting dust cloud: no ship pixel moved.
+- `make bench`'s mining-laser run: 4.5 to 4.6 ms, as before P12c. A first try passed how hard a pixel was struck from
+  the vertex shader; that one interpolated value cost every mesh about a millisecond there, rocks included.
 
 ### Versions
 

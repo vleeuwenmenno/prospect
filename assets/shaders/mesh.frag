@@ -14,7 +14,6 @@ layout(location = 0) out vec4 outColor;
 layout(location = 7) flat in uvec4 markMask;
 layout(location = 8) flat in vec4 oreFigures;
 layout(location = 9) flat in float crystal;
-layout(location = 10) in vec2 struck;
 // centerRadius: where the mark is and how far it reaches. normalScorch: the way the surface faces there, and how much
 // soot it has. glow: the light it gives off, and the plume's shimmer clock (-1 for none). cut: a mining laser's mark,
 // x the fractures' strength, y a line's width, z how far they reach, w a seed, all zero for every other mark.
@@ -137,6 +136,8 @@ vec3 exhaustMarks(vec3 lit, vec3 normal, float pixel)
 
 void main()
 {
+    // A dented part's first dent rides in the whole number above its fractures' darkness (mesh.vert).
+    int dent = Dented ? int(oreFigures.z) : 0;
     // Parked workshop branches use screen-door transparency in the opaque hull pass.
     if (color.a > 1.24 && color.a < 1.26 && ((int(gl_FragCoord.x) + int(gl_FragCoord.y)) & 1) == 0) discard;
     // Cut before anything is stored, so the scene, its depth and the lenses that read them never see what is gone.
@@ -261,11 +262,14 @@ void main()
         vec3 facet = cross(dFdx(localPosition), dFdy(localPosition));
         vec2 broken = fractures(localPosition, facet / max(length(facet), 1e-12), pixelSize);
         albedo = mix(albedo, albedo * 1.35 + 0.04, broken.y * 0.6);
-        albedo *= 1.0 - broken.x * oreFigures.z;
+        albedo *= 1.0 - broken.x * (oreFigures.z - float(dent));
     }
 
     // Dented: the metal's own bent facets take the light, folds are dark, and paint is rubbed off the creases that
     // stand out. The facet is found outside the branch: a derivative needs its neighbours to come along.
+    vec2 struck = vec2(0.0);
+    if (Dented && dent > 0)
+        dentAt(dent, localPosition, struck);
     vec3 facet = Dented ? cross(dFdx(worldPosition), dFdy(worldPosition)) : vec3(0.0);
     if (Dented && struck.x > 0.0)
     {
