@@ -96,6 +96,8 @@ Reference: Star Citizen's components.
 - **Bending is seen, not collided.** The model crumples where the server says it was hit; every player sees the
   same dent. The hidden boxes do not bend.
 - Damage weakens: a bent or cracked part tears sooner.
+- **Joints are rigid (2026-12-21).** A ship never flexes, sways or wobbles, however long it is. No floppy rockets.
+  A joint holds fully or it breaks; there is nothing in between.
 
 ## Decided: the editor
 
@@ -1842,7 +1844,8 @@ Technical recommendations. Each needs a yes before it is built.
 Not decided. Ask; do not guess and build.
 
 1. The scale rule per role when a part steps a class (thrust, mass, power).
-2. How joints are rated, and which loads count (impact, thrust, turning).
+2. How joints are rated, and which loads count (impact, thrust, turning). That they are rigid is decided.
+   Recommended: a strength by size class, and only impacts and weapon hits count, so flying never tears a ship.
 3. The largest thruster count a ship may have (the study proposes 128).
 4. When the computer cannot give both the push and the turn asked: which gives way.
 5. Pitch and yaw with the computer off. Today only the held align button fires the turn groups, toward the view.
