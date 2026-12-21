@@ -1580,6 +1580,7 @@ public sealed class SqliteWorldStoreTests : IDisposable
             small.OreBins.AsSpan(template.BinStart, template.Bins).CopyTo(snapshot.OreBins.AsSpan(snapshot.BinCount));
             hull.BinStart = snapshot.BinCount;
             snapshot.BinCount += hull.Bins;
+            for (var place = 0; place < RamTable.Places; place++) hull.Rams[place] = new RamRecord { Partner = 1, Damage = 1, Shock = 1, Ticks = 1 };
             snapshot.BlockCount += perHull;
             snapshot.LossCount += perHull;
             snapshot.TankCount += perHull;

@@ -28,10 +28,10 @@ namespace Prospect.Game.Persistence;
 public static partial class WorldSnapshotCodec
 {
     /// <summary>
-    /// The layout's version. A save with any other is refused; there are no migrations yet. Version 25 is the first
-    /// with ships of parts alone: the catalogue's roles have no pod, and no design of blocks is read.
+    /// The layout's version. A save with any other is refused; there are no migrations yet. Version 26 is the first
+    /// to keep the rams each hull is in.
     /// </summary>
-    public const int Version = 25;
+    public const int Version = 26;
     internal const int ChartBytes = 4 + 12 + 8;
 
     /// <summary>"PWS1": tells a save from any other bytes before its version is believed.</summary>
@@ -50,7 +50,10 @@ public static partial class WorldSnapshotCodec
     /// <summary>One ore bin: the wire's record (ore, kilograms, grade).</summary>
     internal const int OreBinBytes = OreBinsMessage.RecordBytes;
 
-    /// <summary>A hull's record without its dents, lost blocks, hit points and tanks.</summary>
+    /// <summary>One ram: the ship it is with, the damage and shock left, the ticks and the breaks left.</summary>
+    internal const int RamBytes = 8 + 4 + 4 + 2 + 1;
+
+    /// <summary>A hull's record without its dents, lost blocks, hit points, tanks and rams.</summary>
     internal const int HullFixedBytes =
         8 + 4 + 1 + 1 + 8 + 16 // entity, owner, design, flags, damage tick
         + 24 + 12 + 16 + 12 + 4 + 1 + 4 + 4 + 4 + 4 + 4 + 6 + 1 + 1 + 4 + 4 + 4 + 8 // motion state; what the thrust parts did follows the battery
@@ -59,7 +62,8 @@ public static partial class WorldSnapshotCodec
         + 4 + 4 + 8 // blocks, losses, hit total
         + 4 + 4 // tanks and cargo
         + 4 + 1 // drone bays, auto pickup
-        + 1 + 4; // ore pickup, ore bins
+        + 1 + 4 // ore pickup, ore bins
+        + 8 + 1; // the ship a wreck broke off, which places hold a ram
 
     /// <summary>Everything before the catalogue's designs, at its longest.</summary>
     internal const int HeaderBound =
@@ -85,7 +89,7 @@ public static partial class WorldSnapshotCodec
             size += 4 + SHA256.HashSizeInBytes + snapshot.Designs[i].Length;
         size += (long)snapshot.OwnerCount * OwnerBytes;
         for (var i = 0; i < snapshot.HullCount; i++)
-            size += HullFixedBytes + snapshot.Hulls[i].Visual.Count * DentBytes;
+            size += HullFixedBytes + snapshot.Hulls[i].Visual.Count * DentBytes + RamsSize(snapshot.Hulls[i]);
         size += (long)snapshot.LossCount * sizeof(int) + (long)snapshot.BlockCount * sizeof(float) + (long)snapshot.TankCount * sizeof(double) + (long)snapshot.CargoCount * CargoRecordBytes + (long)snapshot.BayCount * BayBytes + (long)snapshot.BinCount * OreBinBytes;
         return size + MiningBytes(snapshot) + (long)snapshot.FreeContainerCount * FreeContainerBytes + (long)snapshot.RockCount * RockBytes + (long)snapshot.ChartCount * ChartBytes + (long)snapshot.ModuleObservationCount * ModuleObservationBytes;
     }
@@ -239,6 +243,7 @@ public static partial class WorldSnapshotCodec
             writer.WriteInt32(hull.Bins);
             foreach (ref readonly var bin in snapshot.OreBins.AsSpan(hull.BinStart, hull.Bins))
                 OreBinsMessage.WriteRecord(ref writer, bin);
+            WriteRams(ref writer, snapshot, hull);
         }
 
         for (var i = 0; i < snapshot.RockCount; i++)
@@ -626,6 +631,8 @@ public static partial class WorldSnapshotCodec
                 { error = "a saved ore bin is malformed"; return false; }
                 result.OreBins[result.BinCount++] = bin;
             }
+            if (!TryReadRams(ref reader, result, ref hull))
+            { error = "a hull's rams are malformed"; return false; }
             if (!reader.IsValid)
             {
                 error = "the save ends inside a hull";

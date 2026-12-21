@@ -71,7 +71,7 @@ public class PartShipSaveTests(ITestOutputHelper output)
     }
 
     /// <summary>Everything a hull is, as bits: its state, its figures, its parts, hit points and tanks.</summary>
-    internal readonly record struct Print(HullState State, FlightParams Flight, string Motion, string Alive, string Points, string Tanks, long Total, HullOrder Order, bool Cold)
+    internal readonly record struct Print(HullState State, FlightParams Flight, string Motion, string Alive, string Points, string Tanks, long Total, HullOrder Order, bool Cold, string Rams)
     {
         internal static Print Of(SaveRig rig, int slot)
         {
@@ -94,7 +94,8 @@ public class PartShipSaveTests(ITestOutputHelper output)
                 string.Join(",", hulls.Blocks(slot).ToArray().Select(word => word.ToString("x"))),
                 string.Join(",", hulls.BlockHp(slot).ToArray().Select(BitConverter.SingleToInt32Bits)),
                 string.Join(",", TankHarness.Levels(hulls, slot).Select(BitConverter.DoubleToInt64Bits)),
-                BitConverter.DoubleToInt64Bits(hulls.BlockStates.HitTotal(info.BlockState)), info.Order, info.Cold);
+                BitConverter.DoubleToInt64Bits(hulls.BlockStates.HitTotal(info.BlockState)), info.Order, info.Cold,
+                $"{info.Family}; {string.Join(' ', Enumerable.Range(0, RamTable.Places).Select(i => info.Rams[i]).Select(r => $"{r.Partner}/{BitConverter.SingleToInt32Bits(r.Damage)}/{BitConverter.SingleToInt32Bits(r.Shock)}/{r.Ticks}/{r.Breaks}"))}; {string.Join(',', hulls.BlockStates.RamShares(info.BlockState).ToArray())}");
         }
     }
 

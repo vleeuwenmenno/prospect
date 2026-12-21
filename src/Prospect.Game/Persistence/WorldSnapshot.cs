@@ -208,6 +208,13 @@ public struct SavedHull
     /// Where this hull's ore bins begin in <see cref="WorldSnapshot.OreBins"/>, and how many: every bin of its design.
     /// </summary>
     public int BinStart, Bins;
+
+    /// <summary>
+    /// The rams the hull is in and, for a wreck, the ship it broke off. What the rams took of each part is in
+    /// <see cref="WorldSnapshot.RamShares"/>, one figure a block beside the hit points.
+    /// </summary>
+    public RamTable Rams;
+    public ulong Family;
 }
 
 /// <summary>
@@ -240,6 +247,7 @@ public sealed class WorldSnapshot
         Owners = new SavedOwner[owners];
         Hulls = new SavedHull[hulls];
         HitPoints = new float[blocks];
+        RamShares = new uint[blocks];
         Losses = new int[blocks];
         TankFuel = new double[blocks];
         BayStocked = new byte[Math.Min(blocks, checked(hulls * DroneBayRules.MaxBays))];
@@ -328,6 +336,9 @@ public sealed class WorldSnapshot
 
     /// <summary>Every hull's hit points, block by block, hull after hull. The first <see cref="BlockCount"/> are meaningful.</summary>
     public readonly float[] HitPoints;
+
+    /// <summary>What open rams took of each block, beside <see cref="HitPoints"/>: all zero for a hull in none.</summary>
+    public readonly uint[] RamShares;
     public int BlockCount;
 
     /// <summary>Every hull's lost blocks in the order they went, hull after hull. The first <see cref="LossCount"/> are meaningful.</summary>

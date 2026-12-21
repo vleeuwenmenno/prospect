@@ -62,7 +62,7 @@ public sealed record SaveLimits
 
     /// <summary>
     /// The most bytes an encoded save can be: every count at its limit, every hull with every dent, every block
-    /// with its hit points, its place among the losses and, were it a tank, its fuel.
+    /// with its hit points, what rams took of it, its place among the losses and, were it a tank, its fuel.
     /// </summary>
     public long MaxEncodedBytes =>
         WorldSnapshotCodec.HeaderBound
@@ -76,7 +76,8 @@ public sealed record SaveLimits
         + (long)MaxDesigns * (4 + SHA256.HashSizeInBytes)
         + (long)MaxOwners * WorldSnapshotCodec.OwnerBytes
         + (long)MaxHulls * (WorldSnapshotCodec.HullFixedBytes + VisualDamageState.Capacity * WorldSnapshotCodec.DentBytes)
-        + (long)MaxBlocks * (sizeof(float) + sizeof(int) + sizeof(double))
+        + (long)MaxHulls * RamTable.Places * WorldSnapshotCodec.RamBytes
+        + (long)MaxBlocks * (sizeof(float) + sizeof(int) + sizeof(double) + sizeof(uint))
         // A block is a tank or an ore bin, never both, and a hull has only so many bins: each adds what its record is
         // longer than a tank's.
         + Math.Min((long)MaxBlocks, (long)MaxHulls * OreBins.MaxBins) * (WorldSnapshotCodec.OreBinBytes - sizeof(double))
@@ -101,7 +102,7 @@ public sealed record SaveLimits
         + (long)MaxOwners * System.Runtime.CompilerServices.Unsafe.SizeOf<SavedOwner>()
         + (long)MaxHulls * System.Runtime.CompilerServices.Unsafe.SizeOf<SavedHull>()
         + Math.Min((long)MaxBlocks, (long)MaxHulls * OreBins.MaxBins) * System.Runtime.CompilerServices.Unsafe.SizeOf<OreBin>()
-        + (long)MaxBlocks * (sizeof(float) + sizeof(int) + sizeof(double))
+        + (long)MaxBlocks * (sizeof(float) + sizeof(int) + sizeof(double) + sizeof(uint))
         + (long)MaxRocks * System.Runtime.CompilerServices.Unsafe.SizeOf<RockDelta>()
         + (long)MaxEditedRocks * (System.Runtime.CompilerServices.Unsafe.SizeOf<RockRef>() + sizeof(int))
         + (long)MaxRockEdits * System.Runtime.CompilerServices.Unsafe.SizeOf<RockScrape>()
