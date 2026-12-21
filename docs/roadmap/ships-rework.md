@@ -95,7 +95,7 @@ Reference: Star Citizen's components.
   engine loses thrust, a tank leaks. A broken part splits into fragments.
 - **Bending is seen, not collided.** The model crumples where the server says it was hit; every player sees the
   same dent. The hidden boxes do not bend.
-- Damage weakens: a bent or cracked part tears sooner.
+- Damage weakens: a cracked part tears sooner (P12b). A dent is look only and weakens nothing (2026-12-22).
 - **Joints are rigid (2026-12-21).** A ship never flexes, sways or wobbles, however long it is. No floppy rockets.
   A joint holds fully or it breaks; there is nothing in between.
 - **Crashes come first (2026-12-21).** They are the main thing that breaks a joint. Weapon hits come second.
@@ -754,9 +754,10 @@ What they change, and their risks:
 
 1. **P10. The starting ship is a part ship. Built.** See: a new game starts in the Starter. Role views fly an example ship.
 2. **P11. The workshop replaces the block editor. Built.** See: the editor key opens the workshop; no block is left.
-3. **P12. Damage in full.** See: a hit cracks a part, a joint tears, every player sees the same dent.
+3. **P12. Damage in full. Built.** See: a hit cracks a part, a joint tears, every player sees the same dent.
    **P12a, built:** joints tear in a crash and ramming is held down.
-   **P12b, built:** cracked parts work worse, leak and show it. Still to come: dents.
+   **P12b, built:** cracked parts work worse, leak and show it.
+   **P12c, built:** a crash dents the parts it strikes.
 
 What they change, and their risks:
 
@@ -770,7 +771,7 @@ What they change, and their risks:
 - P11: the two drones become part designs first. Then block ships, the block editor, their messages and their
   design encoding are deleted: protocol, save codec and evaluator all move, and every older world is refused.
 - P12: protocol and save codec gain dents a part. A crack stage needed neither: it follows from the hit points.
-  P12a moved both for its record of each ram, P12b the protocol for the refusal of a drone.
+  P12a moved both for its record of each ram, P12b the protocol for the refusal of a drone, P12c both for dents.
 - After P12: research and the sleek family.
 
 ## P1 as built
@@ -1834,7 +1835,7 @@ part ships (Skiff, Miner, Surveyor) for tests that need several owned hulls and 
 
 ### What is not there
 
-- Dents are replicated but not drawn: a ship of parts has no dented model (P12).
+- Dents are replicated but not drawn: a ship of parts has no dented model. Built in P12c.
 - Fuel kinds other than bipropellant have no part.
 
 ## P12a as built
@@ -1984,7 +1985,7 @@ have been apart for 3 seconds. No ship is killed and no part destroyed, at any s
 
 1. Weapons do not break joints: there are none. `PartJoints.Tear` is the one call a hit will use.
 2. The workshop does not show what a joint holds.
-3. No drawn dents: the next slice of P12. Cracks are "P12b as built".
+3. No drawn dents. Built in P12c. Cracks are "P12b as built".
 4. Nothing is seen or heard at the break itself: no sparks, no sound.
 
 ## P12b as built
@@ -2150,7 +2151,7 @@ the ship's strongest push and "fuel" of its full tanks when the crash ends.
 
 ### What is not there
 
-1. No dents: the model keeps its shape.
+1. No dents. Built in P12c.
 2. No fragments, sparks or sound when a part cracks.
 3. The workshop does not mark cracked parts on a damaged ship.
 4. The target panel does not say which parts of another ship are cracked. The model shows it.
@@ -2159,6 +2160,15 @@ the ship's strongest push and "fuel" of its full tanks when the crash ends.
 
 A hard crash crumples a ship where it was struck, and every player sees the same dents.
 How to work on it: `AGENTS.md`, "Dents (P12c)".
+
+### What the player sees
+
+- The metal is pushed in where the ship was struck, the way the blow went. A harder blow goes deeper and wider.
+- A dent is creased and folded, darker in its folds, with scored bare metal on the creases of a hard one.
+- Cracks (P12b) stay where they were and lie over the dent.
+- A dent spans parts: two parts at a joint bend as one, and a module stays under its bay's cover.
+- A branch that tears off keeps its dents. A repair takes them all away.
+- The workshop shows the ship whole.
 
 ### The design
 
@@ -2170,6 +2180,70 @@ How to work on it: `AGENTS.md`, "Dents (P12c)".
   for its set: one reliable message of 128 bytes. So a late arrival needs no rule of its own.
 - **The old dents were reused.** Sending, recovery and saving were built for ships of blocks and drawn by nothing. The record
   is new: one a block, on the face of a box, could not say where on a part or which way.
+
+### The record
+
+- Part: 10 bits. Place: three times 10 bits across the part's box in the hull's frame. Way: two bytes (octahedral).
+  Strength: a byte, 1 to 255.
+- A blow that takes 2 % of a part's hit points dents it (`dentThreshold`); all of them makes the deepest dent
+  (`dentFullDamage` 1). A blow that destroys the part leaves no dent.
+- Depth: up to 0.3 of the part's class width (`dentMaxDepth`). Radius: 0.35 to 0.7 of it (`dentReach` 0.7).
+  It reaches half as far again along the blow.
+- Figures are `rules/ships.json`: what the server records. How the metal looks is `visuals/ship_parts.json`.
+
+### Bounds
+
+- 16 dents a ship, 4 struck on one part.
+- Two dents nearer than half their reach are one, and the deeper stands. A ram that touches on many ticks leaves one.
+- Full: a harder blow takes the place of the lightest. A lighter one leaves nothing.
+- A set is 128 bytes, sent at most once every 6 ticks a connection (`visualTicks` in `net/blocks.json`).
+- A world saves at most 255 × 128 bytes of dents.
+- A hull record shrank from 252 bytes to 250: a spark's contact is a dent now. A snapshot has 514 bytes to spare.
+
+### Drawing
+
+- A frame's dents are records in a storage buffer (set 0, binding 4), one for each part a dent reaches, at most 4,096.
+- Only a dented part is drawn by the dented pipeline. Every other part takes the shader it always did, bit for bit.
+- Near, a dented part is drawn from a finer copy of its model, built once on a worker (64 kept, 4 built at once).
+  Far, its own model is bent. The finer copy is taken when an edge of it is 3 pixels or more on screen (`finePixels`).
+- A dent shallower than a pixel on screen is not drawn; it fades in over one doubling of nearness.
+- Depends only on the dent and the drawn pose. Never on the time or the camera, but for which model is bent.
+
+### Measured
+
+On this laptop, Release, 15 s at the pilot camera, 100 Skiffs in view (`--escorts 100`):
+
+| | Mean frame | 99th percentile | Memory |
+| --- | --- | --- | --- |
+| No dents | 4.38 ms | 7.8 ms | none |
+| Every part of every ship dented, strength 255 | 4.97 ms | 8.4 ms | none |
+
+- One undamaged ship: 2.70 ms before P12c, 2.50 to 3.11 ms after. The same, within noise.
+- The part sheet drawn by both builds differs in 57 pixels, all in a drifting dust cloud: no ship pixel moved.
+
+### Versions
+
+- Protocol 90: the dent record and the shorter hull record.
+- Save codec 28: a hull's dents as the eight bytes they are sent in.
+- Evaluator 40: unchanged. No figure reads a dent.
+- `rules/ships.json` gained `dentReach` and changed `dentMaxDepth`: older worlds and clients are refused.
+
+### Tested
+
+- `VisualDamageTests`: the record, merging, full sets, every bad set refused, collisions bit for bit the same with and
+  without dents, and a real session in which a player who joins late gets the set.
+- `PartDentDrawTests`: every part in reach gets the same dent in its own frame; the finer model keeps shape, paint and
+  every edge it cuts; which model is bent; no memory.
+- `PartShipLossTests`: two players see the same dents; the torn branch keeps its own; a repair clears them.
+- `PartShipSaveTests`, `SaveLifecycleTests`: dents saved and loaded; a dent that bends no part it has is refused.
+- `PartShipTankWireTests`, `ProtocolTests`: 255 hulls and the largest header still fit a snapshot.
+
+### What is not there
+
+1. Plumes, nozzles, racked containers, drone lights and the shield shell are not bent.
+2. A dent does not weaken a joint. A crack does (P12b).
+3. No sparks, sound or fragments when metal bends.
+4. The workshop and the Ship window do not show dents.
 
 ## Decided: the gap
 
@@ -2320,6 +2394,13 @@ From P12b: cracks, the spin limit and the drone's wait. Each is built one way; n
     Recommended: leave it until fights with many small hulls are played. It needs contacts in the order they happen.
 57. Several ships that strike one asteroid in the same tick each push it from the velocity it had before, and only the last
     push counts. Older than P12b. Recommended: leave it; a rock that three ships ram at once is rare.
+58. A hundred ships dented all over cost about 0.6 ms a frame more on this laptop. Recommended: keep it. If fleets grow,
+    raise `pixels` in `visuals/ship_parts.json` so far dents are left out sooner.
+59. A light dent on the sleek XS skin is hard to see from the chase camera. Recommended: keep it; a light blow
+    should look light. Raise `dentMaxDepth` in `rules/ships.json` if play says otherwise.
+60. Plumes, nozzles and racked containers are not bent. Recommended: keep it. A bent plume would say the thrust changed.
+61. 64 finer models are kept, and one is built on a worker the first time a dented part is seen close. Recommended:
+    keep it; raise the number only if near ships are seen bent on their coarse model.
 
 Working assumptions for stage 3 only
 

@@ -703,6 +703,18 @@ Ships of blocks are gone (P11 in [ships rework](roadmap/ships-rework.md)). Every
   1e9 rad/s (`SaveLimits.MaxMotion`). The largest float passed before, and the next contact made it no number.
 - Evaluator 40 and the six new figures of `rules/ships.json` refuse older worlds, with no migration.
 
+## Dents of parts (codec 28)
+
+- **Each hull saves its dents** as the eight bytes they are sent in: the set's version and a count (five bytes), the
+  records, then the last spark (20 bytes, its contact a dent too).
+- The encoded bound counts 16 dents for every hull (`SaveLimits`): 128 bytes a hull.
+- **Load rule.** Anything else refuses the world:
+  - A record the wire would refuse: a part past the design's count, a strength of zero, a way of 255.
+  - More than 4 dents on one part, or more than 16.
+  - A dent that bends no part the hull still has ("a dent lies on no part it has"). A tick never leaves one.
+- A loaded world draws the same dents: they depend on the records and the drawn pose alone.
+- Codec 28 and the changed `rules/ships.json` refuse older worlds, with no migration.
+
 ## Tractor acquisition (codec 15)
 
 - Free-body position, velocity, orientation and payload are part of the 110-byte saved record.

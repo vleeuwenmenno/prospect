@@ -1,46 +1,31 @@
 # Collision visuals
 
-Dents and sparks are client geometry driven by authoritative collision metadata.
-No collider, picking shape, shield shell or gameplay figure changes.
+What a crash looks like: dents in the parts and short sparks at the contact.
+Both come from what the server records. No collider, picking shape, shield shell or figure reads them.
 
-## Geometry
+## Dents
 
-- Boxes and all twelve wedges retain every face boundary. Only a face-interior contact vertex moves toward the solid centroid.
-- The decoded contact is pulled 2% toward the face centre to prevent degenerate edge-hit fans. Depth comes from shared collision rules.
-- Dented faces use triangle normals. Original and dented vertices blend during distance fading; normals blend and the fragment shader normalizes them.
-- Destroyed blocks are excluded using the current live mask, even when cosmetic replication lags. A stale mesh is never drawn against newer losses.
-- Intact hulls retain exterior-face suppression. Hulls with losses include all faces of surviving blocks, including interior faces hidden by other blocks.
+- A dent bends the parts it reaches, on the GPU, from records the frame hands the shader. No mesh is rebuilt.
+- The rule, the figures, the bounds and the cost: `docs/roadmap/ships-rework.md`, "P12c as built".
+- The wire and the save: `docs/hosting.md`, "Dents"; `docs/save-foundation.md`, "Dents of parts (codec 28)".
+- How to work on it: `AGENTS.md`, "Dents (P12c)".
 
-## Work and memory
+## Sparks
 
-- One reusable worker request freezes the live mask and sixteen profiles. Keys include session generation, hull identity, design reference, loss revision and visual version.
-- Sixty-four resident cache slots retire when their hull leaves the snapshot. Repair creates a fresh identity. Old session results cannot install.
-- Default per-hull ceiling: 40,000 triangle vertices. Preflight conservatively requires `36 * blueprint blocks + 6 * dent count` to fit; oversized hulls retain original rendering, never a truncated replacement.
-- Default frame ceiling: 2,000,000 vertices (48,000,000 bytes), plus 65 instances (4,160 bytes), per frame slot. At most 64 hull draws and one spark draw. Streams are non-indexed, so no dynamic index allocation or vertex-offset rebasing exists.
-- CPU cached original/deformed vertices total at most 122,880,000 bytes for 64 full slots, plus bounded changed-index lists and one worker's temporary lists/output. Frozen live-mask storage is 512 bytes; larger masks use original rendering.
+- Hull against hull and hull against rock. The newest contact of a tick, sent with every hull record.
+- `content/visuals/collision.json`: distances, pixel sizes and the spark budget. No settings-menu slider.
+- Full within 400 m of the hull's bounding sphere, none beyond 800 m. From nothing at 8 pixels across to full at 16.
+- At most 128 bursts at once, 0.35 seconds each, six streaks each. A full pool drops new bursts.
+- A burst follows the contact's surface and the hull's velocity, worked out from time; nothing is simulated.
+- Events take a baseline for a hull first seen, use up their sequence even when culled and end by server tick.
+- They are opaque glowing ribbons that shrink, drawn with the world's depth. They do not follow a jump's clipping.
 
-Mapped coherent writes occur after the frame slot's fence and before submission.
-Allocation failure uses the renderer's existing constructor unwind; buffers are destroyed with its other per-frame resources.
-Impacts never rebuild the catalogue or call `WaitIdle`.
+## Memory
 
-## Distance and sparks
+- Sparks share the frame's dynamic triangle buffer with containers, ore chunks and a drone's lights:
+  `frameVertices` (2,000,000) a frame slot. One draw is always kept for the sparks.
+- The spark pool reserves 9,216 vertices for up to twelve streaks a burst; the default takes at most 4,608.
 
-- `content/visuals/collision.json` controls distances, projection thresholds, upload ceilings and particle budgets. No settings-menu slider was added.
-- Detail is full within 400 m of the hull bounding sphere, zero beyond 800 m. Projected radius fades from zero at 8 pixels to full at 16 pixels.
-- Distance and frustum checks precede profile scans, worker requests and mesh copies. Replicated metadata and completed cache entries remain available while far away.
-- At most 128 contact bursts live for 0.35 seconds, with six streaks each. Events baseline new identities, consume sequences even when culled, and expire by server tick. A full pool drops new events.
-- Sparks use the contact surface normal and inherited hull velocity, then travel analytically without simulation particles. The pool reserves 9,216 vertices for a configurable maximum of twelve streaks per burst; defaults use at most 4,608 vertices (110,592 bytes).
+## Not checked by a test
 
-## Limits and verification
-
-Cold, oversized or upload-budget-exhausted replacement meshes use the existing original renderer.
-That renderer still draws lost-block hulls per block and retains its existing 32,768 shared-instance ceiling.
-The whole replacement is refused before writing anything; its vertices are never truncated.
-Dents with no surviving profile fall back to original geometry.
-Sparks are opaque emissive ribbons with shrinking width, not physically simulated debris or transparent smoke.
-Jump clipping is shared for dent meshes; spark ribbons use ordinary world depth and do not follow jump clipping planes.
-
-Focused CPU geometry, worker ownership, allocation, spark lifetime and real editor repair tests pass.
-A 30/50-hull CPU fixture uses 910 separated boxes per hull and zero, four or sixteen dents.
-It measures preparation/copy time, not GPU rendering or FPS; raw measurements accompany the renderer patch.
-GPU validation, appearance, collision feel and Windows remain unchecked.
+- How a crash feels, and Windows.

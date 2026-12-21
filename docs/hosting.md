@@ -486,40 +486,40 @@ Sparse outskirts follow that support rather than filling an enclosing ellipsoid.
 Field envelopes may overlap, but every rock passes its sector's bounds, arrival clearance and spacing against all rocks placed before it in that sector.
 No rock is moved after acceptance. The frozen generation hash and live retuning hashes record this algorithm.
 
-## Visual collision damage backend (protocol 33)
+## Dents (protocol 33; parts since protocol 90)
 
-- The server retains at most 16 dents per hull, one strongest quantized profile per blueprint block.
-  New blocks are dropped at capacity; existing profiles remain, and destruction frees slots. Physical damage is unchanged.
-- Threshold, full-depth damage fraction and maximum inward fraction are shared content in `rules/ships.json`.
-  Dents require post-shield collision damage. Asteroids and collision shapes never deform. Repair replaces the hull and clears dents and spark ownership.
-- Cosmetic revisions are independent of loss revisions and input sequences. Each pose adds 26 bytes: visual version (4), spark sequence (4), authoritative tick (8), contact profile (10).
-  A full dent payload is 161 bytes maximum, zero-padded to 168 bytes for the existing word transfer envelope (20 bytes); one chunk costs 188 bytes.
-- `VisualState` uses the existing bulk slots, byte budget, timeout and request spacing. Transfers freeze bytes/version; acknowledgements request the latest missing revision again.
-  Loss recovery preempts cosmetic transfers. Client installation is atomic; poses never wait for dents. Each acknowledgement is 13 bytes, at most 32 entries (418 bytes including header).
-- Defaults remain two slots, 32,768 bytes per slot, 65,536 held bytes, 1,024 bytes per tick and one new request per 30 ticks.
-  Two dirty hulls normally recover within two request intervals after catalogue admission; many dirty hulls share this finite service rate. Retries have no guaranteed latency under sustained congestion.
+A dent is look only. The server records it; collisions, figures, flight and prediction never read one.
+How it is drawn: `docs/roadmap/ships-rework.md`, "P12c as built".
 
-### Renderer contract (backend only)
+### The record (8 bytes)
 
-`HullView.Visual` is an inline value copy owned by each `SessionSnapshot`; no simulation arrays are borrowed.
-`Version` names the installed full state, not necessarily the latest advertised version. Read only `Dents[0..Count]`.
-Profiles retain blueprint block indices; use the view's live block mask to hide destroyed blocks while a newer cosmetic revision is in flight.
+- Part: 10 bits. Place: three times 10 bits across the part's box in the hull's frame.
+- Way of the blow: two bytes, octahedral, 0 to 254 each (255 is refused).
+- Strength: a byte, 1 to 255 (0 is refused).
+- A record is refused for a part past the design's count.
 
-- `DentProfile.Point(design)` returns hull-local coordinates relative to the immutable design pivot.
-  `Face` uses `BoxShape.Face` sides: +X, -X, +Y, -Y, +Z, -Z; any other face is rejected.
-- `U/65535` and `V/65535` multiply the face edges from corner 0 to corner 1 and corner 0 to the last corner.
-  Triangles require U+V <= 65535. `BoxShape.FaceNormal` supplies the outward normal.
-- `Depth/255 * Content.Rules.DentMaxDepth` is the inward fraction toward the original solid centroid; geometry, pivots and physics remain unchanged in this slice.
-  Equal quantized strength keeps the earlier profile. Versions saturate at uint.MaxValue; all profile writes then stop; the live mask still hides destroyed blocks.
-- `Visual.Spark` carries independent sequence, authoritative world tick and localized contact/strength (`Contact.Depth`). Coalesced to the strongest hit per tick.
-  First observation establishes a baseline, recovery never creates events, and publication suppresses events older than 30 ticks or ahead of the estimated server clock.
-  Renderers must remember sequences by hull id and never replay the same sequence; a same-sequence stronger sample can refine an existing effect.
-- Far clients retain all received profiles. The renderer culls detail by distance and projected size, independently of replication.
-  Nearby dents and sparks are drawn from replicated profiles; `NeedsRepair` and the editor include dent-only damage.
+### The set
 
-Inline storage is 12 bytes per profile and 232 bytes per visual state on the tested runtime.
-Contact records are 28 bytes: two 4,096-entry scratch arrays (229,376 bytes), plus 64 deferred 4,096-entry arrays (7,340,032 bytes) and 256 count bytes per field.
-These are allocated when the field is provisioned, never during a contact. Transfer buffers reuse existing allocations; each replica reserves 256 inline visual states, and every hull view owns its copy (14,848 additional bytes for a 64-view snapshot, plus the same for the client's previous-view array).
+- At most 16 dents a hull, 4 struck on one part. Two nearer than half their reach are one; the deeper stands.
+- Full: a harder blow replaces the lightest. A blow that destroys its part leaves no dent.
+- Figures are shared content in `rules/ships.json`: `dentThreshold`, `dentFullDamage`, `dentMaxDepth`, `dentReach`.
+- A wreck keeps the dents that still bend one of its parts. A repair replaces the hull and clears them.
+
+### On the wire
+
+- Every hull record carries the set's version (4), the spark's sequence (4) and tick (8) and its contact, a dent (8):
+  24 bytes. A record without health is 250 bytes.
+- A client that sees a newer version asks for it in its acknowledgement (13 bytes, at most 32 entries).
+- `VisualState` (26) on the bulk lane: the 16 records as words, 128 bytes, in the word transfer envelope (20 bytes).
+  A late arrival is sent it the same way.
+- At most one set every `visualTicks` (6) a connection, apart from the blocks' own request spacing.
+  Loss recovery comes first. A client installs a whole set or nothing; poses never wait for dents.
+- The reader refuses a set of the wrong size, an old or unasked version, and any bad record.
+
+### The spark
+
+- `Visual.Spark`: sequence, tick and the strongest contact of that tick. Not part of the set; never recovered.
+- A client ignores a spark more than 30 ticks old or ahead of its clock, and never replays a sequence.
 
 ## Pilot interval contract (protocol 33)
 
@@ -1457,7 +1457,8 @@ The snapshot header ends with the rams of the receiving player's own hull (`RamW
 - **Refused by the client,** which knows the world's rules (`RamWire.Fits`): more ticks, breaks, damage or shock than a
   ram starts with there. The whole snapshot is dropped.
 
-The header is 1,272 bytes at most, so 255 hulls still fit one snapshot: 65,532 of 65,536 bytes, four to spare.
+The header is 1,272 bytes at most, so 255 hulls still fit one snapshot. Since protocol 90 a record is 250 bytes:
+65,022 of 65,536 bytes, 514 to spare (four before).
 
 - The rams have the 93 bytes the most tanks and lasers leave: every ram and link, and one part.
 - A ship with fewer tanks has room for more parts. A part left out is predicted as unhurt by the ram.
@@ -1481,3 +1482,13 @@ predict other breaks when such a ship rams it. The next snapshots replace them (
 - **Evaluator 40.** 36: a crash spins a hull only up to a limit. 37: cracks. 38: charge that no longer fits is spilled in the
   tick its battery cracks. 39: a limited push is worked out with the spin it really gives.
   40: a hull that strikes another stands still for the rest of the tick.
+
+### Dents of parts (P12c, protocol 90)
+
+- **The record changed.** A dent is a part, a place on it, a way and a strength in eight bytes ("Dents" above). The block
+  dent of protocol 33 (a face of a box) is gone.
+- **The hull record is 2 bytes shorter:** the spark's contact is a dent. A snapshot has 514 bytes to spare.
+- **Its own spacing.** A set no longer waits behind a ship's blocks: `visualTicks` in `net/blocks.json`.
+- **Content identity.** `rules/ships.json` gained `dentReach`; `dentMaxDepth` is now a share of the part's class width.
+  `net/blocks.json` gained `visualTicks`. Older clients are refused.
+- **Evaluator 40,** unchanged: no figure reads a dent.

@@ -90,6 +90,8 @@ and a hyperspace drive; 21 parts, 66.8 t full). A part ship is a hull the server
 - A part under half its hit points is cracked: it shows fractures, works at 60 % and tears off sooner. A cracked engine
   pushes less for the same fuel, and a cracked tank leaks into space, ten minutes from full to empty. The Ship window (`I`)
   lists each cracked part and what it costs, a notice says so, and Repair in the workshop mends it.
+- A crash dents the parts it strikes: the metal is pushed in the way the blow went, deeper for a harder one. A dent is
+  only seen; it changes nothing the ship does. Every player sees the same dents, and Repair takes them away.
 - A crash leaves a ship turning at 3 rad/s at most, so a working gyro stops the tumble within seconds.
 - The next escape drone is ready 1.5 seconds after the last. A pilot who lost the ship gets one at once.
 - Losing the cockpit the ship was built from ends the ship: all of it is wreckage and you are in the escape drone.
@@ -131,7 +133,7 @@ The scripted view `--fly-parts --open drones` flies the Surveyor (`content/parts
   faster than before (about 90 to 155 degrees a second), has no lit glow, and is lost whole when its one part is.
   The workshop opens on it and warns of no engine or reactor it does not need. Older saved worlds are refused.
   A wreck cannot be joined on again.
-- Not built: dents you can see, weapons, and a display of what a joint holds. A cracked sensor, scanner, laser, tractor beam,
+- Not built: weapons, and a display of what a joint holds. A cracked sensor, scanner, laser, tractor beam,
   rack, hopper, drone bay or ore bin works as before; only its joints are weaker.
 - Not built: keys for pitch and yaw with the computer off. Plumes show only where the ship is pushed along its own
   axes, so jets that only turn it show none.
@@ -1070,15 +1072,14 @@ credits screen. Third-party licence texts, including those of the bundled fonts,
 
 ### Visual collision damage
 
-Authoritative collision contacts retain up to 16 strongest dents per hull and recent spark metadata.
-State replicates independently of poses and part losses; repair clears it. Shields prevent dents until damage reaches the hull.
-Recent hull/hull and hull/asteroid contacts emit short sparks. Dents are replicated but not drawn: a ship of parts has
-no dented model yet. A dent-only ship must repair before editing.
-Physics, picking and shield geometry retain the original surfaces.
+A hard crash crumples a ship where it was struck: the metal is pushed in the way the blow went, deeper for a harder
+one, creased and scored. Every player sees the same dents, a late arrival and a loaded world too. A branch that tears
+off keeps its dents; a repair takes them away, and a dented ship must be repaired before it is edited.
+Up to 16 dents a ship. Recent hull/hull and hull/asteroid contacts emit short sparks.
+Physics, picking and shield geometry keep the original surfaces. Plumes and racked containers are not bent.
 
 Client budgets and current rendering limits: [collision visuals](docs/collision-visuals.md).
-Backend/API and bounded transfer costs: [hosting](docs/hosting.md#visual-collision-damage-backend-protocol-33).
-Appearance and GPU performance have not yet been checked in a running client.
+Wire and transfer costs: [hosting](docs/hosting.md#dents-protocol-33-parts-since-protocol-90).
 
 Pilot networking uses protocol 33: controls target explicit world intervals, and every hull advances once per interval.
 Missing controls brake while standing orders, jumps and recharge continue.

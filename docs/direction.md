@@ -411,10 +411,10 @@ After that:
 
 ## Decided: visual collision damage
 
-- Surviving blocks can retain bounded dents after sufficiently hard collision damage passes shields; both players share authoritative state.
+- A hard enough crash dents the parts it strikes, once shields have taken their share. Every player sees the same dents.
 - Dents are visual only. Hull and asteroid collision shapes stay unchanged; asteroids do not deform.
-- Repair restores the original blueprint. Far clients may skip drawing detail but retain state for returning nearby.
-- The client draws nearby inward dent meshes and short contact sparks from replicated state, with distance and projected-size fading. Physics and picking keep the original surfaces. GPU appearance remains unchecked.
+- Repair takes them away. Far clients may skip drawing a dent but keep it for when they come near.
+- The client bends the parts on the GPU and draws short contact sparks. Built: "P12c as built" in the ships rework page.
 
 ## Decided (provisional, tunable): new ships from a drone
 

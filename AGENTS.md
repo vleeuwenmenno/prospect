@@ -1841,8 +1841,8 @@ measured table: the rework page, "P12a as built".
   - The client has its own hull's: `SnapshotHeader.OwnRams` (`RamWire`), put into the near field by
     `ClientWorld.StartRams`, where a partner is the ram's place plus one (`ClientWorld.Family`), never the server's number.
   - `RamWire.Room` is what the largest header leaves the rams. `Tell` the parts last, with the room that is left.
-  - **A snapshot has four bytes to spare:** the largest header (1,272) and 255 bare records (252 each) are 65,532 of
-    `SnapshotHeader.MaxSnapshotBytes`. A byte more in a hull record costs 255. Before adding a field to either, take the
+  - **A snapshot has 514 bytes to spare:** the largest header (1,272) and 255 bare records (250 each, since P12c) are
+    65,022 of `SnapshotHeader.MaxSnapshotBytes`. A byte more in a hull record costs 255. Before adding a field to either, take the
     room from `RamWire.Room` or use a message of its own. `PartShipTankWireTests` fails and says by how much.
   - The reader refuses rams no content allows and a header over its bound; the client asks `RamWire.Fits` for its world's rules.
   - A save has every hull's (`WorldSnapshotCodec.Rams.cs`); the load rule is `RamTable.Valid` and, for the ship a hull
@@ -1919,6 +1919,47 @@ What the player sees and every figure: the rework page, "P12b as built". Evaluat
     `part-fly` the Starter flies: the sleek skin.
   - `--open part-fly-info` for the DAMAGE rows, `--fuel-tip bipropellant` for the leak, `--notices-sample on` for the notice.
   - Each capture prints the ship's cracked parts and what leaks. A real crash: `--ram-ship 50` with `--break-shield 3`.
+
+### Dents (P12c)
+
+A crash dents the parts it strikes; every player sees the same. Rules, bounds, figures and cost: the rework page,
+"P12c as built". Wire: `docs/hosting.md`, "Dents". Save: `docs/save-foundation.md`, "Dents of parts (codec 28)".
+
+- **Look only.** A dent is `Dent` (`World/VisualDamage.cs`, one `ulong`: part, place in the part's box, way, strength) in
+  `HullInfo.Visual` (`VisualDamageState`). Nothing in `HullSim`, `HullField`, figures, collision, picking or the shield
+  reads one. Never let one in: prediction would part from the server.
+- **One writer.** `VisualDamageState.Hit`, called by `HullSim.Damage` on the server with the contact's point and way.
+  Fixed storage: `Capacity` 16 a hull, `PartCapacity` 4 a part; near dents merge, the deeper stands. A wreck takes
+  `Torn()`, then `Prune` keeps the dents that still reach a live part (`Dent.ReachesAny`), for the parent and each piece.
+- **Sent by version.** Every record carries `VisualVersion`; the client asks; `BlockSender` sends the set as 16 words
+  (`VisualState`, 26) at most every `visualTicks`. `VisualDamageState.Read` refuses anything `Valid` would.
+- **Figures.** What the server records: `dentThreshold`, `dentFullDamage`, `dentMaxDepth`, `dentReach` in
+  `rules/ships.json`. How the metal looks: `dents` in `visuals/ship_parts.json` (`DentLook`, validated). Depth and
+  radius are shares of the part's class width (`HullDesign.PartWidths`).
+- **Drawing.**
+  - `WorldView.BendParts` (only for a hull with dents) turns each dent into a `DentShape` (`Render/DentRecord.cs`) and
+    hands every part it reaches (`DentShape.Reaches`) the same dent in that part's frame (`ShipPartRenderer.Bend`), so
+    parts at a joint bend as one and a module stays under its cover. Never bend the struck part alone.
+  - Records go into a mapped storage buffer, set 0 binding 4 (`SceneRenderer._dentBuffers`, `DentRecord.Limit` 4,096 a
+    frame; record 0 is the look). A part's first record rides in `RockMarks.Z` above the crack's darkness (under 1).
+  - Dented parts are drawn by `_dentedPipeline` (specialisation constant 3, `Dented`, on `mesh.vert` and `mesh.frag`;
+    `dents.glsl`). Every other part keeps the plain pipeline, bit for bit. Never move dent code into the plain path.
+  - Near, a finer copy of the model (`PartMeshRefiner`, conformal splits that keep the paint tags in the normals'
+    lengths) is built on a worker into `ShipPartMeshes`' 64 fine slots, 4 at once. `Dents` negative on a
+    `ShipPartDraw` bends the ordinary model. `Bend` writes all of a part's records or none.
+  - A dent depends on the record and the drawn pose. Only the choice of model and the fade use the camera.
+  - `localPosition` stays unbent, so cracks and paint keep their place on the bent metal.
+- **Not bent:** nozzles and plumes, racked containers, drone lights, the shield shell, the workshop.
+- **Tests:** `VisualDamageTests`, `PartDentDrawTests`, `PartShipLossTests` (two players, a branch, repair),
+  `PartShipSaveTests` (the load rule), `SaveLifecycleTests`, `PartShipTankWireTests` (the snapshot budget).
+- **Capture** (scripted runs only, unsaved private local game):
+  - `--dent-part <parts joined by +|all>,<1-255>,<seconds>` dents those parts of every ship the player owns from the
+    right side at that strength (`ServerHost.ScriptedFleetHurt.cs`).
+  - `--dent-camera <metres>,<yaw>,<pitch>` holds the camera on the deepest dent. Each capture prints the dents.
+  - `--escorts <0-120>` brings that many copies of the ship, in rows ahead: a frame-cost run with `--bench`.
+  - Heavy, close: `--open part-fly --sector -5,0,0 --dent-part all,255,2 --dent-camera 9,60,-15 --capture-after 5`.
+    Without `part-fly` the Starter flies (sleek). A real ram: `--ram-ship 60 --break-shield 3`.
+  - Cost: `--bench 15 --open part-fly --sector -5,0,0 --zoom 3 --escorts 100`, with and without `--dent-part all,255,2`.
 
 ### Sensors and FTL (P6)
 
