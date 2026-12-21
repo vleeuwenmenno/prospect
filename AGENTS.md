@@ -1956,7 +1956,7 @@ A crash dents the parts it strikes; every player sees the same. Rules, bounds, f
   `PartShipSaveTests` (the load rule), `SaveLifecycleTests`, `PartShipTankWireTests` (the snapshot budget).
 - **Capture** (scripted runs only, unsaved private local game):
   - `--dent-part <parts joined by +|all>,<1-255>,<seconds>` dents those parts of every ship the player owns from the
-    right side at that strength (`ServerHost.ScriptedFleetHurt.cs`).
+    right side at that strength (`ServerHost.ScriptedFleetHurt.cs`): 1 is the lightest dent a blow makes, 255 the deepest.
   - `--dent-camera <metres>,<yaw>,<pitch>` holds the camera on the deepest dent. Each capture prints the dents.
   - `--escorts <0-120>` brings that many copies of the ship, in rows ahead: a frame-cost run with `--bench`.
   - Heavy, close: `--open part-fly --sector -5,0,0 --dent-part all,255,2 --dent-camera 9,60,-15 --capture-after 5`.

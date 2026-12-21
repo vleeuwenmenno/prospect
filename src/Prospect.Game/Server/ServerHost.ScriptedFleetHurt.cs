@@ -113,15 +113,22 @@ public sealed partial class ServerHost
     }
 
     // Through the one way a dent is made, a little off the middle of each part's right face and never quite square to it.
+    // Strength 1 is the lightest blow that dents (dentThreshold) and 255 the one that dents fully (dentFullDamage), so
+    // every strength the option takes leaves a dent.
     private void DentRightSide(int index, int[] parts)
     {
         ref var info = ref _hulls.Info(index);
         var design = _content.Designs[info.Design];
+        var rules = _content.Rules;
+        var share = rules.DentThreshold + (rules.DentFullDamage - rules.DentThreshold) * ((_scriptedDentStrength - 1) / 254f);
         for (var b = 0; b < design.BlockCount; b++)
         {
             if (parts.Length != 0 && Array.IndexOf(parts, b) < 0) continue;
+            var points = design.BlockHitPoints(b);
+            var damage = share * points;
+            while (damage / points < rules.DentThreshold) damage = MathF.BitIncrement(damage);
             var at = design.BlockOffsets[b] + design.BlockHalfExtents[b] * new Vector3(1f, 0.15f, 0.1f);
-            info.Visual.Hit(design, b, _scriptedDentStrength / 255f * _content.Rules.DentFullDamage * design.BlockHitPoints(b), at, new Vector3(-1f, -0.2f, 0.15f), _tick);
+            info.Visual.Hit(design, b, damage, at, new Vector3(-1f, -0.2f, 0.15f), _tick);
         }
     }
 

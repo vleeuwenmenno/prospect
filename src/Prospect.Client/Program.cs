@@ -155,8 +155,8 @@ internal static class Program
                                   all), are hit until they crack that many seconds in (0 is the command part)
           --dent-part <parts>,<strength>,<sec>
                                   Scripted unsaved private local game: these parts of every ship of the player, joined
-                                  by + (or all), take a dent of that strength (1 to 255) on their right side that many
-                                  seconds in, and no damage
+                                  by + (or all), take a dent of that strength on their right side that many seconds
+                                  in, and no damage: 1 is the lightest a blow makes, 255 the deepest
           --dent-camera <m>,<yaw>,<pitch>
                                   With --capture or --bench: the command camera held on the flown hull's deepest dent
                                   (its middle while it has none), angles in degrees in the hull's frame

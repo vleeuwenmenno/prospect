@@ -123,6 +123,37 @@ public sealed class VisualDamageTests
         }
     }
 
+    /// <summary>
+    /// The capture's <c>--dent-part</c> takes 1 to 255: 1 is the lightest dent a blow makes and 255 the deepest, so
+    /// every value it takes leaves a dent, and a larger one never a shallower dent.
+    /// </summary>
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(5)]
+    [InlineData(128)]
+    [InlineData(255)]
+    public void EveryScriptedStrengthLeavesADentFromTheLightestABlowMakesToTheDeepest(int strength)
+    {
+        using var rig = new PartShipRig(configure: (clock, clients) => new ServerConfig
+        {
+            MaxPlayers = clients,
+            Clock = clock,
+            FirstShip = FirstShipChoice.Starter,
+            SpawnSector = new SectorCoord(-5, 0, 0),
+            ScriptedFleetHurtSeconds = 0.1f,
+            ScriptedDentParts = [],
+            ScriptedDentStrength = strength
+        });
+        rig.Step(20);
+        var rules = rig.Design.CollisionRules;
+        Assert.Equal(rig.Design.BlockCount, rig.Info.Visual.Count);
+        var lightest = (int)(rules.DentThreshold / rules.DentFullDamage * 255);
+        var expected = lightest + (255 - lightest) * (strength - 1) / 254f;
+        for (var i = 0; i < rig.Info.Visual.Count; i++)
+            Assert.InRange(rig.Info.Visual.Dents[i].Strength, (int)expected - 1, (int)expected + 1);
+    }
+
     [Fact]
     public void ADentIsWhereTheBlowFellAndNeverPullsMetalOut()
     {

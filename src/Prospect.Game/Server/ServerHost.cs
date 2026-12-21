@@ -105,7 +105,10 @@ public sealed class ServerConfig
     /// </summary>
     public int[]? ScriptedDentParts { get; init; }
 
-    /// <summary>How hard the blows of <see cref="ScriptedDentParts"/> are, 1 to 255 (<see cref="Dent.Strength"/>).</summary>
+    /// <summary>
+    /// How hard the blows of <see cref="ScriptedDentParts"/> are, 1 to 255: 1 the lightest blow that dents
+    /// (<see cref="FlightRules.DentThreshold"/>), 255 one that dents fully (<see cref="FlightRules.DentFullDamage"/>).
+    /// </summary>
     public int ScriptedDentStrength { get; init; } = 255;
 
     /// <summary>
@@ -664,6 +667,8 @@ public sealed partial class ServerHost : ITickHandler, ITransportHandler, IDispo
             {
                 if (!(hurtAt >= 0f && hurtAt <= 600f) || config.Visibility != ServerVisibility.Private || world is not null || transports.Any(t => !t.IsInProcess))
                     throw new InvalidDataException("A scripted fleet hurt needs an unsaved private in-process server and a time of 0 to 600 s.");
+                if (config.ScriptedDentStrength is < 1 or > 255)
+                    throw new InvalidDataException("A scripted dent's strength is 1 to 255.");
                 _scriptedFleetHurtBroken = config.ScriptedFleetHurtBroken;
                 _scriptedFleetHurtTank = config.ScriptedFleetHurtTank;
                 _scriptedFleetHurtCargo = config.ScriptedFleetHurtCargo;
