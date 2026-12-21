@@ -133,6 +133,19 @@ public sealed class PredictionCorrectionTests
             }
         }
 
+        /// <summary>The server goes on alone for a number of ticks, as it does while the client's thread is held up.</summary>
+        internal void Stall(int ticks)
+        {
+            for (var n = 0; n < ticks; n++)
+            {
+                _clock.Advance(ManualTime.Tick);
+                ((ITickHandler)Server).Tick(_tick++);
+            }
+        }
+
+        /// <summary>The peak the overlay shows as "PREDICT OFF BY".</summary>
+        internal float Shown => _world.PredictionError;
+
         /// <summary>Holds these controls for a number of ticks.</summary>
         internal void Fly(PlayerControls controls, int ticks)
         {
@@ -279,4 +292,40 @@ public sealed class PredictionCorrectionTests
         rig.AssertNeverCorrected("flying with drones holding station");
     }
 
+    /// <summary>
+    /// A client that is held up finds snapshots ahead of what it predicted. The ticks it missed are flown before the two
+    /// are held against each other, so a stall is no correction: not at full thrust, not in a turn, and not in the
+    /// tunnel, where a hull goes 667 m in a tick and that gap was taken for a fault and bled off the drawn hull.
+    /// </summary>
+    [Theory]
+    [InlineData(4)]
+    [InlineData(5)]
+    [InlineData(12)]
+    [InlineData(60)]
+    public void AStalledClientIsHeldAgainstTheSameTick(int ticks)
+    {
+        using var rig = new Rig();
+        rig.Fly(new PlayerControls { Forward = 1, Boost = true, Align = true, Aim = rig.Aim(2f, 0.4f) }, 90);
+        rig.AssertNeverCorrected("before the stall");
+        rig.Stall(ticks);
+        rig.Step(30);
+        rig.AssertNeverCorrected("a stall at full thrust");
+
+        rig.Fly(default, 600);
+        var galaxy = rig.Snap().Galaxy!;
+        rig.Client.Input.IssueOrder(new HullOrder { Kind = OrderKind.Jump, Target = galaxy.CenterOf(galaxy.SectorOf(rig.State.Position)) + new Double3(80_000, 0, -80_000) });
+        for (var n = 0; n < 3000 && rig.State.Jump != JumpPhase.Tunnel; n++) rig.Step();
+        Assert.Equal(JumpPhase.Tunnel, rig.State.Jump);
+        rig.Step(20);
+        rig.AssertNeverCorrected("before the stall in the tunnel");
+        rig.Stall(ticks);
+        rig.Step();
+        Assert.Equal(JumpPhase.Tunnel, rig.State.Jump);
+        rig.Step(30);
+        rig.AssertNeverCorrected("a stall in the tunnel");
+        Assert.True(rig.Shown < 0.05f, $"the overlay shows {rig.Shown} m");
+        for (var n = 0; n < 1500 && rig.State.Jump != JumpPhase.None; n++) rig.Step();
+        rig.Step(60);
+        rig.AssertNeverCorrected("the arrival");
+    }
 }

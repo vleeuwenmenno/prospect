@@ -1062,6 +1062,27 @@ internal sealed partial class ClientWorld : IDisposable
     /// <summary>The newest snapshot's correction. Measurement only: nothing in the game reads it.</summary>
     internal Correction LastCorrection;
 
+    /// <summary>
+    /// Flies the prediction on to the tick of a snapshot that is ahead of it, as after a stall of the client or a pause
+    /// between the ticks it predicts for. Two states are only ever held against each other at the same tick: a hull in
+    /// the tunnel goes two thirds of a kilometre in one, and that gap was taken for a fault of the prediction and bled
+    /// off the drawn hull. The ticks missed had no input of the player's, which is how the server flew them. False when
+    /// the gap is too long to fly, and then there is nothing to compare.
+    /// </summary>
+    private bool CatchUp(long snapshotTick)
+    {
+        if (snapshotTick - _predictionTick >= PendingCapacity || _near.Slots == 0 || !_near.IsAliveAt(0)) return false;
+        var order = _order;
+        while (_predictionTick < snapshotTick)
+        {
+            _predictionTick++;
+            StepNear(ref order, Hold);
+        }
+
+        _predicted = _near.State(0);
+        return true;
+    }
+
     private void Reconcile(in HullState authoritative, in HullOrder authoritativeOrder, long snapshotTick, ushort appliedOrderId)
     {
         var hadState = _hasOwnState;
@@ -1069,10 +1090,13 @@ internal sealed partial class ClientWorld : IDisposable
         var horizon = Math.Max(snapshotTick, _predictionTick);
         if (horizon - snapshotTick >= PendingCapacity)
         {
+            // What was predicted is of a tick too far ahead to replay to, so there is nothing to hold against it.
+            hadState = false;
             horizon = snapshotTick;
             Array.Clear(_pending);
             PhaseResets++;
         }
+        else if (hadState && snapshotTick > _predictionTick) hadState = CatchUp(snapshotTick);
         BuildNear(authoritative, snapshotTick);
         _near.Info(0).Order = authoritativeOrder;
         _appliedOrderId = appliedOrderId;
@@ -1095,9 +1119,12 @@ internal sealed partial class ClientWorld : IDisposable
         }
         _predictionTick = horizon;
         _order = _near.Info(0).Order;
-        if (!hadState) _predicted = _near.State(0);
-
         var state = _near.State(0);
+        if (!hadState)
+        {
+            _predicted = state;
+            _correction = Vector3.Zero;
+        }
 
         // Keep the drawn position continuous: whatever the correction moved is bled off over the next ticks.
         var error = _predicted.Position.RelativeTo(state.Position);
