@@ -181,6 +181,12 @@ public sealed record FlightRules
     /// </summary>
     public float CrashSpinLimit { get; init; } = float.PositiveInfinity;
 
+    /// <summary>
+    /// Seconds between one escape drone a pilot gets out in and the next. A drone takes the ship's speed and place, so
+    /// drones as fast as a key repeats were a free shove. A pilot whose ship is lost never waits.
+    /// </summary>
+    public float EscapeDroneWaitSeconds { get; init; }
+
     /// <summary>Megajoules a jump takes per tonne of hull; the drive charges this much before it fires.</summary>
     public required float FtlEnergyPerTonne { get; init; }
 
@@ -306,6 +312,7 @@ public sealed class ShipRules
             JointPushShare = r.GetProperty("jointPushShare"u8).GetSingle(),
             JointBreaks = r.GetProperty("jointBreaks"u8).GetInt32(),
             CrashSpinLimit = r.GetProperty("crashSpinLimit"u8).GetSingle(),
+            EscapeDroneWaitSeconds = r.GetProperty("escapeDroneWaitSeconds"u8).GetSingle(),
             FtlEnergyPerTonne = r.GetProperty("ftlEnergyPerTonne"u8).GetSingle(),
             FtlAlignDegrees = r.GetProperty("ftlAlignDegrees"u8).GetSingle(),
             FtlCalculateSeconds = r.GetProperty("ftlCalculateSeconds"u8).GetSingle(),
@@ -335,6 +342,8 @@ public sealed class ShipRules
             throw new InvalidDataException($"{path}: jointPushShare is from 0 to 1 and jointBreaks from 0 to 64");
         if (!(rules.CrashSpinLimit > 0 && rules.CrashSpinLimit <= FlightRules.MaxCrashSpin))
             throw new InvalidDataException($"{path}: crashSpinLimit is in radians a second, above 0 and at most {FlightRules.MaxCrashSpin}");
+        if (!(rules.EscapeDroneWaitSeconds >= 0 && rules.EscapeDroneWaitSeconds <= 60))
+            throw new InvalidDataException($"{path}: escapeDroneWaitSeconds is from 0 to 60");
         if (!(rules.BoostFuelMultiplier >= 1 && rules.BoostFuelMultiplier <= 100))
             throw new InvalidDataException($"{path}: boostFuelMultiplier must be from 1 to 100");
         if (!float.IsFinite(rules.ShieldImpactEnergyFraction) || rules.ShieldImpactEnergyFraction <= 0)

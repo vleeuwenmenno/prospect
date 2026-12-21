@@ -8,6 +8,7 @@ using Prospect.Engine.Jobs;
 using Prospect.Engine.Net;
 using Prospect.Engine.Time;
 using Prospect.Game.Client;
+using Prospect.Game.Protocol;
 using Prospect.Game.Server;
 using Prospect.Game.World;
 using Xunit;
@@ -111,6 +112,81 @@ public sealed class ControlRangeTests : IDisposable
         Assert.True(_galaxy.InSameSector(new Double3(-s - 0.4 * s, -s, -s), new Double3(-s + 0.4 * s, -s - 0.4 * s, -s + 0.4 * s)));
         Assert.False(_galaxy.InSameSector(new Double3(0, 0.5 * s - 1, 0), new Double3(0, 0.5 * s + 1, 0)));
         Assert.False(_galaxy.InSameSector(new Double3(0, -0.5 * s - 1, 0), new Double3(0, -0.5 * s + 1, 0)));
+    }
+
+    /// <summary>
+    /// The next escape drone takes its time: a pilot who gets out, back in and out again stays in the ship, is told how
+    /// long it takes, and gets out once it is over. A pilot whose ship is lost gets a drone at once.
+    /// </summary>
+    [Fact]
+    public void AnEscapeDroneIsNotReadyAgainAtOnceAndThePilotIsToldSo()
+    {
+        var rules = FleetContent.Value.Rules;
+        Assert.InRange(rules.EscapeDroneWaitSeconds, 1, 2);
+        var wait = (int)(rules.EscapeDroneWaitSeconds * TickLoop.SimulationHz);
+        var ship = Own(Run(2)).Id;
+        _client.Input.RequestControl(0);
+        var snapshot = Run(10);
+        Assert.True(snapshot.OwnIsDrone);
+        _client.Input.RequestControl(ship);
+        snapshot = Run(10);
+        Assert.Equal(ship, Own(snapshot).Id);
+        Assert.Equal(ControlRefusal.None, _world.ControlRefused.Reason);
+
+        _client.Input.RequestControl(0);
+        snapshot = Run(10);
+        Assert.Equal(ship, Own(snapshot).Id);
+        Assert.Equal(ControlRefusal.DroneNotReady, snapshot.ControlRefusal.Reason);
+        Assert.InRange(snapshot.ControlRefusal.Seconds, 0.5f, rules.EscapeDroneWaitSeconds);
+        Assert.Equal(ControlRefusal.DroneNotReady, _world.ControlRefused.Reason);
+        Assert.InRange(_world.ControlRefused.Seconds, 0.3f, snapshot.ControlRefusal.Seconds);
+
+        // Asked again it is told again, and once the wait is over the drone is there.
+        _client.Input.RequestControl(0);
+        snapshot = Run(10);
+        Assert.Equal(2u, snapshot.ControlRefusal.Serial);
+        Run(wait);
+        Assert.Equal(0f, _world.ControlRefused.Seconds);
+        _client.Input.RequestControl(0);
+        Assert.True(Run(10).OwnIsDrone);
+
+        // Back in the ship, which is then lost inside the wait: no pilot is ever left without a drone.
+        _client.Input.RequestControl(ship);
+        Assert.Equal(ship, Own(Run(5)).Id);
+        _hulls.BlockStates.Hit(_hulls.Info(HandleOf(ship).Index).BlockState, 0, 1e9f);
+        Run(1);
+        Assert.False(_hulls.IsAlive(HandleOf(ship)));
+        snapshot = Run(10);
+        Assert.True(snapshot.OwnIsDrone);
+        Assert.Equal(2u, snapshot.ControlRefusal.Serial);
+        Run((int)(2.5 * TickLoop.SimulationHz));
+        Assert.Equal(ControlRefusal.None, _world.ControlRefused.Reason);
+    }
+
+    /// <summary>A refusal comes back as it was written, and one no server writes is not read.</summary>
+    [Fact]
+    public void ARefusalIsReadOnlyAsItWasWritten()
+    {
+        Span<byte> bytes = stackalloc byte[ControlRefusedMessage.WireSize + 1];
+        var writer = new NetWriter(bytes);
+        ControlRefusedMessage.Write(ref writer, ControlRefusal.DroneNotReady, 90);
+        Assert.Equal(ControlRefusedMessage.WireSize, writer.Written.Length);
+        Assert.Equal((byte)MessageId.ControlRefused, bytes[0]);
+        Assert.True(Read(bytes[1..ControlRefusedMessage.WireSize], out var reason, out var ticks));
+        Assert.Equal((ControlRefusal.DroneNotReady, 90), (reason, ticks));
+        Assert.False(Read(bytes[1..(ControlRefusedMessage.WireSize - 1)], out _, out _));
+        Assert.False(Read(bytes[1..], out _, out _));
+        foreach (var hostile in (ReadOnlySpan<byte>)[0, 3, 255])
+        {
+            bytes[1] = hostile;
+            Assert.False(Read(bytes[1..ControlRefusedMessage.WireSize], out _, out _));
+        }
+
+        static bool Read(ReadOnlySpan<byte> bytes, out ControlRefusal reason, out int ticks)
+        {
+            var reader = new NetReader(bytes);
+            return ControlRefusedMessage.TryRead(ref reader, out reason, out ticks);
+        }
     }
 
     [Fact]

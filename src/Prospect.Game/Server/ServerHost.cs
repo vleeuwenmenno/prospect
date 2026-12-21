@@ -374,6 +374,9 @@ public sealed partial class ServerHost : ITickHandler, ITransportHandler, IDispo
         public ushort OrderId;
         public HullOrder Order;
 
+        /// <summary>The first tick at which the pilot may get out in an escape drone again. Losing a ship never asks it.</summary>
+        public long NextEscapeDrone;
+
         /// <summary>The earliest tick the player may give another drone command, and the newest answer to one.</summary>
         public long DroneNextCommand;
 
@@ -419,6 +422,7 @@ public sealed partial class ServerHost : ITickHandler, ITransportHandler, IDispo
             Array.Clear(RockEditsSent);
             RockEditsSeen = 0;
             NextRockScrape = 0;
+            NextEscapeDrone = 0;
             VisibilitySent = false;
             RockCursor = 0;
             Navigation = SentNavigation = default;
@@ -1471,9 +1475,21 @@ public sealed partial class ServerHost : ITickHandler, ITransportHandler, IDispo
             if (currentInfo.EscapeDrone)
                 return;
 
+            // The next drone has to be made ready. The pilot stays in the hull and is told how long that takes.
+            if (_tick < connection.NextEscapeDrone)
+            {
+                RefuseControl(connection, ControlRefusal.DroneNotReady, connection.NextEscapeDrone - _tick);
+                return;
+            }
+
             // A saved world that is full launches no drone: the pilot stays in the hull.
             if (!HasRoom(1, _content.Designs[drone].BlockCount))
+            {
+                RefuseControl(connection, ControlRefusal.WorldFull, 0);
                 return;
+            }
+
+            connection.NextEscapeDrone = _tick + (long)MathF.Ceiling(_content.Rules.EscapeDroneWaitSeconds * TickLoop.SimulationHz);
 
             var from = _hulls.State(current.Index);
             var family = _field.Family(current.Index);
@@ -1518,6 +1534,14 @@ public sealed partial class ServerHost : ITickHandler, ITransportHandler, IDispo
         info.OrderId = connection.OrderId;
         SetHull(connection, next);
         ResetControl(connection);
+    }
+
+    /// <summary>Tells a pilot that what they asked with <see cref="MessageId.Control"/> was not done, and why.</summary>
+    private void RefuseControl(Connection connection, ControlRefusal reason, long ticks)
+    {
+        var writer = new NetWriter(_sendBuffer);
+        ControlRefusedMessage.Write(ref writer, reason, ticks);
+        connection.Transport.Send(connection.Peer, NetChannel.Reliable, writer.Written);
     }
 
     private void ReceiveFleetOrders(Connection connection, ref NetReader reader)

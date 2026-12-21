@@ -223,7 +223,15 @@ internal sealed partial class ScreenHost
                 DrawCommandCourseMenu(snapshot, world, world.CommandBlend);
             }
 
-            if (world.ControlOutOfSector)
+            if (world.ControlRefused is { Reason: not ControlRefusal.None } refused)
+            {
+                var notice = refused.Reason == ControlRefusal.WorldFull ? "This world is full - no escape drone can be launched"u8
+                    : refused.Seconds > 0f ? Kit.F($"The next escape drone is ready in {refused.Seconds:0.0} s")
+                    : Kit.F($"The next escape drone is ready ({world.SwitchKeyName})");
+                var width = _ui.DisplaySize.X - Kit.Px(Theme.Space5) * 2;
+                Kit.ClippedText(draw, _ui.SansMedium, Theme.FontSmall, new float2(Kit.Px(Theme.Space5), _ui.DisplaySize.Y * 0.5f + Kit.Px(84)), refused.Reason == ControlRefusal.DroneNotReady && refused.Seconds <= 0f ? Theme.Text : Theme.Bad, notice, width);
+            }
+            else if (world.ControlOutOfSector)
             {
                 var notice = Kit.F($"Outside your sector - travel there to take control ({world.SwitchKeyName})");
                 var width = _ui.DisplaySize.X - Kit.Px(Theme.Space5) * 2;

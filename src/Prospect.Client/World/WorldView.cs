@@ -10,6 +10,7 @@ using Prospect.Client.Settings;
 using Prospect.Engine.Jobs;
 using Prospect.Engine.Time;
 using Prospect.Game.Client;
+using Prospect.Game.Protocol;
 using Prospect.Game.World;
 using IJob = Brutal.Concurrency.Jobs.IJob;
 
@@ -220,6 +221,8 @@ internal sealed partial class WorldView
     private uint _ownId;
     private float _deniedAt = -10f;
     private float _outOfSectorAt = -10f;
+    private float _controlRefusedAt = -10f;
+    private ControlRefusalView _controlRefusal;
     private string? _switchKeyName;
     private float _time;
     private float2 _leftDragStart;
@@ -472,6 +475,19 @@ internal sealed partial class WorldView
 
     /// <summary>True for a moment after the player tried to take control of an own hull in another sector.</summary>
     public bool ControlOutOfSector => _time - _outOfSectorAt < 2.5f;
+
+    /// <summary>
+    /// What the server refused of the player's control requests, for a moment after it did: no reason once that moment
+    /// is over. A wait counts down while it shows and ends at zero, when asking again works.
+    /// </summary>
+    public ControlRefusalView ControlRefused
+    {
+        get
+        {
+            var shown = _time - _controlRefusedAt;
+            return shown >= 2.5f ? default : _controlRefusal with { Seconds = Math.Max(0f, _controlRefusal.Seconds - shown) };
+        }
+    }
 
     /// <summary>The name of the control bound first to taking control, for the notice that points at it.</summary>
     public string SwitchKeyName
@@ -921,6 +937,12 @@ internal sealed partial class WorldView
 
         UpdateNav();
         ReconcileNavigation(snapshot);
+        if (snapshot.ControlRefusal.Serial != _controlRefusal.Serial)
+        {
+            _controlRefusal = snapshot.ControlRefusal;
+            _controlRefusedAt = _controlRefusal.Reason == ControlRefusal.None ? -10f : _time;
+        }
+
         // Read whether or not the world has the controls: a menu over them is not the pilot letting go.
         var forwardPressed = _jumpChord.Observe(
             _actions.Axis(_devices, InputAxis.Forward, true) > 0f,

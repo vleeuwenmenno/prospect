@@ -76,6 +76,9 @@ public sealed class SessionSnapshot(GameContent content)
     public EditorView Editor;
     public NewShipView NewShip;
 
+    /// <summary>The newest control request the server refused: a serial that rises with each, why, and how long to wait.</summary>
+    public ControlRefusalView ControlRefusal;
+
     /// <summary>True while the player flies their escape drone: the one hull that may ask for a new ship.</summary>
     public bool OwnIsDrone;
     /// <summary>Personal retained module surveys and active operation feedback.</summary>
@@ -354,6 +357,7 @@ public sealed class ClientSession : ITickHandler, ITransportHandler, IDisposable
 
     /// <summary>Where the input thread delivers the player's controls and orders.</summary>
     private WreckSettingsMessage _wreckSettings;
+    private ControlRefusalView _controlRefusal;
     public PlayerInputBridge Input { get; } = new();
 
     /// <summary>Asks the session to leave the server. Safe from any thread; takes effect on the next tick.</summary>
@@ -473,6 +477,7 @@ public sealed class ClientSession : ITickHandler, ITransportHandler, IDisposable
         _social.CopyTo(snapshot.Social);
         snapshot.Editor = _editor.View;
         snapshot.NewShip = _editor.NewShip;
+        snapshot.ControlRefusal = _controlRefusal;
         snapshot.State = _state;
         snapshot.EndReason = _endReason;
         snapshot.WreckSettings = _wreckSettings;
@@ -654,6 +659,10 @@ public sealed class ClientSession : ITickHandler, ITransportHandler, IDisposable
                 break;
             case MessageId.Bays when _state == SessionState.Active && channel == NetChannel.Reliable && payload.Length <= BayMessage.MaxWireSize:
                 if (BayMessage.TryRead(ref reader, out var bays)) _bays = bays;
+                break;
+            case MessageId.ControlRefused when _state == SessionState.Active && channel == NetChannel.Reliable && payload.Length == ControlRefusedMessage.WireSize:
+                if (ControlRefusedMessage.TryRead(ref reader, out var refusal, out var refusedTicks))
+                    _controlRefusal = new() { Serial = _controlRefusal.Serial + 1, Reason = refusal, Seconds = refusedTicks / (float)TickLoop.SimulationHz };
                 break;
             case MessageId.WreckSettings when _state == SessionState.Active && channel == NetChannel.Reliable && payload.Length == WreckSettingsMessage.MaxWireSize:
                 if (WreckSettingsMessage.TryRead(ref reader, out var wreckSettings)) _wreckSettings = wreckSettings;

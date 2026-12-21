@@ -44,6 +44,7 @@
     "jointPushShare": 0.1,
     "jointBreaks": 3,
     "crashSpinLimit": 3,
+    "escapeDroneWaitSeconds": 1.5,
     "ftlEnergyPerTonne": 1.5,
     "ftlAlignDegrees": 3,
     "ftlCalculateSeconds": 12.0,

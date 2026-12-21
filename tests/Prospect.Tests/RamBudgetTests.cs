@@ -59,6 +59,8 @@ public class RamBudgetTests(ITestOutputHelper output)
             flown.Velocity = target.Velocity + new Vector3(0, 0, 250);
             flown.Orientation = Quaternion.Identity;
             flown.AngularVelocity = default;
+            // The wait between launches is no part of this rule: a ram stays one without it.
+            connection.GetType().GetField("NextEscapeDrone")!.SetValue(connection, 0L);
             Call(rig.Server, "TakeControl", connection, 0u);
             Assert.True(hulls.Info(Flown(connection).Index).EscapeDrone);
             launches++;

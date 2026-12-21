@@ -145,6 +145,9 @@ public enum MessageId : byte
 
     /// <summary>Server to client, reliable: which drones carry what, while anything is carried. See <see cref="DroneCarryMessage"/>.</summary>
     DroneCarries = 52,
+
+    /// <summary>Server to client, reliable: a control request was refused. See <see cref="ControlRefusedMessage"/>.</summary>
+    ControlRefused = 53,
 }
 
 public enum RejectReason : byte
@@ -221,7 +224,7 @@ public static class ProtocolInfo
     /// index in a list both ends generate for themselves, so two builds that generate differently would mean
     /// different rocks by the same number. Client and server must match exactly.
     /// </summary>
-    public const uint Version = 88;
+    public const uint Version = 89;
 
     public const ushort DefaultPort = 27420;
     public const int MaxNameBytes = 48;

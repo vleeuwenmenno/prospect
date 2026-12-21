@@ -359,6 +359,8 @@ public sealed class PartJointTests(ITestOutputHelper output)
     [InlineData("rules/ships.json", "\"jointBreaks\": 3", "\"jointBreaks\": 65")]
     [InlineData("rules/ships.json", "\"crashSpinLimit\": 3", "\"crashSpinLimit\": 0")]
     [InlineData("rules/ships.json", "\"crashSpinLimit\": 3", "\"crashSpinLimit\": 101")]
+    [InlineData("rules/ships.json", "\"escapeDroneWaitSeconds\": 1.5", "\"escapeDroneWaitSeconds\": -1")]
+    [InlineData("rules/ships.json", "\"escapeDroneWaitSeconds\": 1.5", "\"escapeDroneWaitSeconds\": 61")]
     [InlineData("parts/industrial.json", "\"jointStrength\": 150", "\"jointStrength\": 0")]
     [InlineData("parts/industrial.json", "\"jointStrength\": 150", "\"jointStrength\": -5")]
     [InlineData("parts/industrial.json", "\"jointStrength\": 150, ", "")]
