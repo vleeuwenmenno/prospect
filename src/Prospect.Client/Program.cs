@@ -73,6 +73,7 @@ internal static class Program
           --capture-every <sec>   Time between numbered screenshots (default 0.25)
           --capture-hit-age <s>   With --capture/--bench: wait for a real shield hit to reach this age (0 to 1 s)
           --ram <m/s>            Unsaved private scripted run: settle by a giant at 3 s, strike it at 6 s (0 to 100 m/s)
+          --ram-ship <m/s>       Unsaved private scripted run: a copy of the flown ship strikes its right side from 4 s on (1 to 400 m/s)
           --coast <m/s>          Unsaved private scripted run: dampeners off, own hull set coasting along its nose at 2 s (0 to 400 m/s)
           --sky-drift <sectors/s> With --capture or --bench: the sky alone is given a camera that moves through the galaxy at this
                                   many sector edges a second (0.01 to 8), so bakes, uploads, fades and star sets follow one another
@@ -529,6 +530,10 @@ internal static class Program
                     options.RamSpeed = ramSpeed;
                     i++;
                     break;
+                case "--ram-ship" when hasValue && float.TryParse(args[i + 1], System.Globalization.CultureInfo.InvariantCulture, out var ramShipSpeed) && ramShipSpeed is >= 1f and <= 400f:
+                    options.RamShipSpeed = ramShipSpeed;
+                    i++;
+                    break;
                 case "--break-shield" when hasValue && float.TryParse(args[i + 1], out var breakAt) && breakAt is >= 0f and <= 600f:
                     options.BreakShieldSeconds = breakAt;
                     i++;
@@ -817,8 +822,8 @@ internal static class Program
         if (options.HoldThrust is not null && options.CapturePath is null && options.BenchSeconds <= 0)
             return Fail("--hold-thrust works only with --capture or --bench: it replaces the pilot's forward key.");
 
-        if ((options.BreakShieldSeconds is not null || options.RamSpeed is not null || options.CoastSpeed is not null || options.ColdCloud) && (options.CapturePath is null && options.BenchSeconds <= 0 || options.JoinHost is not null || options.Hosting.Visibility != ServerVisibility.Private || options.WorldsRoot is not null))
-            return Fail("--break-shield, --ram, --coast and --cold-cloud work only with --capture or --bench, in an unsaved private local game.");
+        if ((options.BreakShieldSeconds is not null || options.RamSpeed is not null || options.RamShipSpeed is not null || options.CoastSpeed is not null || options.ColdCloud) && (options.CapturePath is null && options.BenchSeconds <= 0 || options.JoinHost is not null || options.Hosting.Visibility != ServerVisibility.Private || options.WorldsRoot is not null))
+            return Fail("--break-shield, --ram, --ram-ship, --coast and --cold-cloud work only with --capture or --bench, in an unsaved private local game.");
 
         if ((options.Thrust is not null || options.Zoom is not null || options.LookHeight is not null || options.CaptureHitAge is not null) && options.CapturePath is null && options.BenchSeconds <= 0)
             return Fail("--thrust and --zoom work only with --capture or --bench.");

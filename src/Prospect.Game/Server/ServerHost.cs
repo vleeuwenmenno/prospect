@@ -33,6 +33,9 @@ public sealed class ServerConfig
     /// <summary>Capture-only impact speed against a large rock, in an unsaved local game.</summary>
     public float? ScriptedRamSpeed { get; init; }
 
+    /// <summary>Capture-only: a wreck of the player's own design is set off to strike its side at this speed, once, in an unsaved local game.</summary>
+    public float? ScriptedRamShipSpeed { get; init; }
+
     /// <summary>Capture-only: the player's hull is set coasting along its nose at this speed, once, in an unsaved local game.</summary>
     public float? ScriptedCoastSpeed { get; init; }
 
@@ -602,6 +605,12 @@ public sealed partial class ServerHost : ITickHandler, ITransportHandler, IDispo
                     throw new InvalidDataException("A scripted ram needs an unsaved private in-process server and a speed of 0 to 100 m/s.");
                 _scriptedRamSpeed = ramSpeed;
             }
+            if (config.ScriptedRamShipSpeed is { } ramShipSpeed)
+            {
+                if (!(ramShipSpeed >= 1 && ramShipSpeed <= 400) || config.Visibility != ServerVisibility.Private || world is not null || transports.Any(t => !t.IsInProcess))
+                    throw new InvalidDataException("A scripted ram by a ship needs an unsaved private in-process server and a speed of 1 to 400 m/s.");
+                _scriptedRamShipSpeed = ramShipSpeed;
+            }
             if (config.ScriptedCoastSpeed is { } coastSpeed)
             {
                 if (!(coastSpeed >= 0 && coastSpeed <= 400) || config.Visibility != ServerVisibility.Private || world is not null || transports.Any(t => !t.IsInProcess))
@@ -1018,6 +1027,7 @@ public sealed partial class ServerHost : ITickHandler, ITransportHandler, IDispo
         TickEditor(tick);
         TickScriptedShieldBreak(tick);
         TickScriptedRam(tick);
+        TickScriptedRamShip(tick);
         TickScriptedCoast(tick);
         TickScriptedColdCloud(tick);
         TickScriptedRockScrape(tick);

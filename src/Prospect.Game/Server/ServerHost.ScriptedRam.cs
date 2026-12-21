@@ -7,6 +7,32 @@ public sealed partial class ServerHost
 {
     private float? _scriptedRamSpeed;
     private bool _scriptedRamPlaced;
+    private float? _scriptedRamShipSpeed;
+
+    /// <summary>
+    /// Four seconds in, a wreck of the flown ship's design is put 60 m off its right side, nose on to the ship's mass
+    /// centre, and let go at the speed asked for. Ordinary flight and collision do the rest.
+    /// </summary>
+    private void TickScriptedRamShip(long tick)
+    {
+        if (_scriptedRamShipSpeed is not { } speed || tick < 4f / HullSim.Dt) return;
+        foreach (var connection in _connections)
+        {
+            if (connection.State != ConnectionState.Active || _hulls.Info(connection.Hull.Index).EscapeDrone) continue;
+            var state = _hulls.State(connection.Hull.Index);
+            var design = _hulls.Info(connection.Hull.Index).Design;
+            var across = HullRotation.Rotate(Vector3.UnitX, state.Orientation);
+            var centre = state.Position + HullRotation.Rotate(_hulls.Flight(connection.Hull.Index).CenterOfMass, state.Orientation);
+            var slot = CreateHull(0, design, centre + across * 60, fullTanks: true).Index;
+            ref var info = ref _hulls.Info(slot);
+            info.Wreck = true;
+            info.WreckBorn = _tick;
+            ref var rammer = ref _hulls.State(slot);
+            rammer.Orientation = PartHull.Settle(state.Orientation * Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.PI / 2));
+            rammer.Velocity = state.Velocity - across * speed;
+            _scriptedRamShipSpeed = null;
+        }
+    }
 
     private void TickScriptedRam(long tick)
     {

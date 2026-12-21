@@ -184,6 +184,9 @@ internal sealed class AppOptions
     public float? BreakShieldSeconds { get; set; }
     public float? RamSpeed { get; set; }
 
+    /// <summary>Scripted runs only (<c>--ram-ship</c>): the speed a copy of the flown ship strikes its side at.</summary>
+    public float? RamShipSpeed { get; set; }
+
     /// <summary>Scripted runs only (<c>--coast</c>): the speed the own hull is set coasting at, dampeners off.</summary>
     public float? CoastSpeed { get; set; }
 
@@ -948,6 +951,7 @@ internal sealed class App : IDisposable
                 GalaxySeed = _options.RtsSeed ?? new ServerConfig().GalaxySeed,
                 ScriptedShieldBreakSeconds = _options.BreakShieldSeconds,
                 ScriptedRamSpeed = _options.RamSpeed,
+                ScriptedRamShipSpeed = _options.RamShipSpeed,
                 ScriptedCoastSpeed = _options.CoastSpeed,
                 ScriptedColdCloud = _options.ColdCloud,
                 // The drone scan and laser captures only need the hull put above the rock: the scrape's placement, with no scraping.
@@ -2093,7 +2097,7 @@ internal sealed class App : IDisposable
                     Console.WriteLine($"capture {_capturesTaken:D2} part build at {_sinceSplash:F1}s: {built}; edit {World.Editor.Stage}; flying {(snapshot is { OwnIsDrone: true } ? "the drone" : snapshot is { OwnHull: >= 0 } ? snapshot.Content.Designs[World.Own.Design].Name : "nothing")} of {(snapshot is { OwnHull: >= 0 } ? $"{snapshot.Content.Designs[World.Own.Design].Parts.Parts.Length} parts with {Prospect.Game.World.PartCovers.Count(snapshot.Content.Designs[World.Own.Design].Parts)} covers closed" : "nothing")}; {World.DrawnParts} parts of {World.DrawnPartHulls} hulls drawn, models built {World.PartHullsBuilt}; speed {World.Own.Velocity.Length():F1} m/s, fuel {World.Own.Fuel.Amount.Bipropellant:F0} kg");
                 }
 
-                if (_options.CutPart >= 0 && snapshot is not null)
+                if ((_options.CutPart >= 0 || _options.RamShipSpeed is not null) && snapshot is not null)
                 {
                     // What a lost part left: the wrecks this client was told of, and what the player flies now.
                     var wrecks = 0;
@@ -2106,7 +2110,7 @@ internal sealed class App : IDisposable
                     }
 
                     var ownParts = snapshot.OwnHull >= 0 ? BlockSet.Count(World.Own.Blocks.Span) : 0;
-                    Console.WriteLine($"capture {_capturesTaken:D2} part loss at {_sinceSplash:F1}s: part {_options.CutPart} cut at {_options.HurtFleetSeconds:F1}s; flying {(snapshot.OwnIsDrone ? "the drone" : $"a hull of {ownParts} live parts")}; {wrecks} wrecks of {wreckParts} parts seen");
+                    Console.WriteLine($"capture {_capturesTaken:D2} part loss at {_sinceSplash:F1}s: {(_options.CutPart >= 0 ? $"part {_options.CutPart} cut at {_options.HurtFleetSeconds:F1}s" : $"struck at {_options.RamShipSpeed:F0} m/s")}; flying {(snapshot.OwnIsDrone ? "the drone" : $"a hull of {ownParts} live parts")}; {wrecks} wrecks of {wreckParts} parts seen");
                 }
 
                 Console.WriteLine($"capture {_capturesTaken:D2} part ship at {_sinceSplash:F1}s: shield {World.Own.Shield:F1}/{World.Own.Stats.ShieldCapacity:F0}, offline {World.Own.ShieldOffline}, {World.Shields.Draws.Length} shells, grid {snapshot?.Content.Designs[World.Own.Design].ShellStep:F3} m; {World.DrawnParts} parts of {World.DrawnPartHulls} hulls drawn, models built {World.PartHullsBuilt}; speed {World.Own.Velocity.Length():F1} m/s, hull {World.Own.Hull:F0} of {World.Own.Stats.HullPoints:F0}, fuel {World.Own.Fuel.Amount.Bipropellant:F0} kg; at {World.OwnPosition.X:F2} {World.OwnPosition.Y:F2} {World.OwnPosition.Z:F2}, attitude {World.Own.Orientation.X:F4} {World.Own.Orientation.Y:F4} {World.Own.Orientation.Z:F4} {World.Own.Orientation.W:F4}; computer {(snapshot is { ComputerOff: true } ? "off" : "on")}");
