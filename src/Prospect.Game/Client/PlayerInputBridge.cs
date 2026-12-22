@@ -155,6 +155,15 @@ public sealed class PlayerInputBridge
             _hasCargoAdd = true;
         }
     }
+    private int _research = -1;
+
+    public void UnlockResearch(int node)
+    {
+        if ((uint)node < 64) Interlocked.Exchange(ref _research, node);
+    }
+
+    internal int ConsumeResearch() => Interlocked.Exchange(ref _research, -1);
+
     private bool _hasJettisonCargo;
     private JettisonCargoMessage _jettisonCargo;
 

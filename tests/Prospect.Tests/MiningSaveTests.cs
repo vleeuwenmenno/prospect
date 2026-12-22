@@ -62,7 +62,7 @@ public sealed class MiningSaveTests
     [Fact]
     public void TheSaveLayoutIsVersion26WithTheMiningSectionOfVersion20()
     {
-        Assert.Equal(28, WorldSnapshotCodec.Version);
+        Assert.Equal(29, WorldSnapshotCodec.Version);
         Assert.Equal(WorldSnapshotCodec.OreChunkBytes, OreChunkMessage.RecordBytes + 8 + 8);
         Assert.Equal(6, WorldSnapshotCodec.ActionGroupBytes);
     }

@@ -393,6 +393,7 @@ public sealed class PartAdmissionTests(ITestOutputHelper output)
         plate["boxes"] = boxes;
         catalog["parts"]!.AsArray().Add(plate);
         files.Write("parts/industrial.json", catalog.ToJsonString());
+        FleetContent.GrantCatalogue(files.Root);
         var content = files.Load();
 
         var parts = new List<PartInstance> { Part("cockpit", "S"), Part("fuselage", "S", 0, "tail", "nose", steps: 3) };

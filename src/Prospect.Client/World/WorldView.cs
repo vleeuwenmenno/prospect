@@ -1201,6 +1201,8 @@ internal sealed partial class WorldView
         {
             _tanHalfFov = MathF.Tan(CommandFov / 2);
             // A tree on its way to the server is the one the ship will be: the draft waits for the answer.
+            w.Research = snapshot.Content.Research;
+            w.Unlocks = snapshot.Research;
             w.Update(_devices, _actions, inputEnabled && !(w.Bound && Editor.Stage == EditorStage.Applying), PointerOverPanel, _tanHalfFov, _screen, dt);
             // The workshop's camera lives in the draft's own frame; the world is seen from it through the anchor.
             var turn = WorkshopTurn;

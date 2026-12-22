@@ -19,6 +19,33 @@ namespace Prospect.Tests;
 /// </summary>
 public sealed class SaveLifecycleTests
 {
+    [Fact]
+    public void ResearchFollowsTheOwnerAndBadBalancesAreRefused()
+    {
+        MemoryWorld folder;
+        ResearchState bought;
+        GameContent content;
+        using (var yard = new PartYard(world: content => SaveRig.NewWorld(content), firstShip: FirstShipChoice.Starter))
+        {
+            folder = yard.World!;
+            yard.Rig.Clients[0].Input.UnlockResearch(1);
+            Assert.True(yard.Until(() => yard.Rig.Snap().Research.Has(1)));
+            bought = yard.Rig.Snap().Research;
+            yard.Close();
+        }
+        using (var yard = new PartYard(world: _ => folder, firstShip: FirstShipChoice.Starter))
+        {
+            content = yard.Content;
+            Assert.Equal(bought, yard.Rig.Snap().Research);
+            yard.Close();
+        }
+        Assert.Throws<InvalidDataException>(() => new SaveRig(folder, content, edit: world =>
+        {
+            world.Owners[0].Research = bought with { Points = -1 };
+            return world;
+        }));
+    }
+
     private const long Far = 5_000_000_000;
     private static readonly GameContent Shipped = FleetContent.Value;
     private static readonly GameContent Custom = SaveRig.WithCustomDesign(Shipped);

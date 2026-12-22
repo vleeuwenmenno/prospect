@@ -130,6 +130,9 @@ public sealed class SessionSnapshot(GameContent content)
     /// its number and is the same object, and every hull in <see cref="Hulls"/> is of a design in this content.
     /// </summary>
     public GameContent Content = content;
+    public ResearchState Research;
+    public ResearchReply ResearchAnswer;
+    public int ResearchNode = -1;
 
     /// <summary>The hulls to draw this tick; only the first <see cref="HullCount"/> entries are meaningful.</summary>
     public readonly HullView[] Hulls = new HullView[ClientWorld.MaxViews];
@@ -268,8 +271,11 @@ public sealed class ClientSession : ITickHandler, ITransportHandler, IDisposable
     // before allowing any social traffic.
     internal const int EditorBytesPerTick = EditorRequestMessage.MaxWireSize + DesignReadyMessage.WireSize;
     internal const int SocialBytesPerTick = ServerHost.PlayerBytesPerTick - FleetOrdersMessage.MaxWireSize - 5 - EditorBytesPerTick - ExplorationMessage.ScanWireSize - ModuleMessage.RequestWireSize - JettisonCargoMessage.MaxWireSize - DroneCommandMessage.MaxWireSize - DroneSettingsMessage.MaxWireSize
-        - LaserAimMessage.MaxWireSize - SetActionGroupMessage.MaxWireSize - DroneScanCommandMessage.MaxWireSize;
-    internal static readonly int SocialMessagesPerTick = Math.Min(ServerHost.PlayerMessagesPerTick - 7, SocialBytesPerTick / SocialMessage.MaxWireSize);
+        - LaserAimMessage.MaxWireSize - SetActionGroupMessage.MaxWireSize - DroneScanCommandMessage.MaxWireSize - 2;
+    internal static readonly int SocialMessagesPerTick = Math.Min(ServerHost.PlayerMessagesPerTick - 8, SocialBytesPerTick / SocialMessage.MaxWireSize);
+    private ResearchState _research;
+    private ResearchReply _researchAnswer;
+    private int _researchNode = -1;
     private long _receivedSnapshotTick = -1;
     private long _clientTick;
     private long _sentReliableTick = -1;
@@ -437,6 +443,14 @@ public sealed class ClientSession : ITickHandler, ITransportHandler, IDisposable
                         _world.AppendContent(_content);
                     }
 
+                    if (sendCommands && Input.ConsumeResearch() is int node && node >= 0)
+                    {
+                        var writer = new NetWriter(_sendBuffer);
+                        writer.WriteByte((byte)MessageId.UnlockResearch);
+                        writer.WriteByte((byte)node);
+                        if (!_transport.Send(0, NetChannel.Reliable, writer.Written))
+                        { End(SessionEndReason.ConnectionLost); return; }
+                    }
                     if (sendCommands && Input.ConsumeJettisonCargo(out var cargo))
                     {
                         var writer = new NetWriter(_sendBuffer);
@@ -481,6 +495,9 @@ public sealed class ClientSession : ITickHandler, ITransportHandler, IDisposable
         snapshot.ControlRefusal = _controlRefusal;
         snapshot.State = _state;
         snapshot.EndReason = _endReason;
+        snapshot.Research = _research;
+        snapshot.ResearchAnswer = _researchAnswer;
+        snapshot.ResearchNode = _researchNode;
         snapshot.WreckSettings = _wreckSettings;
         snapshot.InProcess = _transport.IsInProcess;
         snapshot.PlayerId = _playerId;
@@ -660,6 +677,19 @@ public sealed class ClientSession : ITickHandler, ITransportHandler, IDisposable
                 break;
             case MessageId.Bays when _state == SessionState.Active && channel == NetChannel.Reliable && payload.Length <= BayMessage.MaxWireSize:
                 if (BayMessage.TryRead(ref reader, out var bays)) _bays = bays;
+                break;
+            case MessageId.Research when _state == SessionState.Active && channel == NetChannel.Reliable && payload.Length == 13:
+                var research = new ResearchState(reader.ReadInt32(), reader.ReadUInt64());
+                if (reader.IsValid && _content.Research.Valid(research)) _research = research;
+                break;
+            case MessageId.ResearchReply when _state == SessionState.Active && channel == NetChannel.Reliable && payload.Length == 3:
+                var node = reader.ReadByte();
+                var answer = (ResearchReply)reader.ReadByte();
+                if (reader.IsValid && node < _content.Research.Nodes.Length && answer is > ResearchReply.None and <= ResearchReply.TooSoon)
+                {
+                    _researchNode = node;
+                    _researchAnswer = answer;
+                }
                 break;
             case MessageId.ControlRefused when _state == SessionState.Active && channel == NetChannel.Reliable && payload.Length == ControlRefusedMessage.WireSize:
                 if (ControlRefusedMessage.TryRead(ref reader, out var refusal, out var refusedTicks))

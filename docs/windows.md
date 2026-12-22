@@ -6,14 +6,20 @@
 - In it: the pointer is free and stays free; flight input is off; a click never reaches the world.
 - A right drag begun over space (not over a window) turns the pilot camera as free look does: same sensitivity, invert and limits, wheel zooms. The hull never turns and no flight input is sent. Letting go leaves the view where it is, as free look does. A press begun on a window never turns it; a drag that leaves onto a window keeps turning until release. The pointer stays shown. Pilot view only: the command view and map are unchanged. `PointerFrame.InterfaceMode` (`Screens.InterfaceCameraDragAllowed`: interface mode is the only surface open); `FrameOrderTests` holds it.
 - In it every window that is open and not pinned is shown. Leaving hides them and recaptures the pointer in the pilot view.
-- Windows: Social (navigator, Friends, Party, Players, Chat, card), Charts, Gas, Cargo, Ship, Player.
+- Windows: Social (navigator, Friends, Party, Players, Chat, card), Charts, Gas, Cargo, Research, Ship, Player.
 - Each window has a pin. A pinned window stays on screen outside interface mode. It takes nothing in flight; hold `Shift` to click it.
 - The window's X closes it and unpins it. The top bar button, or its key, opens it again.
 - Charts, Cargo and Player start open. Keys: `G`, `U`, `J` (`ToggleCharts`, `ToggleCargo`, `TogglePlayerInfo`).
-- Top bar in a game: Fleet, Map, Charts, Cargo, Ship, Player, Social, Settings. No Play. Fleet again returns to the pilot view.
-- Charts, Cargo, Player and Social buttons open the window in front, entering interface mode. A key or button pressed on the window already in front leaves interface mode.
+- Top bar in a game: Fleet, Map, Charts, Cargo, Research, Ship, Player, Social, Settings. No Play. Fleet again returns to the pilot view.
+- Charts, Cargo, Research, Player and Social buttons open the window in front, entering interface mode. A key or button pressed on the window already in front leaves interface mode.
 - Open, pinned and place of each window are saved per client in `settings.json` (`Windows`), place unscaled. A drag is saved when released.
 - Player is a placeholder ("Coming soon"), by the product owner's request.
+
+## Research window
+
+- Press `F5` (`ToggleResearch`) or choose Research on the top bar. The window starts closed and can be pinned.
+- The title shows remaining points and the server's last answer. Scroll for later purchases.
+- Each row lists its prerequisites and the part sizes it unlocks. The workshop hover panel names the row.
 
 ## Charts window
 

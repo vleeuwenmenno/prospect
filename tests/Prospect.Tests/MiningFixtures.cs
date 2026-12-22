@@ -60,6 +60,7 @@ internal static class MiningFixtures
         }
 
         other?.Invoke(copy);
+        FleetContent.GrantCatalogue(copy.Root);
         return copy.Load();
     }
 

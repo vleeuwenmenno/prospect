@@ -30,6 +30,7 @@ internal enum InputAction
     ToggleInterface,
     ToggleCharts,
     ToggleCargo,
+    ToggleResearch,
     TogglePlayerInfo,
     ToggleSectorInfo,
     ToggleEditor,

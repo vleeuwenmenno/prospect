@@ -31,13 +31,13 @@ public static partial class WorldSnapshotCodec
     /// The layout's version. A save with any other is refused; there are no migrations yet. Version 28 is the first
     /// to keep a dent as the eight bytes it is sent in (<see cref="Dent"/>).
     /// </summary>
-    public const int Version = 28;
+    public const int Version = 29;
     internal const int ChartBytes = 4 + 12 + 8;
 
     /// <summary>"PWS1": tells a save from any other bytes before its version is believed.</summary>
     private const uint Magic = 0x31535750;
 
-    internal const int OwnerBytes = 4 + 1 + 8 + 16 + 1 + SavedAccount.MaxAuthorityBytes;
+    internal const int OwnerBytes = 12 + 4 + 1 + 8 + 16 + 1 + SavedAccount.MaxAuthorityBytes;
     internal const int DentBytes = Dent.WireBytes;
     internal const int RockBytes = 12 + 4 + 12 + 12 + 8;
 
@@ -197,6 +197,8 @@ public static partial class WorldSnapshotCodec
             writer.WriteByte((byte)authority.Length);
             for (var j = 0; j < SavedAccount.MaxAuthorityBytes; j++)
                 writer.WriteByte(j < authority.Length ? (byte)authority[j] : (byte)0);
+            writer.WriteInt32(owner.Research.Points);
+            writer.WriteUInt64(owner.Research.Held);
         }
 
         for (var i = 0; i < snapshot.HullCount; i++)
@@ -523,6 +525,7 @@ public static partial class WorldSnapshotCodec
                     error = "an account authority is not ASCII";
                     return false;
                 }
+            owner.Research = new(reader.ReadInt32(), reader.ReadUInt64());
             owner.Account = new SavedAccount(length == 0 ? null : Encoding.ASCII.GetString(authority[..length]), new Guid(accountBytes));
         }
         if (!SavedOwner.Valid(result.Owners.AsSpan(0, owners), nextOwner))

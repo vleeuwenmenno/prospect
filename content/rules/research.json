@@ -1,0 +1,21 @@
+{
+  "startingPoints": 10000,
+  "requestTicks": 6,
+  "nodes": [
+    { "name": "Starter", "cost": 0, "requires": [], "parts": ["cockpit XS", "driveUnit XS", "thruster XS", "ftl XS", "adapter XS", "cockpit S"] },
+    { "name": "Small frames", "cost": 100, "requires": ["Starter"], "parts": ["fuselage S", "truss S", "tailCap S", "serviceBay S", "adapter S"] },
+    { "name": "Mounts", "cost": 150, "requires": ["Small frames"], "parts": ["seatPlate S", "wedgePlate S", "wedgePlate30 S", "wedgePlate45 S", "hardpoint S"] },
+    { "name": "Small drives", "cost": 200, "requires": ["Small frames"], "parts": ["engine S", "thruster S", "tank S", "gyro S"] },
+    { "name": "Small power", "cost": 200, "requires": ["Small frames"], "parts": ["reactor S", "battery S", "shield S", "ftl S"] },
+    { "name": "Hauling", "cost": 250, "requires": ["Small power"], "parts": ["tractorBeam S", "cargoRack S"] },
+    { "name": "Mining", "cost": 300, "requires": ["Hauling"], "parts": ["miningLaser S", "oreHopper S", "oreBin S"] },
+    { "name": "Survey", "cost": 300, "requires": ["Small power"], "parts": ["sensorMast S", "gasScanner S", "asteroidScanner S", "asteroidLocator S"] },
+    { "name": "Recon", "cost": 350, "requires": ["Survey"], "parts": ["advancedLocator S", "droneBay S"] },
+    { "name": "Medium frames", "cost": 400, "requires": ["Small drives", "Small power"], "parts": ["cockpit M", "fuselage M", "truss M", "tailCap M", "serviceBay M", "seatPlate M"] },
+    { "name": "Medium drives", "cost": 400, "requires": ["Medium frames"], "parts": ["engine M", "thruster M", "tank M", "gyro M"] },
+    { "name": "Medium power", "cost": 400, "requires": ["Medium frames"], "parts": ["reactor M", "battery M", "shield M", "ftl M"] },
+    { "name": "Bulk hauling", "cost": 500, "requires": ["Medium power", "Hauling"], "parts": ["tractorBeam M", "cargoRack M"] },
+    { "name": "Bulk mining", "cost": 600, "requires": ["Bulk hauling", "Mining"], "parts": ["miningLaser M", "oreHopper M", "oreBin M"] },
+    { "name": "Deep survey", "cost": 600, "requires": ["Medium power", "Recon"], "parts": ["sensorMast M", "gasScanner M", "asteroidScanner M", "asteroidLocator M", "advancedLocator M", "droneBay M"] }
+  ]
+}

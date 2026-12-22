@@ -55,6 +55,7 @@ public sealed class PartDroneTests(ITestOutputHelper output)
         }
 
         other?.Invoke(copy);
+        FleetContent.GrantCatalogue(copy.Root);
         return copy.Load();
     }
 

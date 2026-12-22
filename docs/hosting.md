@@ -118,6 +118,7 @@ Both sides simulate from their own `content/`: with other part figures the same 
 The identity covers:
 
 - `content/rules/cargo.json`: container unit edge, sizes, shapes and hull points.
+- `content/rules/research.json` sets the starting grant, node order, parts, costs, prerequisites and request interval.
 - `content/rules/ships.json`: flight rules, design limits, shield and collision budgets.
 - `content/rules/drones.json`: how drones leave a bay, hold, come home, fetch containers, and how many a player may have out.
 - `content/rules/settings.json`: which world settings exist, their ranges and defaults.
@@ -1493,3 +1494,13 @@ predict other breaks when such a ship rams it. The next snapshots replace them (
 - **Content identity.** `rules/ships.json` gained `dentReach`; `dentMaxDepth` is now a share of the part's class width.
   `net/blocks.json` gained `visualTicks`. Older clients are refused.
 - **Evaluator 40,** unchanged: no figure reads a dent.
+
+### Research (protocol 91)
+
+- After catalogue admission the client may request one node by index (54, two bytes including the message id).
+  The server checks the index, the owner's points and prerequisites, and allows one request per `requestTicks`.
+- The owner alone receives the state (55, 13 bytes, signed 32-bit points and 64 unlock bits) on admission and change.
+  The answer (56, three bytes) names the node and result. All three messages are reliable.
+- A design with locked parts receives `ResearchRequired` on upload or catalogue reuse. Repair keeps the existing design.
+- Scripted example ships (`--fly-parts`, role and part-build views) start new owners with every node bought.
+  Normal hosts start owners with the free nodes. Neither path changes an existing owner's research.

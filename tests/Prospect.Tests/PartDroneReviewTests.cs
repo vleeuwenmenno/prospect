@@ -704,6 +704,7 @@ public sealed class PartDroneReviewTests(ITestOutputHelper output)
         }
 
         other?.Invoke(files);
+        FleetContent.GrantCatalogue(files.Root);
     });
 
     /// <summary>A second kind of S bay in the catalogue: it keeps two drones and lets one out at a time.</summary>

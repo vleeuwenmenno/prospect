@@ -45,6 +45,7 @@ internal sealed partial class ScreenHost
     {
         _app = app;
         _ui = ui;
+        _researchView = new ResearchView(app.Content);
         _workshopMenu = new WorkshopMenuPanel(ui);
         InitializeJoin();
         InitializeControls();

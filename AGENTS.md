@@ -663,6 +663,14 @@ scenario run with `Run`, `Start` and `Stop`. `TEST_ENV` in the Makefile keeps co
   (`EditorView.DebugFill`). The workshop's Fill tanks button is `ShipEditor.CanFillParts` / `FillParts`; answers come
   back as `EditorReason.FillDone`/`FillOff`/`FillRefused`, kept out of the edit's own refusals and posted as notices.
   Remove the button, request, reasons, flag, notices and setting together when it is no longer needed.
+- **Research:** `content/rules/research.json` is shared. Every buildable part id and size must appear once.
+  Keep prerequisites earlier in the file. Index is the bit in `ResearchState.Held`. Free rows cover the Starter and new ship root.
+  `ServerHost.UnlockResearch` charges through `ResearchRules.Unlock`. Check both paths in `ServerEditor` before catalogue admission or reuse.
+  Protocol 91 sends the owner their state after catalogue admission and on change. Codec 29 keeps it in `SavedOwner`.
+  `FirstShipChoice.Example` grants new owners the full tree for scripted runs and tests. Existing owners keep their progress.
+  `ResearchView` and `PartWorkshop` use the session snapshot. Capture `--open research` and `--open part-edit-laser`.
+  Tests live in `ResearchTests`, `ContentIdentityTests`, `SaveLifecycleTests` and `FrameOrderTests`.
+
 - **Part workshop:** private local game menu, `--start local --open part-edit` with a muted capture.
   Append `-fit`, `-refused`, `-mirror`, `-radial`, `-loose`, `-slide`, `-rotate`, `-length`, `-bay`, `-search`, `-load`, `-hover`, `-options` or `-groups`.
   `--part-covers` closes every bay's cover through the draft's own edit (part-edit and part-build views).
@@ -992,9 +1000,12 @@ scenario run with `Run`, `Start` and `Stop`. `TEST_ENV` in the Makefile keeps co
     the drones are the other two roles ("The drones").
   - `StarterShipTests` prints its figures (`STARTER` lines) and holds them, and flies it through a real server.
   - Which ship a scripted run flies is `AppOptions.ScriptedShip`: role views (cargo, mining, drones, scans) fly the
-    example with the role (the Freighter, the Miner, the Surveyor); `exhaust-shield*`, `--fly-parts` and `part-fly*`
-    an example (the Skiff where no role is needed); every other view the Starter (`rock-scrape`
-    among them). A capture below written for a role flies the example with the role.
+    example with the role (the Freighter, the Miner, the Surveyor); `exhaust-shield*`, `--fly-parts`, `part-fly*`
+    and the `part-build*` views (and `new-part-ship`) an example (the Skiff where no role is needed); every other
+    view the Starter (`rock-scrape` among them). A capture below written for a role flies the example with the role.
+  - A run that flies an example starts its owner with every research node bought (`ServerHost._initialResearch`);
+    one that flies the Starter starts with the free nodes only, so the `part-edit*` views show locked cards. Their
+    scripted samples hold parts through `PartDraft.Hold` directly and so may hold a part the player could not.
 - **The drones** are ships of one part each, a craft (`"craft"` in `industrial.json`: `escapeDrone`, `workDrone`;
   ship files `content/parts/escape_drone.json`, `work_drone.json`; `drone` and `workDrone` in `fleet.json` are
   objects naming them). Rules and figures: docs/roadmap/ships-rework.md, "P11a as built".

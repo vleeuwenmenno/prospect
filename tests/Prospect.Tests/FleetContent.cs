@@ -59,6 +59,16 @@ internal static class FleetContent
     /// <summary>The design number of the survey vessel, which jumps by rift.</summary>
     public const int Survey = 4;
 
+    // Fixtures that replace the Starter or add test-only parts also need a matching starting grant.
+    internal static void GrantCatalogue(string root)
+    {
+        var parts = JsonNode.Parse(File.ReadAllText(Path.Combine(root, "parts", "industrial.json")))!["parts"]!.AsArray();
+        var grant = parts.Where(p => (string?)p!["role"] is not ("escapeDrone" or "workDrone"))
+            .Select(p => $"{p!["id"]} {p["size"]}").ToArray();
+        var rules = new { startingPoints = 10000, requestTicks = 6, nodes = new[] { new { name = "Fixture", cost = 0, requires = Array.Empty<string>(), parts = grant } } };
+        File.WriteAllText(Path.Combine(root, "rules", "research.json"), System.Text.Json.JsonSerializer.Serialize(rules));
+    }
+
     /// <summary>Puts the test fleet into a copy of the content laid out as <c>content/</c> is.</summary>
     public static void Fit(string root)
     {
@@ -75,6 +85,7 @@ internal static class FleetContent
             parts.Add(twin);
         }
         File.WriteAllText(catalogPath, catalog.ToJsonString());
+        GrantCatalogue(root);
 
         foreach (var (file, from, module) in new[] { ("mining_vessel", "miner", "ftlWormhole"), ("survey_vessel", "surveyor", "ftlRift") })
         {

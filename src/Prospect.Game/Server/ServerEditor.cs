@@ -296,6 +296,8 @@ public sealed partial class ServerHost
             // The catalogue has these bytes already: nothing to send, nothing to check, no new number.
             if (!SameKind(_content.Designs[known], _content.Designs[current]))
                 ReplyEdit(connection, EditorReason.WrongKind);
+            else if (!_content.Research.Allows(connection.Research, _content.Designs[known].Parts))
+                ReplyEdit(connection, EditorReason.ResearchRequired);
             else if (_tick < connection.EditNextCommit)
                 ReplyEdit(connection, EditorReason.TooSoon, WaitSeconds(connection.EditNextCommit - _tick));
             else
@@ -542,6 +544,12 @@ public sealed partial class ServerHost
         {
             connection.EditPhase = EditorPhase.Open;
             ReplyEdit(connection, EditorReason.WrongKind);
+            return;
+        }
+        if (!_content.Research.Allows(connection.Research, result.Design.Parts))
+        {
+            connection.EditPhase = EditorPhase.Open;
+            ReplyEdit(connection, EditorReason.ResearchRequired);
             return;
         }
 

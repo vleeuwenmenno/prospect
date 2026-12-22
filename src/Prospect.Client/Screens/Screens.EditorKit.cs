@@ -304,6 +304,7 @@ internal sealed partial class ScreenHost
         EditorReason.UploadTimedOut => "Sending the design took too long. Apply again."u8,
         EditorReason.Invalid => "The server does not accept this design."u8,
         EditorReason.WrongKind => "The design is not the same kind of ship."u8,
+        EditorReason.ResearchRequired => "Research the locked parts before applying this design."u8,
         EditorReason.CargoFull => "Cargo would not fit. Keep occupied racks in place with enough room."u8,
         EditorReason.NoChange => "The design is the ship as it already is."u8,
         EditorReason.CatalogueFull => "This server has no room for more designs until it restarts."u8,

@@ -90,8 +90,9 @@ internal sealed partial class PartWorkshop
         if (_reading is { IsCompleted: true } read)
         {
             _reading = null;
-            if (read.IsCompletedSuccessfully && read.Result is { } tree && Load(tree)) Rename(_name);
-            else Message = "Cannot read this design";
+            if (!read.IsCompletedSuccessfully || read.Result is not { } tree) Message = "Cannot read this design";
+            else if (Load(tree)) Rename(_name);
+            else if (Message.Length == 0) Message = "Cannot read this design";
         }
         if (_saving is not { IsCompleted: true } saving) return;
         _saving = null;

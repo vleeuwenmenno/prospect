@@ -110,7 +110,7 @@ internal sealed class AppOptions
     /// ask: a game a player starts is never given another.
     /// </summary>
     public FirstShipChoice ScriptedShip =>
-        FlyParts || RoleView || OpenView is "part-fly" or "part-fly-info" or "part-fly-command" or "exhaust-shield" or "exhaust-shield-cold" ? FirstShipChoice.Example
+        FlyParts || PartBuild || RoleView || OpenView is "part-fly" or "part-fly-info" or "part-fly-command" or "exhaust-shield" or "exhaust-shield-cold" ? FirstShipChoice.Example
         : FirstShipChoice.Starter;
 
     /// <summary>Whether the run asked for its ship by name (<c>--fly-parts</c> or a <c>part-fly</c> view).</summary>
@@ -1800,6 +1800,8 @@ internal sealed class App : IDisposable
                 _screens.OpenChartsWindow(false);
             else if (view == "pinned-charts")
                 _screens.OpenChartsWindow(true);
+            else if (view == "research")
+                _screens.OpenResearchWindow();
             else if (view == "cargo-window")
             {
                 if (_options.CargoSample && snapshot is { OwnHull: >= 0 })
@@ -2096,7 +2098,7 @@ internal sealed class App : IDisposable
                 World.SetLaserCapturePose(laserCamera.X, laserCamera.Y * (MathF.PI / 180f), laserCamera.Z * (MathF.PI / 180f));
             if (_capturesTaken < count && rtsReady && (_options.CaptureHitAge is not { } hitAge || World.Own.ShieldHit.Strength > 0 && World.Own.ShieldHitAge >= hitAge) && captureClock >= due && !_screenshotJob.Busy && !_renderer.ScreenshotPending)
             {
-                ShowPerformance |= !World.BuildingParts && Session is not null && World.Parts is null && _options.OpenView is not ("controls" or "players" or "social" or "friends" or "chat" or "hud" or "interface" or "charts" or "pinned-charts" or "inventory");
+                ShowPerformance |= !World.BuildingParts && Session is not null && World.Parts is null && _options.OpenView is not ("controls" or "players" or "social" or "friends" or "chat" or "hud" or "interface" or "charts" or "pinned-charts" or "research" or "inventory");
                 var file = Path.GetFullPath(path);
                 if (count > 1)
                 {

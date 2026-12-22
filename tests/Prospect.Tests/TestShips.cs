@@ -86,6 +86,7 @@ internal static class TestShips
         var ships = JsonNode.Parse(copy.Read("ships/fleet.json"))!;
         ships["starter"] = new JsonObject { ["file"] = "test_starter", ["name"] = name, ["class"] = "ship", ["color"] = new JsonArray(0.46, 0.48, 0.52) };
         copy.Write("ships/fleet.json", ships.ToJsonString());
+        FleetContent.GrantCatalogue(copy.Root);
         return copy.Load();
     }
 }

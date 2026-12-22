@@ -97,6 +97,16 @@ public sealed class ContentIdentityTests
     }
 
     [Fact]
+    public void ResearchGrantIsShared()
+    {
+        using var files = new ContentCopy();
+        files.Replace("rules/research.json", "10000", "12000");
+        var changed = files.Load();
+        Assert.NotEqual(Content.Identity, changed.Identity);
+        Assert.NotEqual(Content.SaveIdentity, changed.SaveIdentity);
+    }
+
+    [Fact]
     public void MiningRulesAreSharedContentBecauseTheServerCutsAndSpawnsByThemAndAClientShowsTheirLimits()
     {
         // A changed figure is another identity, for a game and for a save.

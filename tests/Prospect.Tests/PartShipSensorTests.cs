@@ -149,6 +149,7 @@ public class PartShipSensorTests(ITestOutputHelper output)
         drive["figures"]!["ftlRange"]!["fixed"] = 4;
         parts.Add(drive);
         files.Write("parts/industrial.json", root.ToJsonString());
+        FleetContent.GrantCatalogue(files.Root);
         var content = files.Load();
         var skiff = JsonNode.Parse(files.Read("parts/skiff.json"))!;
 
@@ -456,6 +457,7 @@ public class PartShipSensorTests(ITestOutputHelper output)
         drive["drive"] = "wormhole";
         parts.Add(drive);
         files.Write("parts/industrial.json", root.ToJsonString());
+        FleetContent.GrantCatalogue(files.Root);
         var content = files.Load();
         var skiff = JsonNode.Parse(files.Read("parts/skiff.json"))!;
         skiff["parts"]!.AsArray()[14]!["type"] = "ftlWormhole";
@@ -669,6 +671,7 @@ public class PartShipSensorTests(ITestOutputHelper output)
         far["figures"]!["ftlRange"]!["fixed"] = 25;
         parts.Add(far);
         files.Write("parts/industrial.json", root.ToJsonString());
+        FleetContent.GrantCatalogue(files.Root);
         var content = files.Load();
         var skiff = JsonNode.Parse(files.Read("parts/skiff.json"))!;
 

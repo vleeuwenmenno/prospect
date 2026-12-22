@@ -737,3 +737,11 @@ Ships of blocks are gone (P11 in [ships rework](roadmap/ships-rework.md)). Every
 - Load refuses a bay count other than the design's, drones above capacity, a rebuild longer than the bay's, a
   rebuild in a full bay, and anything in a bay whose block was lost. Layouts before 18 are refused untouched
   (18 added rock edits to the bays of 17).
+
+## Research (codec 29)
+
+- Every owner record ends with points (four bytes) and the unlock bits (eight bytes).
+  The shared content identity fixes node order and prices.
+- Restore requires every starting node, only known nodes, every prerequisite and the exact grant less purchases.
+  A bad record refuses the world. Older layouts remain incompatible.
+- Rejoining keeps purchases. Unsaved sessions give each connection a fresh owner as before.

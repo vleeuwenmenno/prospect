@@ -179,7 +179,7 @@ public sealed class ControlRemapTests
     {
         var rig = new Rig();
         rig.Remapper.Propose(ControlSlot.Of(InputAction.Boost), 0, Key(GlfwKey.F7));
-        rig.Remapper.Propose(ControlSlot.Of(InputAction.MapTilt), 0, Key(GlfwKey.F5));
+        rig.Remapper.Propose(ControlSlot.Of(InputAction.MapTilt), 0, Key(GlfwKey.F8));
         rig.Remapper.Propose(ControlSlot.Of(InputAxis.Yaw, true), 0, Key(GlfwKey.F6));
         Assert.True(rig.Remapper.AnyChanged());
         Assert.Equal(3, rig.Settings.ControlOverrides.Count);
