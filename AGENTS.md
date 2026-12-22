@@ -1000,9 +1000,12 @@ scenario run with `Run`, `Start` and `Stop`. `TEST_ENV` in the Makefile keeps co
     the drones are the other two roles ("The drones").
   - `StarterShipTests` prints its figures (`STARTER` lines) and holds them, and flies it through a real server.
   - Which ship a scripted run flies is `AppOptions.ScriptedShip`: role views (cargo, mining, drones, scans) fly the
-    example with the role (the Freighter, the Miner, the Surveyor); `exhaust-shield*`, `--fly-parts` and `part-fly*`
-    an example (the Skiff where no role is needed); every other view the Starter (`rock-scrape`
-    among them). A capture below written for a role flies the example with the role.
+    example with the role (the Freighter, the Miner, the Surveyor); `exhaust-shield*`, `--fly-parts`, `part-fly*`
+    and the `part-build*` views (and `new-part-ship`) an example (the Skiff where no role is needed); every other
+    view the Starter (`rock-scrape` among them). A capture below written for a role flies the example with the role.
+  - A run that flies an example starts its owner with every research node bought (`ServerHost._initialResearch`);
+    one that flies the Starter starts with the free nodes only, so the `part-edit*` views show locked cards. Their
+    scripted samples hold parts through `PartDraft.Hold` directly and so may hold a part the player could not.
 - **The drones** are ships of one part each, a craft (`"craft"` in `industrial.json`: `escapeDrone`, `workDrone`;
   ship files `content/parts/escape_drone.json`, `work_drone.json`; `drone` and `workDrone` in `fleet.json` are
   objects naming them). Rules and figures: docs/roadmap/ships-rework.md, "P11a as built".
