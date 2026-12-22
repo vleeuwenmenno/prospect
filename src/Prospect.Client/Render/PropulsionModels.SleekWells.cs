@@ -66,15 +66,19 @@ internal static partial class PropulsionModels
         }
         else if (!rack)
         {
-            // Four uninterrupted facets funnel ore down to the glowing mouth.
+            // Four uninterrupted facets funnel ore from the inner walls and end bulkheads down to the glowing mouth.
+            var midZ = .5f * end;
+            var halfZ = midZ - f;
             for (int i = 0; i < 4; i++)
             {
                 var axis = Cardinal(i);
                 var n = new Vector3(axis.X, 0, axis.Y);
                 var t = Vector3.Cross(n, Vector3.UnitY);
-                var rim = (Vector3.UnitZ + .78f * n + .88f * Vector3.UnitY) * h;
-                var jaw = (Vector3.UnitZ + .55f * n - .1f * Vector3.UnitY) * h;
-                k.Face(rim - t * (.78f * h), rim + t * (.78f * h), jaw + t * (.55f * h), jaw - t * (.55f * h), -n, s.Trim);
+                var reach = n.X != 0f ? inner : halfZ;
+                var span = t.X != 0f ? inner : halfZ;
+                var rim = new Vector3(0f, .88f * h, midZ) + reach * n;
+                var jaw = new Vector3(0f, -.1f * h, midZ) + .55f * h * n;
+                k.Face(rim - t * span, rim + t * span, jaw + t * (.55f * h), jaw - t * (.55f * h), -n, s.Trim);
                 k.Bar(jaw - t * (.53f * h), jaw + t * (.53f * h), Vector3.UnitY, .02f * h, .02f * h, light);
             }
         }
