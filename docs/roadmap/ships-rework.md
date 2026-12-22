@@ -95,7 +95,10 @@ Reference: Star Citizen's components.
   engine loses thrust, a tank leaks. A broken part splits into fragments.
 - **Bending is seen, not collided.** The model crumples where the server says it was hit; every player sees the
   same dent. The hidden boxes do not bend.
-- Damage weakens: a cracked part tears sooner (P12b). A dent is look only and weakens nothing (2026-12-22).
+- Damage weakens: a cracked part tears sooner (P12b).
+- **A dent weakens nothing (2026-12-22).** It is look only, and no joint holds less for it. A crack does.
+- **Stronger S joints instead (2026-12-22).** The owner chose them over dents that weaken. S holds 3,200, a third
+  more, so a bare Skiff rammed at 50 m/s seldom snaps. Built: "P12a as built".
 - **Joints are rigid (2026-12-21).** A ship never flexes, sways or wobbles, however long it is. No floppy rockets.
   A joint holds fully or it breaks; there is nothing in between.
 - **Crashes come first (2026-12-21).** They are the main thing that breaks a joint. Weapon hits come second.
@@ -1904,7 +1907,8 @@ A light touch by a third ship in between changes nothing.
 - Light touches cannot protect a ship either: what they left unspent is there for the next.
 - A ship is never hurt by more than four whole rams at once. Only with all four spent does a fifth ship do nothing.
 
-Strength by class, in `parts/industrial.json` (`jointStrength`, t·m/s): XS 150, S 2,400, M 9,600, L 38,400.
+Strength by class, in `parts/industrial.json` (`jointStrength`, t·m/s): XS 150, S 3,200, M 9,600, L 38,400.
+S was 2,400 until 2026-12-22: see "Stronger S joints" below.
 
 ### Measured: before
 
@@ -1918,7 +1922,7 @@ The old rule: excess speed squared × reduced mass × 0.02, the same to both shi
 
 ### Measured: now
 
-Measured again with the cracks, the spin limit and the limited push of P12b.
+Measured again with the cracks, the spin limit and the limited push of P12b, and the S joint at 3,200.
 
 A 968 t wedge rams each ship (`RamBalanceTests`). Each figure is the whole collision: every contact until the ships
 have been apart for 3 seconds. No ship is killed and no part destroyed, at any speed up to 356 m/s (boost), from any of
@@ -1931,9 +1935,9 @@ have been apart for 3 seconds. No ship is killed and no part destroyed, at any s
 | Skiff, nose on | crumples | crumples | crumples | crumples |
 | Skiff, at the cockpit or the middle | crumples | snaps, 6 of 21 | snaps, 6 of 21 | snaps, 6 of 21 |
 | Skiff, at the tail | crumples | crumples | snaps, 6 of 21 | snaps, 6 of 21 |
-| Skiff, glancing | crumples | snaps, 2 of 21 | snaps, 2 of 21 | snaps, 2 of 21 |
+| Skiff, glancing | crumples | crumples | crumples | crumples |
 | Skiff with shield: nose, middle, tail, glancing | crumples | crumples | crumples | crumples |
-| Skiff with shield, at the cockpit | crumples | crumples | snaps, 6 of 21 | snaps, 6 of 21 |
+| Skiff with shield, at the cockpit | crumples | crumples | crumples | snaps, 6 of 21 |
 | Equal giant: cockpit, middle, tail | snaps, 21, 23 and 32 of 46 | the same | the same | the same |
 
 - **Crumples:** parts down to 40 % at worst, every jet still firing.
@@ -1941,9 +1945,35 @@ have been apart for 3 seconds. No ship is killed and no part destroyed, at any s
   3,000 points in one.
 - **The ram's own spine:** glancing on an equal giant, its tip snaps off from 20 m/s (33 of 46 parts left).
   It can lose parts on a Skiff too, from 100 m/s (33 of 46 left).
-- **A shield does not always save it.** Struck at the cockpit, the Skiff snaps from 178 m/s.
-- **Ships of one size:** Skiff on Skiff crumples at 50 m/s and snaps from the side at about 100.
+- **A shield does not always save it.** Struck at the cockpit under boost, the Skiff snaps.
+- **Ships of one size:** Skiff on Skiff crumples at 50 m/s. It snaps at the cockpit from 100, in the middle from 150.
 - **Rocks:** 4 m/s does nothing. Nose first at 100 m/s kills the Starter and the Skiff, as before.
+
+### Stronger S joints (2026-12-22)
+
+The owner's choice, over dents that weaken joints. Only the S figure moved: 2,400 to 3,200.
+
+- A bare Skiff rammed by the giant at 50 m/s snaps from 9 of 196 odd directions. Before, 53.
+- A hard crash still snaps it: from most odd directions at 100 m/s and up, and `--ram-ship 150` (Skiff on Skiff).
+- Nothing is killed and no part destroyed, as before. XS, M and L are unchanged, so the Starter is too.
+
+Snaps from the 196 odd directions (98 ways, at the cockpit and at the mass centre), before and after:
+
+| Struck | 30 m/s | 50 m/s | 100 m/s | 150 m/s |
+| --- | --- | --- | --- | --- |
+| Starter, bare (XS) | 0 and 0 | 0 and 0 | 0 and 0 | 15 and 15 |
+| Skiff, bare | 0 and 0 | **53 and 9** | 131 and 107 | 153 and 141 |
+| Skiff with shield | 0 and 0 | 2 and 1 | 60 and 17 | 97 and 59 |
+
+Why 3,200 and not more:
+
+- 3,400 still snaps `--ram-ship 150`; 3,500 and up do not. Nor does 4,800 at 300 m/s: equal ships could not snap
+  each other by a ram into the middle.
+- At 4,800 the bare Skiff at 50 m/s would snap from none of the 196; at 3,400 from 3.
+- A Skiff that snaps keeps 6 of its 21 parts, the cockpit's half, and cannot fly. The escape drone is the way out.
+
+`RamBalanceTests` holds it: at 50 m/s a bare Skiff snaps from at most one side in twenty, and still snaps at 178.
+Over all its 2,482 rams 686 snap the ship. Before, 773.
 
 ### One tick, both sides
 
@@ -1964,6 +1994,8 @@ have been apart for 3 seconds. No ship is killed and no part destroyed, at any s
 - Protocol 88: the own ship's rams in the snapshot header.
 - Save codec 27: every ship's rams, the ship a hull came off and what broke it off.
 - `ships.json` and `industrial.json` changed too. Older worlds and clients are refused, with no migration.
+- The S joint of 2026-12-22 changed `industrial.json` again, so the content identity moved: older worlds are refused.
+  No version was bumped: the arithmetic is the same.
 
 ### Tested
 
@@ -2104,8 +2136,9 @@ the ship's strongest push and "fuel" of its full tanks when the crash ends.
   130 of them on a Skiff with its shield up.
 - **Up to 50 m/s** the five ways of the table leave every ship able to fly, with at least 67 % push, 99 % fuel and
   nearly ten minutes before the leaking tank is dry.
-- **From 196 odd directions** the Starter flies on at 100 m/s and under. The Skiff does at 35; at 50 it snaps in 53 (Open 53).
-- **Weaker joints change nothing here:** 773 of the 2,482 rams snap the ship, and the same 773 without cracks.
+- **From 196 odd directions** the Starter flies on at 100 m/s and under. The Skiff does at 35; at 50 it snaps in 9
+  (53 before the S joint of 2026-12-22; Open 53).
+- **Weaker joints change nothing here:** 686 of the 2,482 rams snap the ship, and the same 686 without cracks.
 - **A ship that snapped** may tumble at up to 3.2 rad/s: no blow turns it faster than 3, but an uneven piece wobbles.
 - **A ship that did not snap** stops tumbling within 9.1 seconds.
 
@@ -2246,9 +2279,10 @@ On this laptop, Release, 15 s at the pilot camera, 100 Skiffs in view (`--escort
 ### What is not there
 
 1. Plumes, nozzles, racked containers, drone lights and the shield shell are not bent.
-2. A dent does not weaken a joint. A crack does (P12b).
-3. No sparks, sound or fragments when metal bends.
-4. The workshop and the Ship window do not show dents.
+2. No sparks, sound or fragments when metal bends.
+3. The workshop and the Ship window do not show dents.
+
+A dent weakens no joint: decided (2026-12-22), see "Decided: damage".
 
 ## Decided: the gap
 
@@ -2356,8 +2390,9 @@ From P11a.
 
 From P12a: joints and ramming. Each is built one way so the stage works; none was decided by the owner.
 
-35. The figures: strengths 150, 2,400, 9,600 and 38,400; caps 3,000 and 6,000; 3 breaks a crash.
-    Recommended: keep them until ramming has been played, then tune with `RamBalanceTests`.
+35. The figures: strengths 150, 3,200, 9,600 and 38,400; caps 3,000 and 6,000; 3 breaks a crash.
+    S was raised on 2026-12-22 (Open 53); the rest stands as built. Recommended: keep them until ramming has been
+    played, then tune with `RamBalanceTests`.
 36. Settled (2026-12-21): the escape drone is enough of a chance to get away. See "Decided: damage".
 37. A ram lasts 3.5 seconds from its first contact, and a ship keeps 4 at once; a fifth ship shares one of those. So four
     ships at once can take four budgets off one ship. And the same ship's second hit inside 3.5 seconds costs nothing
@@ -2388,9 +2423,8 @@ From P12b: cracks, the spin limit and the drone's wait. Each is built one way; n
 51. A leak cannot be stopped but by repair, and a parked ship leaks too. Recommended: keep it. If it annoys, let the
     computer pump a cracked tank into whole ones with room.
 52. A leak pushes nothing. Recommended: keep it; a push would steer the ship by its damage.
-53. A bare Skiff struck at 50 m/s at an odd corner can snap: 53 of 196 directions, and the half with the cockpit cannot
-    fly. The five named ways all hold. It is P12a's rule, not the cracks': the count is the same without them.
-    At 35 m/s none snaps. Recommended: try a stronger S joint (2,400 now) with `RamBalanceTests`, if play shows it.
+53. Settled (2026-12-22): the owner chose a stronger S joint, 3,200 (was 2,400). A bare Skiff rammed at 50 m/s
+    now snaps from 9 of 196 odd directions, not 53, and still snaps in a hard crash. Built: "P12a as built".
 54. A cracked module under a closed bay cover shows no fractures; the Ship window lists it. Recommended: keep it.
 55. A blind jump that goes wrong hurts all parts alike, so it can crack the whole ship at once.
     Recommended: keep it; it is what the risk now means.
