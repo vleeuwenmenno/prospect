@@ -115,6 +115,13 @@ public sealed class PartOptionTests
         Assert.ThrowsAny<Exception>(() => With(bay, """[{"id": "cover", "choices": ["open", "closed", "ajar"]}]"""));
         Assert.ThrowsAny<Exception>(() => With(bay, """[{"id": "cover", "choices": ["open"]}]"""));
         Assert.ThrowsAny<Exception>(() => With(bay, """[{"id": "cover", "choices": ["open", "closed"]}, {"id": "cover", "choices": ["open", "closed"]}]"""));
+        Assert.ThrowsAny<Exception>(() => With(tube, """[{"id": "skin", "choices": ["sleek", "industrial"]}]"""));
+
+        // Standalone drone craft have their own models and may not declare a skin.
+        var shipped = JsonNode.Parse(File.ReadAllText(AppPaths.Content("parts", "industrial.json")))!;
+        var drone = Parts(shipped).Single(p => p!["role"]!.GetValue<string>() == PartDefinition.EscapeDroneRole)!;
+        drone["options"] = JsonNode.Parse("""[{"id": "skin", "choices": ["industrial", "sleek"]}]"""u8);
+        Assert.Throws<InvalidDataException>(() => PartCatalog.Load(shipped.ToJsonString()));
     }
 
     /// <summary>
