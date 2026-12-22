@@ -17,12 +17,19 @@ public sealed class ResearchRules
     private sealed record FileData(int StartingPoints, int RequestTicks, Entry[] Nodes);
     private sealed record Entry(string Name, int Cost, string[] Requires, string[] Parts);
 
+    private readonly PartCatalog _catalog;
     private readonly int[] _byPart;
     private readonly ResearchNode[] _nodes;
     public ReadOnlySpan<ResearchNode> Nodes => _nodes;
     public int RequestTicks { get; }
     public ResearchState Start { get; }
     public ResearchState Complete { get; }
+    public ResearchNode? Locked(ResearchState state, PartDefinition part)
+    {
+        var index = NodeFor(_catalog.Index(part.Id, part.Size));
+        return index >= 0 && !state.Has(index) ? Nodes[index] : null;
+    }
+
     public int NodeFor(int part) => _byPart[part];
 
     internal static ResearchRules Parse(byte[] bytes, PartCatalog parts)
@@ -39,6 +46,7 @@ public sealed class ResearchRules
     {
         if (file.Nodes is not { Length: > 0 and <= 64 } || file.RequestTicks <= 0)
             throw new InvalidDataException("Invalid research limits.");
+        _catalog = parts;
         RequestTicks = file.RequestTicks;
         _nodes = new ResearchNode[file.Nodes.Length];
         _byPart = new int[parts.Parts.Length];
@@ -93,7 +101,7 @@ public sealed class ResearchRules
     {
         foreach (ref readonly var part in tree.Parts)
         {
-            var node = NodeFor(tree.Catalog.Index(part.Type, part.Size));
+            var node = NodeFor(_catalog.Index(part.Type, part.Size));
             if (node < 0 || !state.Has(node)) return false;
         }
         return true;

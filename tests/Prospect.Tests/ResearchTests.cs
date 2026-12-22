@@ -1,6 +1,6 @@
-using Prospect.Game.World;
 using Prospect.Game.Protocol;
 using Prospect.Game.Server;
+using Prospect.Game.World;
 using Xunit;
 
 namespace Prospect.Tests;

@@ -104,6 +104,14 @@ internal sealed partial class PartWorkshop
     {
         if (!Menu.Stands(Draft.Tree))
             return PartEdit.UnknownPart;
+        var size = Draft.Tree.Parts[Menu.Part].Size;
+        foreach (var part in Catalog.Parts)
+            if (part.Id == type && part.Size == size && Locked(part) is not null)
+            {
+                Tell("Research this variant first");
+                Menu.Close();
+                return PartEdit.UnknownPart;
+            }
         Result = Draft.Replace(Menu.Part, type);
         Tell(Fits(Result) ? null : Reason(Result));
         Menu.Close();

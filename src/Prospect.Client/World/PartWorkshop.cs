@@ -18,6 +18,9 @@ internal sealed partial class PartWorkshop
     internal readonly WorkshopLook Look;
     internal readonly Screens.WorkshopPartSpec[] Specs;
     internal readonly WorkshopCamera Camera;
+    internal ResearchRules? Research;
+    internal ResearchState Unlocks;
+    internal ResearchNode? Locked(PartDefinition part) => Research?.Locked(Unlocks, part);
     internal PartDraft Draft;
     internal readonly PartTree Example;
     internal PartTree Saved;
@@ -170,6 +173,11 @@ internal sealed partial class PartWorkshop
 
     internal bool Load(PartTree tree, bool saved = true)
     {
+        if (Research?.Allows(Unlocks, tree) == false)
+        {
+            Message = "Research the locked parts first";
+            return false;
+        }
         Result = Draft.Load(tree);
         if (!Fits(Result)) return false;
         if (saved && !Bound) Saved = tree;
@@ -276,6 +284,7 @@ internal sealed partial class PartWorkshop
 
     internal void Hold(PartDefinition part, bool repeat)
     {
+        if (Locked(part) is not null) return;
         Draft.Cancel();
         Tell(null);
         Result = Draft.Hold(part.Id, part.Size, part.Length?.MinSteps ?? 0);
@@ -386,6 +395,12 @@ internal sealed partial class PartWorkshop
         {
             if (Snap.Result == PartEdit.Miss && Hover < 0 && Loose < 0) { Result = Draft.Park(); return; }
             if (Snap.Result != PartEdit.Done) return;
+            foreach (ref readonly var part in Draft.GhostParts())
+                if (Locked(part.Definition) is not null)
+                {
+                    Tell("Research the locked parts first");
+                    return;
+                }
             var mode = Draft.HeldSymmetry;
             Result = Draft.Drop(Snap.Parent, Snap.Join);
             if (Fits(Result)) TellSkipped("did not fit");

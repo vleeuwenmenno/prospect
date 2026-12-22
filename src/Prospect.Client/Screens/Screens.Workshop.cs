@@ -427,7 +427,7 @@ internal sealed partial class ScreenHost
             Card(w, variant, pressed, shift);
             ImGui.PopID();
             bool chosen = d.Holding && d.GhostParts()[0].Definition == variant;
-            if (chosen || chipHot)
+            if (chosen || chipHot || (!anyChipHot && !d.Holding && w.Locked(shown) is not null && w.Locked(variant) is null))
             {
                 shown = variant;
                 shownIndex = j;
@@ -469,6 +469,7 @@ internal sealed partial class ScreenHost
 
         hovered = bodyHot || tailHot || anyChipHot || scriptedHot;
         bool cardChosen = d.Holding && d.GhostParts()[0].Definition.Id == p.Id;
+        var locked = w.Locked(shown);
         var previews = _app.PartPreviews;
         float2 uvMin = default, uvMax = default;
         var hasPicture = previews is not null && previews.TryGetCard(shownIndex, shown, out uvMin, out uvMax);
@@ -486,7 +487,7 @@ internal sealed partial class ScreenHost
             var wellChamfer = Kit.Px(3);
             Kit.ChamferFill(draw, picMin, picMax, Kit.Color(Theme.Backdrop, 0.9f), wellChamfer);
             Kit.ChamferOutline(draw, picMin, picMax, Kit.Color(cardChosen ? Theme.Accent : hovered ? Theme.LineStrong : Theme.Line, 0.85f), wellChamfer);
-            draw.AddImage(previews!.Texture, picMin, picMax, uvMin, uvMax, Kit.Color(0xFFFFFF));
+            draw.AddImage(previews!.Texture, picMin, picMax, uvMin, uvMax, Kit.Color(0xFFFFFF, locked is null ? 1 : ResearchLook.Current.LockedAlpha));
             left = picPadX + picSize + Kit.Px(7);
         }
         else
@@ -504,13 +505,13 @@ internal sealed partial class ScreenHost
             Kit.ChamferOutline(draw, chip.Min, max, Kit.Color(chip.Chosen ? Theme.Accent : chip.Hot ? Theme.LineStrong : Theme.Line), chipChamfer);
             var label = Kit.F($"{parts[chip.PartIndex].Size}");
             var measured = Kit.Measure(_ui.SansMedium, Theme.FontCaption, label);
-            var tone = chip.Chosen ? Theme.Accent : chip.Hot ? Theme.Text : Theme.TextMute;
+            var tone = w.Locked(parts[chip.PartIndex]) is not null ? Theme.TextMute : chip.Chosen ? Theme.Accent : chip.Hot ? Theme.Text : Theme.TextMute;
             Kit.Text(draw, _ui.SansMedium, Theme.FontCaption, chip.Min + (chip.Size - measured) * 0.5f, tone, label);
         }
 
         var titleRoom = Math.Max(0f, chipLeft - (start.X + left) - Kit.Px(4));
         var fullRoom = Math.Max(0f, cardWidth - left - Kit.Px(6));
-        Kit.ClippedText(draw, _ui.SansMedium, Theme.FontSmall, start + new float2(left, Kit.Px(4)), cardChosen ? Theme.Text : Theme.TextDim, card.TitleText, titleRoom);
+        Kit.ClippedText(draw, _ui.SansMedium, Theme.FontSmall, start + new float2(left, Kit.Px(4)), locked is not null ? Theme.TextMute : cardChosen ? Theme.Text : Theme.TextDim, card.TitleText, titleRoom);
         Kit.ClippedText(draw, _ui.Sans, Theme.FontCaption, start + new float2(left, Kit.Px(22)), Theme.TextMute, card.DescriptionText, fullRoom);
 
         var mass = shown.Figures["mass"];
@@ -533,7 +534,18 @@ internal sealed partial class ScreenHost
         {
             figures = Kit.F($"{shown.Size}  {massVal:0.##} t");
         }
-        Kit.ClippedText(draw, _ui.Mono, Theme.FontCaption, start + new float2(left, Kit.Px(40)), Theme.TextDim, figures, fullRoom);
+        if (locked is null)
+            Kit.ClippedText(draw, _ui.Mono, Theme.FontCaption, start + new float2(left, Kit.Px(40)), Theme.TextDim, figures, fullRoom);
+        else
+        {
+            var edge = Kit.Px(ResearchLook.Current.LockSize);
+            var top = start + new float2(left, Kit.Px(42));
+            var ink = Kit.Color(Theme.TextDim);
+            draw.AddRect(top + new float2(edge * 0.2f, 0), top + new float2(edge * 0.8f, edge * 0.8f), ink, edge * 0.25f);
+            draw.AddRectFilled(top + new float2(0, edge * 0.4f), top + new float2(edge, edge), ink);
+            Kit.ClippedText(draw, _ui.Mono, Theme.FontCaption, top + new float2(edge + Kit.Px(5), -Kit.Px(2)), Theme.TextDim,
+                Kit.F($"{shown.Size}  {locked.Cost} points"), fullRoom - edge - Kit.Px(5));
+        }
         ImGui.SetCursorScreenPos(new float2(start.X, start.Y + cardHeight));
         ImGui.Dummy(default);
     }
@@ -566,7 +578,8 @@ internal sealed partial class ScreenHost
         var space1 = Kit.Px(Theme.Space1);
         var space2 = Kit.Px(Theme.Space2);
         var rowH = Kit.Px(18);
-        var rowsH = spec.Rows.Length * rowH;
+        var locked = w.Locked(part);
+        var rowsH = (spec.Rows.Length + (locked is null ? 0 : 1)) * rowH;
         var dividerH = space2 + 1f + space2;
         var titleH = MathF.Ceiling(Kit.Measure(_ui.SansMedium, Theme.FontBody, spec.TitleText).Y);
         var badgeH = Kit.Px(18);
@@ -670,6 +683,12 @@ internal sealed partial class ScreenHost
         cursor.Y += 1f + space2;
 
         var rowY = cursor.Y;
+        if (locked is not null)
+        {
+            Kit.ClippedText(draw, _ui.SansMedium, Theme.FontCaption, cursor, Theme.Accent,
+                Kit.F($"Research   {locked.Name}   {locked.Cost} points"), innerWidth);
+            rowY += rowH;
+        }
         for (var i = 0; i < spec.Rows.Length; i++)
         {
             ImGui.SetCursorScreenPos(new float2(cursor.X, rowY));
@@ -765,7 +784,7 @@ internal sealed partial class ScreenHost
     {
         // ImGui keeps the originating item active through cancellation and may click it on release.
         if (ImGui.IsItemActivated()) w.CardConsumed = false;
-        if (w.CardConsumed || w.Draft.Holding || w.Dialog != default || w.Dragging) return;
+        if (w.Locked(part) is not null || w.CardConsumed || w.Draft.Holding || w.Dialog != default || w.Dragging) return;
         if (ImGui.IsItemActive() && ImGui.IsMouseDragging(ImGuiMouseButton.Left, w.Scale * w.Look.DragPixels))
         { w.Hold(part, shift); w.CardConsumed = w.CardDrag = true; }
         else if (HandBack(clicked)) w.Hold(part, shift);
@@ -1071,13 +1090,12 @@ internal sealed partial class ScreenHost
                     Kit.Heading("Load design"u8);
                     Kit.Caption("Ctrl+Z restores the previous ship"u8, Theme.TextDim);
                     Kit.Space(8);
-                    if (WorkButton("Prospector   /   example"u8, innerWidth)) { w.Load(w.Example); w.Rename("Prospector"); }
+                    if (WorkButton("Prospector   /   example"u8, innerWidth) && w.Load(w.Example)) w.Rename("Prospector");
                     foreach (var root in w.Catalog.Parts)
                         if (root.Role == "cockpit" && WorkButton(Kit.F($"New ship   /   {root.Size} cockpit"), innerWidth)
                           && PartRules.TryCreate(w.Catalog, [new(root.Id, root.Size)], out var fresh, out _))
                         {
-                            w.Load(fresh!, saved: false);
-                            w.Rename("Untitled");
+                            if (w.Load(fresh!, saved: false)) w.Rename("Untitled");
                         }
                     if (w.Listing) Kit.Body("Reading folder…"u8);
                     else for (int i = 0; i < w.Files.Length; i++)

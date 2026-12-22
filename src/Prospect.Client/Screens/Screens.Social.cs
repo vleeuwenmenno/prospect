@@ -42,6 +42,7 @@ internal enum SocialPane : byte
 
     /// <summary>The stats of the ship being flown.</summary>
     Ship,
+    Research,
 }
 
 /// <summary>
@@ -181,6 +182,8 @@ internal sealed partial class ScreenHost
 
     /// <summary>Opens the Ship window in interface mode. Used by <c>--open info</c>, for captures.</summary>
     public void OpenShipWindow() => OpenPane(SocialPane.Ship);
+
+    public void OpenResearchWindow() => OpenPane(SocialPane.Research);
 
     /// <summary>
     /// Opens the Ship window pinned, so it shows in flight, and keeps it scrolled to its ORE section. Used by
@@ -393,6 +396,11 @@ internal sealed partial class ScreenHost
             TogglePane(SocialPane.Gas);
             _socialHandled = true;
         }
+        else if (actions.InterfaceShortcutPressed(devices, InputAction.ToggleResearch, typing, pointerOwned))
+        {
+            TogglePane(SocialPane.Research);
+            _socialHandled = true;
+        }
         else if (actions.InterfaceShortcutPressed(devices, InputAction.ToggleCargo, typing, pointerOwned))
         {
             TogglePane(SocialPane.Cargo);
@@ -514,6 +522,7 @@ internal sealed partial class ScreenHost
         SocialPane.Players => new float2(Kit.Px(440), Kit.Px(480)),
         SocialPane.Chat => new float2(Kit.Px(540), Kit.Px(340)),
         SocialPane.Charts => new float2(Kit.Px(520), Kit.Px(580)),
+        SocialPane.Research => new float2(Kit.Px(ResearchLook.Current.Width), Kit.Px(ResearchLook.Current.Height)),
         SocialPane.Cargo => new float2(Kit.Px(460), Kit.Px(360)),
         SocialPane.Ship => new float2(Kit.Px(380), Kit.Px(600)),
         SocialPane.Player => new float2(Kit.Px(240), Kit.Px(190)),
@@ -538,6 +547,7 @@ internal sealed partial class ScreenHost
             SocialPane.Chat => new float2(left, display.Y - size.Y - left),
             SocialPane.Charts => new float2(display.X - size.X - left, top),
             SocialPane.Cargo => new float2(display.X - size.X - left, display.Y - size.Y - left),
+            SocialPane.Research => new float2((display.X - size.X) / 2, top),
             SocialPane.Ship => new float2(beside, top),
             SocialPane.Player => new float2(left, top + PaneSize(SocialPane.Navigator).Y + Kit.Px(Theme.Space4)),
             SocialPane.Gas => new float2(display.X - size.X - left, Math.Max(top, display.Y - size.Y - left - PaneSize(SocialPane.Cargo).Y - Kit.Px(Theme.Space4))),
@@ -610,6 +620,8 @@ internal sealed partial class ScreenHost
             DrawDetailPane(snapshot);
         if (PaneShown(SocialPane.Navigator))
             DrawNavigator(snapshot);
+        if (snapshot is not null && PaneShown(SocialPane.Research))
+            DrawResearchPane(snapshot);
         // Written once the player lets go of a drag, so a window dragged across the screen is one save, not hundreds.
         _windowLayout?.Track(Kit.Scale, ImGui.IsMouseDown(ImGuiMouseButton.Left));
     }

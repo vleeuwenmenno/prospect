@@ -235,6 +235,33 @@ public sealed class FrameOrderTests : IDisposable
         Assert.Equal(1, w.Draft.LooseCount);
     }
 
+    [Fact]
+    public void WorkshopCardRequiresTheExactSizeUnlock()
+    {
+        var w = _world.OpenWorkshop();
+        var rules = GameContent.Load().Research;
+        var state = rules.Start;
+        var engine = w.Catalog.Parts.ToArray().First(p => p.Id == "engine" && p.Size == "S");
+        _drawOver = () =>
+        {
+            w.Research = rules;
+            w.Unlocks = state;
+            DrawWorkshopCard(w, engine);
+        };
+        Frame(() => Move(new(100, 200)));
+        Frame(() => Click());
+        Frame();
+        Assert.False(w.Draft.Holding);
+        Assert.False(ResearchView.Available(rules, state, 3));
+        Assert.Equal(ResearchReply.Granted, rules.Unlock(ref state, 1));
+        Assert.True(ResearchView.Available(rules, state, 3));
+        Assert.Equal(ResearchReply.Granted, rules.Unlock(ref state, 3));
+        Assert.NotNull(w.Locked(w.Catalog.Parts.ToArray().First(p => p.Id == "engine" && p.Size == "M")));
+        Frame(() => Click());
+        Frame();
+        Assert.True(w.Draft.Holding);
+    }
+
     private void DrawWorkshopCard(PartWorkshop w, PartDefinition part)
     {
         ImGui.SetNextWindowPos(new float2(40, 160));
@@ -4482,6 +4509,7 @@ public sealed class FrameOrderTests : IDisposable
     [InlineData("TogglePlayers")]
     [InlineData("ToggleSocial")]
     [InlineData("ToggleChat")]
+    [InlineData("ToggleResearch")]
     public void MouseShortcutsUseCurrentHoverAndIgnoreCaptureTransitionClicks(string actionName)
     {
         var path = Path.GetTempFileName();

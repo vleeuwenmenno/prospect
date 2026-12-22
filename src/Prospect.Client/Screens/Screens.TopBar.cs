@@ -17,13 +17,14 @@ internal sealed partial class ScreenHost
         Map,
         Charts,
         Cargo,
+        Research,
         Ship,
         Player,
         Social,
         Settings,
     }
 
-    private static readonly BarTab[] SessionTabs = [BarTab.Fleet, BarTab.Map, BarTab.Charts, BarTab.Cargo, BarTab.Ship, BarTab.Player, BarTab.Social, BarTab.Settings];
+    private static readonly BarTab[] SessionTabs = [BarTab.Fleet, BarTab.Map, BarTab.Charts, BarTab.Cargo, BarTab.Research, BarTab.Ship, BarTab.Player, BarTab.Social, BarTab.Settings];
     private static readonly BarTab[] MenuTabs = [BarTab.Play, BarTab.Social, BarTab.Settings];
     private readonly float[] _tabLabels = new float[9];
     private readonly float[] _tabLeft = new float[9];
@@ -38,6 +39,7 @@ internal sealed partial class ScreenHost
         BarTab.Fleet => "FLEET"u8,
         BarTab.Map => "MAP"u8,
         BarTab.Charts => "CHARTS"u8,
+        BarTab.Research => "RESEARCH"u8,
         BarTab.Cargo => "CARGO"u8,
         BarTab.Ship => "SHIP"u8,
         BarTab.Player => "PLAYER"u8,
@@ -61,6 +63,7 @@ internal sealed partial class ScreenHost
             return _focusedPane switch
             {
                 SocialPane.Charts or SocialPane.Gas => BarTab.Charts,
+                SocialPane.Research => BarTab.Research,
                 SocialPane.Cargo => BarTab.Cargo,
                 SocialPane.Ship => BarTab.Ship,
                 SocialPane.Player => BarTab.Player,
@@ -249,6 +252,10 @@ internal sealed partial class ScreenHost
                 _mapOpen = false;
                 OpenWindow(SocialPane.Charts, true);
                 break;
+            case BarTab.Research:
+                _mapOpen = false;
+                OpenWindow(SocialPane.Research, true);
+                break;
             case BarTab.Cargo:
                 _mapOpen = false;
                 OpenWindow(SocialPane.Cargo, true);
@@ -263,13 +270,13 @@ internal sealed partial class ScreenHost
                 break;
             case BarTab.Social:
                 _mapOpen = false;
-                if (InterfaceModeOn && _focusedPane is not (SocialPane.Charts or SocialPane.Cargo or SocialPane.Ship or SocialPane.Player or SocialPane.Gas))
+                if (InterfaceModeOn && _focusedPane is not (SocialPane.Charts or SocialPane.Cargo or SocialPane.Research or SocialPane.Ship or SocialPane.Player or SocialPane.Gas))
                     CloseWorkspace();
                 else
                 {
                     OpenWorkspace(snapshot);
                     // The Social tab lights for the window in front, so bring the social ones forward from the player's own.
-                    if (_focusedPane is SocialPane.Charts or SocialPane.Cargo or SocialPane.Ship or SocialPane.Player or SocialPane.Gas)
+                    if (_focusedPane is SocialPane.Charts or SocialPane.Cargo or SocialPane.Research or SocialPane.Ship or SocialPane.Player or SocialPane.Gas)
                         Raise(SocialPane.Navigator);
                 }
 

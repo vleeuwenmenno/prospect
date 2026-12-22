@@ -120,6 +120,7 @@
     { "tab": "Interface", "label": "Turn the camera in interface mode", "binding": "Right drag over space, not over a window; the view returns to the nose on release" },
     { "tab": "Interface", "action": "ToggleCharts", "label": "Charts window", "scope": ["Gameplay"] },
     { "tab": "Interface", "action": "ToggleGas", "label": "Gas window: clouds you have sampled", "scope": ["Gameplay"] },
+    { "tab": "Interface", "action": "ToggleResearch", "label": "Research window", "scope": ["Gameplay"] },
     { "tab": "Interface", "action": "ToggleCargo", "label": "Cargo window", "scope": ["Gameplay"] },
     { "tab": "Interface", "action": "TogglePlayerInfo", "label": "Player window (coming soon)", "scope": ["Gameplay"] },
     { "tab": "Interface", "label": "Leave interface mode", "binding": "{ToggleInterface} again, or Escape; pinned windows stay on screen" },
