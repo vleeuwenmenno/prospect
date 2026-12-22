@@ -125,7 +125,8 @@ internal sealed partial class PartShowcase
                 var rowCount = Math.Min(columns, parts.Count - i / columns * columns);
                 var x = blockX + (i % columns + .5f * (columns - rowCount + 1)) * column;
                 var middle = .5f * (near + far);
-                var z = -(i / columns) * (wide ? 1.34f : 2.18f) * width;
+                // Keep at least 1.5 class widths between rows so an adapter's wider tail never clips the next row.
+                var z = -(i / columns) * (wide ? 1.68f : 2.18f) * width;
                 items.Add(!part.Definition.Nodes.Any(node => node.OnSurface)
                     ? new ShipPartDraw { Part = part, Position = new Vector3(x - middle, 0f, z), Rotation = turn }
                     : new ShipPartDraw { Part = part, Position = new Vector3(x, -middle, z), Rotation = upright });

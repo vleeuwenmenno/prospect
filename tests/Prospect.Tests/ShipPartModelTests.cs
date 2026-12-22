@@ -467,6 +467,35 @@ public sealed class ShipPartModelTests
         Assert.All(PartShowcase.Sheet(Catalog, Look, "S").Items, item => Assert.Equal("S", item.Part.Definition.Size));
         Assert.Throws<InvalidDataException>(() => PartShowcase.Sheet(Catalog, Look, "XL"));
         Assert.True(sheet.Radius > 5f);
+
+        // No two parts on the sheet may overlap in their laid-out boxes (e.g. an adapter's wider tail into the next row).
+        var bounds = new (Vector3 Low, Vector3 High)[sheet.Items.Length];
+        for (var i = 0; i < sheet.Items.Length; i++)
+        {
+            var item = sheet.Items[i];
+            var low = new Vector3(float.MaxValue);
+            var high = new Vector3(float.MinValue);
+            for (var b = 0; b < item.Part.Definition.Boxes.Length; b++)
+            {
+                var box = item.Part.Box(b);
+                for (var corner = 0; corner < 8; corner++)
+                {
+                    var local = new Vector3((corner & 1) == 0 ? box.Min.X : box.Max.X, (corner & 2) == 0 ? box.Min.Y : box.Max.Y, (corner & 4) == 0 ? box.Min.Z : box.Max.Z) / 1000f;
+                    var p = item.Position + Vector3.Transform(local, item.Rotation);
+                    low = Vector3.Min(low, p);
+                    high = Vector3.Max(high, p);
+                }
+            }
+            bounds[i] = (low, high);
+        }
+        for (var i = 0; i < bounds.Length; i++)
+            for (var j = i + 1; j < bounds.Length; j++)
+            {
+                var separate = bounds[i].High.X <= bounds[j].Low.X || bounds[j].High.X <= bounds[i].Low.X
+                    || bounds[i].High.Y <= bounds[j].Low.Y || bounds[j].High.Y <= bounds[i].Low.Y
+                    || bounds[i].High.Z <= bounds[j].Low.Z || bounds[j].High.Z <= bounds[i].Low.Z;
+                Assert.True(separate, $"{Name(sheet.Items[i].Part)} overlaps {Name(sheet.Items[j].Part)} on the sheet");
+            }
     }
 
     private static string ReplaceFirst(string text, string from, string to)
