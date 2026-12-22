@@ -14,7 +14,7 @@ public sealed partial class ServerHost
         writer.WriteByte((byte)MessageId.Research);
         writer.WriteInt32(connection.Research.Points);
         writer.WriteUInt64(connection.Research.Held);
-        connection.Transport.Send(connection.Peer, NetChannel.Reliable, writer.Written);
+        connection.ResearchPending = !connection.Transport.Send(connection.Peer, NetChannel.Reliable, writer.Written);
     }
 
     private void UnlockResearch(Connection connection, byte node)

@@ -41,10 +41,26 @@ public sealed class ResearchTests
         Assert.Equal(before, yard.Designs);
         rig.Clients[0].Input.UnlockResearch(2);
         Assert.True(yard.Until(() => rig.Snap().ResearchAnswer == ResearchReply.MissingPrerequisite));
+        rig.Clients[0].Input.UnlockResearch(1);
+        Assert.True(yard.Until(() => rig.Snap().ResearchAnswer == ResearchReply.TooSoon));
+        Assert.Equal(yard.Content.Research.Start, rig.Snap().Research);
         yard.Step(yard.Content.Research.RequestTicks);
         rig.Clients[0].Input.UnlockResearch(1);
         Assert.True(yard.Until(() => rig.Snap().ResearchAnswer == ResearchReply.Granted));
         Assert.True(rig.Snap().Research.Has(1));
+        Assert.Equal(yard.Content.Research.Start, rig.Snap(1).Research);
+
+        // Both pilots may name a ship Test. The second announcement now hits the catalogue shortcut.
+        for (var i = 2; i < yard.Content.Research.Nodes.Length; i++)
+        {
+            yard.Step(yard.Content.Research.RequestTicks);
+            rig.Clients[0].Input.UnlockResearch(i);
+            Assert.True(yard.Until(() => rig.Snap().Research.Has(i)));
+        }
+        Assert.Equal(EditorPhase.Applied, yard.Commit(0, bytes).Phase);
+        yard.ToDrone(1);
+        yard.NewShip(1, "Test");
+        Assert.Equal(EditorReason.ResearchRequired, yard.Commit(1, bytes).Reason);
         Assert.Equal(yard.Content.Research.Start, rig.Snap(1).Research);
     }
 

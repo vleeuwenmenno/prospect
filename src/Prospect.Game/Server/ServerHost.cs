@@ -308,9 +308,11 @@ public sealed partial class ServerHost : ITickHandler, ITransportHandler, IDispo
         /// <summary>When the upload, the owner's client or the other clients run out of time, by stage.</summary>
         public long EditDeadline;
 
-        /// <summary>The earliest tick the player may commit another design.</summary>
         public ResearchState Research;
         public long NextResearch;
+        public bool ResearchPending;
+
+        /// <summary>The earliest tick the player may commit another design.</summary>
         public long EditNextCommit;
 
         /// <summary>Debug: the earliest tick the player may ask for another tank fill.</summary>
@@ -1150,6 +1152,7 @@ public sealed partial class ServerHost : ITickHandler, ITransportHandler, IDispo
         {
             if (connection.State == ConnectionState.Active)
             {
+                if (connection.ResearchPending) SendResearch(connection);
                 SendSnapshot(connection, tick);
                 SendRockDeltas(connection, _rocks.Deltas);
             }
@@ -2132,6 +2135,7 @@ public sealed partial class ServerHost : ITickHandler, ITransportHandler, IDispo
 
         connection.Research = ownerSlot < 0 ? _initialResearch : _owners[ownerSlot].Research;
         connection.NextResearch = 0;
+        connection.ResearchPending = false;
         Volatile.Write(ref _playerCount, _playerCount + 1);
 
         // A new owner's lane is their place in the owner table, which is bounded; a player number is not.
