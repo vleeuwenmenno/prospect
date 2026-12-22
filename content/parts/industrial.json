@@ -17,7 +17,7 @@
   "ores": ["iron", "copper", "nickel", "titanium", "silver", "gold", "ice"],
   "sizes": {
     "XS": {"widthMm": 1000, "jointStrength": 150, "fits": {}},
-    "S": {"widthMm": 2000, "jointStrength": 2400, "fits": {"S": 1}},
+    "S": {"widthMm": 2000, "jointStrength": 3200, "fits": {"S": 1}},
     "M": {"widthMm": 4000, "jointStrength": 9600, "fits": {"M": 1, "S": 2}},
     "L": {"widthMm": 8000, "jointStrength": 38400, "fits": {"L": 1, "M": 2, "S": 4}}
   },

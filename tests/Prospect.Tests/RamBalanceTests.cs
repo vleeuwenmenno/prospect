@@ -190,13 +190,23 @@ public sealed class RamBalanceTests(ITestOutputHelper output)
         Spread(jobs.Count, i => results[i] = Ram(Giant, jobs[i].Victim, Vector3.Normalize(jobs[i].Way), jobs[i].Aim, default, jobs[i].Speed, jobs[i].Shield));
         for (var i = 0; i < jobs.Count; i++)
             Assert.True(results[i].Victim is { Alive: true, Destroyed: 0 }, $"{jobs[i].Victim.Name}{(jobs[i].Shield ? ", shielded," : "")} along {jobs[i].Way} at {jobs[i].Speed}, {results[i].Contacts} contacts over {results[i].Lasted} ticks: {results[i].Victim}");
+
+        // Under 50 m/s no ship snaps from any side, and each flies home. At 50 a bare Skiff struck from a corner no pilot
+        // chose may snap, but from no more than one side in twenty: the S joint is strong enough for that (decided
+        // 2026-12-22). A real hard crash still snaps a bare Skiff from some sides.
+        var (hard, at50, snapped50) = (0, 0, 0);
         for (var i = 0; i < jobs.Count; i++)
         {
-            // Bare of its shield and struck at 50 m/s from a corner no pilot chose, a Skiff may snap; one in one piece flies.
+            var bare = jobs[i] is { Shield: false } && jobs[i].Victim == Skiff;
+            if (bare && jobs[i].Speed == Rated && results[i].Victim.Torn > 0) hard++;
+            if (bare && jobs[i].Speed == 50) (at50, snapped50) = (at50 + 1, snapped50 + (results[i].Victim.Torn > 0 ? 1 : 0));
             if (jobs[i].Speed > 50 || (jobs[i].Speed == 50 && results[i].Victim.Torn > 0)) continue;
             LimpsHome(results[i].Victim, $"{jobs[i].Victim.Name} along {jobs[i].Way} at {jobs[i].Speed}");
         }
 
+        output.WriteLine($"a bare Skiff at 50 m/s snaps from {snapped50} of {at50} sides, at {Rated} m/s from {hard}");
+        Assert.True(snapped50 * 20 <= at50, $"a bare Skiff at 50 m/s snaps from {snapped50} of {at50} sides");
+        Assert.True(hard > 0, "no bare Skiff snaps at its rated speed");
         output.WriteLine($"{jobs.Count} rams, the longest {results.Max(r => r.Lasted) / 60f:0.0} s, {results.Count(r => r.Victim.Torn > 0)} snapped the ship");
     }
 
