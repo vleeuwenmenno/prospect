@@ -70,12 +70,11 @@ internal sealed partial class PartShowcase
 
     /// <summary>
     /// Every part of the catalogue that has a model, procedural parts at <paramref name="steps"/> steps (within their
-    /// limits), surface parts upright and hulls side on (noses toward -x). Each size class is a grid of five columns,
+    /// limits), surface parts upright and hulls side on (noses toward -x). Each size class is a grid,
     /// its rows going back along -z; the classes stand side by side, smallest first. <paramref name="only"/> keeps one class.
     /// </summary>
     public static PartShowcase Sheet(PartCatalog catalog, ShipPartLook look, string? only = null, int steps = 3, string? roleFilter = null)
     {
-        const int Columns = 5;
         var items = new List<ShipPartDraw>();
         var classes = catalog.Sizes.OrderBy(s => s.Value.WidthMm).Select(s => s.Key).Where(s => only is null || s == only).ToArray();
         // A quarter turn about y takes a part's +z (nose to tail) to +x.
@@ -90,13 +89,15 @@ internal sealed partial class PartShowcase
                 foreach (var definition in catalog.Parts)
                     if (definition.Role == role && definition.Size == size && (roleFilter is null || role == roleFilter))
                     {
-                        parts.Add(Resolve(catalog, definition, steps));
-                        // A part made in two skins stands on the sheet in both.
-                        if (definition.Option(PartOption.Skin) >= 0)
-                            parts.Add(Resolve(catalog, definition, steps, default(PartChoices).With(PartOption.Skin, PartOption.Sleek)));
-                        // A bay stands on the sheet twice: with its cover closed it is another model of the same part.
-                        if (definition.Option(PartOption.Cover) >= 0)
-                            parts.Add(Resolve(catalog, definition, steps, default(PartChoices).With(PartOption.Cover, PartOption.Closed)));
+                        // Show the open and closed bay side by side in each skin.
+                        var skins = definition.Option(PartOption.Skin) >= 0 ? 2 : 1;
+                        for (int skin = 0; skin < skins; skin++)
+                        {
+                            var options = skin == 0 ? default : default(PartChoices).With(PartOption.Skin, PartOption.Sleek);
+                            parts.Add(Resolve(catalog, definition, steps, options));
+                            if (definition.Option(PartOption.Cover) >= 0)
+                                parts.Add(Resolve(catalog, definition, steps, options.With(PartOption.Cover, PartOption.Closed)));
+                        }
                     }
             if (parts.Count == 0)
                 continue;
@@ -108,7 +109,10 @@ internal sealed partial class PartShowcase
                 Extent(part, out var near, out var far);
                 column = MathF.Max(column, far - near);
             }
-            column += .58f * width;
+            // Keep skin pairs together and fit the larger catalogues into the sheet camera.
+            var wide = parts.Count > 40;
+            var columns = wide ? 8 : 5;
+            column += (wide ? .35f : .58f) * width;
             // Face the module heads up and give them the near row.
             var upright = Quaternion.CreateFromAxisAngle(Vector3.UnitX, -MathF.PI / 2f);
             if (parts.Count > 1)
@@ -118,16 +122,16 @@ internal sealed partial class PartShowcase
                 var part = parts[i];
                 Extent(part, out var near, out var far);
                 // Each part is centred in its cell along its axis, so long and short parts line up.
-                var rowCount = Math.Min(Columns, parts.Count - i / Columns * Columns);
-                var x = blockX + (i % Columns + .5f * (Columns - rowCount + 1)) * column;
+                var rowCount = Math.Min(columns, parts.Count - i / columns * columns);
+                var x = blockX + (i % columns + .5f * (columns - rowCount + 1)) * column;
                 var middle = .5f * (near + far);
-                var z = -(i / Columns) * 2.18f * width;
+                var z = -(i / columns) * (wide ? 1.34f : 2.18f) * width;
                 items.Add(!part.Definition.Nodes.Any(node => node.OnSurface)
                     ? new ShipPartDraw { Part = part, Position = new Vector3(x - middle, 0f, z), Rotation = turn }
                     : new ShipPartDraw { Part = part, Position = new Vector3(x, -middle, z), Rotation = upright });
                 count++;
             }
-            blockX += Columns * column + width;
+            blockX += columns * column + width;
         }
         if (count == 0)
             throw new InvalidDataException($"part-sheet: no matching part for class {only}, role {roleFilter}.");

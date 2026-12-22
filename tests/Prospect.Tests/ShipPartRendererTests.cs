@@ -141,7 +141,7 @@ public sealed class ShipPartRendererTests
         var meshes = new Dictionary<int, MeshData>();
         var cache = new ShipPartMeshes(jobs, Catalog, Look, (slot, mesh) => meshes[slot] = mesh, 4);
         var bays = PartShowcase.Sheet(Catalog, Look, "M", 0, "serviceBay").Items;
-        Assert.Equal(2, bays.Length);
+        Assert.Equal(4, bays.Length);
         ResolvedPart open = bays[0].Part, closed = bays[1].Part;
         Assert.Same(open.Definition, closed.Definition);
         Assert.False(PartCovers.Closed(open));

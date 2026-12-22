@@ -120,6 +120,7 @@
       "role": "tractorBeam",
       "variant": "industrial",
       "size": "M",
+      "options": [{"id": "skin", "choices": ["industrial", "sleek"]}],
       "tractor": {"quality": "Common", "range": 40, "acceleration": 4, "maxMass": 100000, "basePower": 2, "powerPerTonne": 0.5},
       "nodes": [{"id": "base", "kind": "stack", "size": "M", "at": {}, "angles": {"y": 180}, "onSurface": true}],
       "boxes": [{"min": {"x": -760, "y": -760, "z": 0}, "max": {"x": 760, "y": 760, "z": 1400}, "massShare": 10000}],
@@ -132,6 +133,7 @@
       "faces": "all",
       "variant": "industrial",
       "size": "M",
+      "options": [{"id": "skin", "choices": ["industrial", "sleek"]}],
       "rack": {"width": 2500, "height": 3000, "inset": 500, "face": "up"},
       "nodes": [
         {"id": "belly", "kind": "surface", "size": "M", "at": {"y": -2000, "z": 1000}, "angles": {"x": 90}, "halfU": 1000, "halfV": 500},
@@ -148,6 +150,7 @@
       "role": "tractorBeam",
       "variant": "industrial",
       "size": "S",
+      "options": [{"id": "skin", "choices": ["industrial", "sleek"]}],
       "tractor": {"quality": "Common", "range": 40, "acceleration": 4, "maxMass": 100000, "basePower": 2, "powerPerTonne": 0.5},
       "nodes": [{"id": "base", "kind": "stack", "size": "S", "at": {}, "angles": {"y": 180}, "onSurface": true}],
       "boxes": [{"min": {"x": -380, "y": -380, "z": 0}, "max": {"x": 380, "y": 380, "z": 700}, "massShare": 10000}],
@@ -160,6 +163,7 @@
       "faces": "all",
       "variant": "industrial",
       "size": "S",
+      "options": [{"id": "skin", "choices": ["industrial", "sleek"]}],
       "rack": {"width": 1500, "height": 1500, "inset": 500, "face": "up"},
       "nodes": [
         {"id": "belly", "kind": "surface", "size": "S", "at": {"y": -1000, "z": 1000}, "angles": {"x": 90}, "halfU": 500, "halfV": 500},
@@ -177,6 +181,7 @@
       "faces": "all",
       "variant": "industrial",
       "size": "S",
+      "options": [{"id": "skin", "choices": ["industrial", "sleek"]}],
       "nodes": [
         {"id": "tail", "kind": "stack", "size": "S", "at": {"z": 0}},
         {
@@ -203,6 +208,7 @@
       "faces": "all",
       "variant": "industrial",
       "size": "S",
+      "options": [{"id": "skin", "choices": ["industrial", "sleek"]}],
       "nodes": [
         {"id": "belly", "kind": "surface", "size": "S", "at": {"y": -1000, "z": 1000}, "angles": {"x": 90}, "halfU": 500, "halfV": 500},
         {"id": "nose", "kind": "stack", "size": "S", "at": {}, "angles": {"y": 180}},
@@ -265,6 +271,7 @@
       "faces": "plates",
       "variant": "industrial",
       "size": "S",
+      "options": [{"id": "skin", "choices": ["industrial", "sleek"]}],
       "nodes": [
         {"id": "nose", "kind": "stack", "size": "S", "at": {}, "angles": {"y": 180}},
         {"id": "tail", "kind": "stack", "size": "S", "at": {"z": 0, "end": true}},
@@ -288,6 +295,7 @@
       "faces": "plates",
       "variant": "industrial",
       "size": "S",
+      "options": [{"id": "skin", "choices": ["industrial", "sleek"]}],
       "nodes": [{"id": "nose", "kind": "stack", "size": "S", "at": {}, "angles": {"y": 180}}],
       "boxes": [{"min": {"x": -1000, "y": -1000, "z": 0}, "max": {"x": 1000, "y": 1000, "z": 1300}, "massShare": 10000}],
       "figures": {"mass": {"fixed": 0.5}},
@@ -299,6 +307,7 @@
       "faces": "plates",
       "variant": "industrial",
       "size": "S",
+      "options": [{"id": "skin", "choices": ["industrial", "sleek"]}],
       "nodes": [{"id": "nose", "kind": "stack", "size": "S", "at": {}, "angles": {"y": 180}}],
       "boxes": [
         {"min": {"x": -1000, "y": -1000, "z": 0}, "max": {"x": 1000, "y": 1000, "z": 1200}, "massShare": 6000},
@@ -317,6 +326,7 @@
       "handed": false,
       "variant": "industrial",
       "size": "S",
+      "options": [{"id": "skin", "choices": ["industrial", "sleek"]}],
       "nodes": [{"id": "base", "kind": "stack", "size": "S", "at": {}, "angles": {"y": 180}, "onSurface": true}],
       "boxes": [{"min": {"x": -300, "y": -300, "z": 0}, "max": {"x": 300, "y": 300, "z": 450}, "massShare": 10000}],
       "fuel": "bipropellant",
@@ -336,6 +346,7 @@
       "faces": "plates",
       "variant": "industrial",
       "size": "S",
+      "options": [{"id": "skin", "choices": ["industrial", "sleek"]}],
       "nodes": [
         {"id": "port", "kind": "surface", "size": "S", "at": {"x": -1000, "z": 1000}, "angles": {"y": 270}, "halfU": 600, "halfV": 500},
         {"id": "starboard", "kind": "surface", "size": "S", "at": {"x": 1000, "z": 1000}, "angles": {"y": 90}, "halfU": 600, "halfV": 500},
@@ -383,7 +394,7 @@
         },
         {"id": "S1", "kind": "slot", "size": "S", "at": {"y": -240, "z": 1200}, "angles": {"x": 270}}
       ],
-      "options": [{"id": "cover", "choices": ["open", "closed"]}],
+      "options": [{"id": "cover", "choices": ["open", "closed"]}, {"id": "skin", "choices": ["industrial", "sleek"]}],
       "boxes": [{"min": {"x": -1000, "y": -1000, "z": 0}, "max": {"x": 1000, "y": 1000, "z": 2400}, "massShare": 10000}],
       "figures": {"mass": {"fixed": 1.1}},
       "materials": {"iron": 7000, "nickel": 2000, "titanium": 1000}
@@ -394,6 +405,7 @@
       "faces": "all",
       "variant": "industrial",
       "size": "M",
+      "options": [{"id": "skin", "choices": ["industrial", "sleek"]}],
       "nodes": [
         {"id": "tail", "kind": "stack", "size": "M", "at": {"z": 0}},
         {
@@ -420,6 +432,7 @@
       "faces": "all",
       "variant": "industrial",
       "size": "M",
+      "options": [{"id": "skin", "choices": ["industrial", "sleek"]}],
       "nodes": [
         {"id": "belly", "kind": "surface", "size": "M", "at": {"y": -2000, "z": 1000}, "angles": {"x": 90}, "halfU": 1000, "halfV": 500},
         {"id": "roof", "kind": "surface", "size": "M", "at": {"y": 2000, "z": 1000}, "angles": {"x": 270}, "halfU": 1000, "halfV": 500},
@@ -479,6 +492,7 @@
       "faces": "plates",
       "variant": "industrial",
       "size": "M",
+      "options": [{"id": "skin", "choices": ["industrial", "sleek"]}],
       "nodes": [
         {"id": "nose", "kind": "stack", "size": "M", "at": {}, "angles": {"y": 180}},
         {"id": "tail", "kind": "stack", "size": "M", "at": {"z": 0, "end": true}},
@@ -502,6 +516,7 @@
       "faces": "plates",
       "variant": "industrial",
       "size": "M",
+      "options": [{"id": "skin", "choices": ["industrial", "sleek"]}],
       "nodes": [{"id": "nose", "kind": "stack", "size": "M", "at": {}, "angles": {"y": 180}}],
       "boxes": [{"min": {"x": -2000, "y": -2000, "z": 0}, "max": {"x": 2000, "y": 2000, "z": 2400}, "massShare": 10000}],
       "figures": {"mass": {"fixed": 2.0}},
@@ -513,6 +528,7 @@
       "faces": "plates",
       "variant": "industrial",
       "size": "M",
+      "options": [{"id": "skin", "choices": ["industrial", "sleek"]}],
       "nodes": [{"id": "nose", "kind": "stack", "size": "M", "at": {}, "angles": {"y": 180}}],
       "boxes": [
         {"min": {"x": -2000, "y": -2000, "z": 0}, "max": {"x": 2000, "y": 2000, "z": 2200}, "massShare": 6000},
@@ -531,6 +547,7 @@
       "handed": false,
       "variant": "industrial",
       "size": "M",
+      "options": [{"id": "skin", "choices": ["industrial", "sleek"]}],
       "nodes": [{"id": "base", "kind": "stack", "size": "M", "at": {}, "angles": {"y": 180}, "onSurface": true}],
       "boxes": [{"min": {"x": -500, "y": -500, "z": 0}, "max": {"x": 500, "y": 500, "z": 700}, "massShare": 10000}],
       "fuel": "bipropellant",
@@ -550,6 +567,7 @@
       "faces": "plates",
       "variant": "industrial",
       "size": "M",
+      "options": [{"id": "skin", "choices": ["industrial", "sleek"]}],
       "nodes": [
         {"id": "port", "kind": "surface", "size": "M", "at": {"x": -2000, "z": 1000}, "angles": {"y": 270}, "halfU": 600, "halfV": 1000},
         {"id": "starboard", "kind": "surface", "size": "M", "at": {"x": 2000, "z": 1000}, "angles": {"y": 90}, "halfU": 600, "halfV": 1000},
@@ -599,7 +617,7 @@
         {"id": "S1", "kind": "slot", "size": "S", "at": {"x": -640, "y": -480, "z": 2000}, "angles": {"x": 270}},
         {"id": "S2", "kind": "slot", "size": "S", "at": {"x": 640, "y": -480, "z": 2000}, "angles": {"x": 270}}
       ],
-      "options": [{"id": "cover", "choices": ["open", "closed"]}],
+      "options": [{"id": "cover", "choices": ["open", "closed"]}, {"id": "skin", "choices": ["industrial", "sleek"]}],
       "boxes": [{"min": {"x": -2000, "y": -2000, "z": 0}, "max": {"x": 2000, "y": 2000, "z": 4000}, "massShare": 10000}],
       "figures": {"mass": {"fixed": 4.4}},
       "materials": {"iron": 7000, "nickel": 2000, "titanium": 1000}
@@ -610,6 +628,7 @@
       "faces": "all",
       "variant": "industrial",
       "size": "S",
+      "options": [{"id": "skin", "choices": ["industrial", "sleek"]}],
       "nodes": [
         {"id": "nose", "kind": "stack", "size": "S", "at": {}, "angles": {"y": 180}},
         {"id": "tail", "kind": "stack", "size": "M", "at": {"z": 1600}}
@@ -626,6 +645,7 @@
       "role": "reactor",
       "variant": "industrial",
       "size": "S",
+      "options": [{"id": "skin", "choices": ["industrial", "sleek"]}],
       "module": {"external": true},
       "nodes": [{"id": "base", "kind": "stack", "size": "S", "at": {}, "angles": {"y": 180}, "onSurface": true}],
       "boxes": [{"min": {"x": -600, "y": -680, "z": 0}, "max": {"x": 600, "y": 680, "z": 1220}, "massShare": 10000}],
@@ -637,6 +657,7 @@
       "role": "battery",
       "variant": "industrial",
       "size": "S",
+      "options": [{"id": "skin", "choices": ["industrial", "sleek"]}],
       "module": {"external": true},
       "nodes": [{"id": "base", "kind": "stack", "size": "S", "at": {}, "angles": {"y": 180}, "onSurface": true}],
       "boxes": [{"min": {"x": -600, "y": -680, "z": 0}, "max": {"x": 600, "y": 680, "z": 1120}, "massShare": 10000}],
@@ -648,6 +669,7 @@
       "role": "gyro",
       "variant": "industrial",
       "size": "S",
+      "options": [{"id": "skin", "choices": ["industrial", "sleek"]}],
       "module": {"external": true},
       "nodes": [{"id": "base", "kind": "stack", "size": "S", "at": {}, "angles": {"y": 180}, "onSurface": true}],
       "boxes": [{"min": {"x": -600, "y": -680, "z": 0}, "max": {"x": 600, "y": 680, "z": 1220}, "massShare": 10000}],
@@ -659,6 +681,7 @@
       "role": "shield",
       "variant": "industrial",
       "size": "S",
+      "options": [{"id": "skin", "choices": ["industrial", "sleek"]}],
       "module": {"external": true},
       "nodes": [{"id": "base", "kind": "stack", "size": "S", "at": {}, "angles": {"y": 180}, "onSurface": true}],
       "boxes": [{"min": {"x": -600, "y": -680, "z": 0}, "max": {"x": 600, "y": 680, "z": 1190}, "massShare": 10000}],
@@ -670,6 +693,7 @@
       "role": "ftl",
       "variant": "industrial",
       "size": "S",
+      "options": [{"id": "skin", "choices": ["industrial", "sleek"]}],
       "module": {"external": true},
       "nodes": [{"id": "base", "kind": "stack", "size": "S", "at": {}, "angles": {"y": 180}, "onSurface": true}],
       "boxes": [{"min": {"x": -600, "y": -680, "z": 0}, "max": {"x": 600, "y": 680, "z": 1210}, "massShare": 10000}],
@@ -682,6 +706,7 @@
       "role": "reactor",
       "variant": "industrial",
       "size": "M",
+      "options": [{"id": "skin", "choices": ["industrial", "sleek"]}],
       "module": {"external": true},
       "nodes": [{"id": "base", "kind": "stack", "size": "M", "at": {}, "angles": {"y": 180}, "onSurface": true}],
       "boxes": [{"min": {"x": -1200, "y": -1360, "z": 0}, "max": {"x": 1200, "y": 1360, "z": 2440}, "massShare": 10000}],
@@ -693,6 +718,7 @@
       "role": "battery",
       "variant": "industrial",
       "size": "M",
+      "options": [{"id": "skin", "choices": ["industrial", "sleek"]}],
       "module": {"external": true},
       "nodes": [{"id": "base", "kind": "stack", "size": "M", "at": {}, "angles": {"y": 180}, "onSurface": true}],
       "boxes": [{"min": {"x": -1200, "y": -1360, "z": 0}, "max": {"x": 1200, "y": 1360, "z": 2240}, "massShare": 10000}],
@@ -704,6 +730,7 @@
       "role": "gyro",
       "variant": "industrial",
       "size": "M",
+      "options": [{"id": "skin", "choices": ["industrial", "sleek"]}],
       "module": {"external": true},
       "nodes": [{"id": "base", "kind": "stack", "size": "M", "at": {}, "angles": {"y": 180}, "onSurface": true}],
       "boxes": [{"min": {"x": -1200, "y": -1360, "z": 0}, "max": {"x": 1200, "y": 1360, "z": 2440}, "massShare": 10000}],
@@ -715,6 +742,7 @@
       "role": "shield",
       "variant": "industrial",
       "size": "M",
+      "options": [{"id": "skin", "choices": ["industrial", "sleek"]}],
       "module": {"external": true},
       "nodes": [{"id": "base", "kind": "stack", "size": "M", "at": {}, "angles": {"y": 180}, "onSurface": true}],
       "boxes": [{"min": {"x": -1200, "y": -1360, "z": 0}, "max": {"x": 1200, "y": 1360, "z": 2380}, "massShare": 10000}],
@@ -726,6 +754,7 @@
       "role": "ftl",
       "variant": "industrial",
       "size": "M",
+      "options": [{"id": "skin", "choices": ["industrial", "sleek"]}],
       "module": {"external": true},
       "nodes": [{"id": "base", "kind": "stack", "size": "M", "at": {}, "angles": {"y": 180}, "onSurface": true}],
       "boxes": [{"min": {"x": -1200, "y": -1360, "z": 0}, "max": {"x": 1200, "y": 1360, "z": 2420}, "massShare": 10000}],
@@ -739,7 +768,7 @@
       "variant": "industrial",
       "size": "S",
       "laser": {"quality": "Common", "range": 60, "cutRadius": 1.0, "cutRate": 0.25, "power": 6, "gimbalDegrees": 40, "heatSeconds": 20, "coolSeconds": 15, "unlockHeat": 0.3},
-      "options": [{"id": "group", "choices": ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "none"]}],
+      "options": [{"id": "group", "choices": ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "none"]}, {"id": "skin", "choices": ["industrial", "sleek"]}],
       "nodes": [{"id": "base", "kind": "stack", "size": "S", "at": {}, "angles": {"y": 180}, "onSurface": true}],
       "boxes": [{"min": {"x": -380, "y": -380, "z": 0}, "max": {"x": 380, "y": 380, "z": 775}, "massShare": 10000}],
       "figures": {"mass": {"fixed": 0.2}},
@@ -751,7 +780,7 @@
       "variant": "industrial",
       "size": "M",
       "laser": {"quality": "Common", "range": 60, "cutRadius": 1.0, "cutRate": 0.25, "power": 6, "gimbalDegrees": 40, "heatSeconds": 20, "coolSeconds": 15, "unlockHeat": 0.3},
-      "options": [{"id": "group", "choices": ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "none"]}],
+      "options": [{"id": "group", "choices": ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "none"]}, {"id": "skin", "choices": ["industrial", "sleek"]}],
       "nodes": [{"id": "base", "kind": "stack", "size": "M", "at": {}, "angles": {"y": 180}, "onSurface": true}],
       "boxes": [{"min": {"x": -760, "y": -760, "z": 0}, "max": {"x": 760, "y": 760, "z": 1550}, "massShare": 10000}],
       "figures": {"mass": {"fixed": 0.8}},
@@ -763,6 +792,7 @@
       "faces": "all",
       "variant": "industrial",
       "size": "S",
+      "options": [{"id": "skin", "choices": ["industrial", "sleek"]}],
       "hopper": {"face": "up"},
       "nodes": [
         {"id": "belly", "kind": "surface", "size": "S", "at": {"y": -1000, "z": 1000}, "angles": {"x": 90}, "halfU": 500, "halfV": 500},
@@ -779,6 +809,7 @@
       "faces": "all",
       "variant": "industrial",
       "size": "M",
+      "options": [{"id": "skin", "choices": ["industrial", "sleek"]}],
       "hopper": {"face": "up"},
       "nodes": [
         {"id": "belly", "kind": "surface", "size": "M", "at": {"y": -2000, "z": 2000}, "angles": {"x": 90}, "halfU": 1000, "halfV": 500},
@@ -795,6 +826,7 @@
       "faces": "all",
       "variant": "industrial",
       "size": "S",
+      "options": [{"id": "skin", "choices": ["industrial", "sleek"]}],
       "nodes": [
         {"id": "belly", "kind": "surface", "size": "S", "at": {"y": -1000, "z": 1000}, "angles": {"x": 90}, "halfU": 500, "halfV": 500},
         {"id": "nose", "kind": "stack", "size": "S", "at": {}, "angles": {"y": 180}},
@@ -811,6 +843,7 @@
       "faces": "all",
       "variant": "industrial",
       "size": "M",
+      "options": [{"id": "skin", "choices": ["industrial", "sleek"]}],
       "nodes": [
         {"id": "belly", "kind": "surface", "size": "M", "at": {"y": -2000, "z": 1000}, "angles": {"x": 90}, "halfU": 1000, "halfV": 500},
         {"id": "nose", "kind": "stack", "size": "M", "at": {}, "angles": {"y": 180}},
@@ -827,6 +860,7 @@
       "faces": "all",
       "variant": "industrial",
       "size": "S",
+      "options": [{"id": "skin", "choices": ["industrial", "sleek"]}],
       "bay": {"quality": "Common", "capacity": 4, "launchRate": 2, "rebuildSeconds": 90, "carryKg": 5000, "face": "up"},
       "nodes": [{"id": "nose", "kind": "stack", "size": "S", "at": {}, "angles": {"y": 180}}, {"id": "tail", "kind": "stack", "size": "S", "at": {"z": 2000}}],
       "boxes": [{"min": {"x": -1000, "y": -1000, "z": 0}, "max": {"x": 1000, "y": 1000, "z": 2000}, "massShare": 10000}],
@@ -838,6 +872,7 @@
       "role": "gasScanner",
       "variant": "industrial",
       "size": "S",
+      "options": [{"id": "skin", "choices": ["industrial", "sleek"]}],
       "scanner": {"quality": "Common", "mark": 1, "range": 1500, "accuracy": 0.2, "scanSeconds": 4, "powerDraw": 6, "cooldownSeconds": 10},
       "nodes": [{"id": "base", "kind": "stack", "size": "S", "at": {}, "angles": {"y": 180}, "onSurface": true}],
       "boxes": [{"min": {"x": -380, "y": -380, "z": 0}, "max": {"x": 380, "y": 380, "z": 430}, "massShare": 10000}],
@@ -849,6 +884,7 @@
       "role": "asteroidScanner",
       "variant": "industrial",
       "size": "S",
+      "options": [{"id": "skin", "choices": ["industrial", "sleek"]}],
       "scanner": {"quality": "Common", "mark": 1, "range": 3000, "accuracy": 0.2, "scanSeconds": 5, "powerDraw": 9, "cooldownSeconds": 10},
       "nodes": [{"id": "base", "kind": "stack", "size": "S", "at": {}, "angles": {"y": 180}, "onSurface": true}],
       "boxes": [{"min": {"x": -380, "y": -380, "z": 0}, "max": {"x": 380, "y": 380, "z": 500}, "massShare": 10000}],
@@ -860,6 +896,7 @@
       "role": "asteroidLocator",
       "variant": "industrial",
       "size": "S",
+      "options": [{"id": "skin", "choices": ["industrial", "sleek"]}],
       "scanner": {"quality": "Common", "mark": 1, "range": 5000, "accuracy": 0.2, "scanSeconds": 2, "powerDraw": 12, "cooldownSeconds": 15},
       "nodes": [{"id": "base", "kind": "stack", "size": "S", "at": {}, "angles": {"y": 180}, "onSurface": true}],
       "boxes": [{"min": {"x": -380, "y": -380, "z": 0}, "max": {"x": 380, "y": 380, "z": 570}, "massShare": 10000}],
@@ -871,6 +908,7 @@
       "role": "advancedLocator",
       "variant": "industrial",
       "size": "S",
+      "options": [{"id": "skin", "choices": ["industrial", "sleek"]}],
       "scanner": {"quality": "Common", "mark": 1, "range": 5000, "accuracy": 0.2, "scanSeconds": 2, "powerDraw": 18, "cooldownSeconds": 15, "filter": true},
       "nodes": [{"id": "base", "kind": "stack", "size": "S", "at": {}, "angles": {"y": 180}, "onSurface": true}],
       "boxes": [{"min": {"x": -380, "y": -380, "z": 0}, "max": {"x": 380, "y": 380, "z": 660}, "massShare": 10000}],
@@ -882,6 +920,7 @@
       "role": "sensorMast",
       "variant": "industrial",
       "size": "S",
+      "options": [{"id": "skin", "choices": ["industrial", "sleek"]}],
       "nodes": [{"id": "base", "kind": "stack", "size": "S", "at": {}, "angles": {"y": 180}, "onSurface": true}],
       "boxes": [{"min": {"x": -380, "y": -380, "z": 0}, "max": {"x": 380, "y": 380, "z": 1350}, "massShare": 10000}],
       "figures": {"mass": {"fixed": 2}, "sensor": {"fixed": 8}},
@@ -893,6 +932,7 @@
       "faces": "all",
       "variant": "industrial",
       "size": "M",
+      "options": [{"id": "skin", "choices": ["industrial", "sleek"]}],
       "bay": {"quality": "Common", "capacity": 8, "launchRate": 4, "rebuildSeconds": 90, "carryKg": 5000, "face": "up"},
       "nodes": [{"id": "nose", "kind": "stack", "size": "M", "at": {}, "angles": {"y": 180}}, {"id": "tail", "kind": "stack", "size": "M", "at": {"z": 4000}}],
       "boxes": [{"min": {"x": -2000, "y": -2000, "z": 0}, "max": {"x": 2000, "y": 2000, "z": 4000}, "massShare": 10000}],
@@ -904,6 +944,7 @@
       "role": "gasScanner",
       "variant": "industrial",
       "size": "M",
+      "options": [{"id": "skin", "choices": ["industrial", "sleek"]}],
       "scanner": {"quality": "Common", "mark": 1, "range": 1500, "accuracy": 0.2, "scanSeconds": 4, "powerDraw": 6, "cooldownSeconds": 10},
       "nodes": [{"id": "base", "kind": "stack", "size": "M", "at": {}, "angles": {"y": 180}, "onSurface": true}],
       "boxes": [{"min": {"x": -760, "y": -760, "z": 0}, "max": {"x": 760, "y": 760, "z": 860}, "massShare": 10000}],
@@ -915,6 +956,7 @@
       "role": "asteroidScanner",
       "variant": "industrial",
       "size": "M",
+      "options": [{"id": "skin", "choices": ["industrial", "sleek"]}],
       "scanner": {"quality": "Common", "mark": 1, "range": 3000, "accuracy": 0.2, "scanSeconds": 5, "powerDraw": 9, "cooldownSeconds": 10},
       "nodes": [{"id": "base", "kind": "stack", "size": "M", "at": {}, "angles": {"y": 180}, "onSurface": true}],
       "boxes": [{"min": {"x": -760, "y": -760, "z": 0}, "max": {"x": 760, "y": 760, "z": 1000}, "massShare": 10000}],
@@ -926,6 +968,7 @@
       "role": "asteroidLocator",
       "variant": "industrial",
       "size": "M",
+      "options": [{"id": "skin", "choices": ["industrial", "sleek"]}],
       "scanner": {"quality": "Common", "mark": 1, "range": 5000, "accuracy": 0.2, "scanSeconds": 2, "powerDraw": 12, "cooldownSeconds": 15},
       "nodes": [{"id": "base", "kind": "stack", "size": "M", "at": {}, "angles": {"y": 180}, "onSurface": true}],
       "boxes": [{"min": {"x": -760, "y": -760, "z": 0}, "max": {"x": 760, "y": 760, "z": 1140}, "massShare": 10000}],
@@ -937,6 +980,7 @@
       "role": "advancedLocator",
       "variant": "industrial",
       "size": "M",
+      "options": [{"id": "skin", "choices": ["industrial", "sleek"]}],
       "scanner": {"quality": "Common", "mark": 1, "range": 5000, "accuracy": 0.2, "scanSeconds": 2, "powerDraw": 18, "cooldownSeconds": 15, "filter": true},
       "nodes": [{"id": "base", "kind": "stack", "size": "M", "at": {}, "angles": {"y": 180}, "onSurface": true}],
       "boxes": [{"min": {"x": -760, "y": -760, "z": 0}, "max": {"x": 760, "y": 760, "z": 1320}, "massShare": 10000}],
@@ -948,6 +992,7 @@
       "role": "sensorMast",
       "variant": "industrial",
       "size": "M",
+      "options": [{"id": "skin", "choices": ["industrial", "sleek"]}],
       "nodes": [{"id": "base", "kind": "stack", "size": "M", "at": {}, "angles": {"y": 180}, "onSurface": true}],
       "boxes": [{"min": {"x": -760, "y": -760, "z": 0}, "max": {"x": 760, "y": 760, "z": 2700}, "massShare": 10000}],
       "figures": {"mass": {"fixed": 8}, "sensor": {"fixed": 12}},
@@ -960,6 +1005,7 @@
       "faces": "all",
       "variant": "industrial",
       "size": "S",
+      "options": [{"id": "skin", "choices": ["industrial", "sleek"]}],
       "nodes": [
         {"id": "base", "kind": "stack", "size": "S", "at": {}, "angles": {"y": 180}, "onSurface": true},
         {"id": "top", "kind": "surface", "size": "S", "at": {"z": 200}, "angles": {"x": 0}, "halfU": 450, "halfV": 450}
@@ -977,6 +1023,7 @@
       "faces": "all",
       "variant": "industrial",
       "size": "M",
+      "options": [{"id": "skin", "choices": ["industrial", "sleek"]}],
       "nodes": [
         {"id": "base", "kind": "stack", "size": "M", "at": {}, "angles": {"y": 180}, "onSurface": true},
         {"id": "top", "kind": "surface", "size": "M", "at": {"z": 400}, "angles": {"x": 0}, "halfU": 900, "halfV": 900}
@@ -994,6 +1041,7 @@
       "faces": "all",
       "variant": "industrial",
       "size": "S",
+      "options": [{"id": "skin", "choices": ["industrial", "sleek"]}],
       "nodes": [
         {"id": "base", "kind": "stack", "size": "S", "at": {}, "angles": {"y": 180}, "onSurface": true},
         {"id": "top", "kind": "surface", "size": "S", "at": {"z": 288}, "angles": {"x": 15}, "halfU": 450, "halfV": 450}
@@ -1014,6 +1062,7 @@
       "faces": "all",
       "variant": "industrial",
       "size": "S",
+      "options": [{"id": "skin", "choices": ["industrial", "sleek"]}],
       "nodes": [
         {"id": "base", "kind": "stack", "size": "S", "at": {}, "angles": {"y": 180}, "onSurface": true},
         {"id": "top", "kind": "surface", "size": "S", "at": {"z": 411}, "angles": {"x": 30}, "halfU": 450, "halfV": 450}
@@ -1034,6 +1083,7 @@
       "faces": "all",
       "variant": "industrial",
       "size": "S",
+      "options": [{"id": "skin", "choices": ["industrial", "sleek"]}],
       "nodes": [
         {"id": "base", "kind": "stack", "size": "S", "at": {}, "angles": {"y": 180}, "onSurface": true},
         {"id": "top", "kind": "surface", "size": "S", "at": {"z": 580}, "angles": {"x": 45}, "halfU": 450, "halfV": 450}
@@ -1054,6 +1104,7 @@
       "faces": "all",
       "variant": "industrial",
       "size": "S",
+      "options": [{"id": "skin", "choices": ["industrial", "sleek"]}],
       "nodes": [{"id": "base", "kind": "stack", "size": "S", "at": {}, "angles": {"y": 180}, "onSurface": true}, {"id": "out", "kind": "stack", "size": "S", "at": {"z": 500}}],
       "boxes": [{"min": {"x": -1000, "y": -1000, "z": 0}, "max": {"x": 1000, "y": 1000, "z": 500}, "massShare": 10000}],
       "figures": {"mass": {"fixed": 0.45}},

@@ -48,18 +48,46 @@ internal static partial class PropulsionModels
     }
 
     /// <summary>The sleek model of a part, or false for a role that has none.</summary>
-    private static bool BuildSleekPart(ShipKit kit, in ResolvedPart part)
+    private static bool BuildSleekPart(ShipKit kit, in ResolvedPart part, IReadOnlyDictionary<string, PartSize> sizes)
     {
         var s = new Sleek(kit);
         switch (part.Definition.Role)
         {
             case "cockpit": SleekCockpit(s, part); break;
+            case "engine":
             case PartDefinition.DriveUnitRole: SleekDriveUnit(s, part); break;
             case "thruster": SleekThruster(s, part); break;
-            case "ftl": SleekFtlPod(s, part); break;
+            case "ftl" when !InABay(part.Definition, sizes): SleekFtlPod(s, part); break;
+            case "adapter":
+                var tail = part.Node(0).At.Z > 0 ? part.Node(0) : part.Node(1);
+                SleekAdapter(s, part, new Sleek(kit.Sized(sizes[tail.Size].WidthMm / 2000f)));
+                break;
+            case "fuselage": case "truss": case "tank": case "oreBin": SleekSegment(s, part); break;
+            case "tailCap": case "hardpoint": SleekEnd(s, part); break;
+            case "cargoRack": case "droneBay": case "oreHopper": case "serviceBay": SleekWell(s, part); break;
+            case "seatPlate":
+            case "wedgePlate":
+            case "wedgePlate30":
+            case "wedgePlate45":
+                SleekPlate(s, part); return true;
+            case "reactor":
+            case "battery":
+            case "gyro":
+            case "shield":
+            case "ftl":
+            case "gasScanner":
+            case "asteroidScanner":
+            case "asteroidLocator":
+            case "advancedLocator":
+            case "sensorMast":
+            case "miningLaser":
+            case "tractorBeam":
+                SleekInstrument(s, part); break;
             default: return false;
         }
         SleekPads(s, part);
+        if (PartCovers.Closed(part))
+            SleekCover(s, part);
         return true;
     }
 
@@ -132,8 +160,8 @@ internal static partial class PropulsionModels
             if (node.Kind != PartJoin.Surface)
                 continue;
             NodeFrame(node, out var at, out var x, out var y, out var z);
-            var hu = node.HalfU / 1000f;
-            var hv = node.HalfV / 1000f;
+            var hu = node.HalfU / 1000f - 2f * s.SeamHalf;
+            var hv = node.HalfV / 1000f - 2f * s.SeamHalf;
             var depth = (k.L.Sleek.Inset + 0.06f) * k.H;
             Octagon(rect, hu, hv, 0.25f * MathF.Min(hu, hv));
             k.Prism(at - z * depth, at, y, rect, rect, s.Trim, false, true);

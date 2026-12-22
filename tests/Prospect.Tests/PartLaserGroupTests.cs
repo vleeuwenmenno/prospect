@@ -74,7 +74,7 @@ public sealed class PartLaserGroupTests
         foreach (var size in new[] { "S", "M" })
         {
             var laser = Industrial.Parts.ToArray().Single(part => part.Role == "miningLaser" && part.Size == size);
-            var option = Assert.Single(laser.Options);
+            var option = Assert.Single(laser.Options, o => o.Id == PartOption.Group);
             Assert.Equal(PartOption.Group, option.Id);
             Assert.Equal(PartOption.GroupChoices, option.Choices);
         }
@@ -205,8 +205,11 @@ public sealed class PartLaserGroupTests
 
         Assert.False(Word(lasers[0], 11, out _));
         Assert.False(Word(lasers[0], 255, out _));
-        Assert.False(Word(lasers[0], 0x102, out _));
-        Assert.False(Word(PartShipSaveTests.PartOf(PartMiningTests.Miner(Content), "oreHopper"), 1, out _));
+        Assert.True(Word(lasers[0], 0x102, out var sleek));
+        Assert.True(PartCovers.Sleek(sleek!.Resolved[lasers[0]]));
+        Assert.Equal(3, PartOption.GroupOf(sleek.Resolved[lasers[0]]));
+        Assert.False(Word(lasers[0], 0x202, out _));
+        Assert.False(Word(PartShipSaveTests.PartOf(PartMiningTests.Miner(Content), "oreHopper"), 2, out _));
 
         // A design's own bytes carry it, name and all, and a decoded design reports the groups.
         var design = PartMiningTests.Build(Content, tree);

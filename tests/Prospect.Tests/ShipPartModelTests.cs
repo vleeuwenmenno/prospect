@@ -121,7 +121,7 @@ public sealed class ShipPartModelTests
         var cargo = Look.Instruments.Cargo;
         for (int steps = 2; steps <= 6; steps++)
         {
-            var rack = Assert.Single(PartShowcase.Sheet(Catalog, Look, size, steps, "cargoRack").Items);
+            var racks = PartShowcase.Sheet(Catalog, Look, size, steps, "cargoRack").Items;
             var grid = new GridSize(across, across, 2 * steps - 1);
             var units = CargoPacking.Capacity(cargo, grid, cargo.UnitSize);
             Assert.Equal(across * across * (2 * steps - 1), units);
@@ -129,8 +129,11 @@ public sealed class ShipPartModelTests
             Assert.Equal(size == "S" ? "M" : steps == 2 ? "XL" : "XXL", cargo.Sizes[largest].Name);
             Assert.True(CargoPacking.TryPack(cargo, grid, cargo.UnitSize, [largest], new byte[units], new CargoPlacement[1]));
             var half = across * cargo.UnitSize / 2;
-            var end = (rack.Part.LengthMm / 1000f - grid.Z * cargo.UnitSize) / 2;
-            Clear(rack, new(-half, -half, end), new(half, float.PositiveInfinity, steps - end));
+            foreach (var rack in racks)
+            {
+                var end = (rack.Part.LengthMm / 1000f - grid.Z * cargo.UnitSize) / 2;
+                Clear(rack, new(-half, -half, end), new(half, float.PositiveInfinity, steps - end));
+            }
         }
     }
 
@@ -140,16 +143,16 @@ public sealed class ShipPartModelTests
     public void TheIntakeAndLaunchPathAreClear(string size)
     {
         var content = GameContent.Load();
-        var hopper = Assert.Single(PartShowcase.Sheet(Catalog, Look, size, roleFilter: "oreHopper").Items);
-        var bay = Assert.Single(PartShowcase.Sheet(Catalog, Look, size, roleFilter: "droneBay").Items);
-        var h = Half(bay.Part);
+        var hoppers = PartShowcase.Sheet(Catalog, Look, size, roleFilter: "oreHopper").Items;
+        var bays = PartShowcase.Sheet(Catalog, Look, size, roleFilter: "droneBay").Items;
+        var h = Half(bays[0].Part);
         var throat = content.Mining.ChunkIntakeMetres * h / 2;
-        Clear(hopper, new(-throat, -throat, h - throat), new(throat, float.PositiveInfinity, h + throat));
+        foreach (var hopper in hoppers) Clear(hopper, new(-throat, -throat, h - throat), new(throat, float.PositiveInfinity, h + throat));
         var drone = content.Designs[content.WorkDroneDesign];
         var half = .55f * h;
         var p = drone.BlockHalfExtents[0];
         Assert.True(p.X < half && p.Y < half && p.Z < half);
-        Clear(bay, new(-half, -.48f * h, h - half), new(half, float.PositiveInfinity, h + half));
+        foreach (var bay in bays) Clear(bay, new(-half, -.48f * h, h - half), new(half, float.PositiveInfinity, h + half));
     }
 
     [Theory]
@@ -171,8 +174,8 @@ public sealed class ShipPartModelTests
         Assert.All(ship.Items, item => Assert.NotEmpty(Triangles(item)));
     }
 
-    // How many models of a definition the sheet shows: one, and one more for a cover closed or a second skin.
-    private static int Shown(PartDefinition p) => p.Option(PartOption.Cover) >= 0 || p.Option(PartOption.Skin) >= 0 ? 2 : 1;
+    // How many models of a definition the sheet shows: every combination of skin and cover.
+    private static int Shown(PartDefinition p) => (p.Option(PartOption.Cover) >= 0 ? 2 : 1) * (p.Option(PartOption.Skin) >= 0 ? 2 : 1);
 
     [Fact]
     public void EveryRoleHasAModelInEveryClassTheCatalogueOffers()
@@ -180,15 +183,14 @@ public sealed class ShipPartModelTests
         var built = Built();
         foreach (var role in ShipPartLook.Roles)
             Assert.Contains(built, b => b.Part.Definition.Role == role);
-        // A part with a cover is on the sheet twice: open, and closed, which is a model of its own; a part with a skin
-        // is too, industrial and sleek.
         Assert.Equal(Catalog.Parts.ToArray().Sum(p => !ShipPartLook.Roles.Contains(p.Role) ? 0 : Shown(p)), built.Count);
-        Assert.Equal(2, built.Count(b => PartCovers.Closed(b.Part)));
-        // Every part that offers a skin is on the sheet sleek once, command parts too, and its sleek model is its own.
-        var skinned = Catalog.Parts.ToArray().Count(p => ShipPartLook.Roles.Contains(p.Role) && p.Option(PartOption.Skin) >= 0);
-        Assert.Equal(skinned, built.Count(b => PartCovers.Sleek(b.Part)));
-        foreach (var sleek in built.Where(b => PartCovers.Sleek(b.Part)))
-            Assert.NotEqual(sleek.Indices.Count, built.Single(b => ReferenceEquals(b.Part.Definition, sleek.Part.Definition) && !PartCovers.Sleek(b.Part)).Indices.Count);
+        foreach (var group in built.GroupBy(b => (b.Part.Definition, Closed: PartCovers.Closed(b.Part))))
+        {
+            var industrial = Assert.Single(group, b => !PartCovers.Sleek(b.Part));
+            if (group.Key.Definition.Option(PartOption.Skin) < 0) continue;
+            var sleek = Assert.Single(group, b => PartCovers.Sleek(b.Part));
+            Assert.NotEqual(industrial.Indices.Count, sleek.Indices.Count);
+        }
         foreach (var (part, vertices, indices) in built)
         {
             Assert.True(indices.Count >= 300, $"{Name(part)} has only {indices.Count / 3} triangles");
@@ -204,37 +206,38 @@ public sealed class ShipPartModelTests
     [InlineData("M", "S", "S2")]
     public void EachModuleFitsTheClearVolumeOfItsSlot(string baySize, string size, string slot)
     {
-        foreach (var role in new[] { "reactor", "battery", "gyro", "shield", "ftl" })
-        {
-            PartInstance[] parts =
-            [
-                new("cockpit", baySize),
-                new("serviceBay", baySize, 0, 0, new("tail", "nose")),
-                new(role, size, 0, 1, new(slot))
-            ];
-            Assert.True(PartRules.TryCreate(Catalog, parts, out var tree, out var error), error);
-            var ship = PartShowcase.Ship(Catalog, Look, tree!, role);
-            var bay = ship.Items[1];
-            var module = ship.Items[2];
-            var intoBay = Quaternion.Conjugate(bay.Rotation);
-            var socket = Vector3.Transform(module.Position - bay.Position, intoBay);
-            var rotation = intoBay * module.Rotation;
-            var h = Half(bay.Part);
-            var box = bay.Part.Box(0);
-            var centre = (box.Max.Z + box.Min.Z) / 2000f;
-            // Clear from the deck to the lip, between the lifting rails and end walls.
-            // Each small socket in a pair owns only its half of the opening.
-            var low = new Vector3(slot == "S2" ? 0 : -.63f * h, socket.Y, centre - .7f * h);
-            var high = new Vector3(baySize != size && slot == "S1" ? 0 : .63f * h, h, centre + .7f * h);
-            const float Epsilon = 1e-5f;
-            foreach (var vertex in Triangles(module))
+        foreach (var skin in new[] { default(PartChoices), default(PartChoices).With(PartOption.Skin, PartOption.Sleek) })
+            foreach (var role in new[] { "reactor", "battery", "gyro", "shield", "ftl" })
             {
-                var p = socket + Vector3.Transform(P(vertex), rotation);
-                for (int axis = 0; axis < 3; axis++)
-                    Assert.InRange(p[axis], low[axis] - Epsilon, high[axis] + Epsilon);
+                PartInstance[] parts =
+                [
+                    new("cockpit", baySize),
+                new("serviceBay", baySize, 0, 0, new("tail", "nose"), skin),
+                new(role, size, 0, 1, new(slot), skin)
+                ];
+                Assert.True(PartRules.TryCreate(Catalog, parts, out var tree, out var error), error);
+                var ship = PartShowcase.Ship(Catalog, Look, tree!, role);
+                var bay = ship.Items[1];
+                var module = ship.Items[2];
+                var intoBay = Quaternion.Conjugate(bay.Rotation);
+                var socket = Vector3.Transform(module.Position - bay.Position, intoBay);
+                var rotation = intoBay * module.Rotation;
+                var h = Half(bay.Part);
+                var box = bay.Part.Box(0);
+                var centre = (box.Max.Z + box.Min.Z) / 2000f;
+                // Clear from the deck to the lip, between the lifting rails and end walls.
+                // Each small socket in a pair owns only its half of the opening.
+                var low = new Vector3(slot == "S2" ? 0 : -.63f * h, socket.Y, centre - .7f * h);
+                var high = new Vector3(baySize != size && slot == "S1" ? 0 : .63f * h, h, centre + .7f * h);
+                const float Epsilon = 1e-5f;
+                foreach (var vertex in Triangles(module))
+                {
+                    var p = socket + Vector3.Transform(P(vertex), rotation);
+                    for (int axis = 0; axis < 3; axis++)
+                        Assert.InRange(p[axis], low[axis] - Epsilon, high[axis] + Epsilon);
+                }
+                Clear(bay, low, high);
             }
-            Clear(bay, low, high);
-        }
     }
 
     [Fact]
@@ -351,8 +354,8 @@ public sealed class ShipPartModelTests
     public void NoTwoFacesOfAPartFightForAPixel()
     {
         // The shortest length and a longer one, which has ribs, frames and bands between its steps.
-        foreach (var (part, vertices, indices) in Built(1).Concat(Built(3)))
-        { var fight = ModelFaces.Fight(vertices, indices); Assert.True(fight is null, $"{Name(part)}: {fight}"); }
+        Assert.All(Built(1).Concat(Built(3)), item =>
+        { var fight = ModelFaces.Fight(item.Vertices, item.Indices); Assert.True(fight is null, $"{Name(item.Part)}: {fight}"); });
     }
 
     [Fact]
@@ -362,21 +365,24 @@ public sealed class ShipPartModelTests
         {
             if (definition.Length is not { } length || !ShipPartLook.Roles.Contains(definition.Role))
                 continue;
-            var counts = new List<int>();
-            var first = Math.Max(length.MinSteps, 2);
-            for (var steps = first; steps < first + 3 && steps <= length.MaxSteps; steps++)
+            foreach (bool sleek in new[] { false, true })
             {
-                var part = Built(steps, definition.Size, definition.Role).Single();
-                Assert.Equal(steps * length.StepMm, part.Part.LengthMm);
-                var far = part.Vertices.Max(v => v.Position.Z);
-                var near = part.Vertices.Min(v => v.Position.Z);
-                Assert.Equal(part.Part.LengthMm / 1000f, far, 3);
-                Assert.Equal(0f, near, 3);
-                counts.Add(part.Vertices.Count);
+                var counts = new List<int>();
+                var first = Math.Max(length.MinSteps, 2);
+                for (var steps = first; steps < first + 3 && steps <= length.MaxSteps; steps++)
+                {
+                    var part = Built(steps, definition.Size, definition.Role).Single(b => PartCovers.Sleek(b.Part) == sleek);
+                    Assert.Equal(steps * length.StepMm, part.Part.LengthMm);
+                    var far = part.Vertices.Max(v => v.Position.Z);
+                    var near = part.Vertices.Min(v => v.Position.Z);
+                    Assert.Equal(part.Part.LengthMm / 1000f, far, 3);
+                    Assert.Equal(0f, near, 3);
+                    counts.Add(part.Vertices.Count);
+                }
+                Assert.Equal(3, counts.Count);
+                Assert.True(counts[1] > counts[0], $"{definition.Id} {definition.Size} does not grow with its length");
+                Assert.True(counts[1] - counts[0] == counts[2] - counts[1], $"{definition.Id} {definition.Size} grows unevenly: {string.Join(", ", counts)} vertices");
             }
-            Assert.Equal(3, counts.Count);
-            Assert.True(counts[1] > counts[0], $"{definition.Id} {definition.Size} does not grow with its length");
-            Assert.True(counts[1] - counts[0] == counts[2] - counts[1], $"{definition.Id} {definition.Size} grows unevenly: {string.Join(", ", counts)} vertices");
         }
     }
 
@@ -420,36 +426,37 @@ public sealed class ShipPartModelTests
     public void ABaysCoverIsAddedToTheBayAndLiesOverItsSlots()
     {
         var bays = Built(role: "serviceBay");
-        Assert.Equal(4, bays.Count);
-        foreach (var size in new[] { "S", "M" })
-        {
-            var open = bays.Single(b => b.Part.Definition.Size == size && !PartCovers.Closed(b.Part));
-            var closed = bays.Single(b => b.Part.Definition.Size == size && PartCovers.Closed(b.Part));
-            Assert.Same(open.Part.Definition, closed.Part.Definition);
-            Assert.Equal(open.Vertices, closed.Vertices.GetRange(0, open.Vertices.Count));
-            Assert.Equal(open.Indices, closed.Indices.GetRange(0, open.Indices.Count));
-            var cover = closed.Vertices.GetRange(open.Vertices.Count, closed.Vertices.Count - open.Vertices.Count).Select(P).ToArray();
-            Assert.NotEmpty(cover);
-            float h = Half(open.Part), length = open.Vertices.Max(v => v.Position.Z);
-
-            // Between the bulkheads: the joint planes at both ends keep the class's outline and nothing else.
-            Assert.True(cover.Min(v => v.Z) > 0.01f * h, $"{size}: the cover reaches the nose joint");
-            Assert.True(cover.Max(v => v.Z) < length - 0.01f * h, $"{size}: the cover reaches the tail joint");
-            Assert.True(cover.Max(v => v.Z) - cover.Min(v => v.Z) > length * 0.8f, $"{size}: the cover leaves the bay's ends open");
-
-            // Over every slot, and above everything the open bay draws between its bulkheads.
-            foreach (var node in open.Part.Definition.Nodes)
+        Assert.Equal(8, bays.Count);
+        foreach (bool sleek in new[] { false, true })
+            foreach (var size in new[] { "S", "M" })
             {
-                if (node.Kind != PartJoin.Slot) continue;
-                PropulsionModels.NodeFrame(node, out var at, out _, out _, out _);
-                Assert.True(cover.Min(v => v.X) < at.X && cover.Max(v => v.X) > at.X, $"{size}: slot {node.Id} lies beside the cover");
-                Assert.True(cover.Max(v => v.Y) > at.Y, $"{size}: slot {node.Id} lies above the cover");
-            }
+                var open = bays.Single(b => b.Part.Definition.Size == size && PartCovers.Sleek(b.Part) == sleek && !PartCovers.Closed(b.Part));
+                var closed = bays.Single(b => b.Part.Definition.Size == size && PartCovers.Sleek(b.Part) == sleek && PartCovers.Closed(b.Part));
+                Assert.Same(open.Part.Definition, closed.Part.Definition);
+                Assert.Equal(open.Vertices, closed.Vertices.GetRange(0, open.Vertices.Count));
+                Assert.Equal(open.Indices, closed.Indices.GetRange(0, open.Indices.Count));
+                var cover = closed.Vertices.GetRange(open.Vertices.Count, closed.Vertices.Count - open.Vertices.Count).Select(P).ToArray();
+                Assert.NotEmpty(cover);
+                float h = Half(open.Part), length = open.Vertices.Max(v => v.Position.Z);
 
-            float z0 = cover.Min(v => v.Z), z1 = cover.Max(v => v.Z);
-            float inside = open.Vertices.Select(P).Where(v => v.Z > z0 && v.Z < z1).Max(v => v.Y);
-            Assert.True(cover.Max(v => v.Y) >= inside, $"{size}: the bay stands {inside - cover.Max(v => v.Y):F3} m through its cover");
-        }
+                // Between the bulkheads: the joint planes at both ends keep the class's outline and nothing else.
+                Assert.True(cover.Min(v => v.Z) > 0.01f * h, $"{size}: the cover reaches the nose joint");
+                Assert.True(cover.Max(v => v.Z) < length - 0.01f * h, $"{size}: the cover reaches the tail joint");
+                Assert.True(cover.Max(v => v.Z) - cover.Min(v => v.Z) > length * 0.8f, $"{size}: the cover leaves the bay's ends open");
+
+                // Over every slot, and above everything the open bay draws between its bulkheads.
+                foreach (var node in open.Part.Definition.Nodes)
+                {
+                    if (node.Kind != PartJoin.Slot) continue;
+                    PropulsionModels.NodeFrame(node, out var at, out _, out _, out _);
+                    Assert.True(cover.Min(v => v.X) < at.X && cover.Max(v => v.X) > at.X, $"{size}: slot {node.Id} lies beside the cover");
+                    Assert.True(cover.Max(v => v.Y) > at.Y, $"{size}: slot {node.Id} lies above the cover");
+                }
+
+                float z0 = cover.Min(v => v.Z), z1 = cover.Max(v => v.Z);
+                float inside = open.Vertices.Select(P).Where(v => v.Z > z0 && v.Z < z1).Max(v => v.Y);
+                Assert.True(cover.Max(v => v.Y) >= inside, $"{size}: the bay stands {inside - cover.Max(v => v.Y):F3} m through its cover");
+            }
     }
 
     [Fact]

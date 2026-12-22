@@ -92,7 +92,7 @@ public sealed class PartAdmissionTests(ITestOutputHelper output)
             ("no part at all", records => BinaryPrimitives.WriteUInt16LittleEndian(records.AsSpan(2), 0)),
             ("another record version", records => BinaryPrimitives.WriteUInt16LittleEndian(records, 2)),
             ("the record version before options", records => BinaryPrimitives.WriteUInt16LittleEndian(records, 1)),
-            ("a choice for a part with no option", records => BinaryPrimitives.WriteUInt32LittleEndian(records.AsSpan(8 + 28 * 1 + 24), 1)),
+            ("a skin past the last choice", records => BinaryPrimitives.WriteUInt32LittleEndian(records.AsSpan(8 + 28 * 1 + 24), 2)),
             ("a box count that is not the tree's", records => BinaryPrimitives.WriteInt32LittleEndian(records.AsSpan(4), 5)),
             ("a box count below nothing", records => BinaryPrimitives.WriteInt32LittleEndian(records.AsSpan(4), -1)),
         };
