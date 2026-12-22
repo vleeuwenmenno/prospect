@@ -53,24 +53,35 @@ public sealed class PartOptionTests
     [Fact]
     public void ShipPartsOfferBothSkinsAndKeepTheirRoleOptions()
     {
+        int bays = 0, lasers = 0, skinned = 0, unskinned = 0;
         foreach (var part in Industrial.Parts)
         {
             if (part.Craft || part is { Size: "XS", Role: "adapter" })
             {
+                unskinned++;
                 Assert.True(part.Options.IsDefaultOrEmpty);
                 continue;
             }
+            skinned++;
             var skin = Assert.Single(part.Options, option => option.Id == PartOption.Skin);
             Assert.Equal([PartOption.Industrial, PartOption.Sleek], skin.Choices);
             Assert.Equal(part.Role is "serviceBay" or "miningLaser" ? 2 : 1, part.Options.Length);
             if (part.Role == "serviceBay")
             {
+                bays++;
                 var cover = Assert.Single(part.Options, option => option.Id == PartOption.Cover);
                 Assert.Equal([PartOption.Open, PartOption.Closed], cover.Choices);
             }
             if (part.Role == "miningLaser")
+            {
+                lasers++;
                 Assert.Equal(PartOption.GroupChoices, Assert.Single(part.Options, option => option.Id == PartOption.Group).Choices);
+            }
         }
+        Assert.Equal(2, bays);
+        Assert.Equal(2, lasers);
+        Assert.Equal(59, skinned);
+        Assert.Equal(3, unskinned);
     }
 
     [Fact]
@@ -90,6 +101,14 @@ public sealed class PartOptionTests
         }
         draft.Undo();
         Assert.Equal(before, Bytes(draft));
+
+        // Mixing skinned XS and S parts with an unskinned XS adapter skips the adapter cleanly.
+        PartInstance[] mixed = [new("cockpit", "XS"), new("adapter", "XS", 0, 0, Tail), new("fuselage", "S", 2, 1, Tail)];
+        Assert.True(PartRules.TryCreate(Industrial, mixed, out var mixedTree, out error), error);
+        var mixedDraft = new PartDraft(mixedTree!, 128);
+        Done(mixedDraft.SetOptionEverywhere(PartOption.Skin, PartOption.Sleek));
+        foreach (var part in mixedDraft.Tree.Resolved)
+            Assert.Equal(part.Definition.Option(PartOption.Skin) >= 0, PartCovers.Sleek(part));
     }
 
     /// <summary>

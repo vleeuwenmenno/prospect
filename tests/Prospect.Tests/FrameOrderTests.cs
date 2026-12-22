@@ -762,6 +762,40 @@ public sealed class FrameOrderTests : IDisposable
         _drawOver = null;
     }
 
+    /// <summary>A part with no option (the XS adapter) still has a panel: its name, the word that it has none, and the select row.</summary>
+    [Fact]
+    public void WorkshopRightClickOnAPartWithNoOptionSaysSo()
+    {
+        UseTips();
+        _workshopMenu = new WorkshopMenuPanel(_tipKit!);
+        var w = _world.OpenWorkshop();
+        _drawOver = () => EscapeWorkshop(w);
+        PartInstance[] parts = [new("cockpit", "XS"), new("adapter", "XS", 0, 0, new("tail", "nose"))];
+        Assert.True(PartRules.TryCreate(w.Catalog, parts, out var tree, out var error), error);
+        w.Bind(tree!, "AdapterTest", false);
+        for (var i = 0; i < 30; i++) Frame();
+        var adapter = Array.FindIndex(w.Draft.Tree.Parts.ToArray(), p => p.Type == "adapter");
+        Assert.True(adapter >= 0);
+        // Box 1 is the wide S tail of the XS adapter, clear of the cockpit ahead of it from the workshop camera.
+        var box = w.Draft.Tree.Resolved[adapter].Box(1);
+        var centre = w.Draft.Tree.Poses[adapter].Point(new((box.Min.X + box.Max.X) * .0005, (box.Min.Y + box.Max.Y) * .0005, (box.Min.Z + box.Max.Z) * .0005)).RelativeTo(default);
+        Assert.True(_world.Project(_world.OwnDrawnPosition + new Double3(centre.X, centre.Y, centre.Z), out var at));
+        WorkshopRightClick(at);
+        Assert.True(w.Menu.IsOpen);
+        Assert.Equal(adapter, w.Menu.Part);
+        Assert.False(_workshopMenu.TryCentre(WorkshopMenuPanel.Control.Choice, 0, 0, out _));
+        Assert.False(_workshopMenu.TryCentre(WorkshopMenuPanel.Control.WholeShip, 0, 0, out _));
+        Assert.True(_workshopMenu.TryCentre(WorkshopMenuPanel.Control.SameType, 0, 0, out var row));
+        WorkshopLeftClick(row);
+        Assert.False(w.Menu.IsOpen);
+        Assert.Equal(WorkshopTool.Select, w.Tool);
+        Assert.Equal(1, w.Draft.Selection.ToArray().Count(x => x));
+        Assert.Equal(0, w.Draft.UndoDepth);
+        w.Unbind();
+        w.Back();
+        _drawOver = null;
+    }
+
     /// <summary>A tank offers skin and selection by type in the same panel.</summary>
     [Fact]
     public void WorkshopTankOffersSkinAndSelectByType()

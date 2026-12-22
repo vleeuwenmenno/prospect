@@ -122,6 +122,7 @@ public sealed class ShipPartModelTests
         for (int steps = 2; steps <= 6; steps++)
         {
             var racks = PartShowcase.Sheet(Catalog, Look, size, steps, "cargoRack").Items;
+            Assert.Equal(2, racks.Length);
             var grid = new GridSize(across, across, 2 * steps - 1);
             var units = CargoPacking.Capacity(cargo, grid, cargo.UnitSize);
             Assert.Equal(across * across * (2 * steps - 1), units);
@@ -145,6 +146,8 @@ public sealed class ShipPartModelTests
         var content = GameContent.Load();
         var hoppers = PartShowcase.Sheet(Catalog, Look, size, roleFilter: "oreHopper").Items;
         var bays = PartShowcase.Sheet(Catalog, Look, size, roleFilter: "droneBay").Items;
+        Assert.Equal(2, hoppers.Length);
+        Assert.Equal(2, bays.Length);
         var h = Half(bays[0].Part);
         var throat = content.Mining.ChunkIntakeMetres * h / 2;
         foreach (var hopper in hoppers) Clear(hopper, new(-throat, -throat, h - throat), new(throat, float.PositiveInfinity, h + throat));
