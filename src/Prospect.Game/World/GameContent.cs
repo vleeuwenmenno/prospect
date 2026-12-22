@@ -27,13 +27,14 @@ public sealed class GameContent
         int workDrone,
         RockEditing.RockEditRules rockEdits,
         MiningRules mining,
-        PartCatalog parts,
+        PartCatalog parts, ResearchRules research,
         PartShipFile? partShip,
         PartShipFile starterFile,
         int starter
     )
     {
         Parts = parts;
+        Research = research;
         PartShip = partShip;
         StarterFile = starterFile;
         StarterDesign = starter;
@@ -136,6 +137,7 @@ public sealed class GameContent
     /// under, so in <see cref="SaveIdentity"/>.
     /// </summary>
     public PartCatalog Parts { get; }
+    public ResearchRules Research { get; }
 
     /// <summary>
     /// The example part ship <c>fleet.json</c> names (<c>partShip</c>), or null when it names none. It is no design
@@ -173,7 +175,7 @@ public sealed class GameContent
         var designs = new HullDesign[Designs.Length];
         for (var i = 0; i < designs.Length; i++)
             designs[i] = Designs[i].WithRules(rules);
-        return new GameContent(Galaxy.Under(SettingCatalog, clean), ShipRules, SettingCatalog, clean, rules, designs, DroneDesign, StartingFleet, Social, Identity, BlockTransfers, Editor, Exploration, Cargo, SaveIdentity, Drones, WorkDroneDesign, RockEdits, Mining, Parts, PartShip, StarterFile, StarterDesign);
+        return new GameContent(Galaxy.Under(SettingCatalog, clean), ShipRules, SettingCatalog, clean, rules, designs, DroneDesign, StartingFleet, Social, Identity, BlockTransfers, Editor, Exploration, Cargo, SaveIdentity, Drones, WorkDroneDesign, RockEdits, Mining, Parts, Research, PartShip, StarterFile, StarterDesign);
     }
 
     /// <summary>
@@ -193,7 +195,7 @@ public sealed class GameContent
 
     internal GameContent WithCatalogue(HullDesign[] designs, int drone, int[] fleet, int workDrone, int starter) =>
         new(Galaxy, ShipRules, SettingCatalog, Settings, Rules, (HullDesign[])designs.Clone(), drone,
-            (int[])fleet.Clone(), Social, Identity, BlockTransfers, Editor, Exploration, Cargo, SaveIdentity, Drones, workDrone, RockEdits, Mining, Parts, PartShip, StarterFile, starter);
+            (int[])fleet.Clone(), Social, Identity, BlockTransfers, Editor, Exploration, Cargo, SaveIdentity, Drones, workDrone, RockEdits, Mining, Parts, Research, PartShip, StarterFile, starter);
 
     /// <summary>This content with another design as the starting ship (<see cref="StarterDesign"/>).</summary>
     internal GameContent WithStarter(int starter) => WithCatalogue(Designs, DroneDesign, StartingFleet, WorkDroneDesign, starter);
@@ -208,7 +210,7 @@ public sealed class GameContent
         var designs = new HullDesign[Designs.Length + 1];
         Designs.CopyTo(designs, 0);
         designs[^1] = design;
-        return new GameContent(Galaxy, ShipRules, SettingCatalog, Settings, Rules, designs, DroneDesign, StartingFleet, Social, Identity, BlockTransfers, Editor, Exploration, Cargo, SaveIdentity, Drones, WorkDroneDesign, RockEdits, Mining, Parts, PartShip, StarterFile, StarterDesign);
+        return new GameContent(Galaxy, ShipRules, SettingCatalog, Settings, Rules, designs, DroneDesign, StartingFleet, Social, Identity, BlockTransfers, Editor, Exploration, Cargo, SaveIdentity, Drones, WorkDroneDesign, RockEdits, Mining, Parts, Research, PartShip, StarterFile, StarterDesign);
     }
 
     /// <summary>
@@ -356,6 +358,7 @@ public sealed class GameContent
         // The drone a pilot is put in comes first, then the drone a bay launches, the starting ship and the starting
         // fleet, each
         // appended as any received design is, once the content exists to admit it.
+        var research = ResearchRules.Parse(Shared("rules", "research.json"), parts);
         var content = new GameContent(
             galaxy,
             shipRules,
@@ -377,12 +380,15 @@ public sealed class GameContent
             rockEdits,
             mining,
             parts,
+            research,
             partShip,
             PartShipFile.Read(root.GetProperty(StarterKey), parts, directory),
             2
         );
         content = content.WithPartShip(PartShipFile.Read(root.GetProperty("drone"u8), parts, directory));
         content = content.WithPartShip(PartShipFile.Read(root.GetProperty("workDrone"u8), parts, directory));
+        if (!research.Allows(research.Start, content.StarterFile.Tree) || !research.Allows(research.Start, lone))
+            throw new InvalidDataException("Starting research must cover the Starter and the new ship root.");
         content = content.WithPartShip(content.StarterFile);
         var fleet = new List<int>();
         if (root.TryGetProperty("startingFleet"u8, out var starting))
