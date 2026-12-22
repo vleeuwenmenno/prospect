@@ -20,8 +20,8 @@ internal static partial class PropulsionModels
             return false;
         var kit = new ShipKit(vertices, indices, look, size.WidthMm / 2000f);
         // A skin is a look only: the sleek one is a builder of its own over the same boxes and nodes.
-        if (PartCovers.Sleek(part))
-            return BuildSleekPart(kit, part);
+        if (PartCovers.Sleek(part) && BuildSleekPart(kit, part, sizes))
+            return true;
         switch (definition.Role)
         {
             case "wedgePlate":

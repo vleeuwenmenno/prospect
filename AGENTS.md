@@ -1458,12 +1458,15 @@ The industrial parts of `docs/roadmap/ships-rework.md` as code-built models. P1 
   `PartDefinition.Tank`, `Jet` and `MainEngine` are the one tests of what holds fuel and what pushes (a drive unit is
   both); never ask the role. `generation`, `storage` and `torque` are read from any part (`PartDefinition.PowerFigures`,
   `PartDrives`); a jet may not carry torque.
-- Skins (`PartOption.Skin`: industrial, sleek) are look only. Only the XS parts declare one; sizes of one id may differ
-  in skin alone (`PartOption.Same`). `BuildShipPart` hands a sleek part to `BuildSleekPart`
+- Skins (`PartOption.Skin`: industrial, sleek) are look only. XS, S and M ship parts offer both except the XS adapter.
+  The two drone craft have their own models. Sizes of one id may differ in skin alone (`PartOption.Same`).
+  `BuildShipPart` hands a sleek part to `BuildSleekPart`
   (`PropulsionModels.Sleek.cs`: `SleekHull` lofts octagonal sections with seams, `SleekJoint`, `SleekPads`), figures
   `sleek` in `ship_parts.json` (`SleekLook`). A role with no sleek builder falls back to its industrial model. Read a
   part's skin through `PartCovers.Sleek`. The industrial XS drive unit and FTL pod are `BuildDriveUnit` and
-  `BuildFtlPod` (an `ftl` module no bay fits: `InABay`). The sheet shows each skinned part twice.
+  `BuildFtlPod` (an `ftl` module no bay fits: `InABay`). The sheet shows both skins and both cover states in each skin.
+  `SleekSegment` adds one panel per step. `SleekWell` leaves the lift path clear and `SleekCover` adds the doors.
+  `SleekInstrument` fits the socket or surface box. Check the module and hold clearances in both skins.
 - Models: `PropulsionModels.BuildShipPart` (`PropulsionModels.ShipParts.cs`, one builder a role; `ShipPartLook.Roles`
   lists them), shared pieces in `PropulsionModels.ShipKit.cs` (outline, `Flange`/`JointFace`, `Plate`,
   `Stripes`, `Pads`). Module builders share `ModuleCradle` in `PropulsionModels.Modules.cs`.
@@ -1488,8 +1491,8 @@ The industrial parts of `docs/roadmap/ships-rework.md` as code-built models. P1 
 
 Scripted captures with `--start local --sector 290,0,100` and `--capture-after 6`:
 
-- `--part-sheet` gives each class five columns, modules first, procedural parts at three steps.
-  Use `--part-class S --part-camera 26,-4,-53` or `--part-class M --part-camera 50,-4,-53`.
+- `--part-sheet` uses eight columns for full S and M sheets, five for smaller sets. Procedural parts use three steps.
+  Use `--part-class S --part-camera 31,0,-67` or `--part-class M --part-camera 60,0,-67` for the full sheet.
   `--part-class XS --part-camera 9,-4,-53` shows both skins of every XS part side by side.
 - For a close-up, use `--part-sheet --part-class S --part-role reactor --part-camera 2.81,-30,-27`.
   The other module roles are `battery`, `gyro`, `shield` and `ftl`.
@@ -2114,12 +2117,12 @@ Rules the second reading added. Each has a test in `PartCargoReviewTests`.
 ### A part's options (bay covers, laser groups)
 
 A right click on a placed part in the workshop opens its options. A module bay's cover (open or closed) is the
-first, a mining laser's action group the second, an XS part's skin the third (see "Ship rework part models"; its
+first, a mining laser's action group the second, a part's skin the third (see "Ship rework part models"; its
 Whole ship button is `PartWorkshop.ChooseEverywhere`, one `PartDraft.SetOptionEverywhere`, one undo step). Rules and figures: the rework page, "Options as built". Wire: `docs/hosting.md`, "A part's options (protocol 85)".
 
 - **Data.** A definition declares `options` (`PartOption`: id, choices, the first the default; at most
-  `PartOption.Limit` 4, two to `MaxChoices` 16 choices). `PartCatalog` orders them by id and refuses sizes that
-  differ. `PartOption.CheckMeaning` is the one list of options the game knows: a new option is a case there, its
+  `PartOption.Limit` 4, two to `MaxChoices` 16 choices). `PartCatalog` orders them by id. Sizes may differ in skin alone.
+  `PartOption.CheckMeaning` is the one list of options the game knows: a new option is a case there, its
   words in `part_editor.json` (`options`) and whatever reads it. Never declare an option nothing reads.
 - **The tree.** `PartInstance.Options` (`PartChoices`) keeps only choices that are not the first, sorted by option
   id; `PartRules.TryCreate` puts every part in that form and refuses an undeclared option or choice.

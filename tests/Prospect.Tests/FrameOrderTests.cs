@@ -724,7 +724,9 @@ public sealed class FrameOrderTests : IDisposable
         for (var choice = 0; choice < PartOption.GroupChoices.Length; choice++)
             Assert.True(w.Menu.Contains(WorkshopChoice(0, choice)), $"choice {choice} lies outside the panel");
         Assert.False(_workshopMenu.TryCentre(WorkshopMenuPanel.Control.Choice, 0, PartOption.GroupChoices.Length, out _));
-        Assert.False(_workshopMenu.TryCentre(WorkshopMenuPanel.Control.Choice, 1, 0, out _));
+        Assert.True(w.Menu.Contains(WorkshopChoice(1, 0)));
+        Assert.True(w.Menu.Contains(WorkshopChoice(1, 1)));
+        Assert.False(_workshopMenu.TryCentre(WorkshopMenuPanel.Control.Choice, 1, 2, out _));
 
         // The choices are laid out in rows, as the look says: five to a row, so the sixth starts the second row.
         Assert.Equal(5, w.Look.Options[PartOption.Group].PerRow);
@@ -760,9 +762,43 @@ public sealed class FrameOrderTests : IDisposable
         _drawOver = null;
     }
 
-    /// <summary>A part with no option still has a panel: its name, the word that it has none, and the select row.</summary>
+    /// <summary>A part with no option (the XS adapter) still has a panel: its name, the word that it has none, and the select row.</summary>
     [Fact]
     public void WorkshopRightClickOnAPartWithNoOptionSaysSo()
+    {
+        UseTips();
+        _workshopMenu = new WorkshopMenuPanel(_tipKit!);
+        var w = _world.OpenWorkshop();
+        _drawOver = () => EscapeWorkshop(w);
+        PartInstance[] parts = [new("cockpit", "XS"), new("adapter", "XS", 0, 0, new("tail", "nose"))];
+        Assert.True(PartRules.TryCreate(w.Catalog, parts, out var tree, out var error), error);
+        w.Bind(tree!, "AdapterTest", false);
+        for (var i = 0; i < 30; i++) Frame();
+        var adapter = Array.FindIndex(w.Draft.Tree.Parts.ToArray(), p => p.Type == "adapter");
+        Assert.True(adapter >= 0);
+        // Box 1 is the wide S tail of the XS adapter, clear of the cockpit ahead of it from the workshop camera.
+        var box = w.Draft.Tree.Resolved[adapter].Box(1);
+        var centre = w.Draft.Tree.Poses[adapter].Point(new((box.Min.X + box.Max.X) * .0005, (box.Min.Y + box.Max.Y) * .0005, (box.Min.Z + box.Max.Z) * .0005)).RelativeTo(default);
+        Assert.True(_world.Project(_world.OwnDrawnPosition + new Double3(centre.X, centre.Y, centre.Z), out var at));
+        WorkshopRightClick(at);
+        Assert.True(w.Menu.IsOpen);
+        Assert.Equal(adapter, w.Menu.Part);
+        Assert.False(_workshopMenu.TryCentre(WorkshopMenuPanel.Control.Choice, 0, 0, out _));
+        Assert.False(_workshopMenu.TryCentre(WorkshopMenuPanel.Control.WholeShip, 0, 0, out _));
+        Assert.True(_workshopMenu.TryCentre(WorkshopMenuPanel.Control.SameType, 0, 0, out var row));
+        WorkshopLeftClick(row);
+        Assert.False(w.Menu.IsOpen);
+        Assert.Equal(WorkshopTool.Select, w.Tool);
+        Assert.Equal(1, w.Draft.Selection.ToArray().Count(x => x));
+        Assert.Equal(0, w.Draft.UndoDepth);
+        w.Unbind();
+        w.Back();
+        _drawOver = null;
+    }
+
+    /// <summary>A tank offers skin and selection by type in the same panel.</summary>
+    [Fact]
+    public void WorkshopTankOffersSkinAndSelectByType()
     {
         UseTips();
         _workshopMenu = new WorkshopMenuPanel(_tipKit!);
@@ -772,7 +808,7 @@ public sealed class FrameOrderTests : IDisposable
         WorkshopRightClick(WorkshopPartAt(w, tank));
         Assert.True(w.Menu.IsOpen);
         Assert.Equal(tank, w.Menu.Part);
-        Assert.False(_workshopMenu.TryCentre(WorkshopMenuPanel.Control.Choice, 0, 0, out _));
+        Assert.True(w.Menu.Contains(WorkshopChoice(0, 1)));
         Assert.True(_workshopMenu.TryCentre(WorkshopMenuPanel.Control.SameType, 0, 0, out var row));
         var tanks = w.Draft.Tree.Parts.ToArray().Count(p => p.Type == "tank");
         WorkshopLeftClick(row);
@@ -783,38 +819,40 @@ public sealed class FrameOrderTests : IDisposable
     }
 
     /// <summary>
-    /// A skin through the real pointer path, on the Starter (every part sleek): a click on Industrial changes the
+    /// A skin through the real pointer path on the Starter and the mixed-size Skiff. A click changes the
     /// cockpit alone; the panel's Whole ship then gives every part the cockpit's skin in one undo step, and one undo
     /// brings back the ship as it was before that press.
     /// </summary>
-    [Fact]
-    public void WorkshopWholeShipGivesEveryPartTheSkinOfThePartClicked()
+    [Theory]
+    [InlineData("starter", PartOption.Sleek, PartOption.Industrial, 0)]
+    [InlineData("skiff", PartOption.Industrial, PartOption.Sleek, 1)]
+    public void WorkshopWholeShipGivesEveryPartTheSkinOfThePartClicked(string ship, string initial, string target, int choice)
     {
         UseTips();
         _workshopMenu = new WorkshopMenuPanel(_tipKit!);
         var w = _world.OpenWorkshop();
         _drawOver = () => EscapeWorkshop(w);
-        Assert.True(PartBytes.TryJson(w.Catalog, File.ReadAllBytes(AppPaths.Content("parts", "starter.json")), out var starter, out var error), error);
-        w.Bind(starter!, "Starter", false);
+        Assert.True(PartBytes.TryJson(w.Catalog, File.ReadAllBytes(AppPaths.Content("parts", ship + ".json")), out var tree, out var error), error);
+        w.Bind(tree!, ship, false);
         for (var i = 0; i < 30; i++) Frame();
         var count = w.Draft.Count;
-        Assert.All(Enumerable.Range(0, count), i => Assert.Equal(PartOption.Sleek, w.Draft.Option(i, PartOption.Skin)));
+        Assert.All(Enumerable.Range(0, count), i => Assert.Equal(initial, w.Draft.Option(i, PartOption.Skin)));
 
         WorkshopRightClick(WorkshopPartAt(w, 0));
         Assert.True(w.Menu.IsOpen);
         Assert.Equal(0, w.Menu.Part);
         Assert.True(_workshopMenu.TryCentre(WorkshopMenuPanel.Control.WholeShip, 0, 0, out var whole));
         Assert.True(w.Menu.Contains(whole));
-        WorkshopLeftClick(WorkshopChoice(0, 0));
-        Assert.Equal(PartOption.Industrial, w.Draft.Option(0, PartOption.Skin));
-        Assert.All(Enumerable.Range(1, count - 1), i => Assert.Equal(PartOption.Sleek, w.Draft.Option(i, PartOption.Skin)));
+        WorkshopLeftClick(WorkshopChoice(0, choice));
+        Assert.Equal(target, w.Draft.Option(0, PartOption.Skin));
+        Assert.All(Enumerable.Range(1, count - 1), i => Assert.Equal(initial, w.Draft.Option(i, PartOption.Skin)));
 
         var depth = w.Draft.UndoDepth;
         var before = PartBytes.Encode(w.Draft.Tree, out _);
         WorkshopRightClick(WorkshopPartAt(w, 0));
         Assert.True(_workshopMenu.TryCentre(WorkshopMenuPanel.Control.WholeShip, 0, 0, out whole));
         WorkshopLeftClick(whole);
-        Assert.All(Enumerable.Range(0, count), i => Assert.Equal(PartOption.Industrial, w.Draft.Option(i, PartOption.Skin)));
+        Assert.All(Enumerable.Range(0, count), i => Assert.Equal(target, w.Draft.Option(i, PartOption.Skin)));
         Assert.Equal(depth + 1, w.Draft.UndoDepth);
         Assert.False(w.Menu.IsOpen);
 

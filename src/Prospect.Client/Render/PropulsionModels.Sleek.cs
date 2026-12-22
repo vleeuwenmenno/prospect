@@ -48,18 +48,46 @@ internal static partial class PropulsionModels
     }
 
     /// <summary>The sleek model of a part, or false for a role that has none.</summary>
-    private static bool BuildSleekPart(ShipKit kit, in ResolvedPart part)
+    private static bool BuildSleekPart(ShipKit kit, in ResolvedPart part, IReadOnlyDictionary<string, PartSize> sizes)
     {
         var s = new Sleek(kit);
         switch (part.Definition.Role)
         {
             case "cockpit": SleekCockpit(s, part); break;
+            case "engine":
             case PartDefinition.DriveUnitRole: SleekDriveUnit(s, part); break;
             case "thruster": SleekThruster(s, part); break;
-            case "ftl": SleekFtlPod(s, part); break;
+            case "ftl" when !InABay(part.Definition, sizes): SleekFtlPod(s, part); break;
+            case "adapter":
+                var tail = part.Node(0).At.Z > 0 ? part.Node(0) : part.Node(1);
+                SleekAdapter(s, part, new Sleek(kit.Sized(sizes[tail.Size].WidthMm / 2000f)));
+                break;
+            case "fuselage": case "truss": case "tank": case "oreBin": SleekSegment(s, part); break;
+            case "tailCap": case "hardpoint": SleekEnd(s, part); break;
+            case "cargoRack": case "droneBay": case "oreHopper": case "serviceBay": SleekWell(s, part); break;
+            case "seatPlate":
+            case "wedgePlate":
+            case "wedgePlate30":
+            case "wedgePlate45":
+                SleekPlate(s, part); return true;
+            case "reactor":
+            case "battery":
+            case "gyro":
+            case "shield":
+            case "ftl":
+            case "gasScanner":
+            case "asteroidScanner":
+            case "asteroidLocator":
+            case "advancedLocator":
+            case "sensorMast":
+            case "miningLaser":
+            case "tractorBeam":
+                SleekInstrument(s, part); break;
             default: return false;
         }
         SleekPads(s, part);
+        if (PartCovers.Closed(part))
+            SleekCover(s, part);
         return true;
     }
 
@@ -132,9 +160,10 @@ internal static partial class PropulsionModels
             if (node.Kind != PartJoin.Surface)
                 continue;
             NodeFrame(node, out var at, out var x, out var y, out var z);
-            var hu = node.HalfU / 1000f;
-            var hv = node.HalfV / 1000f;
-            var depth = (k.L.Sleek.Inset + 0.06f) * k.H;
+            var hu = node.HalfU / 1000f - 2f * s.SeamHalf;
+            var hv = node.HalfV / 1000f - 2f * s.SeamHalf;
+            // Waisted or deeper-chamfered segments need a deeper pad root so the pad never floats off the hull.
+            var depth = part.Definition.Role is "tank" or "oreBin" ? 0.18f * k.H : (k.L.Sleek.Inset + 0.06f) * k.H;
             Octagon(rect, hu, hv, 0.25f * MathF.Min(hu, hv));
             k.Prism(at - z * depth, at, y, rect, rect, s.Trim, false, true);
         }
@@ -155,7 +184,7 @@ internal static partial class PropulsionModels
             new(tip, .24f * h, -.66f * h, -.26f * h, .1f * h),
             new(float.Lerp(tip, shoulder, .4f), .68f * h, -.92f * h, .12f * h, .26f * h, true),
             new(shoulder, .94f * b, -b, .6f * h, .34f * h, true),
-            s.Full(float.Lerp(shoulder, back, .5f), true),
+            s.Full(float.Lerp(shoulder, back, .14f), true),
             s.Full(back),
         ];
         float H = s.Hull, P = s.Panel, G = s.Glass;
@@ -171,15 +200,15 @@ internal static partial class PropulsionModels
         rings[0].Outline(cap);
         k.Space.Cap(cap, rings[0].Centre, tip, -1f, s.Trim);
 
-        // The navigation lights at the cabin's shoulders, a spine light and a thin accent line down each side panel.
+        // The navigation lights at the cabin's shoulders, a spine light aft of the top pad and an accent line down each side.
         var cabin = rings[3].Z;
         for (var side = -1; side <= 1; side += 2)
         {
-            k.Light(new(side * b, -.12f * h, cabin + .12f * h), side * Vector3.UnitX, .035f * h, side < 0 ? k.Port : k.Starboard);
+            k.Light(new(side * b, -.12f * h, cabin + .06f * h), side * Vector3.UnitX, .035f * h, side < 0 ? k.Port : k.Starboard);
             var line = new Vector3(side * (b + .004f * h), .5f * h, 0);
             k.Bar(line + Vector3.UnitZ * (cabin + .3f * h), line + Vector3.UnitZ * (back - .08f * h), side * Vector3.UnitX, .012f * h, .004f * h, s.Accent);
         }
-        k.Bar(new(0, b + .005f * h, cabin + .18f * h), new(0, b + .005f * h, back - .25f * h), Vector3.UnitY, .03f * h, .007f * h, s.Strip);
+        k.Bar(new(0, b + .005f * h, back - .23f * h), new(0, b + .005f * h, back - .08f * h), Vector3.UnitY, .03f * h, .007f * h, s.Strip);
     }
 
     // A pressure hull with the drive's shroud behind it: one closed body, its bell sunk into the shroud so only the

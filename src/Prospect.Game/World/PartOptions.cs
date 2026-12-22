@@ -140,8 +140,8 @@ public sealed record PartOption(string Id, ImmutableArray<string> Choices)
                 Cover => part.Nodes.Any(node => node.Kind == PartJoin.Slot) && option.Choices is [Open, Closed],
                 // A group is for a part that fires, and the place of a choice is the group: one list, in one order.
                 Group => part.Laser is not null && option.Choices.AsSpan().SequenceEqual(GroupChoices.AsSpan()),
-                // A skin is a look: industrial first, so a part that declares it is drawn as before until changed.
-                Skin => option.Choices is [Industrial, Sleek],
+                // A skin is a look on a ship part: industrial first, never on a standalone drone craft.
+                Skin => !part.Craft && option.Choices is [Industrial, Sleek],
                 _ => false
             };
             if (!known) throw new InvalidDataException($"Option {option.Id} is unknown, or {part.Id} cannot have it with these choices.");

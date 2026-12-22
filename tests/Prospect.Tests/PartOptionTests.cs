@@ -50,49 +50,65 @@ public sealed class PartOptionTests
         return d;
     }
 
-    /// <summary>
-    /// The shipped catalogue gives every service bay a cover, open first, every mining laser an action group, group 1
-    /// first, every XS part but the adapter a skin, industrial first, and nothing else an option: drone bays, racks,
-    /// hoppers and bins are not module bays.
-    /// </summary>
     [Fact]
-    public void OnlyServiceBaysHaveACoverAndItStartsOpen()
+    public void ShipPartsOfferBothSkinsAndKeepTheirRoleOptions()
     {
-        int bays = 0, lasers = 0, skins = 0;
+        int bays = 0, lasers = 0, skinned = 0, unskinned = 0;
         foreach (var part in Industrial.Parts)
         {
+            if (part.Craft || part is { Size: "XS", Role: "adapter" })
+            {
+                unskinned++;
+                Assert.True(part.Options.IsDefaultOrEmpty);
+                continue;
+            }
+            skinned++;
+            var skin = Assert.Single(part.Options, option => option.Id == PartOption.Skin);
+            Assert.Equal([PartOption.Industrial, PartOption.Sleek], skin.Choices);
+            Assert.Equal(part.Role is "serviceBay" or "miningLaser" ? 2 : 1, part.Options.Length);
+            if (part.Role == "serviceBay")
+            {
+                bays++;
+                var cover = Assert.Single(part.Options, option => option.Id == PartOption.Cover);
+                Assert.Equal([PartOption.Open, PartOption.Closed], cover.Choices);
+            }
             if (part.Role == "miningLaser")
             {
                 lasers++;
-                Assert.Equal(PartOption.Group, Assert.Single(part.Options).Id);
-                continue;
+                Assert.Equal(PartOption.GroupChoices, Assert.Single(part.Options, option => option.Id == PartOption.Group).Choices);
             }
-
-            // A part made in two skins (the XS class) offers that choice and no other.
-            if (part.Size == "XS" && part.Role != "adapter")
-            {
-                skins++;
-                var skin = Assert.Single(part.Options);
-                Assert.Equal(PartOption.Skin, skin.Id);
-                Assert.Equal([PartOption.Industrial, PartOption.Sleek], skin.Choices);
-                continue;
-            }
-
-            if (part.Role != "serviceBay")
-            {
-                Assert.True(part.Options.IsDefaultOrEmpty, $"{part.Id} {part.Size} has an option");
-                continue;
-            }
-
-            bays++;
-            var option = Assert.Single(part.Options);
-            Assert.Equal(PartOption.Cover, option.Id);
-            Assert.Equal([PartOption.Open, PartOption.Closed], option.Choices);
         }
-
         Assert.Equal(2, bays);
         Assert.Equal(2, lasers);
-        Assert.Equal(4, skins);
+        Assert.Equal(59, skinned);
+        Assert.Equal(3, unskinned);
+    }
+
+    [Fact]
+    public void WholeShipReachesBothSizesWithoutChangingCoversOrGroups()
+    {
+        Assert.True(PartBytes.TryJson(Industrial, File.ReadAllBytes(AppPaths.Content("parts", "miner.json")), out var tree, out var error), error);
+        var draft = new PartDraft(tree!, 128);
+        Done(draft.SetOptionEverywhere(PartOption.Cover, PartOption.Closed));
+        Done(draft.SetOptionEverywhere(PartOption.Group, "3"));
+        var before = Bytes(draft);
+        Done(draft.SetOptionEverywhere(PartOption.Skin, PartOption.Sleek));
+        foreach (var part in draft.Tree.Resolved)
+        {
+            Assert.True(PartCovers.Sleek(part));
+            if (part.Definition.Role == "serviceBay") Assert.True(PartCovers.Closed(part));
+            if (part.Definition.Role == "miningLaser") Assert.Equal(3, PartOption.GroupOf(part));
+        }
+        draft.Undo();
+        Assert.Equal(before, Bytes(draft));
+
+        // Mixing skinned XS and S parts with an unskinned XS adapter skips the adapter cleanly.
+        PartInstance[] mixed = [new("cockpit", "XS"), new("adapter", "XS", 0, 0, Tail), new("fuselage", "S", 2, 1, Tail)];
+        Assert.True(PartRules.TryCreate(Industrial, mixed, out var mixedTree, out error), error);
+        var mixedDraft = new PartDraft(mixedTree!, 128);
+        Done(mixedDraft.SetOptionEverywhere(PartOption.Skin, PartOption.Sleek));
+        foreach (var part in mixedDraft.Tree.Resolved)
+            Assert.Equal(part.Definition.Option(PartOption.Skin) >= 0, PartCovers.Sleek(part));
     }
 
     /// <summary>
@@ -118,6 +134,13 @@ public sealed class PartOptionTests
         Assert.ThrowsAny<Exception>(() => With(bay, """[{"id": "cover", "choices": ["open", "closed", "ajar"]}]"""));
         Assert.ThrowsAny<Exception>(() => With(bay, """[{"id": "cover", "choices": ["open"]}]"""));
         Assert.ThrowsAny<Exception>(() => With(bay, """[{"id": "cover", "choices": ["open", "closed"]}, {"id": "cover", "choices": ["open", "closed"]}]"""));
+        Assert.ThrowsAny<Exception>(() => With(tube, """[{"id": "skin", "choices": ["sleek", "industrial"]}]"""));
+
+        // Standalone drone craft have their own models and may not declare a skin.
+        var shipped = JsonNode.Parse(File.ReadAllText(AppPaths.Content("parts", "industrial.json")))!;
+        var drone = Parts(shipped).Single(p => p!["role"]!.GetValue<string>() == PartDefinition.EscapeDroneRole)!;
+        drone["options"] = JsonNode.Parse("""[{"id": "skin", "choices": ["industrial", "sleek"]}]"""u8);
+        Assert.Throws<InvalidDataException>(() => PartCatalog.Load(shipped.ToJsonString()));
     }
 
     /// <summary>
