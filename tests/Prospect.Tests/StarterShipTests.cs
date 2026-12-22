@@ -199,6 +199,11 @@ public sealed class StarterShipTests(ITestOutputHelper output)
             Assert.Equal("Starter", rig.Design.Name);
             yard.ToDrone(0);
             var created = yard.NewShip(0, "Kestrel");
+            for (var node = 1; node < yard.Content.Research.Nodes.Length; node++)
+            {
+                rig.Clients[0].Input.UnlockResearch(node);
+                yard.Step(yard.Content.Research.RequestTicks + 2);
+            }
             built = yard.Apply(0, yard.Skiff, yard.DesignOf(created));
             yard.Board(0, built);
             yard.Fill(built);

@@ -323,6 +323,7 @@ public class RamSessionTests(ITestOutputHelper output)
         copy.Write("parts/giant.json", RamBalanceTests.GiantJson());
         copy.Replace("ships/fleet.json", "\"file\": \"starter\"", "\"file\": \"giant\"");
         copy.Replace("ships/fleet.json", "\"file\": \"skiff\"", "\"file\": \"starter\"");
+        FleetContent.GrantCatalogue(copy.Root);
         var content = copy.Load();
         var (lost, went) = (0, 0);
         var struckAfter = 0;

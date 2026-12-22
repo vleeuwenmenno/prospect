@@ -309,6 +309,8 @@ public sealed partial class ServerHost : ITickHandler, ITransportHandler, IDispo
         public long EditDeadline;
 
         /// <summary>The earliest tick the player may commit another design.</summary>
+        public ResearchState Research;
+        public long NextResearch;
         public long EditNextCommit;
 
         /// <summary>Debug: the earliest tick the player may ask for another tank fill.</summary>
@@ -600,6 +602,7 @@ public sealed partial class ServerHost : ITickHandler, ITransportHandler, IDispo
     /// </summary>
     public ServerHost(ServerConfig config, GameContent content, params ITransport[] transports)
     {
+        _initialResearch = config.FirstShip == FirstShipChoice.Example ? content.Research.Complete : content.Research.Start;
         ITransport? listener = null;
         var world = config.World;
         _splitParts = new SplitPart[byte.MaxValue * Math.Min(PartAdmission.MaxParts, content.Parts.Limits.MaxParts)];
@@ -1360,6 +1363,7 @@ public sealed partial class ServerHost : ITickHandler, ITransportHandler, IDispo
                 connection.CatalogueReady = true;
                 SendRockDeltas(connection, _rocks.Deltas);
                 JoinSocial(connection);
+                SendResearch(connection);
             }
             return;
         }
@@ -1433,6 +1437,11 @@ public sealed partial class ServerHost : ITickHandler, ITransportHandler, IDispo
             case MessageId.DroneSettings when channel == NetChannel.Reliable:
                 if (DroneSettingsMessage.TryRead(ref reader, out var droneSettings))
                     ReceiveDroneSettings(connection, droneSettings);
+                break;
+            case MessageId.UnlockResearch when channel == NetChannel.Reliable && payload.Length == 2:
+                var node = reader.ReadByte();
+                if (reader.IsValid && node < _content.Research.Nodes.Length)
+                    UnlockResearch(connection, node);
                 break;
             case MessageId.JettisonCargo when channel == NetChannel.Reliable:
                 if (JettisonCargoMessage.TryRead(ref reader, out var cargo))
@@ -2113,7 +2122,7 @@ public sealed partial class ServerHost : ITickHandler, ITransportHandler, IDispo
             if (created)
             {
                 ownerSlot = _ownerCount++;
-                _owners[ownerSlot] = new SavedOwner { Id = _nextPlayerId++, Kind = OwnerKind.Local };
+                _owners[ownerSlot] = new SavedOwner { Id = _nextPlayerId++, Kind = OwnerKind.Local, Research = _initialResearch };
             }
 
             connection.OwnerSlot = ownerSlot;
@@ -2121,6 +2130,8 @@ public sealed partial class ServerHost : ITickHandler, ITransportHandler, IDispo
             _touched = true;
         }
 
+        connection.Research = ownerSlot < 0 ? _initialResearch : _owners[ownerSlot].Research;
+        connection.NextResearch = 0;
         Volatile.Write(ref _playerCount, _playerCount + 1);
 
         // A new owner's lane is their place in the owner table, which is bounded; a player number is not.

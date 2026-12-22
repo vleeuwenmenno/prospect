@@ -52,6 +52,7 @@ public struct SavedOwner
 
     /// <summary>Optional account binding, independent of the local designation. Never a credential.</summary>
     public SavedAccount Account;
+    public ResearchState Research;
 
     internal static bool Valid(ReadOnlySpan<SavedOwner> owners, uint nextId)
     {

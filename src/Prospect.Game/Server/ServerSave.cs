@@ -329,6 +329,9 @@ public sealed partial class ServerHost
 
         if (!SavedOwner.Valid(world.Owners.AsSpan(0, world.OwnerCount), world.NextOwnerId))
             throw new InvalidDataException("The saved owners do not hold together.");
+        foreach (ref readonly var owner in world.Owners.AsSpan(0, world.OwnerCount))
+            if (!_content.Research.Valid(owner.Research))
+                throw new InvalidDataException("Invalid saved research.");
         world.Owners.AsSpan(0, world.OwnerCount).CopyTo(_owners);
 
         _ownerCount = world.OwnerCount;

@@ -115,6 +115,7 @@ public enum EditorReason : byte
 
     /// <summary>Debug: a container was asked for a ship with no rack to put it in. The edit stays open.</summary>
     NoRack = 29,
+    ResearchRequired = 30,
 }
 
 /// <summary>What a client asks of the editor, reliable. The server answers every one with an <see cref="EditorStateMessage"/>.</summary>
@@ -350,7 +351,7 @@ public struct EditorStateMessage
         message.NewShip = (NewShipStatus)reader.ReadByte();
         var debug = reader.ReadByte();
         message.DebugFill = debug == 1;
-        if (!reader.IsValid || reader.Remaining != 0 || debug > 1 || phase > (byte)EditorPhase.Applied || reason > (byte)EditorReason.NoRack || reason == (byte)EditorReason.Unavailable || message.NewShip > NewShipStatus.Refused)
+        if (!reader.IsValid || reader.Remaining != 0 || debug > 1 || phase > (byte)EditorPhase.Applied || reason > (byte)EditorReason.ResearchRequired || reason == (byte)EditorReason.Unavailable || message.NewShip > NewShipStatus.Refused)
             return false;
         message.Phase = (EditorPhase)phase;
         message.Reason = (EditorReason)reason;

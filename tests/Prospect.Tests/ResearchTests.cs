@@ -1,4 +1,6 @@
 using Prospect.Game.World;
+using Prospect.Game.Protocol;
+using Prospect.Game.Server;
 using Xunit;
 
 namespace Prospect.Tests;
@@ -24,6 +26,26 @@ public sealed class ResearchTests
             Assert.True(rules.Valid(state));
         }
         Assert.Equal(rules.Complete, state);
+    }
+
+    [Fact]
+    public void LockedUploadsStayOutOfTheCatalogueAndOnlyTheBuyerGetsTheUnlock()
+    {
+        using var yard = new PartYard(clients: 2, firstShip: FirstShipChoice.Starter);
+        var rig = yard.Rig;
+        yard.ToDrone(0);
+        var hull = yard.NewShip(0, "Test");
+        var before = yard.Designs;
+        var bytes = PartYard.Bytes(yard.Skiff, yard.DesignOf(hull));
+        Assert.Equal(EditorReason.ResearchRequired, yard.Commit(0, bytes).Reason);
+        Assert.Equal(before, yard.Designs);
+        rig.Clients[0].Input.UnlockResearch(2);
+        Assert.True(yard.Until(() => rig.Snap().ResearchAnswer == ResearchReply.MissingPrerequisite));
+        yard.Step(yard.Content.Research.RequestTicks);
+        rig.Clients[0].Input.UnlockResearch(1);
+        Assert.True(yard.Until(() => rig.Snap().ResearchAnswer == ResearchReply.Granted));
+        Assert.True(rig.Snap().Research.Has(1));
+        Assert.Equal(yard.Content.Research.Start, rig.Snap(1).Research);
     }
 
     [Theory]
