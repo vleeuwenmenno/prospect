@@ -13,8 +13,10 @@ or that local game opened to other players. There is one simulation and one code
 
 **Part workshop** is available from the menu in a private local game.
 Build a part tree in place, or start from an S or M cockpit under Load.
-Parts come in three classes: XS (1 m across), S (2 m) and M (4 m). XS parts come in two skins, industrial and sleek: right-click
-a part to choose, or press Whole ship to give every part that skin. A skin is the look only. S and M parts have one skin.
+Parts come in three classes: XS (1 m across), S (2 m) and M (4 m).
+Right-click a ship part to choose industrial or sleek. Whole ship applies its skin in one undo step.
+Both skins work across all three classes except on the XS adapter. Drone craft keep their own models.
+Skins change only the look. Covers and laser groups keep their settings.
 Hold a turret, thruster, mast or external module over a flat face. The outline shows the face under the pointer.
 The foot must fit. With SNAP on, a nearby matching pad takes the part at its centre.
 Turn SNAP off to place freely even on a pad. Slide moves the foot along the face.

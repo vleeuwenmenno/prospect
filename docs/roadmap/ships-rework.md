@@ -204,7 +204,6 @@ Built as recommended (see "XS and skins as built"); the owner has not yet looked
 
 Still open:
 
-- Sleek skins for S and M parts: after XS is approved by looking at it.
 - More XS parts (a fuselage, a tank, a bay of its own size). None built: the Starter needs none.
 - An XS shield, and whether a beginner ship should have one.
 
@@ -267,7 +266,7 @@ Cargo racks, turrets, scanners, drone bays and mining parts return as parts in a
 4. The part editor: nodes, snap, symmetry.
 5. The industrial family and the rebuilt Prospector.
 6. Damage: joints, crack stages, visual bending.
-7. The sleek skin for every part (see "Decided: skins").
+7. Sleek skins for XS, S and M ship parts (see "S and M skins as built").
 
 A step is seen working before the next starts, as [the mining rework](mining-rework.md) already demands.
 
@@ -772,7 +771,7 @@ What they change, and their risks:
   design encoding are deleted: protocol, save codec and evaluator all move, and every older world is refused.
 - P12: protocol and save codec gain dents a part. A crack stage needed neither: it follows from the hit points.
   P12a moved both for its record of each ram, P12b the protocol for the refusal of a drone, P12c both for dents.
-- After P12: research and the sleek family.
+- After P12: research.
 
 ## P1 as built
 
@@ -1668,9 +1667,9 @@ All in `industrial.json`. Figures are what the file says; nothing of S or M chan
 
 ### Skins
 
-- `PartOption.Skin`: choices `industrial`, then `sleek`. Declared on the four XS parts with a model of their own.
+- `PartOption.Skin`: choices `industrial`, then `sleek`. The four XS parts with their own models offer both.
 - It shows (`PartOption.Shows`), so a skin is a model of its own; it never changes a box, node, figure or cost.
-- Definitions of one id and other sizes may differ in skin alone (`PartOption.Same`): S and M declare none.
+- Definitions of one id and other sizes may differ in skin alone (`PartOption.Same`).
 - Sleek: flush faceted panels lofted through octagonal sections, thin seams, a few light strips, a recessed bell,
   dark thruster ports. No trusses, pipes or rails. Figures are `sleek` in `ship_parts.json` (`SleekLook`).
 - The right-click panel shows Skin, and under it Whole ship: every part that offers a skin takes this part's, in
@@ -1690,8 +1689,24 @@ All in `industrial.json`. Figures are what the file says; nothing of S or M chan
 
 ### What is not there
 
-- Sleek for S and M parts. XS fuselage, tank, bay, shield and role parts.
+- XS fuselage, tank, bay, shield and role parts.
 - The industrial XS thruster and FTL pod are plain: they were built to pass the rules, not judged by the owner.
+
+## S and M skins as built
+
+All 55 S and M ship part definitions offer industrial and sleek. The two drone craft keep their own models.
+Whole ship changes every eligible part together, including mixed-size ships like the Skiff.
+
+- The cockpit, engine and thruster share the XS shapes. The adapter meets both class outlines.
+- Fuselage, truss, tank and ore bin add a panel per length step. The truss has an enclosed spine.
+- The rack, hopper and drone bay stay open. Service bays have separate open and closed models in each skin.
+- Modules, instruments, turrets, plates and hardpoints keep their original sockets and mounting planes.
+
+Covers and laser groups survive a skin change. Boxes, mass, nodes, shields and flight stay the same.
+The catalogue changes the content identity, so older worlds and clients are refused. The record layout stays the same.
+
+`ShipPartModelTests` checks both skins, mixed joint outlines and clear openings.
+`FrameOrderTests` clicks Whole ship on the Starter and Skiff. `PartOptionTests` checks the Miner's covers and groups.
 
 ## P11a as built
 
