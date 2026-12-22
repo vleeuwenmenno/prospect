@@ -663,6 +663,14 @@ scenario run with `Run`, `Start` and `Stop`. `TEST_ENV` in the Makefile keeps co
   (`EditorView.DebugFill`). The workshop's Fill tanks button is `ShipEditor.CanFillParts` / `FillParts`; answers come
   back as `EditorReason.FillDone`/`FillOff`/`FillRefused`, kept out of the edit's own refusals and posted as notices.
   Remove the button, request, reasons, flag, notices and setting together when it is no longer needed.
+- **Research:** `content/rules/research.json` is shared. Every buildable part id and size must appear once.
+  Keep prerequisites earlier in the file. Index is the bit in `ResearchState.Held`. Free rows cover the Starter and new ship root.
+  `ServerHost.UnlockResearch` charges through `ResearchRules.Unlock`. Check both paths in `ServerEditor` before catalogue admission or reuse.
+  Protocol 91 sends the owner their state after catalogue admission and on change. Codec 29 keeps it in `SavedOwner`.
+  `FirstShipChoice.Example` grants new owners the full tree for scripted runs and tests. Existing owners keep their progress.
+  `ResearchView` and `PartWorkshop` use the session snapshot. Capture `--open research` and `--open part-edit-laser`.
+  Tests live in `ResearchTests`, `ContentIdentityTests`, `SaveLifecycleTests` and `FrameOrderTests`.
+
 - **Part workshop:** private local game menu, `--start local --open part-edit` with a muted capture.
   Append `-fit`, `-refused`, `-mirror`, `-radial`, `-loose`, `-slide`, `-rotate`, `-length`, `-bay`, `-search`, `-load`, `-hover`, `-options` or `-groups`.
   `--part-covers` closes every bay's cover through the draft's own edit (part-edit and part-build views).

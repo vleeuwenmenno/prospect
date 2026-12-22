@@ -638,12 +638,31 @@ Agreed 2026-12-18.
 - Research opens more parts, bigger parts and more modules on one part.
 - The shipped catalogue needs more parts than it has: the tree needs something to hand out.
 
-Open:
+Agreed 2026-12-22.
 
-1. What pays for research (ore, scans, exploring, something else).
-2. Whether research belongs to a player or to the whole world.
-3. The shape of the tree, and which parts a new player starts with.
-4. Whether the workshop shows locked parts, and how.
+- Each player has their own research, saved with the owner in that world. Friends do not share it.
+- For now each new player gets enough points for the whole tree. Content sets the grant.
+- The workshop greys out locked parts and shows a lock and the cost. They cannot be placed.
+- The Research window shows the tree and buys unlocks.
+
+## Research as built
+
+- Press `F5` or choose Research. Each row shows the parts, their sizes, the prerequisites and the cost.
+- One purchase unlocks the whole row. A size is a separate unlock. Skins and options follow the part.
+- The server checks every part before accepting a new design or applying one from the catalogue.
+  Ships already in play can still fly and be repaired.
+- The escape drone and work drone are outside the tree. A drone bay is a researchable part.
+- More modules on one part remain future work.
+
+### Open research questions
+
+1. Which parts should be free? The draft gives all five XS parts and the S cockpit used for new ships.
+   Keep these so the Starter can be rebuilt and a new ship can always be started.
+2. How should the tree branch? The draft has 14 purchases for 4,750 of 10,000 points.
+   Small frames lead to mounts, drives and power. Power opens hauling, mining through hauling, and survey.
+   Medium frames need small drives and power. Keep the role branches so a miner can skip survey.
+3. How should players earn points? Nothing earns them yet.
+   Try a first delivery of each ore to a bin when mining rewards are decided.
 
 ## Decided: into play
 

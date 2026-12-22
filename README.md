@@ -11,6 +11,12 @@ or that local game opened to other players. There is one simulation and one code
 
 ## Status
 
+**Research** unlocks parts per player in each world. Press `F5` or choose Research before opening the workshop.
+You start with the XS parts, an S cockpit and 10,000 points, enough for every unlock.
+The window lists prerequisites and costs. Hover over a locked workshop card or size to see which row to buy.
+Existing ships still fly and can be repaired. Earning points and unlocking extra module slots are future work.
+Worlds saved before codec 29 cannot be opened by this build.
+
 **Part workshop** is available from the menu in a private local game.
 Build a part tree in place, or start from an S or M cockpit under Load.
 Parts come in three classes: XS (1 m across), S (2 m) and M (4 m). XS parts come in two skins, industrial and sleek: right-click
@@ -676,6 +682,7 @@ This works with middle mouse in pilot view and left-click in command view; movin
 | Drones: fetch the loose container under the pointer, else the targeted one (flight, command view) | `/` | |
 | Drones: scan the targeted asteroid (bulk composition, veins and pockets); when the drones are READY the key starts the scan, the same key again cancels | `;` | |
 | Drone scan hologram on the targeted asteroid on or off | `\` | |
+| Research window and part unlocks | `F5` | |
 | Gas window: clouds you have sampled | `F4` | |
 | Command view | `N` or `F9` | `Back` |
 | Galaxy map | `M` | `Y` |
